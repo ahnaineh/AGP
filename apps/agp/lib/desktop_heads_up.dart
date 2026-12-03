@@ -170,6 +170,11 @@ class DesktopHeadsUp extends ChangeNotifier {
     notifyListeners();
   }
 
+  void resetSettings() => _transaction(() {
+    _db.execute('DELETE FROM options');
+    _db.execute('DELETE FROM calendar_options');
+  });
+
   DateTime? turnWallTime(FinalizedSpeechTurn turn) {
     try {
       final zero =

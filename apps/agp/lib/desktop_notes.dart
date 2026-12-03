@@ -186,6 +186,8 @@ final class DesktopNotes {
   }
 
   void setTranscriptionState(String id, RecordingTranscription state) {
+    // Audio can outlive the archive entry. Keep its status independent of
+    // the notes and timeline that are retired with the meeting.
     _db.execute(
       'INSERT INTO recording_transcription(capture_id,state) VALUES (?,?) '
       'ON CONFLICT(capture_id) DO UPDATE SET state=excluded.state',
@@ -687,11 +689,33 @@ final class DesktopNotes {
     ('recording_transcription', 'capture_id'),
   ];
 
-  void deleteMeeting(String id) => _transaction(() {
+  void deleteMeeting(String id, {bool keepAudio = false}) => _transaction(() {
     _db.execute('INSERT OR IGNORE INTO deleted_meetings VALUES (?)', [id]);
     for (final (table, column) in _meetingTables) {
+      if (keepAudio && table == 'recording_transcription') continue;
       _db.execute('DELETE FROM $table WHERE $column=?', [id]);
     }
+  });
+
+  int get assistantNoteCount =>
+      _db
+              .select(
+                "SELECT count(*) AS n FROM notes WHERE author='assistant'",
+              )
+              .single['n']
+          as int;
+
+  Set<String> get meetingIds => {
+    for (final row in _db.select(
+      'SELECT id FROM captures UNION SELECT meeting_id FROM notes',
+    ))
+      row['id'] as String,
+  };
+
+  void clearAssistantNotes() => _transaction(() {
+    _db.execute('PRAGMA secure_delete = ON');
+    _db.execute("DELETE FROM notes WHERE author='assistant'");
+    _db.execute('DELETE FROM note_suggestion_revisions');
   });
 
   void delete(String meetingId, String id) => _transaction(() {

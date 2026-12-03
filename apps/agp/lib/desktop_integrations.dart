@@ -148,6 +148,15 @@ class DesktopIntegrations extends ChangeNotifier {
   String? connectedAccount(IntegrationProvider provider) =>
       _sessions[provider]?.label;
 
+  bool get canClear =>
+      _connecting.isEmpty && _revoking.isEmpty && _inFlight.isEmpty;
+  int get connectedCount => _sessions.length;
+  int get extensionCount => _journal.extensionCount;
+
+  Future<void> disconnectAll() async {
+    await Future.wait(_sessions.keys.toList().map(disconnect));
+  }
+
   Set<IntegrationOperation> permissions(IntegrationProvider provider) =>
       _sessions[provider]?.permissions ?? const {};
 

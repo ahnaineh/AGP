@@ -353,6 +353,47 @@ final class MediaLibrary {
     if (deleted != null) throw StateError('Recording was deleted');
   }
 
+  /// Sizes and known gaps of managed recordings, without decoding the audio.
+  Future<({Map<String, Map<String, int>> files, Set<String> incomplete})>
+  recordingFiles() => _run(() async {
+    final result = <String, Map<String, int>>{};
+    final incomplete = {
+      for (final row
+          in await _db
+              .customSelect(
+                "SELECT DISTINCT session_id FROM track_runs WHERE state<>'stopped'",
+              )
+              .get())
+        row.read<String>('session_id'),
+    };
+    for (final row
+        in await _db
+            .customSelect(
+              "SELECT relative_path, state, "
+              "json_extract(metadata,'\$.sessionId') AS session, "
+              "coalesce(json_array_length(metadata,'\$.gaps'), 0) AS gaps FROM assets",
+            )
+            .get()) {
+      final session = row.read<String>('session');
+      final path = row.read<String>('relative_path');
+      final wav = await (await _file(path)).stat();
+      final partial = await (await _file('$path.partial')).stat();
+      if (wav.type != FileSystemEntityType.file ||
+          partial.type == FileSystemEntityType.file ||
+          row.read<String>('state') == 'pending' ||
+          row.read<int>('gaps') > 0) {
+        incomplete.add(session);
+      }
+      if (wav.type == FileSystemEntityType.file) {
+        (result[session] ??= {})[path] = wav.size;
+      }
+      if (partial.type == FileSystemEntityType.file) {
+        (result[session] ??= {})['$path.partial'] = partial.size;
+      }
+    }
+    return (files: result, incomplete: incomplete);
+  });
+
   /// Retire the recording before unlinking its managed WAV and partial files.
   /// Catalog rows remain until their files are gone so restart can retry.
   /// A separately organized meeting may still use specific recording assets.

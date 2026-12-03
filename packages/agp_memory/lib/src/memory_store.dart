@@ -480,13 +480,61 @@ class MemoryStore {
       row.read<String>('id'),
   };
 
+  Future<int> liveMeetingSourceCount() async => (await _rows(
+    "SELECT count(*) AS n FROM source_heads "
+    "WHERE (meeting_id IS NOT NULL OR kind='transcript') AND state<>'deleted'",
+  )).single.read<int>('n');
+
+  Future<void> deleteUnassignedTranscripts() => _write(() async {
+    for (final row in await _rows(
+      "SELECT id FROM source_heads WHERE kind='transcript' "
+      "AND meeting_id IS NULL AND state<>'deleted'",
+    )) {
+      final id = row.read<String>('id');
+      await deleteSource(id, operationId: _hash(['reset-transcript', id]));
+    }
+  });
+
+  Future<Set<String>> meetingsWithRetainedAudio() async {
+    if (!await _hasMeetingDeletionReasons()) return {};
+    return {
+      for (final row in await _rows('SELECT id FROM meeting_deletion_reasons'))
+        row.read<String>('id'),
+    };
+  }
+
+  Future<bool> sourceDeletedByRetention(String id) async {
+    if (!await _hasMeetingDeletionReasons()) return false;
+    return (await _rows(
+      "SELECT 1 FROM source_heads h JOIN meeting_deletion_reasons d "
+      "ON d.id=h.meeting_id WHERE h.id=? AND d.reason='retention'",
+      [id],
+    )).isNotEmpty;
+  }
+
+  Future<bool> meetingDeletedByRetention(String id) async {
+    if (!await _hasMeetingDeletionReasons()) return false;
+    return (await _rows(
+      "SELECT 1 FROM meeting_deletion_reasons WHERE id=? AND reason='retention'",
+      [id],
+    )).isNotEmpty;
+  }
+
+  Future<bool> _hasMeetingDeletionReasons() async => (await _rows(
+    "SELECT 1 FROM sqlite_master WHERE name='meeting_deletion_reasons' AND type='table'",
+  )).isNotEmpty;
+
   Future<void> _requireLiveMeeting(String id) async {
     if (await isMeetingDeleted(id)) {
       _fail('meeting_deleted', 'This meeting was permanently deleted');
     }
   }
 
-  Future<void> deleteMeeting(String id) => _write(() async {
+  Future<void> deleteMeeting(
+    String id, {
+    bool byRetention = false,
+    bool keepAudio = false,
+  }) => _write(() async {
     if (id.trim().isEmpty) throw ArgumentError('Meeting ID is empty');
     if (await isMeetingDeleted(id)) return;
     await _sql(
@@ -494,6 +542,18 @@ class MemoryStore {
       "ON CONFLICT(id) DO UPDATE SET payload='null'",
       [id],
     );
+    if (byRetention || keepAudio) {
+      await _sql('''
+        CREATE TABLE IF NOT EXISTS meeting_deletion_reasons (
+          id TEXT PRIMARY KEY REFERENCES meeting_records(id),
+          reason TEXT NOT NULL
+        )
+      ''');
+      await _sql('INSERT INTO meeting_deletion_reasons VALUES (?,?)', [
+        id,
+        byRetention ? 'retention' : 'reset',
+      ]);
+    }
     final sequence = await _advance();
     final sources = await _rows(
       "SELECT id FROM source_heads WHERE meeting_id=? AND state<>'deleted'",

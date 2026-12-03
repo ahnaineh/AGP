@@ -479,6 +479,18 @@ final class DesktopCaptureHost extends ChangeNotifier {
     return catalog;
   });
 
+  Future<T> maintainMedia<T>(Future<T> Function(MediaLibrary?) maintenance) =>
+      _whileIdle(
+        () async =>
+            maintenance(await mediaRoot.exists() ? await _openLibrary() : null),
+      );
+
+  Future<void> prepareWorkspaceReset(Future<void> Function() stage) =>
+      _whileIdle(() async {
+        await stage();
+        _closing = true;
+      });
+
   Future<void> deleteMeetingAudio(String id) => _whileIdle(() async {
     if (!await mediaRoot.exists()) return;
     final organizer = DesktopMeetingRecordsController(
@@ -671,7 +683,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
   Future<void> close() => _closeFuture ??= _close();
 
   Future<void> _close() async {
-    if (!await controls.prepareToExit()) {
+    if (!_closing && !await controls.prepareToExit()) {
       _closeFuture = null;
       throw const DesktopCaptureFailure(
         'Could not finish capture before closing.',

@@ -10,12 +10,14 @@ import 'package:path_provider/path_provider.dart';
 
 import 'desktop_capture_host.dart';
 import 'desktop_controller.dart';
+import 'desktop_data_reset.dart';
 import 'desktop_heads_up.dart';
 import 'desktop_heads_up_dialog.dart';
 import 'desktop_live_caption.dart';
 import 'desktop_note_suggestion_dialog.dart';
 import 'desktop_notes.dart';
 import 'desktop_notes_dialog.dart';
+import 'desktop_retention.dart';
 import 'desktop_saved_recordings.dart';
 import 'desktop_settings_page.dart';
 import 'desktop_speech_profiles.dart';
@@ -38,17 +40,8 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
   try {
     final support = await getApplicationSupportDirectory();
     final workspaceDir = Directory(p.join(support.path, 'workspace-v1'));
+    final controller = await DesktopController.open(workspaceDir);
     final uiPreferences = await UiPreferencesStore.open(workspaceDir);
-    final DesktopController controller;
-    try {
-      controller = await DesktopController.open(
-        workspaceDir,
-        uiPreferences: uiPreferences,
-      );
-    } catch (_) {
-      uiPreferences.dispose();
-      rethrow;
-    }
     final DesktopCaptureHost? capture;
     try {
       capture = Platform.isLinux || Platform.isWindows
@@ -63,7 +56,8 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
       uiPreferences.dispose();
       rethrow;
     }
-    for (final id in controller.deletedMeetings) {
+    final retainedAudio = await controller.memory.meetingsWithRetainedAudio();
+    for (final id in controller.deletedMeetings.difference(retainedAudio)) {
       try {
         await capture?.deleteMeetingAudio(id);
       } catch (_) {
@@ -81,6 +75,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
         capture: capture,
         speech: speech,
         uiPreferences: uiPreferences,
+        reopenWorkspace: () => launchDesktop(speechCloud: speechCloud),
       ),
     );
   } catch (_) {
@@ -108,7 +103,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
                       ),
                       const SizedBox(height: 8),
                       const SelectableText(
-                        'Close any other AGP window and reopen the app. If this continues, check disk space and permissions for your local workspace. Existing data was not reset.',
+                        'Close any other AGP window and reopen the app. If this continues, check disk space, workspace permissions and the system keyring. A confirmed reset resumes when the workspace opens.',
                       ),
                     ],
                   ),
@@ -131,6 +126,7 @@ class AgpApp extends StatefulWidget {
     this.headsUp,
     this.onCalendarDraft,
     this.uiPreferences,
+    this.reopenWorkspace,
   });
 
   final DesktopController controller;
@@ -139,6 +135,7 @@ class AgpApp extends StatefulWidget {
   final DesktopHeadsUp? headsUp;
   final CalendarDraftHandoff? onCalendarDraft;
   final UiPreferencesStore? uiPreferences;
+  final Future<void> Function()? reopenWorkspace;
 
   @override
   State<AgpApp> createState() => _AgpAppState();
@@ -215,6 +212,7 @@ class _AgpAppState extends State<AgpApp> {
           speech: widget.speech,
           headsUp: widget.headsUp,
           onCalendarDraft: widget.onCalendarDraft,
+          reopenWorkspace: widget.reopenWorkspace,
         ),
       );
     },
@@ -230,6 +228,7 @@ class DesktopShell extends StatefulWidget {
     this.speech,
     this.headsUp,
     this.onCalendarDraft,
+    this.reopenWorkspace,
   });
 
   final DesktopController controller;
@@ -238,6 +237,7 @@ class DesktopShell extends StatefulWidget {
   final DesktopSpeechProfiles? speech;
   final DesktopHeadsUp? headsUp;
   final CalendarDraftHandoff? onCalendarDraft;
+  final Future<void> Function()? reopenWorkspace;
 
   @override
   State<DesktopShell> createState() => _DesktopShellState();
@@ -267,6 +267,8 @@ class _DesktopShellState extends State<DesktopShell>
   // announcements of the live transcript.
   bool _announceCaptions = false;
   late final DesktopHeadsUp _headsUp;
+  DesktopRetention? _retention;
+  bool _resetting = false;
   bool _headsUpReviewOpen = false;
   final _seenNoteSuggestions = <String>{};
   Set<NoteLink> _overlaySuggestions = {};
@@ -292,6 +294,14 @@ class _DesktopShellState extends State<DesktopShell>
     }
     _headsUp.addListener(_refreshHeadsUpOverlay);
     c.addListener(_headsUp.providerChanged);
+    if (widget.reopenWorkspace != null) {
+      _retention = DesktopRetention(
+        controller: c,
+        capture: widget.capture,
+        headsUp: _headsUp,
+        transcribing: () => (_speech?.busy ?? false) || _resetting,
+      );
+    }
     if (widget.capture case final capture?) {
       capture.controls.onReviewHeadsUp = (meeting) {
         if (capture.activeMeetingId == meeting) {
@@ -319,6 +329,7 @@ class _DesktopShellState extends State<DesktopShell>
         save: c.withFinalizedSourceBatch,
         onFinalizedTurns: _headsUp.acceptFinalizedTurns,
         onRecordingState: c.notes.setTranscriptionState,
+        canStartJob: () => !_resetting && !(_retention?.running ?? false),
         onSaved: (id, firstSource, focus) async {
           if (firstSource != null) {
             await c.recordSavedTranscriptWindow(firstSource, 1);
@@ -326,11 +337,74 @@ class _DesktopShellState extends State<DesktopShell>
           await _openSavedTranscript(id, focus: focus);
         },
       );
+      _speech?.addListener(_transcriptionChanged);
       capture.addListener(_captureChanged);
       capture.controls.addListener(_captureChanged);
-      unawaited(capture.connect());
       _syncCompanionPalette();
     }
+    unawaited(_startWorkspace());
+  }
+
+  Future<void> _startWorkspace() async {
+    await _retention?.start();
+    if (mounted) await widget.capture?.connect();
+  }
+
+  bool _wasTranscribing = false;
+
+  void _transcriptionChanged() {
+    final busy = _speech?.busy ?? false;
+    final finished = _wasTranscribing && !busy;
+    _wasTranscribing = busy;
+    final retention = _retention;
+    if (finished &&
+        retention?.policy.audio == AudioRetention.afterTranscription) {
+      unawaited(retention!.sweep());
+    }
+  }
+
+  Future<void> _resetWorkspace(DataReset action) async {
+    final reopen = widget.reopenWorkspace!;
+    final capture = widget.capture;
+    final controller = c;
+    final preferences = widget.uiPreferences;
+    if (_retention?.available != true ||
+        !controller.integrations.canClear ||
+        controller.busy ||
+        controller.providerBusy) {
+      throw StateError('Finish the current workspace activity and try again.');
+    }
+    _resetting = true;
+    try {
+      final reset = DesktopDataReset(controller.directory);
+      if (capture == null) {
+        await reset.stage(action);
+      } else {
+        // Keep native capture starts fenced until the old workspace closes.
+        await capture.prepareWorkspaceReset(() => reset.stage(action));
+      }
+    } catch (_) {
+      _resetting = false;
+      rethrow;
+    }
+
+    if (mounted) setState(() {});
+    await _retention?.stop();
+    if (action == DataReset.integrations || action == DataReset.everything) {
+      await controller.integrations.disconnectAll();
+    }
+    await _headsUp.drain();
+    await preferences.flush();
+    runApp(
+      const MaterialApp(
+        home: Scaffold(body: Center(child: Text('Resetting local workspace…'))),
+      ),
+    );
+    await WidgetsBinding.instance.endOfFrame;
+    await capture?.close();
+    await controller.close();
+    preferences.dispose();
+    await reopen();
   }
 
   @override
@@ -378,6 +452,11 @@ class _DesktopShellState extends State<DesktopShell>
       _exitAttempt ??= _prepareExit();
 
   Future<AppExitResponse> _prepareExit() async {
+    if (_resetting) {
+      // The new workspace owns its own exit handler once reset completes.
+      _exitAttempt = null;
+      return AppExitResponse.cancel;
+    }
     if (widget.capture case final capture?) {
       final binding = WidgetsBinding.instance;
       final previous = binding.lifecycleState;
@@ -391,9 +470,12 @@ class _DesktopShellState extends State<DesktopShell>
         _exitAttempt = null;
         return AppExitResponse.cancel;
       }
+      await _retention?.stop();
       await _speech?.wait();
       await _headsUp.drain();
       await capture.close();
+    } else {
+      await _retention?.stop();
     }
     await c.close();
     return AppExitResponse.exit;
@@ -406,6 +488,10 @@ class _DesktopShellState extends State<DesktopShell>
     c.noteSuggestions.removeListener(_onNoteSuggestions);
     c.removeListener(_headsUp.providerChanged);
     _headsUp.removeListener(_refreshHeadsUpOverlay);
+    final retention = _retention;
+    if (retention != null) {
+      unawaited(retention.stop().whenComplete(retention.dispose));
+    }
     if (widget.headsUp == null) _headsUp.dispose();
     widget.capture?.removeListener(_captureChanged);
     widget.capture?.controls.removeListener(_captureChanged);
@@ -415,6 +501,7 @@ class _DesktopShellState extends State<DesktopShell>
     widget.capture?.noteSuggestionStatus = null;
     widget.capture?.speech = null;
     _speech?.profiles.bindConnections(null);
+    _speech?.removeListener(_transcriptionChanged);
     _speech?.dispose();
     _questionController.dispose();
     _questionFocus.dispose();
@@ -743,6 +830,11 @@ class _DesktopShellState extends State<DesktopShell>
           _destination == AgpDestination.chat &&
           (_evidenceOpen || (_chatKey.currentState?.hasOpenEvidence ?? false));
 
+      if (_resetting) {
+        return const Scaffold(
+          body: Center(child: Text('Resetting local workspace…')),
+        );
+      }
       return Scaffold(
         body: SafeArea(
           child: CallbackShortcuts(
@@ -893,6 +985,10 @@ class _DesktopShellState extends State<DesktopShell>
                                   capture: widget.capture,
                                   headsUpSetting: _headsUpSetting(),
                                   uiPreferences: widget.uiPreferences,
+                                  retention: _retention,
+                                  resetWorkspace: widget.reopenWorkspace == null
+                                      ? null
+                                      : _resetWorkspace,
                                   leave: () =>
                                       setState(() => _settingsOpen = false),
                                 ),

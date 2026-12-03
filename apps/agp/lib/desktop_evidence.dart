@@ -285,6 +285,23 @@ class SavedEvidence extends StatelessWidget {
       revision: ref.revision,
     ))?.input;
     if (!context.mounted) return;
+    if (input == null &&
+        await controller.memory.sourceDeletedByRetention(ref.sourceId)) {
+      if (!context.mounted) return;
+      final preview = (
+        label: 'Transcript passage',
+        text: deletedByRetention,
+        newerRevision: false,
+        save: null,
+      );
+      if (present case final show?) {
+        show(preview);
+      } else {
+        await showEvidenceDialog(context, preview);
+      }
+      return;
+    }
+    if (!context.mounted) return;
     final interrupted = interruptedRunId;
     final String text;
     final bool newerRevision;
@@ -566,12 +583,22 @@ class _SourceSection extends StatelessWidget {
   }
 }
 
+const deletedByRetention = 'This source was deleted by retention.';
+
 Future<void> showSavedNoteEvidence(
   BuildContext context,
   DesktopNotes notes,
-  NoteCitation citation,
-) {
-  final result = readSavedNote(notes, citation);
+  NoteCitation citation, {
+  MemoryStore? memory,
+}) async {
+  final saved = readSavedNote(notes, citation);
+  final deleted =
+      saved.text == null &&
+      (await memory?.meetingDeletedByRetention(citation.meetingId) ?? false);
+  final result = deleted
+      ? (text: null, unavailable: deletedByRetention)
+      : saved;
+  if (!context.mounted) return;
   return showDialog<void>(
     context: context,
     builder: (context) {

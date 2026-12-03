@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'desktop_background_synthesis_dialog.dart';
 import 'desktop_capture_host.dart';
+import 'desktop_data_reset.dart';
+import 'desktop_retention.dart';
 import 'desktop_capture_panel.dart';
 import 'desktop_controller.dart';
 import 'desktop_integration_settings.dart';
@@ -15,6 +17,7 @@ import 'desktop_speech_profiles.dart';
 import 'ui/preferences/ui_preferences_store.dart';
 import 'ui/settings/appearance_settings_section.dart';
 import 'ui/settings/models_and_keys_section.dart';
+import 'ui/settings/privacy_data_section.dart';
 import 'ui/theme/agp_theme_tokens.dart';
 
 enum _Section {
@@ -24,6 +27,7 @@ enum _Section {
   speech('Transcription', Icons.subtitles_outlined),
   memory('Memory & notes', Icons.notes_outlined),
   integrations('Integrations', Icons.extension_outlined),
+  privacy('Privacy & data', Icons.privacy_tip_outlined),
   advanced('Advanced', Icons.tune);
 
   const _Section(this.label, this.icon);
@@ -39,6 +43,8 @@ class DesktopSettingsPage extends StatefulWidget {
     required this.capture,
     this.headsUpSetting,
     this.uiPreferences,
+    this.retention,
+    this.resetWorkspace,
     required this.leave,
   });
 
@@ -47,6 +53,8 @@ class DesktopSettingsPage extends StatefulWidget {
   final DesktopCaptureHost? capture;
   final Widget? headsUpSetting;
   final UiPreferencesStore? uiPreferences;
+  final DesktopRetention? retention;
+  final Future<void> Function(DataReset)? resetWorkspace;
   final VoidCallback leave;
 
   static const ValueKey<String> breadcrumbKey = ValueKey<String>(
@@ -285,6 +293,21 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
             subtitle: 'Review read/write session permissions for calendars and messaging tools.',
           ),
           DesktopIntegrationSettings(c.integrations),
+        ],
+      ),
+      _Section.privacy => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _sectionHeader(
+            context,
+            eyebrow: 'Workspace controls',
+            title: 'Privacy & data',
+          ),
+          if (widget.retention case final retention?)
+            PrivacyDataSection(
+              retention: retention,
+              resetWorkspace: widget.resetWorkspace!,
+            ),
         ],
       ),
       _Section.advanced => Column(
@@ -549,6 +572,8 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
                   _sidebarItem(context, _Section.speech),
                   _sidebarItem(context, _Section.memory),
                   _sidebarItem(context, _Section.integrations),
+                  if (widget.retention != null)
+                    _sidebarItem(context, _Section.privacy),
                   _sidebarItem(context, _Section.advanced),
                 ],
               ),
@@ -584,7 +609,8 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
               runSpacing: 6,
               children: [
                 for (final section in _Section.values)
-                  _narrowChip(context, section),
+                  if (section != _Section.privacy || widget.retention != null)
+                    _narrowChip(context, section),
               ],
             ),
           ),

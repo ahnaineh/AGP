@@ -10,10 +10,11 @@ class IntegrationJournal {
   IntegrationJournal(this.directory);
   final Directory directory;
   Database? _db;
+  File get _file => File(p.join(directory.path, 'integrations-v1.sqlite3'));
 
   Database get _database {
     if (_db case final db?) return db;
-    final db = sqlite3.open(p.join(directory.path, 'integrations-v1.sqlite3'));
+    final db = sqlite3.open(_file.path);
     try {
       db.execute('PRAGMA busy_timeout = 3000');
       db.execute('PRAGMA synchronous = FULL');
@@ -73,6 +74,13 @@ class IntegrationJournal {
         row['origin'] as String,
       ),
   ];
+
+  int get extensionCount => _db == null && !_file.existsSync()
+      ? 0
+      : _database
+                .select('SELECT count(*) AS n FROM integration_extension')
+                .single['n']
+            as int;
 
   void install(IntegrationExtension extension) => _database.execute(
     'INSERT INTO integration_extension(id, manifest, origin) VALUES (?, ?, ?)',

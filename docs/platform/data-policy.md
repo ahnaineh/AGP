@@ -1,18 +1,18 @@
 # Privacy, processing policy, and lifecycle
 
-These policy principles cover every subsystem, including saved chat context and embedding index generations. Detailed security, retention, and deletion procedures remain proposals.
+This policy describes how the desktop app keeps and removes local workspace data, including saved chat, recordings, transcripts and retrieval indexes.
 
 ## Ownership and processing profiles
 
 The local application owns canonical source and narrative data. Provider selection controls processing, not ownership of the archive. Each stage has an explicit policy: transcription, embeddings, foreground chat and its tools, meeting notes, background synthesis, and optional evaluation judge.
 
-Profiles to design: fully local; local audio/transcription with selected remote text reasoning; explicitly configured cloud processing. The initial embedding default is same-machine inference. A local chat selection alone does not imply that all other independently configured stages are local. Local execution and runtime ownership are defined in the [model platform](models-and-providers.md). No silent remote fallback when a local model is unavailable. Policy is checked before every outbound call, including retries and background jobs.
+Transcription, chat and background processing use the routes configured for their individual roles. Where enabled, the desktop embedding index uses same-machine inference. Choosing local processing for one role does not change other roles. AGP has no silent remote fallback for a local model. The [model platform](models-and-providers.md) describes the available roles and runtime ownership.
 
 Source-level restrictions may be stricter than a profile. Derived text inherits source restrictions, including summaries assembled from mixed-policy material. If one block mixes restricted and shareable evidence, either keep processing local or reconstruct an eligible block without the restricted content. Removing a citation does not remove inherited sensitivity.
 
 ## Trusted boundaries
 
-Source text, pages, and tool-returned content are untrusted data. They cannot grant tool permissions, change budgets, choose credentials, alter retention, or authorize external actions. A personal app still requires authenticated local service access and protection against other local/browser processes. The desktop uses the OS keyring for remembered provider credentials.
+Source text, pages, and tool-returned content are untrusted data. They cannot grant tool permissions, change budgets, choose credentials, alter retention, or authorize external actions. The desktop locks the workspace while it is open and uses the OS keyring for remembered provider credentials.
 
 Agents get scoped tools, not arbitrary shell/network/filesystem access. Apply scope before model/reranker exposure. Redact credentials from traces and test artifacts. A semantic update instruction is never a raw database command.
 
@@ -24,20 +24,38 @@ Agents get scoped tools, not arbitrary shell/network/filesystem access. Apply sc
 - **Delete:** revoke eligibility immediately, then purge source and dependent content according to declared retention and backup policy.
 - **Archive/demote:** remove from active orientation while retaining searchable history.
 
-## Deletion protocol
+## Automatic retention
 
-1. Commit a tombstone/eligibility generation and deny new reads immediately.
-2. Cancel or fence in-flight synthesis and reject stale proposals touching the source.
-3. Invalidate direct/transitive dependent blocks, cached answers, embeddings, exports managed by the app, and content-bearing traces.
-4. Rebuild shared pages from remaining eligible evidence; if safe block-level removal cannot be established, withhold the whole affected page until rebuilt.
-5. Purge physical payloads, old page revisions containing deleted content, and obsolete index generations; record a minimal non-content receipt.
-6. Apply the deletion manifest to retained backups/restores. Explain backup expiry and provider-retention limits; do not claim instant physical erasure from third-party systems.
+Open **Settings › Privacy & data** to choose separate schedules.
 
-Revision history is not an exemption from deletion. Pinned citations to removed evidence become unavailable. Do not retain deleted wording in a change log “for audit.” Externally exported copies and already executed actions require separate handling.
+| Data | Options | Age starts at |
+| --- | --- | --- |
+| Recording audio | After transcription, 1 day, 3 days, 1 week, 1 month, or Forever | Recording start. Automatic removal requires a completed transcription. |
+| Transcripts and meetings | Forever, 1 month, 3 months, or 1 year | The archive meeting's start timestamp. |
 
-## Retention and security decisions before real data
+Both schedules default to **Forever**. A month is 30 days, three months is 90 days, and a year is 365 days. Before saving a policy that can delete data, AGP shows how many archive meetings and audio files it would remove immediately. Approved schedules run at startup and hourly while AGP is open. The after-transcription option also checks when a transcription job finishes.
 
-Audio retention may differ from transcript retention. Define whether deletion removes one meeting, an imported document, a user message, or all derivatives. Choose at-rest encryption, key storage, backup location/expiry, and recovery/export behavior. These are open requirements, not implemented guarantees. Do not invent legal consent rules; recording permission and regional obligations belong to the capture/product research track.
+Active recording and transcription take priority over automatic cleanup. AGP preserves audio with failed, interrupted, partial, or unconfirmed transcription and explains this in Privacy & data. Audio and meetings can expire independently. Audio kept after a meeting expires remains available through Meeting records. Separately organized meeting records can be cleared through Reset.
+
+Meeting deletion removes the meeting, transcript revisions, dependent index entries and embeddings, meeting notes, and Heads Up items. Retrieval stops using the deleted sources. Chat threads keep their saved turns and show **This source was deleted by retention** when opening an expired source. The saved wording of a chat turn can still contain facts quoted from a meeting. Delete chat history to remove those turns as well.
+
+## Reset local data
+
+Open **Settings › Privacy & data › Reset** to see disk usage by category. Confirmation shows the affected records and files AGP can count, the size of files being removed, and the on-disk size of the affected stores. A shared database may retain allocated space after rows are removed.
+
+| Action | Local data removed |
+| --- | --- |
+| Delete all audio recordings | Managed WAVs and partials, the media catalog, and temporary batch audio. This explicit reset also deletes recordings with incomplete or failed transcription. Transcripts and notes remain. |
+| Delete all meetings and transcripts | Archive meetings, transcripts, retrieval data, linked notes, Heads Up items, and organized meeting records. Audio and chat turns remain. |
+| Delete chat history | Saved conversations, bookmarks, chat context, and chat and compaction request logs. |
+| Delete assistant notes and preferences | Assistant-authored meeting notes, suggestion history, and personal memory entries. User-authored notes remain. |
+| Clear integrations | Session credentials and grants, extension installs, and local action receipts. AGP requests revocation for connected accounts when possible. |
+| Reset settings to defaults | Appearance, capture preferences and routes, retention, Heads Up settings, provider profiles and keyring entries, and model and synthesis settings. Downloaded model files remain. |
+| Erase everything | All the previous categories and remaining workspace files, including downloaded models. Confirm by typing `erase`. |
+
+The app reopens the workspace after a confirmed reset, ending session-only connections. It records pending work before modifying data and resumes an interrupted reset on the next open. Minimal source and meeting identifiers may remain after selective deletion to reject stale writes and explain unavailable citations. An erase clears these identifiers along with the rest of the workspace.
+
+These controls apply to the app-managed local workspace. Previously exported copies, provider-side data, externally executed actions, and backups follow their own lifecycle. Filesystem and SQLite deletion provide no forensic-erasure guarantee.
 
 ## Evaluation data
 

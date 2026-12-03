@@ -12,6 +12,7 @@ import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import 'desktop_data_reset.dart';
 import 'desktop_embeddings.dart';
 import 'desktop_integrations.dart';
 import 'desktop_note_suggestions.dart';
@@ -245,7 +246,10 @@ class DesktopController extends ChangeNotifier {
   Completer<void>? _turnChange;
   Completer<void>? _meetingDeletion;
   Set<String> _deletedMeetings = {};
+  final _retentionDeletedMeetings = <String>{};
   Set<String> get deletedMeetings => Set.unmodifiable(_deletedMeetings);
+  bool deletedByRetentionThisSession(String? id) =>
+      _retentionDeletedMeetings.contains(id);
   bool get deletingMeeting => _meetingDeletion != null;
   String? meetingDeletionError;
   String? personalMemoryError;
@@ -577,6 +581,7 @@ class DesktopController extends ChangeNotifier {
     }
     late final DesktopPersonalMemory personalMemory;
     try {
+      await DesktopDataReset(directory).recover(providerKeyring);
       personalMemory = DesktopPersonalMemory.open(
         p.join(directory.path, 'personal-memory.sqlite'),
       );
@@ -618,8 +623,12 @@ class DesktopController extends ChangeNotifier {
       }
       controller._notes = DesktopNotes.open(directory);
       controller._deletedMeetings = await controller.memory.deletedMeetingIds();
+      final retainedAudio = await controller.memory.meetingsWithRetainedAudio();
       for (final id in controller._deletedMeetings) {
-        controller.notes.deleteMeeting(id);
+        controller.notes.deleteMeeting(
+          id,
+          keepAudio: retainedAudio.contains(id),
+        );
         await controller.chat.retireMeetingActivity(controller._writer, id);
       }
       controller.notes.recoverInterruptedCaptures();
@@ -1092,6 +1101,7 @@ class DesktopController extends ChangeNotifier {
   Future<void> deleteMeeting(
     String id, {
     Future<void> Function()? cleanUp,
+    bool byRetention = false,
   }) async {
     if (_closing ||
         deletingMeeting ||
@@ -1109,9 +1119,10 @@ class DesktopController extends ChangeNotifier {
     try {
       // This is the publication fence. Late transcription, synthesis, and
       // answer publication cannot put the retired archive evidence back.
-      await memory.deleteMeeting(id);
+      await memory.deleteMeeting(id, byRetention: byRetention);
       _deletedMeetings.add(id);
-      notes.deleteMeeting(id);
+      if (byRetention) _retentionDeletedMeetings.add(id);
+      notes.deleteMeeting(id, keepAudio: byRetention);
       _noteSuggestions?.removeMeeting(id);
       if (selectedMeeting?.id == id) {
         selectedMeeting = null;

@@ -166,6 +166,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     this.onFinalizedTurns,
     this.routerClient,
     this.onRecordingState,
+    this.canStartJob,
   }) {
     profiles.addListener(_profilesChanged);
   }
@@ -177,6 +178,7 @@ class DesktopSpeechRun extends ChangeNotifier {
   onFinalizedTurns;
   final DesktopSpeechProfiles profiles;
   final http.Client? routerClient;
+  final bool Function()? canStartJob;
   final MemoryStore memory;
   final Directory mediaRoot;
   final Future<MediaCatalog?> Function() inspectMedia;
@@ -454,6 +456,9 @@ class DesktopSpeechRun extends ChangeNotifier {
 
   Future<void> _startJob(String id, Future<void> Function() work) {
     if (busy) throw const SpeechFailure('A transcription is already running.');
+    if (canStartJob?.call() == false) {
+      throw const SpeechFailure('Wait for workspace cleanup to finish.');
+    }
     _jobRecording = id;
     _jobCancelled = false;
     _jobNeedsRetry = false;
@@ -539,6 +544,15 @@ class DesktopSpeechRun extends ChangeNotifier {
         'No finalized audio is available for this recording.',
       );
     }
+    final missing = catalog!.segments.any(
+      (entry) => entry.spec.sessionId == id && !entries.contains(entry),
+    );
+    final gaps =
+        entries.any((entry) => entry.spec.gaps.isNotEmpty) ||
+        catalog.tracks.any(
+          (track) => track.sessionId == id && track.gap != null,
+        );
+    _jobNeedsRetry = missing || gaps;
     entries.sort((a, b) => a.spec.identity.compareTo(b.spec.identity));
     final fingerprint = transcriptionDigest([
       for (final entry in entries)
@@ -630,9 +644,6 @@ class DesktopSpeechRun extends ChangeNotifier {
         await wav.delete();
       }
       await _commit(id, decoder, fingerprint, sources, focus: !automatic);
-      final missing = (catalog?.segments ?? []).any(
-        (e) => e.spec.sessionId == id && !entries.contains(e),
-      );
       _report(
         sources.isEmpty
             ? 'Transcription finished. No speech detected.'
