@@ -873,7 +873,10 @@ Path(sys.argv[7]).write_text(json.dumps([
         .total;
     expect(totals.requests, 3); // Two streaming sessions and one upload.
     expect(totals.failures, 1);
-    expect(totals.audioSeconds, closeTo(30.2, 0.001));
+    expect(
+      totals.audioSeconds,
+      closeTo(28 + fixture.audioBytes / (rate * 2), 0.001),
+    );
     await checkRestart(batch: true);
   });
 
