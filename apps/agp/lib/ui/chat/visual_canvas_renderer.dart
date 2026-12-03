@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../theme/agp_theme_tokens.dart';
 import 'answer_blocks.dart';
+import 'markdown_block_view.dart' show OversizedRenderSource;
 import 'mermaid_renderer.dart';
 import 'visual_webview_host.dart';
 
@@ -1605,6 +1606,46 @@ class AgpSvgPainter extends CustomPainter {
   final AgpThemeTokens tokens;
   final Rect viewBox;
   final Map<String, _SvgGradientDef> _gradients;
+  final _dashPaths = <CanvasElement, Path>{};
+  late final bool withinDashBudget = _prepareDashes();
+
+  bool _prepareDashes() {
+    var remaining = 10000;
+    final plans = <CanvasElement, List<_SvgDash>>{};
+    // Walk the same visible shapes as paint, without issuing canvas commands.
+    void checkPath(CanvasElement element, Path path, List<double> pattern) {
+      final dashes = <_SvgDash>[];
+      for (final dash in _dashSegments(path, pattern)) {
+        if (--remaining < 0) throw const _SvgDashLimit();
+        if (dash.draw) dashes.add(dash);
+      }
+      plans[element] = dashes;
+    }
+
+    try {
+      final rootStyle = const _SvgInheritedStyle().merge(
+        svgElement,
+        document,
+        tokens,
+      );
+      for (final child in svgElement.children.whereType<CanvasElement>()) {
+        _paintElement(null, child, rootStyle, checkPath: checkPath);
+      }
+    } on _SvgDashLimit {
+      return false;
+    }
+    for (final MapEntry(key: element, value: dashes) in plans.entries) {
+      final path = Path();
+      for (final dash in dashes) {
+        path.addPath(
+          dash.metric.extractPath(dash.start, dash.end),
+          Offset.zero,
+        );
+      }
+      _dashPaths[element] = path;
+    }
+    return true;
+  }
 
   /// Computes the SVG coordinate space (`viewBox` or `width`/`height`).
   static Rect computeSvgViewBox(CanvasElement svg) {
@@ -1678,7 +1719,7 @@ class AgpSvgPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.width <= 0 || size.height <= 0) return;
+    if (size.width <= 0 || size.height <= 0 || !withinDashBudget) return;
     if (viewBox.width <= 0 || viewBox.height <= 0) return;
 
     canvas.save();
@@ -1709,10 +1750,11 @@ class AgpSvgPainter extends CustomPainter {
   }
 
   void _paintElement(
-    Canvas canvas,
+    Canvas? canvas,
     CanvasElement el,
-    _SvgInheritedStyle parentStyle,
-  ) {
+    _SvgInheritedStyle parentStyle, {
+    _CheckSvgDashPath? checkPath,
+  }) {
     final tag = el.tag;
     if (tag == 'defs' ||
         tag == 'title' ||
@@ -1735,63 +1777,66 @@ class AgpSvgPainter extends CustomPainter {
     if (style.opacity <= 0) return;
 
     final transformAttr = styleMap['transform'] ?? el.attr('transform');
-    final hasTransform = transformAttr != null && transformAttr.isNotEmpty;
+    final hasTransform =
+        canvas != null && transformAttr != null && transformAttr.isNotEmpty;
     if (hasTransform) {
       canvas.save();
       _applySvgTransform(canvas, transformAttr);
     }
 
     switch (tag) {
-      case 'g':
-      case 'svg':
-      case 'a':
-        for (final child in el.children.whereType<CanvasElement>()) {
-          _paintElement(canvas, child, style);
-        }
-        break;
       case 'rect':
-        _paintRect(canvas, el, style);
-        break;
       case 'circle':
-        _paintCircle(canvas, el, style);
-        break;
       case 'ellipse':
-        _paintEllipse(canvas, el, style);
-        break;
       case 'line':
-        _paintLine(canvas, el, style);
-        break;
       case 'polyline':
-        _paintPoly(canvas, el, style, close: false);
-        break;
       case 'polygon':
-        _paintPoly(canvas, el, style, close: true);
-        break;
       case 'path':
-        _paintPath(canvas, el, style);
+        if (canvas != null || _hasDashedStroke(style)) {
+          final path = switch (tag) {
+            'rect' => _shapeRect(el),
+            'circle' => _shapeCircle(el),
+            'ellipse' => _shapeEllipse(el),
+            'line' => _shapeLine(el),
+            'polyline' => _shapePoly(el, close: false),
+            'polygon' => _shapePoly(el, close: true),
+            _ => _shapePath(el),
+          };
+          if (path != null) {
+            if (canvas == null) {
+              checkPath!(el, path, style.strokeDashArray!);
+            } else {
+              _drawShapePath(
+                canvas,
+                path,
+                el,
+                style,
+                defaultFilled: tag != 'line' && tag != 'polyline',
+              );
+            }
+          }
+        }
         break;
       case 'text':
-        _paintText(canvas, el, style);
+        if (canvas != null) _paintText(canvas, el, style);
         break;
       default:
-        // Unknown SVG container: gracefully paint child elements if any.
+        // Paint child elements of groups and other containers.
         for (final child in el.children.whereType<CanvasElement>()) {
-          _paintElement(canvas, child, style);
+          _paintElement(canvas, child, style, checkPath: checkPath);
         }
         break;
     }
 
-    if (hasTransform) {
-      canvas.restore();
-    }
+    if (hasTransform) canvas.restore();
   }
 
-  void _paintRect(Canvas canvas, CanvasElement el, _SvgInheritedStyle style) {
+  Path? _shapeRect(CanvasElement el) {
     final x = _parseSvgLength(el.attr('x')) ?? 0.0;
     final y = _parseSvgLength(el.attr('y')) ?? 0.0;
     final w = _parseSvgLength(el.attr('width')) ?? 0.0;
     final h = _parseSvgLength(el.attr('height')) ?? 0.0;
-    if (w <= 0 || h <= 0) return;
+    if (w <= 0 || h <= 0) return null;
 
     var rx = _parseSvgLength(el.attr('rx'));
     var ry = _parseSvgLength(el.attr('ry'));
@@ -1807,37 +1852,33 @@ class AgpSvgPainter extends CustomPainter {
     } else {
       path.addRect(rect);
     }
-    _drawShapePath(canvas, path, el, style, defaultFilled: true);
+    return path;
   }
 
-  void _paintCircle(Canvas canvas, CanvasElement el, _SvgInheritedStyle style) {
+  Path? _shapeCircle(CanvasElement el) {
     final cx = _parseSvgLength(el.attr('cx')) ?? 0.0;
     final cy = _parseSvgLength(el.attr('cy')) ?? 0.0;
     final r = _parseSvgLength(el.attr('r')) ?? 0.0;
-    if (r <= 0) return;
+    if (r <= 0) return null;
     final path = Path()
       ..addOval(Rect.fromCircle(center: Offset(cx, cy), radius: r));
-    _drawShapePath(canvas, path, el, style, defaultFilled: true);
+    return path;
   }
 
-  void _paintEllipse(
-    Canvas canvas,
-    CanvasElement el,
-    _SvgInheritedStyle style,
-  ) {
+  Path? _shapeEllipse(CanvasElement el) {
     final cx = _parseSvgLength(el.attr('cx')) ?? 0.0;
     final cy = _parseSvgLength(el.attr('cy')) ?? 0.0;
     final rx = _parseSvgLength(el.attr('rx')) ?? 0.0;
     final ry = _parseSvgLength(el.attr('ry')) ?? 0.0;
-    if (rx <= 0 || ry <= 0) return;
+    if (rx <= 0 || ry <= 0) return null;
     final path = Path()
       ..addOval(
         Rect.fromCenter(center: Offset(cx, cy), width: rx * 2, height: ry * 2),
       );
-    _drawShapePath(canvas, path, el, style, defaultFilled: true);
+    return path;
   }
 
-  void _paintLine(Canvas canvas, CanvasElement el, _SvgInheritedStyle style) {
+  Path? _shapeLine(CanvasElement el) {
     final x1 = _parseSvgLength(el.attr('x1')) ?? 0.0;
     final y1 = _parseSvgLength(el.attr('y1')) ?? 0.0;
     final x2 = _parseSvgLength(el.attr('x2')) ?? 0.0;
@@ -1845,34 +1886,29 @@ class AgpSvgPainter extends CustomPainter {
     final path = Path()
       ..moveTo(x1, y1)
       ..lineTo(x2, y2);
-    _drawShapePath(canvas, path, el, style, defaultFilled: false);
+    return path;
   }
 
-  void _paintPoly(
-    Canvas canvas,
-    CanvasElement el,
-    _SvgInheritedStyle style, {
-    required bool close,
-  }) {
+  Path? _shapePoly(CanvasElement el, {required bool close}) {
     final nums = _parseNumberList(el.attr('points') ?? '');
-    if (nums.length < 4) return;
+    if (nums.length < 4) return null;
     final path = Path()..moveTo(nums[0], nums[1]);
     for (var i = 2; i + 1 < nums.length; i += 2) {
       path.lineTo(nums[i], nums[i + 1]);
     }
     if (close) path.close();
-    _drawShapePath(canvas, path, el, style, defaultFilled: close);
+    return path;
   }
 
-  void _paintPath(Canvas canvas, CanvasElement el, _SvgInheritedStyle style) {
+  Path? _shapePath(CanvasElement el) {
     final d = el.attr('d');
-    if (d == null || d.trim().isEmpty) return;
+    if (d == null || d.trim().isEmpty) return null;
     final path = parseSvgPathData(d);
     final fillRule = (el.attr('fill-rule') ?? '').toLowerCase();
     if (fillRule == 'evenodd') {
       path.fillType = PathFillType.evenOdd;
     }
-    _drawShapePath(canvas, path, el, style, defaultFilled: true);
+    return path;
   }
 
   void _drawShapePath(
@@ -1920,11 +1956,7 @@ class AgpSvgPainter extends CustomPainter {
         style: style,
       );
       if (paint != null) {
-        final targetPath =
-            (style.strokeDashArray != null && style.strokeDashArray!.isNotEmpty)
-            ? _dashPath(path, style.strokeDashArray!)
-            : path;
-        canvas.drawPath(targetPath, paint);
+        canvas.drawPath(_dashPaths[el] ?? path, paint);
       }
     }
   }
@@ -2178,27 +2210,43 @@ void _applySvgTransform(Canvas canvas, String transformStr) {
   }
 }
 
-Path _dashPath(Path source, List<double> pattern) {
-  final valid = pattern.where((v) => v > 0).toList(growable: false);
-  if (valid.isEmpty) return source;
-  final intervals = valid.length.isOdd ? [...valid, ...valid] : valid;
-  final dashed = Path();
+typedef _CheckSvgDashPath = void Function(
+  CanvasElement element,
+  Path path,
+  List<double> pattern,
+);
+typedef _SvgDash = ({
+  ui.PathMetric metric,
+  double start,
+  double end,
+  bool draw,
+});
+
+class _SvgDashLimit implements Exception {
+  const _SvgDashLimit();
+}
+
+bool _hasDashedStroke(_SvgInheritedStyle style) =>
+    style.stroke != null &&
+    style.stroke!.trim().toLowerCase() != 'none' &&
+    style.strokeWidth > 0 &&
+    style.strokeOpacity > 0 &&
+    (style.strokeDashArray?.isNotEmpty ?? false);
+
+Iterable<_SvgDash> _dashSegments(Path source, List<double> pattern) sync* {
   for (final metric in source.computeMetrics()) {
     var dist = 0.0;
     var index = 0;
     var draw = true;
     while (dist < metric.length) {
-      final segLen = intervals[index % intervals.length];
-      final next = math.min(dist + segLen, metric.length);
-      if (draw) {
-        dashed.addPath(metric.extractPath(dist, next), Offset.zero);
-      }
+      final next = math.min(dist + pattern[index], metric.length);
+      if (!(next > dist) || !next.isFinite) throw const _SvgDashLimit();
+      yield (metric: metric, start: dist, end: next, draw: draw);
       dist = next;
       draw = !draw;
-      index++;
+      index = (index + 1) % pattern.length;
     }
   }
-  return dashed;
 }
 
 List<double> _parseNumberList(String raw) =>
@@ -2250,8 +2298,8 @@ double _parseGradientCoord(String? raw, double fallback, bool userSpace) {
 List<double>? _parseDashArray(String raw) {
   final s = raw.trim().toLowerCase();
   if (s.isEmpty || s == 'none') return null;
-  final nums = _parseNumberList(s);
-  return nums.isEmpty ? null : nums;
+  final positive = _parseNumberList(s).where((length) => length > 0).toList();
+  return positive.isEmpty ? null : positive;
 }
 
 StrokeCap _parseLineCap(String raw, StrokeCap fallback) =>
@@ -2295,16 +2343,26 @@ class AgpSvgCanvas extends StatelessWidget {
     required this.svgElement,
     required this.document,
     this.maxHeight = 440,
+    this.source,
   });
 
   final CanvasElement svgElement;
   final ParsedCanvasDocument document;
   final double maxHeight;
+  final String? source;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
-    final viewBox = AgpSvgPainter.computeSvgViewBox(svgElement);
+    final painter = AgpSvgPainter(
+      svgElement: svgElement,
+      document: document,
+      tokens: tokens,
+    );
+    if (!painter.withinDashBudget) {
+      return OversizedRenderSource(source: source ?? document.sanitized.source);
+    }
+    final viewBox = painter.viewBox;
     final aspect = viewBox.height > 0 ? viewBox.width / viewBox.height : 1.6;
     final explicitW = _parseSvgLength(svgElement.attr('width'));
     final explicitH = _parseSvgLength(svgElement.attr('height'));
@@ -2327,14 +2385,7 @@ class AgpSvgCanvas extends StatelessWidget {
           child: SizedBox(
             width: targetW,
             height: targetH,
-            child: CustomPaint(
-              painter: AgpSvgPainter(
-                svgElement: svgElement,
-                document: document,
-                tokens: tokens,
-              ),
-              size: Size(targetW, targetH),
-            ),
+            child: CustomPaint(painter: painter, size: Size(targetW, targetH)),
           ),
         );
       },
@@ -2353,9 +2404,11 @@ class AgpHtmlVisualView extends StatelessWidget {
     super.key,
     required this.document,
     this.expanded = false,
+    this.source,
   });
 
   final ParsedCanvasDocument document;
+  final String? source;
   final bool expanded;
 
   @override
@@ -2493,6 +2546,7 @@ class AgpHtmlVisualView extends StatelessWidget {
         AgpSvgCanvas(
           svgElement: el,
           document: document,
+          source: source,
           maxHeight: expanded ? 640 : 380,
         ),
         css,
@@ -3670,47 +3724,12 @@ class AgpVisualCanvasContent extends StatelessWidget {
       return AgpSvgCanvas(
         svgElement: svgRoot,
         document: doc,
+        source: source,
         maxHeight: expanded ? 680 : 420,
       );
     }
-    return AgpHtmlVisualView(document: doc, expanded: expanded);
+    return AgpHtmlVisualView(document: doc, expanded: expanded, source: source);
   }
-}
-
-@immutable
-final class _SnapshotCacheKey {
-  const _SnapshotCacheKey({
-    required this.host,
-    required this.source,
-    required this.brightness,
-    required this.accentArgb,
-    required this.surfaceArgb,
-  });
-
-  final VisualWebViewHost host;
-  final String source;
-  final Brightness brightness;
-  final int accentArgb;
-  final int surfaceArgb;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is _SnapshotCacheKey &&
-          identical(host, other.host) &&
-          source == other.source &&
-          brightness == other.brightness &&
-          accentArgb == other.accentArgb &&
-          surfaceArgb == other.surfaceArgb;
-
-  @override
-  int get hashCode => Object.hash(
-    identityHashCode(host),
-    source,
-    brightness,
-    accentArgb,
-    surfaceArgb,
-  );
 }
 
 String _visualCanvasBadgeLabel(String format) {
@@ -3736,15 +3755,14 @@ class AgpVisualCanvasCard extends StatefulWidget {
     required this.block,
     this.customBuilder,
     this.webViewHost,
+    this.visualId,
   });
 
   final VisualCanvasBlock block;
   final VisualCanvasRenderer? customBuilder;
   final VisualWebViewHost? webViewHost;
 
-  @visibleForTesting
-  static void clearSnapshotCache() =>
-      _AgpVisualCanvasCardState._snapshotCache.clear();
+  final Object? visualId;
 
   @override
   State<AgpVisualCanvasCard> createState() => _AgpVisualCanvasCardState();
@@ -3757,22 +3775,11 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
     styleRules: <CanvasCssRule>[],
   );
 
-  static const int _maxSnapshotCacheEntries = 32;
-  static final Map<_SnapshotCacheKey, Uint8List> _snapshotCache =
-      <_SnapshotCacheKey, Uint8List>{};
-
+  static final _interactChoices = <(Object, String, String), bool>{};
   static final RegExp _interactiveSvgRe = RegExp(
     r'<\s*(?:script|foreignobject)\b',
     caseSensitive: false,
   );
-
-  static void _putSnapshotCache(_SnapshotCacheKey key, Uint8List bytes) {
-    _snapshotCache.remove(key);
-    _snapshotCache[key] = bytes;
-    while (_snapshotCache.length > _maxSnapshotCacheEntries) {
-      _snapshotCache.remove(_snapshotCache.keys.first);
-    }
-  }
 
   late ParsedCanvasDocument _doc;
   bool _showSource = false;
@@ -3780,12 +3787,7 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
   Timer? _resetTimer;
 
   bool? _webViewAvailable;
-  Uint8List? _snapshotBytes;
-  _SnapshotCacheKey? _activeSnapshotKey;
-  _SnapshotCacheKey? _inFlightSnapshotKey;
-  _SnapshotCacheKey? _pendingSnapshotKey;
-  AgpThemeTokens? _pendingSnapshotTokens;
-  bool _snapshotAttempted = false;
+  bool _openingInteractive = false;
   int _availabilityCheckGeneration = 0;
 
   VisualWebViewHost get _host =>
@@ -3802,7 +3804,6 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
   bool get _canUseWebView =>
       _webViewAvailable == true &&
       _isWebViewBlock &&
-      !_showSource &&
       widget.customBuilder == null;
 
   String get _formatBadgeLabel => _visualCanvasBadgeLabel(widget.block.format);
@@ -3817,50 +3818,26 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_canUseWebView) {
-      _ensureSnapshot(AgpThemeTokens.of(context), notifyOnCacheHit: false);
-    }
-  }
-
-  @override
   void didUpdateWidget(covariant AgpVisualCanvasCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     final blockChanged =
         oldWidget.block.source != widget.block.source ||
         oldWidget.block.format != widget.block.format;
-    final hostChanged = oldWidget.webViewHost != widget.webViewHost;
-
     if (blockChanged) {
       _doc = _isMermaid ? _emptyDoc : parseCanvasDocument(widget.block.source);
-      _showSource = false;
-      _snapshotBytes = null;
-      _activeSnapshotKey = null;
-      _inFlightSnapshotKey = null;
-      _pendingSnapshotKey = null;
-      _pendingSnapshotTokens = null;
-      _snapshotAttempted = false;
     }
-    if ((oldWidget.customBuilder == null) != (widget.customBuilder == null)) {
+    if (blockChanged ||
+        oldWidget.visualId != widget.visualId ||
+        (oldWidget.customBuilder == null) != (widget.customBuilder == null)) {
       _showSource = false;
     }
-    if (hostChanged) {
+    if (oldWidget.webViewHost != widget.webViewHost) {
       _webViewAvailable = null;
-      _snapshotBytes = null;
-      _activeSnapshotKey = null;
-      _inFlightSnapshotKey = null;
-      _pendingSnapshotKey = null;
-      _pendingSnapshotTokens = null;
-      _snapshotAttempted = false;
     }
-
-    if (_isWebViewBlock && widget.customBuilder == null) {
-      if (_webViewAvailable == null) {
-        _probeWebViewAvailability();
-      } else if (_canUseWebView) {
-        _ensureSnapshot(AgpThemeTokens.of(context), notifyOnCacheHit: false);
-      }
+    if (_isWebViewBlock &&
+        widget.customBuilder == null &&
+        _webViewAvailable == null) {
+      _probeWebViewAvailability();
     }
   }
 
@@ -3880,117 +3857,59 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
       return;
     }
     if (_webViewAvailable != available) {
-      setState(() {
-        _webViewAvailable = available;
-        if (!available) {
-          _snapshotBytes = null;
-          _activeSnapshotKey = null;
-          _inFlightSnapshotKey = null;
-          _pendingSnapshotKey = null;
-          _pendingSnapshotTokens = null;
-          _snapshotAttempted = false;
-        }
-      });
-    }
-    if (available && _canUseWebView) {
-      _ensureSnapshot(AgpThemeTokens.of(context), notifyOnCacheHit: true);
+      setState(() => _webViewAvailable = available);
     }
   }
 
-  void _ensureSnapshot(
-    AgpThemeTokens tokens, {
-    required bool notifyOnCacheHit,
-  }) {
-    if (!_canUseWebView) return;
-    final key = _SnapshotCacheKey(
-      host: _host,
-      source: widget.block.source,
-      brightness: tokens.brightness,
-      accentArgb: tokens.accent.toARGB32(),
-      surfaceArgb: tokens.surface.toARGB32(),
-    );
-    if (_activeSnapshotKey == key &&
-        (_snapshotBytes != null || _snapshotAttempted)) {
-      return;
-    }
-    if (_inFlightSnapshotKey == key) {
-      _pendingSnapshotKey = null;
-      _pendingSnapshotTokens = null;
-      return;
-    }
-
-    final cached = _snapshotCache[key];
-    if (cached != null) {
-      _pendingSnapshotKey = null;
-      _pendingSnapshotTokens = null;
-      _putSnapshotCache(key, cached);
-      if (notifyOnCacheHit) {
-        if (!mounted) return;
-        setState(() {
-          _activeSnapshotKey = key;
-          _snapshotBytes = cached;
-          _snapshotAttempted = true;
-        });
-      } else {
-        _activeSnapshotKey = key;
-        _snapshotBytes = cached;
-        _snapshotAttempted = true;
-      }
-      return;
-    }
-
-    if (_inFlightSnapshotKey != null) {
-      // Serialize snapshots so animated theme transitions coalesce cleanly.
-      _pendingSnapshotKey = key;
-      _pendingSnapshotTokens = tokens;
-      return;
-    }
-
-    _inFlightSnapshotKey = key;
-    final host = _host;
-    final source = widget.block.source;
-    unawaited(() async {
-      final bytes = await host.renderSnapshot(
-        html: source,
-        tokens: tokens,
-        width: 760,
-        height: 440,
-      );
-      if (!mounted || !identical(host, _host)) {
-        return;
-      }
-      final validBytes = (bytes != null && bytes.isNotEmpty) ? bytes : null;
-      if (validBytes != null) {
-        _putSnapshotCache(key, validBytes);
-      }
-      final wasCurrent = _inFlightSnapshotKey == key;
-      if (wasCurrent) {
-        _inFlightSnapshotKey = null;
-      }
-      final pendingKey = _pendingSnapshotKey;
-      final pendingTokens = _pendingSnapshotTokens;
-      _pendingSnapshotKey = null;
-      _pendingSnapshotTokens = null;
-
-      if (wasCurrent && pendingKey == null) {
-        setState(() {
-          _activeSnapshotKey = key;
-          _snapshotBytes = validBytes;
-          _snapshotAttempted = true;
-        });
-      } else if (wasCurrent && pendingTokens != null && _canUseWebView) {
-        _ensureSnapshot(pendingTokens, notifyOnCacheHit: true);
-      }
-    }());
-  }
+  (Object, String, String) get _visualKey => (
+    widget.visualId ?? widget.block,
+    widget.block.format,
+    widget.block.source,
+  );
 
   Future<void> _openInteractiveWindow() async {
-    final tokens = AgpThemeTokens.of(context);
-    await _host.openInteractive(
-      title: widget.block.title,
-      html: widget.block.source,
-      tokens: tokens,
-    );
+    if (_openingInteractive) return;
+    final key = _visualKey;
+    final host = _host;
+    var approved = _interactChoices[key];
+    setState(() => _openingInteractive = true);
+    try {
+      if (approved == null) {
+        approved = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Run interactive content?'),
+            content: const Text(
+              'This visual includes interactive content from the assistant. Run it?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('Run'),
+              ),
+            ],
+          ),
+        );
+        if (approved != null) _interactChoices[key] = approved;
+      }
+      if (approved != true || !mounted || _visualKey != key || host != _host) {
+        return;
+      }
+      final opened = await host.openInteractive(
+        title: widget.block.title,
+        html: widget.block.source,
+        tokens: AgpThemeTokens.of(context),
+      );
+      if (!opened && mounted && _visualKey == key && host == _host) {
+        setState(() => _showSource = true);
+      }
+    } finally {
+      if (mounted) setState(() => _openingInteractive = false);
+    }
   }
 
   Future<void> _copySource() async {
@@ -4006,11 +3925,8 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
   Future<void> _openExpandedPreview() async {
     await showDialog<void>(
       context: context,
-      builder: (dialogContext) => _VisualCanvasExpandedDialog(
-        block: widget.block,
-        document: _doc,
-        snapshotBytes: _canUseWebView ? _snapshotBytes : null,
-      ),
+      builder: (dialogContext) =>
+          _VisualCanvasExpandedDialog(block: widget.block, document: _doc),
     );
   }
 
@@ -4019,10 +3935,7 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
     final block = widget.block;
-    final usingWebViewSnapshot = _canUseWebView && _snapshotBytes != null;
-    final showSanitizedBadge =
-        _doc.sanitized.hadStrippedContent &&
-        !(_webViewAvailable == true && _isWebViewBlock);
+    final showSanitizedBadge = _doc.sanitized.hadStrippedContent;
 
     final actionButtonStyle = TextButton.styleFrom(
       minimumSize: const Size(0, 30),
@@ -4099,11 +4012,15 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    if (_canUseWebView)
+                    if (_canUseWebView && !_showSource)
                       Tooltip(
                         message: 'Open interactive visual',
                         child: TextButton.icon(
-                          onPressed: _openInteractiveWindow,
+                          onPressed:
+                              _openingInteractive ||
+                                  _interactChoices[_visualKey] == false
+                              ? null
+                              : _openInteractiveWindow,
                           style: actionButtonStyle.copyWith(
                             foregroundColor: WidgetStatePropertyAll(
                               tokens.accent,
@@ -4118,15 +4035,8 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
                           ? 'Show rendered visual'
                           : 'View visual source',
                       child: TextButton.icon(
-                        onPressed: () {
-                          setState(() => _showSource = !_showSource);
-                          if (!_showSource && _canUseWebView) {
-                            _ensureSnapshot(
-                              AgpThemeTokens.of(context),
-                              notifyOnCacheHit: true,
-                            );
-                          }
-                        },
+                        onPressed: () =>
+                            setState(() => _showSource = !_showSource),
                         style: actionButtonStyle,
                         icon: Icon(
                           _showSource
@@ -4170,7 +4080,7 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
             ),
           ),
 
-          // Body: custom hook, source inspector, browser snapshot, or pure-Dart fallback
+          // Body: source inspector, custom hook, or native preview
           if (_showSource)
             Container(
               color: tokens.codeBg,
@@ -4196,34 +4106,6 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
             )
           else if (widget.customBuilder case final builder?)
             builder(context, block)
-          else if (usingWebViewSnapshot)
-            Padding(
-              padding: EdgeInsets.all(tokens.spaceLg),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(tokens.radiusMd),
-                child: Container(
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: tokens.surface,
-                    borderRadius: BorderRadius.circular(tokens.radiusMd),
-                    border: Border.all(color: tokens.borderSubtle),
-                  ),
-                  child: Image.memory(
-                    _snapshotBytes!,
-                    fit: BoxFit.contain,
-                    filterQuality: FilterQuality.medium,
-                    gaplessPlayback: true,
-                    semanticLabel: '${block.title} visual preview',
-                    errorBuilder: (context, _, _) => AgpVisualCanvasContent(
-                      source: block.source,
-                      isSvgHint: _isSvg,
-                      isMermaidHint: _isMermaid,
-                      document: _doc,
-                    ),
-                  ),
-                ),
-              ),
-            )
           else
             Padding(
               padding: EdgeInsets.all(tokens.spaceLg),
@@ -4310,12 +4192,10 @@ class _VisualCanvasExpandedDialog extends StatefulWidget {
   const _VisualCanvasExpandedDialog({
     required this.block,
     required this.document,
-    this.snapshotBytes,
   });
 
   final VisualCanvasBlock block;
   final ParsedCanvasDocument document;
-  final Uint8List? snapshotBytes;
 
   @override
   State<_VisualCanvasExpandedDialog> createState() =>
@@ -4473,43 +4353,17 @@ class _VisualCanvasExpandedDialogState
                     child: Center(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 880),
-                        child: widget.snapshotBytes != null
-                            ? Image.memory(
-                                widget.snapshotBytes!,
-                                fit: BoxFit.contain,
-                                filterQuality: FilterQuality.medium,
-                                gaplessPlayback: true,
-                                errorBuilder: (context, _, _) =>
-                                    AgpVisualCanvasContent(
-                                      source: widget.block.source,
-                                      isSvgHint:
-                                          widget.block.format.toUpperCase() ==
-                                          'SVG',
-                                      isMermaidHint:
-                                          widget.block.format.toLowerCase() ==
-                                          'mermaid',
-                                      expanded: true,
-                                      document:
-                                          widget.block.format.toLowerCase() ==
-                                              'mermaid'
-                                          ? null
-                                          : widget.document,
-                                    ),
-                              )
-                            : AgpVisualCanvasContent(
-                                source: widget.block.source,
-                                isSvgHint:
-                                    widget.block.format.toUpperCase() == 'SVG',
-                                isMermaidHint:
-                                    widget.block.format.toLowerCase() ==
-                                    'mermaid',
-                                expanded: true,
-                                document:
-                                    widget.block.format.toLowerCase() ==
-                                        'mermaid'
-                                    ? null
-                                    : widget.document,
-                              ),
+                        child: AgpVisualCanvasContent(
+                          source: widget.block.source,
+                          isSvgHint: widget.block.format.toUpperCase() == 'SVG',
+                          isMermaidHint:
+                              widget.block.format.toLowerCase() == 'mermaid',
+                          expanded: true,
+                          document:
+                              widget.block.format.toLowerCase() == 'mermaid'
+                              ? null
+                              : widget.document,
+                        ),
                       ),
                     ),
                   ),

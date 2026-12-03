@@ -2,6 +2,8 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html;
 
 import '../theme/agp_theme_tokens.dart';
 
@@ -29,34 +31,6 @@ class VisualWebViewHost {
 
   /// Shared default host instance.
   static const VisualWebViewHost instance = VisualWebViewHost();
-
-  static final RegExp _fullDocumentPattern = RegExp(
-    r'<(?:!doctype\s+html|html)\b',
-    caseSensitive: false,
-  );
-  static final RegExp _headOpenPattern = RegExp(
-    r'<head\b[^>]*>',
-    caseSensitive: false,
-  );
-  static final RegExp _htmlOpenPattern = RegExp(
-    r'<html\b[^>]*>',
-    caseSensitive: false,
-  );
-  static final RegExp _existingCspPattern = RegExp(
-    r'''<meta\b[^>]*\bhttp-equiv\s*=\s*(?:"[^"]*content-security-policy[^"]*"|'[^']*content-security-policy[^']*'|[^\s>]*content-security-policy[^\s>]*)[^>]*>''',
-    caseSensitive: false,
-    dotAll: true,
-  );
-  static final RegExp _metaRefreshPattern = RegExp(
-    r'''<meta\b[^>]*\bhttp-equiv\s*=\s*(?:"[^"]*refresh[^"]*"|'[^']*refresh[^']*'|[^\s>]*refresh[^\s>]*)[^>]*>''',
-    caseSensitive: false,
-    dotAll: true,
-  );
-  static final RegExp _baseTagPattern = RegExp(
-    r'<base\b[^>]*>',
-    caseSensitive: false,
-    dotAll: true,
-  );
 
   final MethodChannel channel;
 
@@ -88,74 +62,72 @@ class VisualWebViewHost {
     );
   }
 
-  /// Strips attacker-supplied CSP, refresh redirect, and `<base>` tags from
-  /// untrusted HTML before injecting AGP's strict Content-Security-Policy.
-  static String _stripUnsafeHeadTags(String html) => html
-      .replaceAll(_existingCspPattern, '')
-      .replaceAll(_metaRefreshPattern, '')
-      .replaceAll(_baseTagPattern, '');
-
-  /// Wraps [bodyHtml] (a raw HTML/SVG/CSS/JS fragment or a full HTML document)
-  /// into a self-contained, CSP-sandboxed HTML5 document with AGP theme CSS
-  /// variables injected on `:root`.
-  ///
-  /// Always enforces AGP's strict CSP and strips untrusted CSP,
-  /// `<meta http-equiv="refresh">`, and `<base>` tags regardless of any
-  /// attributes present in [bodyHtml].
+  /// Builds the app-owned document before any model markup reaches a WebView.
   static String buildSandboxedHtmlDocument({
     required String bodyHtml,
     required AgpThemeTokens tokens,
     String? title,
     bool allowScripts = true,
   }) {
-    final csp = allowScripts
-        ? "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:;"
-        : "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:;";
-    final cspMeta =
-        '<meta http-equiv="Content-Security-Policy" content="$csp">';
-    final themeStyle = _buildThemeStyleBlock(tokens);
-    final escapedTitle = _escapeHtml(
-      (title == null || title.trim().isEmpty) ? 'Visual Preview' : title.trim(),
-    );
-    final colorScheme = tokens.isDark ? 'dark' : 'light';
-    final sanitizedHtml = _stripUnsafeHeadTags(bodyHtml);
+    final csp =
+        "default-src 'none'; style-src 'unsafe-inline'; "
+        "${allowScripts ? "script-src 'unsafe-inline'; " : ''}"
+        "img-src data:; font-src data:; frame-src 'none'; child-src 'none'; "
+        "base-uri 'none'; form-action 'none';";
 
-    if (_fullDocumentPattern.hasMatch(sanitizedHtml)) {
-      final injection =
-          '\n<meta charset="utf-8">\n'
-          '$cspMeta\n'
-          '$themeStyle\n';
-
-      final headMatch = _headOpenPattern.firstMatch(sanitizedHtml);
-      if (headMatch != null) {
-        return '${sanitizedHtml.substring(0, headMatch.end)}'
-            '$injection'
-            '${sanitizedHtml.substring(headMatch.end)}';
+    final provided = html.parse(bodyHtml);
+    final pending = <dom.Element>[provided.documentElement!];
+    const blockedTags = {
+      'base',
+      'frame',
+      'frameset',
+      'iframe',
+      'fencedframe',
+      'object',
+      'embed',
+      'portal',
+    };
+    while (pending.isNotEmpty) {
+      final element = pending.removeLast();
+      final tag = element.localName;
+      if (blockedTags.contains(tag) ||
+          (tag == 'meta' && element.attributes.containsKey('http-equiv')) ||
+          (tag == 'input' &&
+              element.attributes['type']?.toLowerCase() == 'file')) {
+        element.remove();
+        continue;
       }
-
-      final htmlMatch = _htmlOpenPattern.firstMatch(sanitizedHtml);
-      if (htmlMatch != null) {
-        return '${sanitizedHtml.substring(0, htmlMatch.end)}'
-            '\n<head>$injection<title>$escapedTitle</title></head>\n'
-            '${sanitizedHtml.substring(htmlMatch.end)}';
-      }
-
-      return '<head>$injection<title>$escapedTitle</title></head>\n$sanitizedHtml';
+      pending.addAll(element.children);
     }
 
-    return '<!DOCTYPE html>\n'
-        '<html lang="en" data-agp-theme="$colorScheme">\n'
-        '<head>\n'
-        '<meta charset="utf-8">\n'
-        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        '$cspMeta\n'
-        '<title>$escapedTitle</title>\n'
-        '$themeStyle\n'
-        '</head>\n'
-        '<body>\n'
-        '$sanitizedHtml\n'
-        '</body>\n'
-        '</html>\n';
+    final colorScheme = tokens.isDark ? 'dark' : 'light';
+    final providedTitle = provided.head!.querySelector('title');
+    final appTitle = title?.trim();
+    final document = html.parse(
+      '<!DOCTYPE html><html><head>'
+      '<meta http-equiv="Content-Security-Policy" content="$csp">'
+      '<meta charset="utf-8">'
+      '<meta name="viewport" content="width=device-width, initial-scale=1">'
+      '<title></title>'
+      '${_buildThemeStyleBlock(tokens)}</head><body></body></html>',
+    );
+    document.documentElement!.attributes.addAll(
+      provided.documentElement!.attributes,
+    );
+    document.documentElement!.attributes['data-agp-theme'] = colorScheme;
+    document.documentElement!.attributes.putIfAbsent('lang', () => 'en');
+    document.head!
+        .querySelector('title')!
+        .text = appTitle != null && appTitle.isNotEmpty
+        ? appTitle
+        : providedTitle?.text ?? 'Visual Preview';
+    providedTitle?.remove();
+    document.head!.nodes.addAll(provided.head!.nodes);
+    if (provided.body case final body?) {
+      document.body!.attributes.addAll(body.attributes);
+      document.body!.nodes.addAll(body.nodes);
+    }
+    return document.outerHtml;
   }
 
   /// Returns `true` when the native sandboxed WebView host is available on this
@@ -311,11 +283,4 @@ class VisualWebViewHost {
         '::-webkit-scrollbar-thumb:hover { background: var(--muted); background-clip: content-box; }\n'
         '</style>';
   }
-
-  static String _escapeHtml(String value) => value
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;')
-      .replaceAll('"', '&quot;')
-      .replaceAll("'", '&#39;');
 }

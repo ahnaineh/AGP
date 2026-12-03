@@ -9,6 +9,7 @@
 
 #ifdef AGP_HAS_WEBVIEW2
 #include <WebView2.h>
+#include <WebView2EnvironmentOptions.h>
 #endif
 
 #include <algorithm>
@@ -52,7 +53,20 @@ constexpr int kDefaultSnapshotHeight = 440;
 constexpr UINT_PTR kTimerSnapshotSettle = 1;
 constexpr UINT_PTR kTimerSnapshotDeadline = 2;
 constexpr UINT kSnapshotSettleDelayMs = 120;
-constexpr UINT kSnapshotDeadlineMs = 4000;
+constexpr UINT_PTR kTimerInteractiveHeartbeat = 3;
+constexpr UINT kRenderDeadlineMs = 10000;
+constexpr size_t kMaxQueuedSnapshots = 8;
+
+// Document-created scripts run before page scripts in the top document and
+// any initial empty frame. Suppress peer connections and filesystem pickers.
+constexpr wchar_t kDisableWebRtcAndPickers[] = LR"(
+  for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection',
+                      'showOpenFilePicker', 'showSaveFilePicker',
+                      'showDirectoryPicker']) {
+    Object.defineProperty(globalThis, name, {value: undefined,
+      writable: false, configurable: false});
+  }
+)";
 
 // Minimal zero-dependency COM smart pointer (no ATL/WRL required).
 template <typename T>
@@ -380,35 +394,26 @@ bool StartsWithIgnoreCaseW(const wchar_t* text, const wchar_t* prefix) {
   return _wcsnicmp(text, prefix, prefix_len) == 0;
 }
 
-// Strict sandbox allowlist for top-level and subframe navigations.
+// Strict sandbox allowlist for top-level navigations.
 // NavigateToString fires NavigationStarting with `about:blank` in WebView2.
 bool IsAllowedNavigationUri(const wchar_t* uri) {
   if (uri == nullptr || uri[0] == L'\0') {
     return false;
   }
   return EqualsIgnoreCaseW(uri, L"about:blank") ||
-         StartsWithIgnoreCaseW(uri, L"about:blank#") ||
-         StartsWithIgnoreCaseW(uri, L"data:text/html");
+         StartsWithIgnoreCaseW(uri, L"about:blank#");
 }
 
 // Strict offline allowlist for subresource requests intercepted by
 // WebResourceRequested. Blocks all http://, https://, ws://, wss://, file://,
 // and any other external scheme while permitting inline data: images/fonts and
-// internal about:blank / data:text/html documents.
+// internal about:blank documents.
 bool IsAllowedResourceUri(const wchar_t* uri) {
   if (uri == nullptr || uri[0] == L'\0') {
     return false;
   }
-  if (StartsWithIgnoreCaseW(uri, L"http:") ||
-      StartsWithIgnoreCaseW(uri, L"https:") ||
-      StartsWithIgnoreCaseW(uri, L"ws:") ||
-      StartsWithIgnoreCaseW(uri, L"wss:") ||
-      StartsWithIgnoreCaseW(uri, L"file:")) {
-    return false;
-  }
   return EqualsIgnoreCaseW(uri, L"about:blank") ||
          StartsWithIgnoreCaseW(uri, L"about:blank#") ||
-         StartsWithIgnoreCaseW(uri, L"data:text/html") ||
          StartsWithIgnoreCaseW(uri, L"data:image/") ||
          StartsWithIgnoreCaseW(uri, L"data:font/") ||
          StartsWithIgnoreCaseW(uri, L"data:application/font-") ||
@@ -531,14 +536,10 @@ void ApplyControllerBackgroundColor(ICoreWebView2Controller* controller,
   }
 }
 
-void ApplyScriptEnabled(ICoreWebView2* webview, bool enable_js) {
-  if (webview == nullptr) {
-    return;
-  }
+bool ApplyScriptEnabled(ICoreWebView2* webview, bool enable_js) {
   ComPtr<ICoreWebView2Settings> settings;
-  if (SUCCEEDED(webview->get_Settings(settings.Put())) && settings) {
-    settings->put_IsScriptEnabled(enable_js ? TRUE : FALSE);
-  }
+  return SUCCEEDED(webview->get_Settings(settings.Put())) && settings &&
+         SUCCEEDED(settings->put_IsScriptEnabled(enable_js ? TRUE : FALSE));
 }
 
 struct InteractiveRequest {
@@ -559,6 +560,7 @@ struct SnapshotRequest {
   bool has_bg = false;
   RgbColor bg;
   std::unique_ptr<Result> result;
+  ULONGLONG deadline = 0;
   uint64_t generation = 0;
   UINT64 navigation_id = 0;
   bool awaiting_navigation_start = false;
@@ -584,6 +586,9 @@ struct HostState {
   ComPtr<ICoreWebView2> interactive_webview;
   bool interactive_controller_creating = false;
   bool interactive_open_requested = false;
+  bool interactive_ready = false;
+  uint64_t interactive_generation = 0;
+  ULONGLONG interactive_waiting_since = 0;
   InteractiveRequest pending_interactive;
   std::vector<std::unique_ptr<Result>> interactive_pending_results;
 
@@ -606,25 +611,27 @@ void CompleteActiveSnapshot(const std::shared_ptr<HostState>& host,
                             const EncodableValue* value);
 void OnSnapshotSettleTimer(const std::shared_ptr<HostState>& host);
 void OnSnapshotDeadlineTimer(const std::shared_ptr<HostState>& host);
+void OnInteractiveHeartbeat(const std::shared_ptr<HostState>& host);
 
-void ConfigureSandboxedWebView(const std::shared_ptr<HostState>& host,
+bool ConfigureSandboxedWebView(const std::shared_ptr<HostState>& host,
                                ICoreWebView2* webview,
                                bool enable_js,
                                bool track_snapshot_nav) {
   if (webview == nullptr) {
-    return;
+    return false;
   }
 
   ComPtr<ICoreWebView2Settings> settings;
-  if (SUCCEEDED(webview->get_Settings(settings.Put())) && settings) {
-    settings->put_IsScriptEnabled(enable_js ? TRUE : FALSE);
-    settings->put_AreDefaultContextMenusEnabled(FALSE);
-    settings->put_AreDevToolsEnabled(FALSE);
-    settings->put_AreHostObjectsAllowed(FALSE);
-    settings->put_IsWebMessageEnabled(FALSE);
-    settings->put_IsStatusBarEnabled(FALSE);
-    settings->put_AreDefaultScriptDialogsEnabled(FALSE);
-    settings->put_IsBuiltInErrorPageEnabled(FALSE);
+  if (FAILED(webview->get_Settings(settings.Put())) || !settings ||
+      FAILED(settings->put_IsScriptEnabled(enable_js ? TRUE : FALSE)) ||
+      FAILED(settings->put_AreDefaultContextMenusEnabled(FALSE)) ||
+      FAILED(settings->put_AreDevToolsEnabled(FALSE)) ||
+      FAILED(settings->put_AreHostObjectsAllowed(FALSE)) ||
+      FAILED(settings->put_IsWebMessageEnabled(FALSE)) ||
+      FAILED(settings->put_IsStatusBarEnabled(FALSE)) ||
+      FAILED(settings->put_AreDefaultScriptDialogsEnabled(FALSE)) ||
+      FAILED(settings->put_IsBuiltInErrorPageEnabled(FALSE))) {
+    return false;
   }
 
   std::weak_ptr<HostState> weak_host = host;
@@ -663,32 +670,23 @@ void ConfigureSandboxedWebView(const std::shared_ptr<HostState>& host,
         return S_OK;
       });
   EventRegistrationToken nav_token{};
-  webview->add_NavigationStarting(nav_handler.Get(), &nav_token);
+  if (FAILED(webview->add_NavigationStarting(nav_handler.Get(), &nav_token))) {
+    return false;
+  }
 
-  // Block untrusted subframe navigations with the exact same allowlist.
+  // Block every child-frame navigation, including data: and about: URLs.
   auto frame_nav_handler =
       MakeHandler2<ICoreWebView2NavigationStartingEventHandler, ICoreWebView2*,
                    ICoreWebView2NavigationStartingEventArgs*>(
           [](ICoreWebView2*,
              ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
-            if (args == nullptr) {
-              return S_OK;
-            }
-            LPWSTR raw_uri = nullptr;
-            const HRESULT hr = args->get_Uri(&raw_uri);
-            const bool allowed =
-                SUCCEEDED(hr) && IsAllowedNavigationUri(raw_uri);
-            if (raw_uri != nullptr) {
-              CoTaskMemFree(raw_uri);
-            }
-            if (!allowed) {
-              args->put_Cancel(TRUE);
-            }
-            return S_OK;
+            return args == nullptr ? E_POINTER : args->put_Cancel(TRUE);
           });
   EventRegistrationToken frame_nav_token{};
-  webview->add_FrameNavigationStarting(frame_nav_handler.Get(),
-                                       &frame_nav_token);
+  if (FAILED(webview->add_FrameNavigationStarting(frame_nav_handler.Get(),
+                                                  &frame_nav_token))) {
+    return false;
+  }
 
   // Block all popups (window.open / target="_blank").
   auto new_window_handler =
@@ -702,47 +700,46 @@ void ConfigureSandboxedWebView(const std::shared_ptr<HostState>& host,
             return S_OK;
           });
   EventRegistrationToken new_window_token{};
-  webview->add_NewWindowRequested(new_window_handler.Get(), &new_window_token);
+  if (FAILED(webview->add_NewWindowRequested(new_window_handler.Get(),
+                                             &new_window_token))) {
+    return false;
+  }
 
-  // Intercept every subresource request and deny external/file URIs with 403.
-  webview->AddWebResourceRequestedFilter(L"*",
-                                         COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+  // Require the all-sources API before any model navigation.
+  ComPtr<ICoreWebView2_22> webview22;
+  if (FAILED(webview->QueryInterface(
+          __uuidof(ICoreWebView2_22),
+          reinterpret_cast<void**>(webview22.Put()))) ||
+      FAILED(webview22->AddWebResourceRequestedFilterWithRequestSourceKinds(
+          L"*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+          COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL))) {
+    return false;
+  }
+
+  ComPtr<ICoreWebView2WebResourceResponse> blocked;
+  if (FAILED(host->environment->CreateWebResourceResponse(
+          nullptr, 403, L"Forbidden", L"Content-Type: text/plain",
+          blocked.Put())) || !blocked) {
+    return false;
+  }
   auto resource_handler =
       MakeHandler2<ICoreWebView2WebResourceRequestedEventHandler,
                    ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs*>(
-          [weak_host](
+          [blocked](
               ICoreWebView2*,
               ICoreWebView2WebResourceRequestedEventArgs* args) -> HRESULT {
-            if (args == nullptr) {
-              return S_OK;
-            }
+            if (args == nullptr) return E_POINTER;
             ComPtr<ICoreWebView2WebResourceRequest> request;
-            if (FAILED(args->get_Request(request.Put())) || !request) {
-              return S_OK;
-            }
             LPWSTR raw_uri = nullptr;
-            const HRESULT hr = request->get_Uri(&raw_uri);
-            const bool allowed = SUCCEEDED(hr) && IsAllowedResourceUri(raw_uri);
-            if (raw_uri != nullptr) {
-              CoTaskMemFree(raw_uri);
-            }
-            if (!allowed) {
-              if (auto locked = weak_host.lock()) {
-                if (locked->environment) {
-                  ComPtr<ICoreWebView2WebResourceResponse> response;
-                  if (SUCCEEDED(locked->environment->CreateWebResourceResponse(
-                          nullptr, 403, L"Forbidden",
-                          L"Content-Type: text/plain", response.Put())) &&
-                      response) {
-                    args->put_Response(response.Get());
-                  }
-                }
-              }
-            }
-            return S_OK;
+            const bool allowed = SUCCEEDED(args->get_Request(request.Put())) &&
+                                 request && SUCCEEDED(request->get_Uri(&raw_uri)) &&
+                                 IsAllowedResourceUri(raw_uri);
+            CoTaskMemFree(raw_uri);
+            return allowed ? S_OK : args->put_Response(blocked.Get());
           });
   EventRegistrationToken resource_token{};
-  webview->add_WebResourceRequested(resource_handler.Get(), &resource_token);
+  return SUCCEEDED(webview->add_WebResourceRequested(resource_handler.Get(),
+                                                       &resource_token));
 }
 
 void EnsureEnvironment(const std::shared_ptr<HostState>& host,
@@ -802,8 +799,15 @@ void EnsureEnvironment(const std::shared_ptr<HostState>& host,
 
   const wchar_t* udf =
       host->user_data_folder.empty() ? nullptr : host->user_data_folder.c_str();
-  const HRESULT start_hr = CreateCoreWebView2EnvironmentWithOptions(
-      nullptr, udf, nullptr, handler.Get());
+  auto options = Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
+  // Prevent direct WebRTC sockets and send proxy traffic to a closed endpoint.
+  const HRESULT start_hr =
+      options && SUCCEEDED(options->put_AdditionalBrowserArguments(
+          L"--force-webrtc-ip-handling-policy=disable_non_proxied_udp "
+          L"--proxy-server=http://127.0.0.1:0 --proxy-bypass-list=<-loopback>"))
+          ? CreateCoreWebView2EnvironmentWithOptions(
+                nullptr, udf, options.Get(), handler.Get())
+          : E_FAIL;
   if (FAILED(start_hr)) {
     host->environment_creating = false;
     host->environment_failed = true;
@@ -856,6 +860,12 @@ LRESULT CALLBACK InteractiveWndProc(HWND hwnd,
       (raw != nullptr && g_host && g_host.get() == raw) ? g_host : nullptr;
 
   switch (message) {
+    case WM_TIMER:
+      if (host && !host->shutdown && wparam == kTimerInteractiveHeartbeat) {
+        OnInteractiveHeartbeat(host);
+        return 0;
+      }
+      break;
     case WM_CLOSE:
       if (host && !host->shutdown) {
         HideInteractiveWindow(host);
@@ -1032,36 +1042,112 @@ void ResolveInteractivePendingResults(const std::shared_ptr<HostState>& host,
   }
 }
 
-void ApplyPendingInteractiveContent(const std::shared_ptr<HostState>& host) {
-  if (!host || host->shutdown || !host->interactive_webview ||
-      !host->interactive_controller || host->interactive_hwnd == nullptr) {
-    return;
-  }
+bool ApplyPendingInteractiveContent(const std::shared_ptr<HostState>& host) {
   const InteractiveRequest& req = host->pending_interactive;
-  ApplyScriptEnabled(host->interactive_webview.Get(), req.enable_js);
+  if (!ApplyScriptEnabled(host->interactive_webview.Get(), req.enable_js)) {
+    return false;
+  }
   ApplyControllerBackgroundColor(host->interactive_controller.Get(), req.has_bg,
                                  req.bg);
   ResizeInteractiveController(host);
+  ++host->interactive_generation;
+  host->interactive_waiting_since = 0;
+  if (SetTimer(host->interactive_hwnd, kTimerInteractiveHeartbeat, 250,
+               nullptr) == 0 ||
+      FAILED(host->interactive_webview->NavigateToString(req.html.c_str()))) {
+    return false;
+  }
   host->interactive_controller->put_IsVisible(TRUE);
-  host->interactive_webview->NavigateToString(req.html.c_str());
+  OnInteractiveHeartbeat(host);
+  return true;
 }
 
 void HideInteractiveWindow(const std::shared_ptr<HostState>& host) {
-  if (!host) {
-    return;
-  }
   host->interactive_open_requested = false;
-  if (host->interactive_webview) {
-    host->interactive_webview->Stop();
-    host->interactive_webview->NavigateToString(L"");
-  }
+  host->interactive_ready = false;
+  ++host->interactive_generation;
+  host->interactive_waiting_since = 0;
   if (host->interactive_controller) {
-    host->interactive_controller->put_IsVisible(FALSE);
+    host->interactive_controller->Close();
+    host->interactive_controller.Reset();
   }
+  host->interactive_webview.Reset();
   if (host->interactive_hwnd != nullptr) {
+    KillTimer(host->interactive_hwnd, kTimerInteractiveHeartbeat);
     ShowWindow(host->interactive_hwnd, SW_HIDE);
   }
   ResolveInteractivePendingResults(host, false);
+}
+
+void OnInteractiveHeartbeat(const std::shared_ptr<HostState>& host) {
+  if (!host->interactive_webview || !host->interactive_ready) return;
+  const auto now = GetTickCount64();
+  if (host->interactive_waiting_since != 0) {
+    if (now - host->interactive_waiting_since >= kRenderDeadlineMs) {
+      HideInteractiveWindow(host);
+      MessageBoxW(host->main_window, L"Interactive content stopped responding",
+                  kDefaultTitle, MB_OK | MB_ICONERROR);
+    }
+    return;
+  }
+  host->interactive_waiting_since = now;
+  const uint64_t generation = host->interactive_generation;
+  std::weak_ptr<HostState> weak_host = host;
+  auto completion = MakeHandler2<
+      ICoreWebView2CallDevToolsProtocolMethodCompletedHandler, HRESULT, LPCWSTR>(
+      [weak_host, generation](HRESULT hr, LPCWSTR) -> HRESULT {
+        auto state = weak_host.lock();
+        if (state && SUCCEEDED(hr) &&
+            state->interactive_generation == generation) {
+          state->interactive_waiting_since = 0;
+        }
+        return S_OK;
+      });
+  host->interactive_webview->CallDevToolsProtocolMethod(
+      L"Runtime.evaluate", LR"({"expression":"1"})", completion.Get());
+}
+
+void PrepareInteractiveView(const std::shared_ptr<HostState>& host) {
+  const uint64_t generation = ++host->interactive_generation;
+  std::weak_ptr<HostState> weak_host = host;
+  auto file_chooser_disabled = MakeHandler2<
+      ICoreWebView2CallDevToolsProtocolMethodCompletedHandler, HRESULT, LPCWSTR>(
+      [weak_host, generation](HRESULT hr, LPCWSTR) -> HRESULT {
+        auto state = weak_host.lock();
+        if (!state || state->shutdown ||
+            state->interactive_generation != generation) return S_OK;
+        if (FAILED(hr)) {
+          HideInteractiveWindow(state);
+          return S_OK;
+        }
+        state->interactive_ready = true;
+        if (ApplyPendingInteractiveContent(state)) {
+          ResolveInteractivePendingResults(state, true);
+        } else {
+          HideInteractiveWindow(state);
+        }
+        return S_OK;
+      });
+  auto script_installed = MakeHandler2<
+      ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler,
+      HRESULT, LPCWSTR>(
+      [weak_host, generation, file_chooser_disabled](HRESULT hr,
+                                                    LPCWSTR) -> HRESULT {
+        auto state = weak_host.lock();
+        if (!state || state->shutdown ||
+            state->interactive_generation != generation) return S_OK;
+        if (FAILED(hr) ||
+            FAILED(state->interactive_webview->CallDevToolsProtocolMethod(
+                L"Page.setInterceptFileChooserDialog", LR"({"enabled":true})",
+                file_chooser_disabled.Get()))) {
+          HideInteractiveWindow(state);
+        }
+        return S_OK;
+      });
+  if (FAILED(host->interactive_webview->AddScriptToExecuteOnDocumentCreated(
+          kDisableWebRtcAndPickers, script_installed.Get()))) {
+    HideInteractiveWindow(host);
+  }
 }
 
 void HandleOpenInteractive(const std::shared_ptr<HostState>& host,
@@ -1120,14 +1206,15 @@ void HandleOpenInteractive(const std::shared_ptr<HostState>& host,
   ShowWindow(host->interactive_hwnd, SW_SHOWNORMAL);
   SetForegroundWindow(host->interactive_hwnd);
 
-  if (host->interactive_webview && host->interactive_controller) {
-    ApplyPendingInteractiveContent(host);
-    result->Success(EncodableValue(true));
+  if (host->interactive_ready) {
+    const bool opened = ApplyPendingInteractiveContent(host);
+    if (!opened) HideInteractiveWindow(host);
+    result->Success(EncodableValue(opened));
     return;
   }
 
   host->interactive_pending_results.push_back(std::move(result));
-  if (host->interactive_controller_creating) {
+  if (host->interactive_controller_creating || host->interactive_webview) {
     return;
   }
   host->interactive_controller_creating = true;
@@ -1180,22 +1267,18 @@ void HandleOpenInteractive(const std::shared_ptr<HostState>& host,
             return S_OK;
           }
 
+          if (!state->interactive_open_requested ||
+              !ConfigureSandboxedWebView(state, webview.Get(),
+                                         state->pending_interactive.enable_js,
+                                         /*track_snapshot_nav=*/false)) {
+            ctrl->Close();
+            HideInteractiveWindow(state);
+            return S_OK;
+          }
           state->interactive_controller =
               ComPtr<ICoreWebView2Controller>::CopyFrom(ctrl);
           state->interactive_webview = std::move(webview);
-          ConfigureSandboxedWebView(state, state->interactive_webview.Get(),
-                                    state->pending_interactive.enable_js,
-                                    /*track_snapshot_nav=*/false);
-
-          if (state->interactive_open_requested) {
-            ApplyPendingInteractiveContent(state);
-            ResolveInteractivePendingResults(state, true);
-          } else {
-            state->interactive_controller->put_IsVisible(FALSE);
-            state->interactive_webview->NavigateToString(L"");
-            ShowWindow(state->interactive_hwnd, SW_HIDE);
-            ResolveInteractivePendingResults(state, false);
-          }
+          PrepareInteractiveView(state);
           return S_OK;
         });
 
@@ -1277,7 +1360,10 @@ void BeginActiveSnapshotNavigation(const std::shared_ptr<HostState>& host,
   host->snapshot_controller->put_Bounds(bounds);
   host->snapshot_controller->put_IsVisible(TRUE);
 
-  ApplyScriptEnabled(host->snapshot_webview.Get(), req.enable_js);
+  if (!ApplyScriptEnabled(host->snapshot_webview.Get(), req.enable_js)) {
+    CompleteActiveSnapshot(host, nullptr);
+    return;
+  }
   ApplyControllerBackgroundColor(host->snapshot_controller.Get(), req.has_bg,
                                  req.bg);
 
@@ -1320,12 +1406,14 @@ void OnSnapshotSettleTimer(const std::shared_ptr<HostState>& host) {
                 locked->active_snapshot->generation != gen) {
               return S_OK;
             }
-            if (FAILED(hr)) {
+            if (FAILED(hr) ||
+                GetTickCount64() >= locked->active_snapshot->deadline) {
               CompleteActiveSnapshot(locked, nullptr);
               return S_OK;
             }
             std::vector<uint8_t> png_bytes = ReadStreamBytes(stream.Get());
-            if (png_bytes.empty()) {
+            if (png_bytes.empty() ||
+                GetTickCount64() >= locked->active_snapshot->deadline) {
               CompleteActiveSnapshot(locked, nullptr);
               return S_OK;
             }
@@ -1343,13 +1431,16 @@ void OnSnapshotSettleTimer(const std::shared_ptr<HostState>& host) {
 }
 
 void OnSnapshotDeadlineTimer(const std::shared_ptr<HostState>& host) {
-  if (!host || host->snapshot_hwnd == nullptr) {
+  if (!host || host->snapshot_hwnd == nullptr || !host->active_snapshot ||
+      GetTickCount64() < host->active_snapshot->deadline) {
     return;
   }
   KillTimer(host->snapshot_hwnd, kTimerSnapshotDeadline);
   KillTimer(host->snapshot_hwnd, kTimerSnapshotSettle);
-  if (host->snapshot_webview) {
-    host->snapshot_webview->Stop();
+  if (host->snapshot_controller) {
+    host->snapshot_controller->Close();
+    host->snapshot_controller.Reset();
+    host->snapshot_webview.Reset();
   }
   CompleteActiveSnapshot(host, nullptr);
 }
@@ -1357,6 +1448,18 @@ void OnSnapshotDeadlineTimer(const std::shared_ptr<HostState>& host) {
 void StartNextSnapshot(const std::shared_ptr<HostState>& host) {
   if (!host || host->shutdown || host->active_snapshot ||
       host->snapshot_queue.empty()) {
+    return;
+  }
+
+  const auto now = GetTickCount64();
+  while (!host->snapshot_queue.empty() &&
+         host->snapshot_queue.front()->deadline <= now) {
+    host->snapshot_queue.front()->result->Success();
+    host->snapshot_queue.pop_front();
+  }
+  if (host->snapshot_queue.empty()) {
+    if (host->snapshot_controller) host->snapshot_controller->put_IsVisible(FALSE);
+    if (host->snapshot_hwnd != nullptr) ShowWindow(host->snapshot_hwnd, SW_HIDE);
     return;
   }
 
@@ -1371,8 +1474,13 @@ void StartNextSnapshot(const std::shared_ptr<HostState>& host) {
     return;
   }
 
-  SetTimer(host->snapshot_hwnd, kTimerSnapshotDeadline, kSnapshotDeadlineMs,
-           nullptr);
+  const auto remaining =
+      host->active_snapshot->deadline - now;
+  if (SetTimer(host->snapshot_hwnd, kTimerSnapshotDeadline,
+               static_cast<UINT>(remaining), nullptr) == 0) {
+    CompleteActiveSnapshot(host, nullptr);
+    return;
+  }
 
   if (host->snapshot_webview && host->snapshot_controller) {
     BeginActiveSnapshotNavigation(host, gen);
@@ -1425,12 +1533,16 @@ void StartNextSnapshot(const std::shared_ptr<HostState>& host) {
             return S_OK;
           }
 
+          if (!ConfigureSandboxedWebView(state, webview.Get(),
+                                         /*enable_js=*/false,
+                                         /*track_snapshot_nav=*/true)) {
+            ctrl->Close();
+            CompleteActiveSnapshot(state, nullptr);
+            return S_OK;
+          }
           state->snapshot_controller =
               ComPtr<ICoreWebView2Controller>::CopyFrom(ctrl);
           state->snapshot_webview = std::move(webview);
-          ConfigureSandboxedWebView(state, state->snapshot_webview.Get(),
-                                    /*enable_js=*/false,
-                                    /*track_snapshot_nav=*/true);
 
           auto completed_handler =
               MakeHandler2<ICoreWebView2NavigationCompletedEventHandler,
@@ -1512,6 +1624,7 @@ void HandleRenderSnapshot(const std::shared_ptr<HostState>& host,
   }
 
   auto req = std::make_unique<SnapshotRequest>();
+  req->deadline = GetTickCount64() + kRenderDeadlineMs;
   req->html = Utf16FromUtf8(*html_utf8);
   req->width =
       ReadClampedInt(*args, "width", kDefaultSnapshotWidth, 64, 2048);
@@ -1522,6 +1635,10 @@ void HandleRenderSnapshot(const std::shared_ptr<HostState>& host,
   req->has_bg = ParseBackgroundColor(*args, &req->bg);
   req->result = std::move(result);
 
+  if (host->snapshot_queue.size() == kMaxQueuedSnapshots) {
+    host->snapshot_queue.front()->result->Success();
+    host->snapshot_queue.pop_front();
+  }
   host->snapshot_queue.push_back(std::move(req));
   if (!host->active_snapshot) {
     StartNextSnapshot(host);

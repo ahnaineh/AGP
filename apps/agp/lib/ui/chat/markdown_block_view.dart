@@ -63,6 +63,7 @@ class MarkdownBlockView extends StatelessWidget {
           _HeadingNode(:final level) =>
             level <= 2 ? tokens.spaceLg : tokens.spaceMd,
           _CodeBlockNode() ||
+          _OversizedTableNode() ||
           _TableNode() ||
           _BlockquoteNode() => tokens.spaceMd,
           _HorizontalRuleNode() => tokens.spaceMd,
@@ -209,6 +210,9 @@ class MarkdownBlockView extends StatelessWidget {
               ),
             ),
         ],
+      ),
+      _OversizedTableNode(:final source) => OversizedRenderSource(
+        source: source,
       ),
       _TableNode(:final headers, :final alignments, :final rows) =>
         _MarkdownTable(
@@ -467,6 +471,35 @@ List<InlineSpan> _highlightCode(String code, AgpThemeTokens tokens) {
 // GFM Table widget (horizontally scrollable for narrow viewports)
 // ---------------------------------------------------------------------------
 
+/// Displays over-budget render input as literal source without highlighting.
+class OversizedRenderSource extends StatelessWidget {
+  const OversizedRenderSource({super.key, required this.source});
+
+  final String source;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('Too large to render.'),
+        ColoredBox(
+          color: tokens.codeBg,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: EdgeInsets.all(tokens.spaceMd),
+            child: Text(
+              source,
+              style: TextStyle(color: tokens.codeText, fontFamily: 'monospace'),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _MarkdownTable extends StatelessWidget {
   const _MarkdownTable({
     required this.headers,
@@ -692,6 +725,15 @@ final class _TableNode extends _MdNode {
   final List<List<String>> rows;
 }
 
+final class _OversizedTableNode extends _MdNode {
+  const _OversizedTableNode(this.source);
+
+  final String source;
+}
+
+const _maxTableColumns = 50;
+const _maxTableCells = 2000;
+
 final _headingRe = RegExp(r'^(#{1,4})\s+(.+?)\s*#*$');
 final _fenceStartRe = RegExp(r'^(`{3,}|~{3,})\s*([^\s`~]*)\s*$');
 final _hrRe = RegExp(r'^\s*(?:[-*_]\s*){3,}$');
@@ -705,14 +747,17 @@ bool _isTableSeparatorLine(String line, int expectedCols) {
   return cells.every((c) => _tableSeparatorCellRe.hasMatch(c.trim()));
 }
 
-List<String>? _splitTableRow(String line) {
+List<String>? _splitTableRow(String line) =>
+    _tableRowContents(line)?.split('|').map((cell) => cell.trim()).toList();
+
+String? _tableRowContents(String line) {
   final trimmed = line.trim();
   if (!trimmed.contains('|')) return null;
   var inner = trimmed;
   if (inner.startsWith('|')) inner = inner.substring(1);
   if (inner.endsWith('|')) inner = inner.substring(0, inner.length - 1);
   if (inner.trim().isEmpty) return null;
-  return inner.split('|').map((cell) => cell.trim()).toList();
+  return inner;
 }
 
 TextAlign _parseTableAlign(String cell) {
@@ -802,18 +847,38 @@ List<_MdNode> _parseMarkdownNodes(String markdown) {
     if (headerCells != null &&
         i + 1 < lines.length &&
         _isTableSeparatorLine(lines[i + 1], headerCells.length)) {
-      final sepCells = _splitTableRow(lines[i + 1])!;
-      final alignments = sepCells.map(_parseTableAlign).toList();
+      final start = i;
+      final columns = headerCells.length;
+      var cells = columns;
+      var tooLarge = columns > _maxTableColumns;
       i += 2;
       final rows = <List<String>>[];
       while (i < lines.length) {
-        final rowCells = _splitTableRow(lines[i]);
-        if (rowCells == null || lines[i].trim().isEmpty) break;
-        rows.add(rowCells);
+        final contents = _tableRowContents(lines[i]);
+        if (contents == null) break;
+        if (!tooLarge) {
+          var rowColumns = 1;
+          for (var j = 0; j < contents.length; j++) {
+            if (contents.codeUnitAt(j) == 0x7c) rowColumns++;
+          }
+          cells += rowColumns > columns ? rowColumns : columns;
+          tooLarge = rowColumns > _maxTableColumns || cells > _maxTableCells;
+          if (!tooLarge) {
+            rows.add(contents.split('|').map((cell) => cell.trim()).toList());
+          }
+        }
         i++;
       }
       nodes.add(
-        _TableNode(headers: headerCells, alignments: alignments, rows: rows),
+        tooLarge
+            ? _OversizedTableNode(lines.sublist(start, i).join('\n'))
+            : _TableNode(
+                headers: headerCells,
+                alignments: _splitTableRow(lines[start + 1])!
+                    .map(_parseTableAlign)
+                    .toList(),
+                rows: rows,
+              ),
       );
       continue;
     }

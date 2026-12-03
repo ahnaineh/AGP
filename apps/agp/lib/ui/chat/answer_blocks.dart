@@ -332,6 +332,7 @@ class AnswerBlocksView extends StatelessWidget {
   const AnswerBlocksView({
     super.key,
     required this.blocks,
+    this.answerId,
     this.onCitationTap,
     this.citationCount,
     this.citationLabel,
@@ -347,6 +348,7 @@ class AnswerBlocksView extends StatelessWidget {
   });
 
   final List<AnswerBlock> blocks;
+  final String? answerId;
   final CitationTapCallback? onCitationTap;
   final int? citationCount;
   final CitationLabelBuilder? citationLabel;
@@ -427,6 +429,7 @@ class AnswerBlocksView extends StatelessWidget {
           block: block,
           customBuilder: visualCanvasBuilder,
           webViewHost: webViewHost,
+          visualId: answerId == null ? null : (answerId, i),
         ),
       });
     }
@@ -1209,16 +1212,19 @@ class VisualCanvasBlockView extends StatelessWidget {
     required this.block,
     this.customBuilder,
     this.webViewHost,
+    this.visualId,
   });
 
   final VisualCanvasBlock block;
   final VisualCanvasRenderer? customBuilder;
   final VisualWebViewHost? webViewHost;
+  final Object? visualId;
 
   @override
   Widget build(BuildContext context) => AgpVisualCanvasCard(
     block: block,
     customBuilder: customBuilder,
     webViewHost: webViewHost,
+    visualId: visualId,
   );
 }

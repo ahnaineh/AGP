@@ -2,6 +2,7 @@ import 'package:agp/ui/chat/visual_webview_host.dart';
 import 'package:agp/ui/theme/agp_theme_tokens.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:html/parser.dart' as html;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -23,7 +24,7 @@ void main() {
         contains(
           '<meta http-equiv="Content-Security-Policy" '
           'content="default-src \'none\'; style-src \'unsafe-inline\'; '
-          'script-src \'unsafe-inline\'; img-src data:; font-src data:;">',
+          'script-src \'unsafe-inline\'; img-src data:; font-src data:;',
         ),
       );
       expect(doc, contains('<title>Latency Breakdown</title>'));
@@ -43,7 +44,7 @@ void main() {
         contains(
           '<meta http-equiv="Content-Security-Policy" '
           'content="default-src \'none\'; style-src \'unsafe-inline\'; '
-          'img-src data:; font-src data:;">',
+          'img-src data:; font-src data:;',
         ),
       );
       expect(doc, isNot(contains('script-src')));
@@ -138,7 +139,7 @@ void main() {
         contains(
           '<meta http-equiv="Content-Security-Policy" '
           'content="default-src \'none\'; style-src \'unsafe-inline\'; '
-          'img-src data:; font-src data:;">',
+          'img-src data:; font-src data:;',
         ),
       );
     });
@@ -158,7 +159,7 @@ void main() {
         contains(
           '<meta http-equiv="Content-Security-Policy" '
           'content="default-src \'none\'; style-src \'unsafe-inline\'; '
-          'img-src data:; font-src data:;">',
+          'img-src data:; font-src data:;',
         ),
       );
       expect(snapshotDoc, isNot(contains('script-src')));
@@ -188,9 +189,39 @@ void main() {
         contains(
           '<meta http-equiv="Content-Security-Policy" '
           'content="default-src \'none\'; style-src \'unsafe-inline\'; '
-          'script-src \'unsafe-inline\'; img-src data:; font-src data:;">',
+          'script-src \'unsafe-inline\'; img-src data:; font-src data:;',
         ),
       );
+    });
+
+    test('puts CSP first and removes frames and file pickers from markup', () {
+      final document = html.parse(
+        VisualWebViewHost.buildSandboxedHtmlDocument(
+          bodyHtml: """
+<!-- <head> is text in this comment -->
+<html><head data-attribute=">">
+  <meta HTTP-EQUIV="refresh" content="0">
+  <style>p { color: red; }</style>
+</head><body>
+  <iframe src="about:blank"></iframe>
+  <object data="data:text/html,test"></object>
+  <input id="file" type="&#x46;ILE">
+  <input id="search" type="text">
+  <script>document.body.dataset.ready = 'true';</script>
+</body></html>
+""",
+          tokens: darkTokens,
+        ),
+      );
+
+      final policy = document.head!.children.first;
+      expect(policy.localName, 'meta');
+      expect(policy.attributes['http-equiv'], 'Content-Security-Policy');
+      expect(policy.attributes['content'], contains("frame-src 'none'"));
+      expect(document.querySelectorAll('[http-equiv]'), hasLength(1));
+      expect(document.querySelector('iframe, object, #file'), isNull);
+      expect(document.querySelector('#search'), isNotNull);
+      expect(document.querySelector('script')!.text, contains('dataset.ready'));
     });
 
     test('escapes HTML special characters in title', () {
@@ -200,8 +231,8 @@ void main() {
         title: 'Q1 <script> & "Metrics"',
       );
       expect(
-        doc,
-        contains('<title>Q1 &lt;script&gt; &amp; &quot;Metrics&quot;</title>'),
+        html.parse(doc).head!.querySelector('title')!.text,
+        equals('Q1 <script> & "Metrics"'),
       );
     });
   });
