@@ -1,0 +1,1 @@
+{"model":"gpt-6.1-terra","status":"completed","usage":{"input_tokens":1200,"input_tokens_details":{"cached_tokens":1024},"output_tokens":100,"output_tokens_details":{"reasoning_tokens":50},"total_tokens":1300}}

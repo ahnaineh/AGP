@@ -80,6 +80,58 @@ void main() {
     limits: limits,
   );
 
+  test(
+    'accounts once at dispatch even when the response is rejected',
+    () async {
+      final observed = <(LiveProvider, String, UsageFeature, bool, int?)>[];
+      var success = true;
+      final client = MockClient(
+        (_) async => http.Response(
+          jsonEncode(
+            openai([message('done')], status: success ? 'completed' : 'failed'),
+          ),
+          200,
+        ),
+      );
+      addTearDown(client.close);
+      final registration = LiveModelRegistration(
+        ai: ai,
+        provider: LiveProvider.openai,
+        credential: ProviderCredential(LiveProvider.openai, 'fixture-secret'),
+        journal: journal,
+        modelName: 'gpt-6.1-terra',
+        client: client,
+        beginUsage: (provider, model, feature, {audioUsdPerMinute}) =>
+            (ok, usage, {audioSeconds}) =>
+                observed.add((provider, model, feature, ok, usage.inputTokens)),
+      );
+      final request = ModelRequest(
+        messages: [
+          Message(
+            role: Role.user,
+            content: [TextPart(text: 'Fixture request')],
+          ),
+        ],
+      );
+      await registration.generate(request);
+      success = false;
+      await expectLater(
+        registration.generate(request, feature: UsageFeature.translation),
+        throwsA(isA<AgentFailure>()),
+      );
+      expect(observed, [
+        (LiveProvider.openai, 'gpt-6.1-terra', UsageFeature.chat, true, 20),
+        (
+          LiveProvider.openai,
+          'gpt-6.1-terra',
+          UsageFeature.translation,
+          false,
+          20,
+        ),
+      ]);
+    },
+  );
+
   test('short OpenRouter keys fail configuration before admission', () {
     expect(
       () => ProviderCredential(LiveProvider.openrouter, 'messages'),

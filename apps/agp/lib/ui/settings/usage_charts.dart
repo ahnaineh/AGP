@@ -122,7 +122,21 @@ class _UsageTrend extends StatelessWidget {
                   ),
                   titlesData: FlTitlesData(
                     topTitles: const AxisTitles(),
-                    leftTitles: const AxisTitles(),
+                    leftTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: peak > 0,
+                        interval: peak > 0 ? peak / 3 : 1,
+                        maxIncluded: false,
+                        reservedSize: cost ? 66 : 53,
+                        getTitlesWidget: (y, meta) => SideTitleWidget(
+                          meta: meta,
+                          child: Text(
+                            cost ? _money(y) : _count(y.round()),
+                            style: text.labelSmall,
+                          ),
+                        ),
+                      ),
+                    ),
                     rightTitles: const AxisTitles(),
                     bottomTitles: AxisTitles(
                       sideTitles: SideTitles(
@@ -212,6 +226,7 @@ class _UsageTypeBar extends StatelessWidget {
             child: ColoredBox(
               color: tokens.surfaceSubtle,
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final (i, value) in values.indexed)
                     if (value > 0)

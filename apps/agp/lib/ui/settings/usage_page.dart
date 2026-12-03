@@ -424,6 +424,9 @@ class _UsagePageState extends State<UsagePage> {
               child: _keyLimit(key.label, snapshot),
             ),
           ),
+      if (report.providers[LiveProvider.openrouter]?.audioSeconds
+          case final seconds? when seconds > 0)
+        Text('${(seconds / 60).toStringAsFixed(2)} audio min used'),
     ],
     for (final provider in _providerNames.keys)
       if (provider != LiveProvider.openrouter &&

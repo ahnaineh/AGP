@@ -8,6 +8,7 @@ import 'package:agp/desktop_provider_profiles.dart' show SessionProvider;
 import 'package:agp/desktop_speech_profiles.dart';
 import 'package:agp/desktop_speech_provider.dart';
 import 'package:agp/desktop_speech_run.dart';
+import 'package:agp/desktop_usage.dart';
 import 'package:agp_agent/agp_agent.dart' show LiveProvider;
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
@@ -47,6 +48,7 @@ void main() {
   late SpeechFixture fixture;
   late DesktopSpeechProfiles profiles;
   late DesktopSpeechRun run;
+  late DesktopUsage usage;
   late List<FinalizedSpeechTurn> liveTurns;
   var finalResults = 0;
   late MemoryStore memory;
@@ -74,8 +76,10 @@ void main() {
     memory = MemoryStore.open(File('${root.path}/archive.sqlite'));
     liveTurns = [];
     finalResults = 0;
+    usage = DesktopUsage(root);
     run = DesktopSpeechRun(
       profiles: profiles,
+      beginUsage: usage.begin,
       memory: memory,
       mediaRoot: media,
       inspectMedia: () async {
@@ -97,6 +101,7 @@ void main() {
 
   tearDown(() async {
     run.dispose();
+    usage.dispose();
     profiles.dispose();
     if (!memoryClosed) await memory.close();
     await fixture.close();
@@ -859,6 +864,16 @@ Path(sys.argv[7]).write_text(json.dumps([
     expect(await memory.findSources('Cedar budget'), isEmpty);
     expect(fixture.batches, 0);
     await run.batch(id, p);
+    final totals = usage
+        .report(
+          from: DateTime.now().subtract(const Duration(hours: 1)),
+          through: DateTime.now(),
+          provider: LiveProvider.deepgram,
+        )
+        .total;
+    expect(totals.requests, 3); // Two streaming sessions and one upload.
+    expect(totals.failures, 1);
+    expect(totals.audioSeconds, closeTo(30.2, 0.001));
     await checkRestart(batch: true);
   });
 
