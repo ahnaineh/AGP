@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_heads_up.dart';
 import 'package:agp/desktop_heads_up_calendar.dart';
+import 'package:agp/desktop_heads_up_dialog.dart';
 import 'package:agp/desktop_integration_review.dart';
 import 'package:agp/desktop_integrations.dart';
 import 'package:agp/main.dart';
@@ -74,6 +75,16 @@ class _Fixture {
   bool failSlackLink = false;
   bool failSlackRevocation = false;
   bool expireCalendar = false;
+  Map<String, Object?> expectedCalendarWrite = const {
+    'attendees': [
+      {'email': 'sam@example.test'},
+    ],
+    'start': {
+      'dateTime': '2026-12-02T14:00:00+02:00',
+      'timeZone': 'Asia/Beirut',
+    },
+    'end': {'dateTime': '2026-12-02T14:30:00+02:00', 'timeZone': 'Asia/Beirut'},
+  };
   int calendarWrites = 0;
   int slackWrites = 0;
 
@@ -215,19 +226,14 @@ class _Fixture {
           });
         }
         calendarWrites++;
-        expectSync(request.url.queryParameters['sendUpdates'], 'all');
+        expectSync(
+          request.url.queryParameters['sendUpdates'],
+          expectedCalendarWrite.containsKey('attendees') ? 'all' : 'none',
+        );
         final body = jsonDecode(request.body) as Map<String, Object?>;
-        expectSync(body['attendees'], [
-          {'email': 'sam@example.test'},
-        ]);
-        expectSync(body['start'], {
-          'dateTime': '2026-12-02T14:00:00+02:00',
-          'timeZone': 'Asia/Beirut',
-        });
-        expectSync(body['end'], {
-          'dateTime': '2026-12-02T14:30:00+02:00',
-          'timeZone': 'Asia/Beirut',
-        });
+        for (final field in ['attendees', 'start', 'end']) {
+          expectSync(body[field], expectedCalendarWrite[field]);
+        }
         final id = body['id']! as String;
         expectSync(id, startsWith('agp'));
         savedEvents[id] = {
@@ -352,6 +358,26 @@ void main() {
       });
     },
   );
+
+  test('Calendar event payloads use the shared IANA zone rules', () {
+    CalendarEventAction action(String timezone) => CalendarEventAction(
+      title: 'Synthetic event',
+      start: '2026-12-02T14:00Z',
+      end: '2026-12-02T15:00Z',
+      timezone: timezone,
+    );
+    for (final (input, expected) in [
+      ('Asia/Calcutta', 'Asia/Kolkata'),
+      ('US/Eastern', 'America/New_York'),
+      ('EST5EDT', 'EST5EDT'),
+    ]) {
+      expect(action(input).toJson()['start'], {
+        'dateTime': '2026-12-02T14:00:00Z',
+        'timeZone': expected,
+      });
+    }
+    expect(() => action('Asia/Nowhere'), throwsA(isA<IntegrationFailure>()));
+  });
 
   test('Calendar OAuth, refresh, exact read, reviewed concurrent write and durable receipt', () async {
     fixture.expireCalendar = true;
@@ -844,6 +870,148 @@ void main() {
       expect(find.text('Calendar event confirmed'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await close();
+    },
+  );
+
+  testWidgets(
+    'a structured deadline prefills the draft and writes only after confirmation',
+    (tester) async {
+      tester.view.physicalSize = const Size(1000, 880);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await _loadScreenshotFonts(tester);
+      const quote = 'Submit the project on Wednesday at 5 PM';
+      const text = '$quote Pacific time. Correction, make that Friday at noon.';
+      const title = 'Submit the project';
+      final micros = DateTime.utc(2026, 11, 30, 18).microsecondsSinceEpoch;
+      final meeting = 'capture-$micros-a';
+      final session = SessionProvider(
+        LiveProvider.openai,
+        'gpt-6.1-terra',
+        'synthetic',
+      );
+      final model = MockClient(
+        (request) async => replyToHeadsUp(
+          request,
+          script: [...headsUpScript.take(3), (text: text, speaker: 2)],
+          titles: const {3: title},
+          quotes: const {3: quote},
+          // The model resolves the zone and the correction itself.
+          args: const {
+            3: {
+              'title': title,
+              'start': '2026-12-04T12:00',
+              'time_zone': 'America/Los_Angeles',
+              'duration_minutes': null,
+            },
+          },
+        ),
+      );
+      addTearDown(model.close);
+      final detector = DesktopHeadsUp(
+        directory,
+        connection: () => session,
+        client: model,
+      );
+      addTearDown(detector.dispose);
+      await tester.runAsync(() async {
+        await _connect(host, IntegrationProvider.calendar);
+        host.grant(_calWrite);
+        detector.setEnabled(true);
+        detector.setTimeZone('Asia/Beirut');
+        detector.acceptFinalizedTurns([
+          (
+            meetingId: meeting,
+            track: 'microphone',
+            epoch: 'initial',
+            connection: 1,
+            speaker: 'Speaker 2',
+            startMs: 872000,
+            endMs: 876000,
+            text: text,
+          ),
+        ]);
+        await detector.drain();
+      });
+      final screenshot = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: screenshot,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: ThemeData(fontFamily: 'DejaVu Sans'),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showHeadsUp(
+                    context,
+                    detector,
+                    meetingId: meeting,
+                    integrations: host,
+                  ),
+                  child: const Text('Meeting heads-up'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> tap(String label) async {
+        final button = find.text(label).last;
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+      }
+
+      await tap('Meeting heads-up');
+      expect(find.textContaining('Full turn: “$text”'), findsOneWidget);
+      expect(
+        find.text(
+          'Calendar event · 2026-12-04 12:00 · 15 min · America/Los_Angeles',
+        ),
+        findsOneWidget,
+      );
+      await tap('Approve event');
+      final prefilled = {
+        'Start': '2026-12-04T12:00-08:00',
+        'End': '2026-12-04T12:15-08:00',
+        'Timezone': 'America/Los_Angeles',
+      };
+      for (final entry in prefilled.entries) {
+        final field = find.widgetWithText(TextFormField, entry.key);
+        final editor = find.descendant(
+          of: field,
+          matching: find.byType(EditableText),
+        );
+        expect(
+          tester.widget<EditableText>(editor).controller.text,
+          entry.value,
+        );
+      }
+      await _screenshot(tester, screenshot, '04-structured-deadline-draft');
+      // The draft stays editable before anything is written.
+      final end = find.widgetWithText(TextFormField, 'End');
+      await tester.ensureVisible(end);
+      await tester.enterText(end, '2026-12-04T12:30-08:00');
+      fixture.expectedCalendarWrite = const {
+        'start': {
+          'dateTime': '2026-12-04T12:00:00-08:00',
+          'timeZone': 'America/Los_Angeles',
+        },
+        'end': {
+          'dateTime': '2026-12-04T12:30:00-08:00',
+          'timeZone': 'America/Los_Angeles',
+        },
+      };
+      await tap('Open in calendar review');
+      expect(fixture.calendarWrites, 0);
+      await tap('Cancel');
+      expect(fixture.calendarWrites, 0);
+      await tap('Open in calendar review');
+      await tap('Create event');
+      expect(fixture.calendarWrites, 1);
+      expect(find.text('Calendar event confirmed'), findsOneWidget);
     },
   );
 

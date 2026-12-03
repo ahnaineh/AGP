@@ -1,10 +1,15 @@
 import 'desktop_heads_up.dart';
+import 'desktop_heads_up_actions.dart';
+import 'iana_time_zones.dart';
 
+/// [event] is set when the model chose a structured calendar_event; its date
+/// and times then come from the validated arguments, never from the quote.
 typedef HeadsUpCalendarFields = ({
   String start,
   String end,
   String timezone,
   List<String> attendees,
+  ({String title, String date})? event,
 });
 
 const _months = [
@@ -139,7 +144,7 @@ int? _zoneEnd(String text, int start) {
   return end;
 }
 
-bool validHeadsUpTimezone(String value) => _zoneEnd(value, 0) == value.length;
+bool validHeadsUpTimezone(String value) => validIanaTimeZone(value);
 
 bool validHeadsUpEmail(String value) {
   final at = value.indexOf('@');
@@ -479,6 +484,9 @@ Iterable<String> _splitAddresses(String clause) sync* {
 /// evidence may repeat an old quote for context, so prefer its new evidence.
 HeadsUpCalendarFields headsUpCalendarFields(HeadsUpItem item) {
   final revision = item.history.last;
+  final action = revision.action?.name == calendarEventAction
+      ? revision.action
+      : null;
   final previous = item.history
       .take(item.history.length - 1)
       .expand((revision) => revision.evidence)
@@ -486,8 +494,11 @@ HeadsUpCalendarFields headsUpCalendarFields(HeadsUpItem item) {
       .toSet();
   final schedules = <_Schedule>{};
   final inviteLists = <String, List<String>>{};
+  var hasUsableSource = false;
   for (final source in revision.evidence) {
-    if (revision.kind == HeadsUpKind.corrected &&
+    // A structured revision restates the action, so it replaces earlier
+    // evidence the same way a correction does.
+    if ((revision.kind == HeadsUpKind.corrected || action != null) &&
         previous.contains(source.turn)) {
       continue;
     }
@@ -497,8 +508,11 @@ HeadsUpCalendarFields headsUpCalendarFields(HeadsUpItem item) {
     final turn = source.turn.text;
     final folded = _foldAsciiCase(turn);
     if (_hasUnsafeWording(turn, folded)) continue;
-    schedules.addAll(_explicitSchedules(quote));
-    schedules.addAll(_spokenSchedules(quote));
+    hasUsableSource = true;
+    if (action == null) {
+      schedules.addAll(_explicitSchedules(quote));
+      schedules.addAll(_spokenSchedules(quote));
+    }
     for (final invitation in _invitations(turn, folded)) {
       if (!quote.contains(
         turn.substring(invitation.start, invitation.end).trim(),
@@ -516,6 +530,21 @@ HeadsUpCalendarFields headsUpCalendarFields(HeadsUpItem item) {
       }
     }
   }
+  final attendees = inviteLists.length == 1
+      ? inviteLists.values.single
+      : const <String>[];
+  if (action != null) {
+    // Negated or uncertain wording in every source leaves the times blank.
+    final args = hasUsableSource ? action.args : null;
+    final times = args == null ? null : calendarEventTimes(args);
+    return (
+      start: times?.start ?? '',
+      end: times?.end ?? '',
+      timezone: times?.timezone ?? '',
+      attendees: attendees,
+      event: (title: args?['title'] as String? ?? '', date: times?.date ?? ''),
+    );
+  }
   final schedule = schedules.length == 1 ? schedules.single : null;
   final start = parseHeadsUpInstant(schedule?.start ?? '');
   final end = parseHeadsUpInstant(schedule?.end ?? '');
@@ -523,7 +552,8 @@ HeadsUpCalendarFields headsUpCalendarFields(HeadsUpItem item) {
   return (
     start: validRange ? schedule!.start : '',
     end: validRange ? schedule!.end : '',
-    timezone: validRange ? schedule!.timezone : '',
-    attendees: inviteLists.length == 1 ? inviteLists.values.single : const [],
+    timezone: validRange ? canonicalTimeZone(schedule!.timezone) ?? '' : '',
+    attendees: attendees,
+    event: null,
   );
 }

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import 'desktop_heads_up.dart';
+import 'desktop_heads_up_actions.dart';
 import 'desktop_heads_up_calendar.dart';
 import 'desktop_integration_review.dart';
 import 'desktop_integrations.dart';
+import 'iana_time_zones.dart';
 
 Future<void> showHeadsUp(
   BuildContext context,
@@ -52,6 +54,10 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
       final meeting = widget.meetingId ?? _selected ?? meetings.firstOrNull;
       final items = meeting == null ? <HeadsUpItem>[] : detector.items(meeting);
       final visible = items.where((item) => _dismissed || !item.dismissed);
+      final zone = detector.timeZone;
+      final drafts = {
+        for (final item in visible) item.id: headsUpCalendarFields(item),
+      };
       return AlertDialog(
         title: const Text('Meeting heads-up'),
         content: SizedBox(
@@ -74,6 +80,17 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                 ),
               if (widget.meetingId != null)
                 if (detector.issue case final issue?) Text(issue),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Your time zone'),
+                subtitle: Text(
+                  zone.isEmpty
+                      ? 'Set it so meeting dates can become calendar events'
+                      : zone,
+                ),
+                trailing: const Icon(Icons.edit_outlined),
+                onTap: () => _editTimeZone(zone),
+              ),
               if (visible.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 16),
@@ -82,6 +99,7 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
               for (final item in visible)
                 ExpansionTile(
                   key: ValueKey(item.id),
+                  initiallyExpanded: drafts[item.id]?.event != null,
                   tilePadding: const EdgeInsets.symmetric(horizontal: 4),
                   leading: const Icon(Icons.flag_outlined, size: 18),
                   title: Text(
@@ -90,7 +108,7 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                   ),
                   subtitle: Text(
                     [
-                      _kind(item.history.last.kind),
+                      _kind(item.history.last, drafts[item.id]),
                       if (item.editedTitle != null) 'Edited',
                       if (item.dismissed) 'Dismissed',
                     ].join(' · '),
@@ -101,6 +119,7 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                     _Revision(
                       item.history.last,
                       showTitle: item.editedTitle != null,
+                      showFullTurns: drafts[item.id]?.event != null,
                     ),
                     if (item.history.length > 1)
                       ExpansionTile(
@@ -160,9 +179,14 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                               HeadsUpKind.action,
                             }.contains(item.history.last.kind))
                           TextButton.icon(
-                            onPressed: () => _calendar(item),
+                            onPressed: () => _calendar(item, drafts[item.id]!),
                             icon: const Icon(Icons.event_outlined),
-                            label: const Text('Calendar draft'),
+                            label: Text(
+                              drafts[item.id]!.start.isNotEmpty &&
+                                      drafts[item.id]!.event != null
+                                  ? 'Approve event'
+                                  : 'Calendar draft',
+                            ),
                           ),
                       ],
                     ),
@@ -209,7 +233,48 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
     }
   }
 
-  Future<void> _calendar(HeadsUpItem item) async {
+  Future<void> _editTimeZone(String initial) async {
+    var value = initial;
+    final form = GlobalKey<FormState>();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Your time zone'),
+        content: Form(
+          key: form,
+          child: TextFormField(
+            initialValue: initial,
+            autofocus: true,
+            decoration: const InputDecoration(hintText: 'Asia/Beirut'),
+            onChanged: (text) => value = text.trim(),
+            validator: (_) => value.isEmpty || validIanaTimeZone(value)
+                ? null
+                : 'Enter a valid time zone such as Asia/Beirut.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (form.currentState!.validate()) Navigator.pop(dialog, value);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && result != null) {
+      _change(() => widget.detector.setTimeZone(result));
+    }
+  }
+
+  Future<void> _calendar(
+    HeadsUpItem item,
+    HeadsUpCalendarFields prefill,
+  ) async {
     final handoff = widget.onCalendarDraft;
     final integrations = widget.integrations;
     void checkCurrent() {
@@ -231,6 +296,7 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
       context: context,
       builder: (draftContext) => _CalendarDraft(
         item: item,
+        prefill: prefill,
         onHandoff: handoff == null && integrations == null
             ? null
             : (draft) async {
@@ -272,18 +338,38 @@ String _recordingLabel(String id) {
   return 'Recording · ${local.toString().substring(0, 16)}';
 }
 
-String _kind(HeadsUpKind kind) => switch (kind) {
-  HeadsUpKind.proposal => 'Proposal',
-  HeadsUpKind.agreed => 'Agreement',
-  HeadsUpKind.corrected => 'Correction',
-  HeadsUpKind.conflict => 'Conflicting accounts',
-  HeadsUpKind.action => 'Action',
-};
+/// With a [draft], a structured action shows what the draft will contain.
+String _kind(HeadsUpRevision revision, [HeadsUpCalendarFields? draft]) {
+  if (revision.action case final action?) {
+    if (headsUpAction(action.name) case final type?) {
+      return [
+        type.label,
+        if (action.args case final args?
+            when draft == null || (draft.event?.date.isNotEmpty ?? false))
+          type.describe(args)
+        else
+          'Date and time need review',
+      ].join(' · ');
+    }
+  }
+  return switch (revision.kind) {
+    HeadsUpKind.proposal => 'Proposal',
+    HeadsUpKind.agreed => 'Agreement',
+    HeadsUpKind.corrected => 'Correction',
+    HeadsUpKind.conflict => 'Conflicting accounts',
+    HeadsUpKind.action => 'Action',
+  };
+}
 
 class _Revision extends StatelessWidget {
-  const _Revision(this.revision, {required this.showTitle});
+  const _Revision(
+    this.revision, {
+    required this.showTitle,
+    this.showFullTurns = false,
+  });
   final HeadsUpRevision revision;
   final bool showTitle;
+  final bool showFullTurns;
 
   @override
   Widget build(BuildContext context) {
@@ -295,7 +381,7 @@ class _Revision extends StatelessWidget {
         children: [
           if (showTitle)
             Text(
-              '${_kind(revision.kind)} · ${revision.title}',
+              '${_kind(revision)} · ${revision.title}',
               style: textTheme.titleSmall,
             ),
           for (final source in revision.evidence)
@@ -307,12 +393,15 @@ class _Revision extends StatelessWidget {
                   Text(
                     '${source.turn.speaker} · '
                     '${source.turn.track == 'playbackStream' ? 'App playback' : 'Microphone'} · '
+                    '${_meetingOffset(source.turn.startMs)} · '
                     '${_seconds(source.turn.startMs)}–${_seconds(source.turn.endMs)} s · '
                     '${source.turn.epoch == 'initial' ? 'Start' : 'Resume ${int.tryParse(source.turn.epoch.split('-').last) ?? source.turn.epoch}'}'
                     ' · Connection ${source.turn.connection}',
                     style: textTheme.labelSmall,
                   ),
                   SelectableText('“${source.quote}”'),
+                  if (showFullTurns && source.quote != source.turn.text)
+                    SelectableText('Full turn: “${source.turn.text}”'),
                 ],
               ),
             ),
@@ -323,6 +412,11 @@ class _Revision extends StatelessWidget {
 }
 
 String _seconds(int ms) => (ms / 1000).toStringAsFixed(2);
+
+String _meetingOffset(int ms) {
+  final seconds = ms ~/ 1000;
+  return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+}
 
 class _EditTitle extends StatelessWidget {
   const _EditTitle(this.title);
@@ -362,9 +456,14 @@ class _EditTitle extends StatelessWidget {
 }
 
 class _CalendarDraft extends StatefulWidget {
-  const _CalendarDraft({required this.item, this.onHandoff});
+  const _CalendarDraft({
+    required this.item,
+    required this.prefill,
+    this.onHandoff,
+  });
 
   final HeadsUpItem item;
+  final HeadsUpCalendarFields prefill;
   final Future<IntegrationReceipt?> Function(HeadsUpCalendarDraft)? onHandoff;
 
   @override
@@ -373,8 +472,12 @@ class _CalendarDraft extends StatefulWidget {
 
 class _CalendarDraftState extends State<_CalendarDraft> {
   final _form = GlobalKey<FormState>();
-  late String _title = headsUpTitle(widget.item);
-  late final _prefill = headsUpCalendarFields(widget.item);
+  late final _prefill = widget.prefill;
+  late String _title = switch (_prefill.event?.title) {
+    final title? when title.isNotEmpty && widget.item.editedTitle == null =>
+      title,
+    _ => headsUpTitle(widget.item),
+  };
   late String _start = _prefill.start;
   late String _end = _prefill.end;
   late String _zone = _prefill.timezone;
@@ -408,7 +511,7 @@ class _CalendarDraftState extends State<_CalendarDraft> {
         title: _title.trim(),
         start: _start.trim(),
         end: _end.trim(),
-        timezone: _zone.trim(),
+        timezone: canonicalTimeZone(_zone.trim())!,
         attendees: List.unmodifiable(_emails),
       ));
       if (!mounted) return;
@@ -453,7 +556,24 @@ class _CalendarDraftState extends State<_CalendarDraft> {
                     text!.trim().isEmpty ? 'Enter a title.' : null,
                 maxLength: 140,
               ),
+              if (_prefill.event case final event?
+                  when _prefill.start.isEmpty) ...[
+                Text(
+                  event.date.isEmpty
+                      ? 'Enter the date and time from the quotes.'
+                      : 'Date: ${event.date}. Enter the time.',
+                ),
+                for (final source in widget.item.history.last.evidence) ...[
+                  SelectableText('“${source.quote}”'),
+                  if (source.quote != source.turn.text)
+                    SelectableText('Full turn: “${source.turn.text}”'),
+                ],
+              ],
               _timeField('Start', _start, (value) => _start = value),
+              if (_prefill.event != null && _prefill.start.isNotEmpty)
+                const Text(
+                  'Check the times against the quotes before you continue.',
+                ),
               const SizedBox(height: 12),
               _timeField('End', _end, (value) => _end = value),
               const SizedBox(height: 12),
