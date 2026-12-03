@@ -93,6 +93,11 @@ class _ChatComposerState extends State<ChatComposer> {
       return KeyEventResult.ignored;
     }
 
+    final composing = widget.textController.value.composing;
+    if (composing.isValid && !composing.isCollapsed) {
+      return KeyEventResult.ignored;
+    }
+
     final keyboard = HardwareKeyboard.instance;
     final ctrlOrMeta = keyboard.isControlPressed || keyboard.isMetaPressed;
     final shift = keyboard.isShiftPressed;

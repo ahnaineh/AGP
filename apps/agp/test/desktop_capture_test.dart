@@ -23,6 +23,36 @@ const _next = DesktopMeetingOffer(
   verifiedJoined: true,
 );
 
+final class _TestStopwatch extends Stopwatch {
+  Duration _elapsed = Duration.zero;
+  bool _running = false;
+
+  void advance(Duration delta) {
+    if (_running) _elapsed += delta;
+  }
+
+  @override
+  bool get isRunning => _running;
+
+  @override
+  Duration get elapsed => _elapsed;
+
+  @override
+  int get elapsedMicroseconds => _elapsed.inMicroseconds;
+
+  @override
+  int get elapsedMilliseconds => _elapsed.inMilliseconds;
+
+  @override
+  void start() => _running = true;
+
+  @override
+  void stop() => _running = false;
+
+  @override
+  void reset() => _elapsed = Duration.zero;
+}
+
 void main() {
   late Directory directory;
   late File preferences;
@@ -212,6 +242,44 @@ void main() {
     expect(capture.state, DesktopCaptureState.idle);
     expect(capture.captureError, 'Simulated capture ended');
   });
+
+  test(
+    'elapsed tracks recording, pauses cleanly, resumes, and resets on idle',
+    () async {
+      capture.dispose();
+      final watch = _TestStopwatch();
+      capture = await DesktopCaptureController.open(
+        preferences: preferences,
+        start: (_) async {},
+        stop: () async {},
+        pause: () async {},
+        resume: () async {},
+        elapsedStopwatch: watch,
+      );
+
+      expect(capture.elapsed, Duration.zero);
+      await capture.startManual();
+      watch.advance(const Duration(seconds: 42));
+      expect(capture.elapsed, const Duration(seconds: 42));
+
+      await capture.pause();
+      watch.advance(const Duration(seconds: 30));
+      expect(capture.elapsed, const Duration(seconds: 42));
+
+      await capture.resume();
+      watch.advance(const Duration(seconds: 18));
+      expect(capture.elapsed, const Duration(minutes: 1));
+
+      await capture.stop();
+      expect(capture.elapsed, Duration.zero);
+
+      await capture.startManual();
+      watch.advance(const Duration(seconds: 15));
+      expect(capture.elapsed, const Duration(seconds: 15));
+      capture.captureEnded(message: 'Ended');
+      expect(capture.elapsed, Duration.zero);
+    },
+  );
 
   test(
     'automatic capture turns off even when preference writing fails',

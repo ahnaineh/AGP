@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:path/path.dart' as p;
 
 import '../../desktop_capture_host.dart';
@@ -110,11 +111,15 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   bool _marginVisible = true;
 
   // Transcript scrolling & turn-to-margin synchronization.
+  static const int _maxScrollJumpSteps = 8;
   final ScrollController _transcriptScroll = ScrollController();
   final Map<String, GlobalKey> _turnKeys = <String, GlobalKey>{};
   String? _highlightedSourceId;
   int? _highlightedRevision;
   int _visibleTurnIndex = 0;
+  int _scrollJumpGeneration = 0;
+  bool _scrollJumpActive = false;
+  bool _visibleTurnSyncScheduled = false;
 
   // Inline audio catalog lookup.
   Future<List<RecoveryEntry>>? _recordedAudio;
@@ -153,11 +158,12 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     _lastSynthesisRevision = c.backgroundSynthesisRevision;
     c.addListener(_onControllerChanged);
     c.noteSuggestions.addListener(_onSuggestionsChanged);
-    _transcriptScroll.addListener(_syncVisibleTurnFromScroll);
+    _transcriptScroll.addListener(_onTranscriptScroll);
     if (_activeTab == MeetingDetailTab.summary) {
       _accountData = _readAccountData();
     }
     if (_highlightedSourceId != null) {
+      _syncVisibleTurnToHighlighted();
       _scheduleScrollToHighlighted();
     }
   }
@@ -175,6 +181,8 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       _lastSynthesisRevision = widget.controller.backgroundSynthesisRevision;
     }
     if (oldWidget.meeting.id != widget.meeting.id) {
+      _scrollJumpGeneration++;
+      _scrollJumpActive = false;
       _turnKeys.clear();
       _visibleTurnIndex = 0;
       _recordedAudioFor = null;
@@ -188,6 +196,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       _highlightedSourceId = widget.highlightedSourceId;
       _highlightedRevision = widget.highlightedRevision;
       if (_highlightedSourceId != null) {
+        _syncVisibleTurnToHighlighted();
         _scheduleScrollToHighlighted();
       }
     } else if (widget.highlightNonce != oldWidget.highlightNonce ||
@@ -197,6 +206,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       _highlightedRevision = widget.highlightedRevision;
       if (_highlightedSourceId != null) {
         _activeTab = MeetingDetailTab.transcript;
+        _syncVisibleTurnToHighlighted();
         _scheduleScrollToHighlighted();
       }
     }
@@ -204,9 +214,11 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
 
   @override
   void dispose() {
+    _scrollJumpGeneration++;
+    _scrollJumpActive = false;
     c.removeListener(_onControllerChanged);
     c.noteSuggestions.removeListener(_onSuggestionsChanged);
-    _transcriptScroll.removeListener(_syncVisibleTurnFromScroll);
+    _transcriptScroll.removeListener(_onTranscriptScroll);
     _transcriptScroll.dispose();
     _noteEditor.dispose();
     _noteFocus.dispose();
@@ -271,30 +283,116 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     GlobalKey.new,
   );
 
+  void _syncVisibleTurnToHighlighted() {
+    final sourceId = _highlightedSourceId;
+    if (sourceId == null) return;
+    final rows = _sortedSources();
+    final index = rows.indexWhere(
+      (r) =>
+          r.input.sourceId == sourceId &&
+          (_highlightedRevision == null ||
+              r.input.revision == _highlightedRevision),
+    );
+    if (index >= 0) {
+      _visibleTurnIndex = index;
+    }
+  }
+
+  RenderBox? _transcriptViewportBox() {
+    if (!_transcriptScroll.hasClients) return null;
+    final storageContext = _transcriptScroll.position.context.storageContext;
+    if (!storageContext.mounted) return null;
+    final renderObj = storageContext.findRenderObject();
+    return renderObj is RenderBox && renderObj.hasSize ? renderObj : null;
+  }
+
+  void _onTranscriptScroll() {
+    if (!mounted || _scrollJumpActive || _visibleTurnSyncScheduled) return;
+    _visibleTurnSyncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _visibleTurnSyncScheduled = false;
+      _syncVisibleTurnFromScroll();
+    });
+  }
+
   void _syncVisibleTurnFromScroll() {
-    if (!mounted || !_transcriptScroll.hasClients) return;
+    if (!mounted || _scrollJumpActive || !_transcriptScroll.hasClients) return;
     final rows = _sortedSources();
     if (rows.isEmpty) return;
     final position = _transcriptScroll.position;
-    if (!position.hasContentDimensions || position.maxScrollExtent <= 0) return;
-    final fraction = (position.pixels / position.maxScrollExtent).clamp(
-      0.0,
-      1.0,
-    );
-    final nextIndex = (fraction * (rows.length - 1)).round().clamp(
-      0,
-      rows.length - 1,
-    );
-    if (nextIndex != _visibleTurnIndex) {
-      setState(() => _visibleTurnIndex = nextIndex);
+    if (!position.hasContentDimensions) return;
+
+    int? nextIndex;
+    final viewportObj = _transcriptViewportBox();
+    if (viewportObj != null) {
+      final viewportHeight = viewportObj.size.height;
+      final anchorY = math.min(viewportHeight * 0.2, 120.0);
+      var bestDistance = double.infinity;
+
+      for (var i = 0; i < rows.length; i++) {
+        final source = rows[i].input;
+        final key = _turnKeys['${source.sourceId}#${source.revision}'];
+        final renderObj = key?.currentContext?.findRenderObject();
+        if (renderObj is! RenderBox ||
+            !renderObj.attached ||
+            !renderObj.hasSize) {
+          continue;
+        }
+        final top = renderObj
+            .localToGlobal(Offset.zero, ancestor: viewportObj)
+            .dy;
+        final bottom = top + renderObj.size.height;
+        if (bottom <= 0 || top >= viewportHeight) continue;
+
+        final double distance;
+        if (top <= anchorY && bottom >= anchorY) {
+          distance = 0;
+        } else if (top > anchorY) {
+          distance = top - anchorY;
+        } else {
+          distance = anchorY - bottom;
+        }
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          nextIndex = i;
+          if (distance == 0) break;
+        }
+      }
+    }
+
+    if (nextIndex == null && position.maxScrollExtent > 0) {
+      final fraction = (position.pixels / position.maxScrollExtent).clamp(
+        0.0,
+        1.0,
+      );
+      nextIndex = (fraction * (rows.length - 1)).round().clamp(
+        0,
+        rows.length - 1,
+      );
+    }
+
+    if (nextIndex != null && nextIndex != _visibleTurnIndex) {
+      setState(() => _visibleTurnIndex = nextIndex!);
     }
   }
 
   void _scheduleScrollToHighlighted() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+    final generation = ++_scrollJumpGeneration;
+    _scrollJumpActive = true;
+    _runScrollToHighlightedStep(generation: generation, step: 0);
+  }
+
+  void _runScrollToHighlightedStep({
+    required int generation,
+    required int step,
+  }) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || generation != _scrollJumpGeneration) return;
       final sourceId = _highlightedSourceId;
-      if (sourceId == null) return;
+      if (sourceId == null) {
+        _scrollJumpActive = false;
+        return;
+      }
       final rows = _sortedSources();
       final index = rows.indexWhere(
         (r) =>
@@ -302,49 +400,134 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
             (_highlightedRevision == null ||
                 r.input.revision == _highlightedRevision),
       );
-      if (index < 0) return;
+      if (index < 0) {
+        _scrollJumpActive = false;
+        return;
+      }
       if (_visibleTurnIndex != index) {
         setState(() => _visibleTurnIndex = index);
       }
+
       final key =
           _turnKeys['${rows[index].input.sourceId}#${rows[index].input.revision}'];
       final targetContext = key?.currentContext;
-      if (targetContext != null) {
-        Scrollable.ensureVisible(
+      if (targetContext != null && targetContext.mounted) {
+        await Scrollable.ensureVisible(
           targetContext,
-          duration: const Duration(milliseconds: 280),
+          duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
-          alignment: 0.15,
+          alignment: 0.18,
         );
-      } else if (_transcriptScroll.hasClients && rows.length > 1) {
-        final max = _transcriptScroll.position.maxScrollExtent;
-        if (max > 0) {
-          final target = (index / (rows.length - 1)) * max;
-          _transcriptScroll.animateTo(
-            target.clamp(0.0, max),
-            duration: const Duration(milliseconds: 280),
-            curve: Curves.easeOutCubic,
-          );
+        if (!mounted || generation != _scrollJumpGeneration) return;
+        final postContext = key?.currentContext;
+        final postObj = postContext != null && postContext.mounted
+            ? postContext.findRenderObject()
+            : null;
+        final viewportObj = _transcriptViewportBox();
+        var visible = true;
+        if (postObj is RenderBox &&
+            postObj.attached &&
+            postObj.hasSize &&
+            viewportObj != null) {
+          final top = postObj
+              .localToGlobal(Offset.zero, ancestor: viewportObj)
+              .dy;
+          final bottom = top + postObj.size.height;
+          visible = bottom > 0 && top < viewportObj.size.height;
+        }
+        if (!visible && step + 1 < _maxScrollJumpSteps) {
+          _runScrollToHighlightedStep(generation: generation, step: step + 1);
+          return;
+        }
+        _scrollJumpActive = false;
+        return;
+      }
+
+      if (step >= _maxScrollJumpSteps) {
+        _scrollJumpActive = false;
+        return;
+      }
+      if (!_transcriptScroll.hasClients) {
+        _runScrollToHighlightedStep(generation: generation, step: step + 1);
+        return;
+      }
+      final position = _transcriptScroll.position;
+      if (!position.hasContentDimensions || position.maxScrollExtent <= 0) {
+        _scrollJumpActive = false;
+        return;
+      }
+
+      final viewportObj = _transcriptViewportBox();
+      final viewportHeight = viewportObj != null
+          ? viewportObj.size.height
+          : position.viewportDimension;
+      final currentPixels = position.pixels;
+      final maxExtent = position.maxScrollExtent;
+
+      int? firstMounted;
+      int? lastMounted;
+      var firstTop = 0.0;
+      var lastTop = 0.0;
+      var mountedHeightSum = 0.0;
+      var mountedCount = 0;
+
+      if (viewportObj != null) {
+        for (var i = 0; i < rows.length; i++) {
+          final s = rows[i].input;
+          final k = _turnKeys['${s.sourceId}#${s.revision}'];
+          final obj = k?.currentContext?.findRenderObject();
+          if (obj is! RenderBox || !obj.attached || !obj.hasSize) continue;
+          final top = obj.localToGlobal(Offset.zero, ancestor: viewportObj).dy;
+          firstMounted ??= i;
+          if (mountedCount == 0) firstTop = top;
+          lastMounted = i;
+          lastTop = top;
+          mountedHeightSum += obj.size.height;
+          mountedCount++;
         }
       }
+
+      final double candidate;
+      if (mountedCount > 0 && firstMounted != null && lastMounted != null) {
+        final avgExtent = math.max(48.0, mountedHeightSum / mountedCount);
+        final targetAnchor = viewportHeight * 0.18;
+        if (index > lastMounted) {
+          final estimatedDelta =
+              lastTop + (index - lastMounted) * avgExtent - targetAnchor;
+          final minForward = math.max(viewportHeight * 0.75, avgExtent);
+          final delta = math.max(estimatedDelta, minForward);
+          candidate = (currentPixels + delta).clamp(0.0, maxExtent);
+        } else if (index < firstMounted) {
+          final estimatedDelta =
+              firstTop - (firstMounted - index) * avgExtent - targetAnchor;
+          final minBackward = -math.max(viewportHeight * 0.75, avgExtent);
+          final delta = math.min(estimatedDelta, minBackward);
+          candidate = (currentPixels + delta).clamp(0.0, maxExtent);
+        } else {
+          candidate = rows.length > 1
+              ? ((index / (rows.length - 1)) * maxExtent).clamp(0.0, maxExtent)
+              : 0.0;
+        }
+      } else if (rows.length > 1) {
+        candidate = ((index / (rows.length - 1)) * maxExtent).clamp(
+          0.0,
+          maxExtent,
+        );
+      } else {
+        candidate = maxExtent;
+      }
+
+      if ((candidate - currentPixels).abs() < 0.5) {
+        _scrollJumpActive = false;
+        return;
+      }
+      _transcriptScroll.jumpTo(candidate);
+      _runScrollToHighlightedStep(generation: generation, step: step + 1);
     });
   }
 
-  SourceSnapshot? _focusedTurn(List<SourceSnapshot> rows) {
+  SourceSnapshot? _sectionTurn(List<SourceSnapshot> rows) {
     if (rows.isEmpty) return null;
-    if (_highlightedSourceId != null) {
-      final hit = rows
-          .where((r) => r.input.sourceId == _highlightedSourceId)
-          .firstOrNull;
-      if (hit != null) return hit;
-    }
-    final selected = c.selectedSource;
-    if (selected != null && selected.input.meetingId == widget.meeting.id) {
-      final hit = rows
-          .where((r) => r.input.sourceId == selected.input.sourceId)
-          .firstOrNull;
-      if (hit != null) return hit;
-    }
     final idx = _visibleTurnIndex.clamp(0, rows.length - 1);
     return rows[idx];
   }
@@ -442,6 +625,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         _highlightedSourceId = ref.sourceId;
         _highlightedRevision = ref.revision;
         _activeTab = MeetingDetailTab.transcript;
+        _syncVisibleTurnToHighlighted();
       });
       _scheduleScrollToHighlighted();
     } catch (_) {
@@ -1481,81 +1665,91 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       );
     }
 
-    return CustomScrollView(
-      key: ValueKey(('meeting-transcript', widget.meeting.id)),
-      controller: _transcriptScroll,
-      slivers: [
-        ...leadingSlivers,
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(
-            tokens.spaceLg,
-            tokens.spaceMd,
-            tokens.spaceLg,
-            tokens.spaceXl,
-          ),
-          sliver: SliverList.builder(
-            itemCount: rows.length,
-            itemBuilder: (context, index) {
-              final row = rows[index];
-              final source = row.input;
-              final active = isSelected(row);
-              final highlighted =
-                  _highlightedSourceId == source.sourceId &&
-                  (_highlightedRevision == null ||
-                      _highlightedRevision == source.revision);
-              final linkedNotes = notes
-                  .where((n) => _noteLinkedToTurn(n, source))
-                  .toList();
-              final alwaysShowActions =
-                  active || highlighted || rows.length == 1;
+    return NotificationListener<UserScrollNotification>(
+      onNotification: (notification) {
+        if (notification.direction != ScrollDirection.idle &&
+            _scrollJumpActive) {
+          _scrollJumpGeneration++;
+          _scrollJumpActive = false;
+        }
+        return false;
+      },
+      child: CustomScrollView(
+        key: ValueKey(('meeting-transcript', widget.meeting.id)),
+        controller: _transcriptScroll,
+        slivers: [
+          ...leadingSlivers,
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              tokens.spaceLg,
+              tokens.spaceMd,
+              tokens.spaceLg,
+              tokens.spaceXl,
+            ),
+            sliver: SliverList.builder(
+              itemCount: rows.length,
+              itemBuilder: (context, index) {
+                final row = rows[index];
+                final source = row.input;
+                final active = isSelected(row);
+                final highlighted =
+                    _highlightedSourceId == source.sourceId &&
+                    (_highlightedRevision == null ||
+                        _highlightedRevision == source.revision);
+                final linkedNotes = notes
+                    .where((n) => _noteLinkedToTurn(n, source))
+                    .toList();
+                final alwaysShowActions =
+                    active || highlighted || rows.length == 1;
 
-              return Padding(
-                key: _turnKeyFor(source),
-                padding: EdgeInsets.only(bottom: tokens.spaceMd),
-                child: _TranscriptTurnCard(
-                  source: source,
-                  meetingTimezone: widget.meeting.timezone,
-                  active: active,
-                  highlighted: highlighted,
-                  alwaysShowActions: alwaysShowActions,
-                  busy: c.busy,
-                  linkedNoteCount: linkedNotes.length,
-                  onSelect: () => _act(() async {
-                    await c.inspectCitation(
-                      SourceRef(
-                        sourceId: source.sourceId,
-                        revision: source.revision,
-                      ),
-                    );
-                    if (mounted) {
-                      setState(() {
-                        _visibleTurnIndex = index;
-                        _highlightedSourceId = source.sourceId;
-                        _highlightedRevision = source.revision;
-                      });
-                    }
-                  }),
-                  onEdit: () => _editTranscript(source),
-                  onDelete: () => _deleteTranscript(source),
-                  onTapNotes: linkedNotes.isEmpty
-                      ? null
-                      : () {
-                          setState(() {
-                            _focusedNoteId = linkedNotes.first.id;
-                            _marginVisible = true;
-                            _marginTab = _MarginTab.notes;
-                            final wide =
-                                MediaQuery.sizeOf(context).width >=
-                                _wideMarginBreakpoint;
-                            if (!wide) _activeTab = MeetingDetailTab.notes;
-                          });
-                        },
-                ),
-              );
-            },
+                return Padding(
+                  key: _turnKeyFor(source),
+                  padding: EdgeInsets.only(bottom: tokens.spaceMd),
+                  child: _TranscriptTurnCard(
+                    source: source,
+                    meetingTimezone: widget.meeting.timezone,
+                    active: active,
+                    highlighted: highlighted,
+                    alwaysShowActions: alwaysShowActions,
+                    busy: c.busy,
+                    linkedNoteCount: linkedNotes.length,
+                    onSelect: () => _act(() async {
+                      await c.inspectCitation(
+                        SourceRef(
+                          sourceId: source.sourceId,
+                          revision: source.revision,
+                        ),
+                      );
+                      if (mounted) {
+                        setState(() {
+                          _visibleTurnIndex = index;
+                          _highlightedSourceId = source.sourceId;
+                          _highlightedRevision = source.revision;
+                        });
+                      }
+                    }),
+                    onEdit: () => _editTranscript(source),
+                    onDelete: () => _deleteTranscript(source),
+                    onTapNotes: linkedNotes.isEmpty
+                        ? null
+                        : () {
+                            setState(() {
+                              _focusedNoteId = linkedNotes.first.id;
+                              _marginVisible = true;
+                              _marginTab = _MarginTab.notes;
+                              final wide =
+                                  MediaQuery.sizeOf(context).width >=
+                                  _wideMarginBreakpoint;
+                              if (!wide) _activeTab = MeetingDetailTab.notes;
+                            });
+                          },
+                  ),
+                );
+              },
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -2031,13 +2225,16 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   }) {
     final theme = Theme.of(context);
     final tokens = AgpThemeTokens.of(context);
-    final focusedTurn = _focusedTurn(rows);
-    final focusedSpeech = focusedTurn == null
+    final sectionTurn = _sectionTurn(rows);
+    final sectionIndex = rows.isEmpty
+        ? 0
+        : _visibleTurnIndex.clamp(0, rows.length - 1);
+    final sectionSpeech = sectionTurn == null
         ? null
-        : speechSource(focusedTurn.input);
+        : speechSource(sectionTurn.input);
     final passageRef = _selectedPassageRef();
-    final filteredNotes = _filterNotesToSection && focusedTurn != null
-        ? notes.where((n) => _noteLinkedToTurn(n, focusedTurn.input)).toList()
+    final filteredNotes = _filterNotesToSection && sectionTurn != null
+        ? notes.where((n) => _noteLinkedToTurn(n, sectionTurn.input)).toList()
         : notes;
 
     return ListView(
@@ -2062,7 +2259,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
           ),
           SizedBox(height: tokens.spaceSm),
         ],
-        if (focusedTurn != null) ...[
+        if (sectionTurn != null) ...[
           DecoratedBox(
             decoration: BoxDecoration(
               color: tokens.surface,
@@ -2080,9 +2277,9 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                   SizedBox(width: tokens.spaceXs),
                   Expanded(
                     child: Text(
-                      focusedSpeech != null
-                          ? 'In view · ${focusedSpeech.time}'
-                          : 'In view · Segment ${_visibleTurnIndex + 1}',
+                      sectionSpeech != null
+                          ? 'In view · ${sectionSpeech.time}'
+                          : 'In view · Segment ${sectionIndex + 1}',
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: tokens.textSecondary,
                       ),
@@ -2216,8 +2413,8 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                 note: note,
                 highlighted:
                     note.id == _focusedNoteId ||
-                    (focusedTurn != null &&
-                        _noteLinkedToTurn(note, focusedTurn.input)),
+                    (sectionTurn != null &&
+                        _noteLinkedToTurn(note, sectionTurn.input)),
                 suggestionStatus: c.noteSuggestions.status(note.link),
                 hasReadySuggestion: c.noteSuggestions.ready(note.link) != null,
                 suggestionContext: c.notes.suggestionContext(note),

@@ -162,11 +162,8 @@ class AudioPopover extends StatefulWidget {
 
 class _AudioPopoverState extends State<AudioPopover> {
   Timer? _ticker;
-  final Stopwatch _stopwatch = Stopwatch();
-  Duration _elapsed = Duration.zero;
   bool _savingRoute = false;
   String? _routeActionError;
-  DesktopCaptureState? _lastState;
 
   DesktopCaptureController get _controls => widget.effectiveController;
 
@@ -174,7 +171,7 @@ class _AudioPopoverState extends State<AudioPopover> {
   void initState() {
     super.initState();
     _controls.addListener(_onCaptureChanged);
-    _syncClock(_controls.state);
+    _syncTicker(_controls.state);
   }
 
   @override
@@ -183,51 +180,33 @@ class _AudioPopoverState extends State<AudioPopover> {
     if (oldWidget.effectiveController != _controls) {
       oldWidget.effectiveController.removeListener(_onCaptureChanged);
       _controls.addListener(_onCaptureChanged);
-      _syncClock(_controls.state);
     }
+    _syncTicker(_controls.state);
   }
 
   @override
   void dispose() {
     _controls.removeListener(_onCaptureChanged);
     _ticker?.cancel();
-    _stopwatch.stop();
     super.dispose();
   }
 
   void _onCaptureChanged() {
-    _syncClock(_controls.state);
+    _syncTicker(_controls.state);
   }
 
-  void _syncClock(DesktopCaptureState state) {
-    if (_lastState == state) return;
-    _lastState = state;
+  void _syncTicker(DesktopCaptureState state) {
     if (state == DesktopCaptureState.recording) {
-      if (!_stopwatch.isRunning) {
-        _stopwatch.start();
-      }
       _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) {
-        if (!mounted) return;
-        setState(() => _elapsed = _stopwatch.elapsed);
+        if (mounted) setState(() {});
       });
-    } else if (state == DesktopCaptureState.paused ||
-        state == DesktopCaptureState.pausing ||
-        state == DesktopCaptureState.resuming) {
-      _stopwatch.stop();
+    } else {
       _ticker?.cancel();
       _ticker = null;
-      _elapsed = _stopwatch.elapsed;
-    } else if (state == DesktopCaptureState.idle) {
-      _stopwatch
-        ..stop()
-        ..reset();
-      _ticker?.cancel();
-      _ticker = null;
-      _elapsed = Duration.zero;
     }
   }
 
-  Duration get _displayElapsed => widget.elapsedOverride ?? _elapsed;
+  Duration get _displayElapsed => widget.elapsedOverride ?? _controls.elapsed;
 
   bool _sameTarget(CaptureTarget a, CaptureTarget? b) =>
       b != null &&

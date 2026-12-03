@@ -12,6 +12,38 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+final class _FakeStopwatch extends Stopwatch {
+  Duration _elapsed = Duration.zero;
+  bool _running = false;
+
+  void advance(Duration delta) {
+    if (_running) {
+      _elapsed += delta;
+    }
+  }
+
+  @override
+  bool get isRunning => _running;
+
+  @override
+  Duration get elapsed => _elapsed;
+
+  @override
+  int get elapsedMicroseconds => _elapsed.inMicroseconds;
+
+  @override
+  int get elapsedMilliseconds => _elapsed.inMilliseconds;
+
+  @override
+  void start() => _running = true;
+
+  @override
+  void stop() => _running = false;
+
+  @override
+  void reset() => _elapsed = Duration.zero;
+}
+
 void main() {
   late Directory tempDir;
 
@@ -57,6 +89,7 @@ void main() {
   Future<DesktopCaptureController> openController({
     bool routesReady = true,
     bool supportPause = true,
+    Stopwatch? elapsedStopwatch,
     VoidCallback? onStart,
     VoidCallback? onStop,
     VoidCallback? onPause,
@@ -65,6 +98,7 @@ void main() {
     return DesktopCaptureController.open(
       preferences: File('${tempDir.path}/capture-preferences'),
       routesReady: routesReady,
+      elapsedStopwatch: elapsedStopwatch,
       start: (_) async => onStart?.call(),
       stop: () async => onStop?.call(),
       pause: supportPause ? () async => onPause?.call() : null,
@@ -487,6 +521,70 @@ void main() {
         await tester.pump();
         expect(stops, 1);
         expect(find.text('Start recording'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'preserves controller elapsed duration across closing and reopening AudioPopover during recording and pause',
+      (tester) async {
+        final watch = _FakeStopwatch();
+        final controller = (await tester.runAsync(
+          () => openController(elapsedStopwatch: watch),
+        ))!;
+        addTearDown(controller.dispose);
+
+        await tester.runAsync(controller.startManual);
+        watch.advance(const Duration(minutes: 2, seconds: 17));
+
+        // Open AudioPopover mid-recording: shows authoritative 02:17, not 00:00.
+        await tester.pumpWidget(
+          wrapThemed(
+            Center(child: AudioPopover(controller: controller)),
+            disableAnimations: true,
+          ),
+        );
+        await tester.pump();
+        expect(find.text('02:17'), findsOneWidget);
+
+        // Close popover while recording continues.
+        await tester.pumpWidget(wrapThemed(const SizedBox.shrink()));
+        watch.advance(const Duration(seconds: 25));
+
+        // Reopen popover: elapsed preserved and advanced to 02:42.
+        await tester.pumpWidget(
+          wrapThemed(
+            Center(child: AudioPopover(controller: controller)),
+            disableAnimations: true,
+          ),
+        );
+        await tester.pump();
+        expect(find.text('02:42'), findsOneWidget);
+
+        // Pause recording: elapsed freezes even as time passes while closed.
+        await tester.tap(find.text('Pause'));
+        await tester.pump();
+        expect(find.text('Recording paused'), findsOneWidget);
+        expect(find.text('02:42'), findsOneWidget);
+
+        await tester.pumpWidget(wrapThemed(const SizedBox.shrink()));
+        watch.advance(const Duration(seconds: 40));
+
+        // Reopen popover while paused: still shows 02:42 (not reset to 00:00).
+        await tester.pumpWidget(
+          wrapThemed(
+            Center(child: AudioPopover(controller: controller)),
+            disableAnimations: true,
+          ),
+        );
+        await tester.pump();
+        expect(find.text('Recording paused'), findsOneWidget);
+        expect(find.text('02:42'), findsOneWidget);
+
+        // Stop resets controller elapsed back to zero.
+        await tester.tap(find.text('Stop recording'));
+        await tester.pump();
+        expect(controller.elapsed, Duration.zero);
+        await tester.pumpWidget(const SizedBox());
       },
     );
 

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_heads_up.dart';
+import 'package:agp/desktop_speech_run.dart';
 import 'package:agp/ui/meetings/meeting_detail_workspace.dart';
 import 'package:agp/ui/meetings/meeting_import_sheet.dart';
 import 'package:agp/ui/meetings/meetings_workspace.dart';
@@ -821,6 +822,210 @@ void main() {
         expect(
           controller.selectedSource?.input.content,
           'Agreed to launch in November.',
+        );
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'scrolling transcript updates In view timestamp and This section notes filter even when selectedSource stays on turn 0',
+      (tester) async {
+        final meeting = Meeting(
+          id: 'meeting-scroll-sync',
+          title: 'Scroll Sync Review',
+          startedAt: DateTime.utc(2026, 10, 15, 10, 0),
+          timezone: 'UTC',
+        );
+        final sources = <SourceInput>[];
+        await tester.runAsync(() async {
+          for (var i = 0; i < 20; i++) {
+            final source = SourceInput(
+              eventId: 'ev-scroll-$i',
+              sourceId:
+                  'asr/meeting-scroll-sync/microphone/initial/batch/mono/${i + 1}-0',
+              revision: 1,
+              kind: SourceKind.transcript,
+              content:
+                  'Turn $i detailed discussion. '
+                  '${List.filled(6, 'Covering roadmap milestone $i and architecture checkpoints.').join(' ')}',
+              recordedAt: DateTime.utc(2026, 10, 15, 10, i),
+              ingestedAt: DateTime.utc(2026, 10, 15, 10, i),
+              meetingId: meeting.id,
+              finalized: true,
+              startMs: i * 60000 + 2000,
+              endMs: i * 60000 + 9000,
+              speakerLabel: 'Speaker ${i % 2 + 1}',
+              attribution: 'provider_attributed',
+            );
+            sources.add(source);
+            await controller.memory.ingestMeetingSource(meeting, source);
+          }
+          await controller.refresh();
+          await controller.selectMeeting(meeting);
+          controller.notes.addUser(
+            meeting.id,
+            'note-turn-0',
+            'Note pinned to opening turn',
+            passage: SourceRef(
+              sourceId: sources[0].sourceId,
+              revision: 1,
+              startUtf16: 0,
+              endUtf16: sources[0].content.length,
+            ),
+          );
+          controller.notes.addUser(
+            meeting.id,
+            'note-turn-8',
+            'Note pinned to turn eight',
+            passage: SourceRef(
+              sourceId: sources[8].sourceId,
+              revision: 1,
+              startUtf16: 0,
+              endUtf16: sources[8].content.length,
+            ),
+          );
+        });
+
+        await _setSize(tester, const Size(1280, 720));
+        await tester.pumpWidget(
+          _themedScaffold(
+            MeetingDetailWorkspace(controller: controller, meeting: meeting),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(controller.selectedSource?.input.sourceId, sources[0].sourceId);
+        final turn0Time = speechSource(sources[0])!.time;
+        final turn8Time = speechSource(sources[8])!.time;
+        expect(find.text('In view · $turn0Time'), findsOneWidget);
+
+        // Enable "This section" notes filter: starts on turn 0.
+        await tester.tap(find.text('This section'));
+        await tester.pumpAndSettle();
+        expect(find.text('Note pinned to opening turn'), findsOneWidget);
+        expect(find.text('Note pinned to turn eight'), findsNothing);
+
+        // Scroll transcript until turn 8 is positioned near the top of the viewport.
+        final transcriptView = find.byType(CustomScrollView);
+        final viewportRect = tester.getRect(transcriptView);
+        final targetText = find.textContaining('Turn 8 detailed discussion.');
+        await tester.scrollUntilVisible(
+          targetText,
+          260,
+          scrollable: find.descendant(
+            of: transcriptView,
+            matching: find.byType(Scrollable),
+          ),
+          maxScrolls: 30,
+        );
+        await tester.pumpAndSettle();
+
+        // Nudge turn 8 near the top reading anchor without fling overshoot.
+        for (var i = 0; i < 6; i++) {
+          final dy = tester.getTopLeft(targetText).dy - viewportRect.top;
+          if (dy >= 20 && dy <= 110) break;
+          await tester.timedDrag(
+            transcriptView,
+            Offset(0, -(dy - 70)),
+            const Duration(milliseconds: 500),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        // selectedSource remains turn 0 for explicit passage attachment,
+        // while In view & This section follow the scrolled visible turn.
+        expect(controller.selectedSource?.input.sourceId, sources[0].sourceId);
+        expect(find.text('In view · $turn8Time'), findsOneWidget);
+        expect(find.text('Note pinned to turn eight'), findsOneWidget);
+        expect(find.text('Note pinned to opening turn'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'citation jump brings a far-down turn in a variable-height transcript visibly into the viewport',
+      (tester) async {
+        final meeting = Meeting(
+          id: 'meeting-var-height',
+          title: 'Variable Height Transcript',
+          startedAt: DateTime.utc(2026, 10, 16, 11, 0),
+          timezone: 'UTC',
+        );
+        final sources = <SourceInput>[];
+        await tester.runAsync(() async {
+          for (var i = 0; i < 32; i++) {
+            final String content;
+            if (i < 10) {
+              content = 'Short opening remark $i.';
+            } else if (i < 24) {
+              content = List.filled(
+                14,
+                'Long technical deep-dive paragraph $i discussing distributed tracing, '
+                'backpressure limits, storage compaction, and rollout verification.',
+              ).join('\n\n');
+            } else if (i == 29) {
+              content =
+                  'TARGET_TURN_29_MARKER Final sign-off on launch criteria.';
+            } else {
+              content = 'Late wrap-up decision $i.';
+            }
+            final source = SourceInput(
+              eventId: 'ev-vh-$i',
+              sourceId:
+                  'asr/meeting-var-height/microphone/initial/batch/mono/${i + 1}-0',
+              revision: 1,
+              kind: SourceKind.transcript,
+              content: content,
+              recordedAt: DateTime.utc(2026, 10, 16, 11, i),
+              ingestedAt: DateTime.utc(2026, 10, 16, 11, i),
+              meetingId: meeting.id,
+              finalized: true,
+              startMs: i * 45000 + 1000,
+              endMs: i * 45000 + 8000,
+              speakerLabel: 'Speaker ${i % 3 + 1}',
+              attribution: 'provider_attributed',
+            );
+            sources.add(source);
+            await controller.memory.ingestMeetingSource(meeting, source);
+          }
+          await controller.refresh();
+          await controller.selectMeeting(meeting);
+        });
+
+        await _setSize(tester, const Size(1280, 720));
+        await tester.pumpWidget(
+          _themedScaffold(
+            MeetingDetailWorkspace(controller: controller, meeting: meeting),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final targetFinder = find.textContaining('TARGET_TURN_29_MARKER');
+        expect(targetFinder, findsNothing);
+
+        // Trigger a citation jump directly to turn 29 past the tall middle section.
+        final targetSource = sources[29];
+        await tester.pumpWidget(
+          _themedScaffold(
+            MeetingDetailWorkspace(
+              controller: controller,
+              meeting: meeting,
+              highlightedSourceId: targetSource.sourceId,
+              highlightedRevision: targetSource.revision,
+              highlightNonce: 1,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(targetFinder, findsOneWidget);
+        final viewportRect = tester.getRect(find.byType(CustomScrollView));
+        final targetRect = tester.getRect(targetFinder);
+        expect(targetRect.top, greaterThanOrEqualTo(viewportRect.top - 1));
+        expect(targetRect.bottom, lessThanOrEqualTo(viewportRect.bottom + 1));
+        expect(
+          find.text('In view · ${speechSource(targetSource)!.time}'),
+          findsOneWidget,
         );
         await tester.pumpWidget(const SizedBox());
       },

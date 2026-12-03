@@ -6,6 +6,7 @@ import 'package:agp/desktop_answer_surface.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_evidence.dart';
 import 'package:agp/ui/chat/answer_blocks.dart';
+import 'package:agp/ui/chat/chat_composer.dart';
 import 'package:agp/ui/chat/chat_view.dart';
 import 'package:agp/ui/chat/evidence_inspector.dart';
 import 'package:agp/ui/chat/markdown_block_view.dart';
@@ -413,6 +414,79 @@ Followed by a summary line.
         await tester.pump();
         expect(c.busy, isFalse);
         expect(questionCtrl.text, isNotEmpty);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'ChatComposer ignores Enter send shortcut while IME composition is active and sends once collapsed',
+      (tester) async {
+        tester.view.physicalSize = const Size(1000, 720);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        c.configure(offlineProvider());
+        final textCtrl = TextEditingController();
+        final focusNode = FocusNode();
+        addTearDown(textCtrl.dispose);
+        addTearDown(focusNode.dispose);
+
+        var sendCalls = 0;
+        await tester.pumpWidget(
+          wrapApp(
+            Builder(
+              builder: (context) => Align(
+                alignment: Alignment.bottomCenter,
+                child: ChatComposer(
+                  controller: c,
+                  textController: textCtrl,
+                  focusNode: focusNode,
+                  sendWithEnter: true,
+                  onSend: () => sendCalls++,
+                  onStop: () {},
+                  onOpenConnections: () {},
+                  onAct: (action) => runAct(context, action),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.byType(TextField));
+        await tester.pump();
+
+        // Active IME composition (non-collapsed range): Enter must NOT send.
+        textCtrl.value = const TextEditingValue(
+          text: 'nihon',
+          selection: TextSelection.collapsed(offset: 3),
+          composing: TextRange(start: 0, end: 3),
+        );
+        await tester.pump();
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(sendCalls, 0);
+
+        // Ctrl+Enter while composing must also NOT send.
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pump();
+        expect(sendCalls, 0);
+
+        // Once composition collapses, pressing Enter sends cleanly.
+        textCtrl.value = const TextEditingValue(
+          text: '日本',
+          selection: TextSelection.collapsed(offset: 2),
+          composing: TextRange.empty,
+        );
+        await tester.pump();
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(sendCalls, 1);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox());
       },

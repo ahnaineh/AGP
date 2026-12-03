@@ -67,9 +67,6 @@ class FloatingRecordingPill extends StatefulWidget {
 class _FloatingRecordingPillState extends State<FloatingRecordingPill> {
   Timer? _ticker;
   Timer? _savedToastTimer;
-  final Stopwatch _stopwatch = Stopwatch();
-  Duration _elapsed = Duration.zero;
-  DesktopCaptureState? _lastState;
 
   bool _noteOpen = false;
   bool _savingNote = false;
@@ -100,7 +97,7 @@ class _FloatingRecordingPillState extends State<FloatingRecordingPill> {
       if (_controls != null) {
         _syncClock(_controls!.state);
       } else {
-        _resetClock();
+        _stopTicker();
       }
     }
   }
@@ -110,7 +107,6 @@ class _FloatingRecordingPillState extends State<FloatingRecordingPill> {
     _controls?.removeListener(_onCaptureChanged);
     _ticker?.cancel();
     _savedToastTimer?.cancel();
-    _stopwatch.stop();
     _noteText.dispose();
     _noteFocus.dispose();
     super.dispose();
@@ -122,42 +118,19 @@ class _FloatingRecordingPillState extends State<FloatingRecordingPill> {
     _syncClock(controls.state);
   }
 
-  void _resetClock() {
-    _stopwatch
-      ..stop()
-      ..reset();
+  void _stopTicker() {
     _ticker?.cancel();
     _ticker = null;
-    _elapsed = Duration.zero;
-    _lastState = null;
   }
 
   void _syncClock(DesktopCaptureState state) {
-    if (_lastState == state) return;
-    _lastState = state;
     if (state == DesktopCaptureState.recording) {
-      if (!_stopwatch.isRunning) {
-        _stopwatch.start();
-      }
       _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) {
-        if (!mounted) return;
-        setState(() => _elapsed = _stopwatch.elapsed);
+        if (mounted) setState(() {});
       });
-    } else if (state == DesktopCaptureState.paused ||
-        state == DesktopCaptureState.pausing ||
-        state == DesktopCaptureState.resuming) {
-      _stopwatch.stop();
-      _ticker?.cancel();
-      _ticker = null;
-      _elapsed = _stopwatch.elapsed;
-    } else if (state == DesktopCaptureState.idle) {
-      _stopwatch
-        ..stop()
-        ..reset();
-      _ticker?.cancel();
-      _ticker = null;
-      _elapsed = Duration.zero;
-      if (_noteOpen && mounted) {
+    } else {
+      _stopTicker();
+      if (state == DesktopCaptureState.idle && _noteOpen && mounted) {
         setState(() {
           _noteOpen = false;
           _noteError = null;
@@ -168,7 +141,8 @@ class _FloatingRecordingPillState extends State<FloatingRecordingPill> {
     }
   }
 
-  Duration get _displayElapsed => widget.elapsedOverride ?? _elapsed;
+  Duration get _displayElapsed =>
+      widget.elapsedOverride ?? _controls?.elapsed ?? Duration.zero;
 
   bool get _canTakeQuickNote {
     if (widget.onSaveQuickNote != null) return true;
