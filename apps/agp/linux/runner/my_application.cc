@@ -8,6 +8,7 @@
 #include "capture_tray.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "provider_keyring.h"
+#include "visual_webview.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -15,6 +16,7 @@ struct _MyApplication {
   GtkWindow* notebook;
   CaptureTray* capture_tray;
   FlMethodChannel* provider_keyring;
+  VisualWebViewHost* visual_webview;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -80,6 +82,7 @@ static void my_application_activate(GApplication* application) {
       fl_engine_get_binary_messenger(fl_view_get_engine(view));
   self->capture_tray = capture_tray_new(window, messenger);
   self->provider_keyring = register_provider_keyring(messenger);
+  self->visual_webview = visual_webview_new(window, messenger);
 
   // Show the window when Flutter renders.
   // Requires the view to be realized so we can start rendering.
@@ -126,6 +129,7 @@ static void my_application_startup(GApplication* application) {
 static void my_application_shutdown(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
   g_clear_pointer(&self->capture_tray, capture_tray_free);
+  g_clear_pointer(&self->visual_webview, visual_webview_free);
   if (self->provider_keyring != nullptr) {
     fl_method_channel_set_method_call_handler(self->provider_keyring, nullptr,
                                             nullptr, nullptr);

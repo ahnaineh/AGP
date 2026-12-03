@@ -10,6 +10,7 @@ export 'src/assistant.dart'
         AssistantAnswer,
         AssistantOutcome,
         ChatTurn,
+        HostTool,
         ParsedAnswer,
         parseFinalAnswer,
         PersonalMemoryItem,

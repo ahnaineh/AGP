@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'desktop_integrations.dart';
+import 'ui/theme/agp_theme_tokens.dart';
 
 /// Shared explicit approval UI for heads-up cards and chat. Dismissal returns
 /// null. The application supplies a stable ID and owns status presentation.
@@ -51,45 +52,146 @@ class _IntegrationReviewState extends State<_IntegrationReview> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
     final draft = widget.draft;
     final action = draft.action;
     final calendar = action is CalendarEventAction;
+    final details = <(String, String)>[
+      ('Account', draft.account),
+      if (draft.extensionId case final id?) ('Extension', id),
+      if (calendar) ...[
+        ('Calendar', 'Primary calendar'),
+        ('Event', action.title),
+        ('Starts', action.start),
+        ('Ends', action.end),
+        ('Time zone', action.timezone),
+        (
+          'Invitations',
+          action.attendees.isEmpty ? 'None' : action.attendees.join('\n'),
+        ),
+      ] else if (action is SlackMessageAction) ...[
+        ('Channel ID', action.target),
+        ('Message', action.text),
+      ],
+    ];
     return AlertDialog(
-      title: Text(calendar ? 'Review calendar event' : 'Review Slack message'),
+      title: Row(
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: tokens.accentSoft,
+              borderRadius: BorderRadius.circular(tokens.radiusSm),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: Icon(
+                calendar ? Icons.calendar_month_outlined : Icons.forum_outlined,
+                size: 18,
+                color: tokens.accent,
+              ),
+            ),
+          ),
+          SizedBox(width: tokens.spaceSm + 2),
+          Expanded(
+            child: Text(
+              calendar ? 'Review calendar event' : 'Review Slack message',
+            ),
+          ),
+        ],
+      ),
       scrollable: true,
       content: SizedBox(
         width: 480,
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _detail('Account', draft.account),
             if (widget.calendarRetry)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 10),
-                child: Text(
-                  'Check the event using the original approved details.',
+              Padding(
+                padding: EdgeInsets.only(bottom: tokens.spaceMd),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: tokens.infoSoft,
+                    borderRadius: BorderRadius.circular(tokens.radiusMd),
+                    border: Border.all(
+                      color: tokens.info.withValues(alpha: 0.3),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.all(tokens.spaceMd),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.info_outline, size: 16, color: tokens.info),
+                        SizedBox(width: tokens.spaceSm),
+                        Expanded(
+                          child: Text(
+                            'Check the event using the original approved details.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: tokens.info,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            if (draft.extensionId case final id?) _detail('Extension', id),
-            if (calendar) ...[
-              _detail('Calendar', 'Primary calendar'),
-              _detail('Event', action.title),
-              _detail('Starts', action.start),
-              _detail('Ends', action.end),
-              _detail('Time zone', action.timezone),
-              _detail(
-                'Invitations',
-                action.attendees.isEmpty ? 'None' : action.attendees.join('\n'),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: tokens.surfaceSubtle,
+                borderRadius: BorderRadius.circular(tokens.radiusMd),
+                border: Border.all(color: tokens.borderSubtle),
               ),
-            ] else if (action is SlackMessageAction) ...[
-              _detail('Channel ID', action.target),
-              _detail('Message', action.text),
+              child: Padding(
+                padding: EdgeInsets.all(tokens.spaceMd),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (index, item) in details.indexed) ...[
+                      if (index > 0)
+                        Padding(
+                          padding: EdgeInsets.symmetric(
+                            vertical: tokens.spaceSm,
+                          ),
+                          child: Divider(height: 1, color: tokens.borderSubtle),
+                        ),
+                      _detail(context, item.$1, item.$2),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            if (_error case final error?) ...[
+              SizedBox(height: tokens.spaceMd),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: tokens.dangerSoft,
+                  borderRadius: BorderRadius.circular(tokens.radiusMd),
+                  border: Border.all(
+                    color: tokens.danger.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.all(tokens.spaceMd),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.error_outline, size: 16, color: tokens.danger),
+                      SizedBox(width: tokens.spaceSm),
+                      Expanded(
+                        child: Text(
+                          error,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: tokens.danger,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ],
-            if (_error case final error?)
-              Text(
-                error,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
           ],
         ),
       ),
@@ -124,14 +226,24 @@ class _IntegrationReviewState extends State<_IntegrationReview> {
     );
   }
 
-  Widget _detail(String label, String value) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: Column(
+  Widget _detail(BuildContext context, String label, String value) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: Theme.of(context).textTheme.labelMedium),
-        SelectableText(value),
+        Text(
+          label,
+          style: theme.textTheme.labelMedium?.copyWith(color: tokens.textMuted),
+        ),
+        const SizedBox(height: 2),
+        SelectableText(
+          value,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: tokens.textPrimary,
+          ),
+        ),
       ],
-    ),
-  );
+    );
+  }
 }

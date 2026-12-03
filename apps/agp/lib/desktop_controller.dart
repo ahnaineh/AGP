@@ -21,6 +21,8 @@ import 'desktop_personal_memory.dart';
 import 'desktop_provider_profiles.dart';
 import 'desktop_synthesis.dart';
 import 'transcript_limits.dart';
+import 'ui/preferences/ui_preferences_store.dart';
+import 'ui/preferences/ui_preferences_tool.dart';
 
 export 'desktop_provider_profiles.dart' show SessionProvider;
 
@@ -210,9 +212,19 @@ class DesktopController extends ChangeNotifier {
     this._providerProfiles,
     this.personalMemory,
     this.integrations,
+    this._uiPreferences,
   );
   final Directory directory;
   final DesktopIntegrations integrations;
+  UiPreferencesStore? _uiPreferences;
+  UiPreferencesStore? get uiPreferences => _uiPreferences;
+
+  /// Attaches or replaces the host UI preferences store exposed to the chat
+  /// companion tool. Owned and disposed by the caller.
+  void attachUiPreferences(UiPreferencesStore? store) {
+    _uiPreferences = store;
+  }
+
   final MemoryStore memory;
   final Future<DesktopEmbeddingWorker> Function(Directory)?
   _openEmbeddingWorker;
@@ -499,6 +511,8 @@ class DesktopController extends ChangeNotifier {
   Future<void> Function()? beforePartialEvidenceCommit;
   @visibleForTesting
   Duration? investigationTimeout;
+  @visibleForTesting
+  http.Client? defaultAskClient;
 
   bool _hasWritesFromTurn(String runId) =>
       notes.hasCorrectionsFromTurn(runId) ||
@@ -517,12 +531,23 @@ class DesktopController extends ChangeNotifier {
         }.contains(turn.status);
   }
 
-  Future<void> retry(String runId, {http.Client? client}) async {
+  Future<void> retry(
+    String runId, {
+    http.Client? client,
+    String? scopedMeetingId,
+    bool useExplicitScope = false,
+  }) async {
     if (_closing || providerBusy || configuration == null || !canRetry(runId)) {
       return;
     }
     final turn = turns.firstWhere((t) => t.runId == runId);
-    await _ask(turn.question, client: client, retryRunId: runId);
+    await _ask(
+      turn.question,
+      client: client,
+      retryRunId: runId,
+      scopedMeetingId: scopedMeetingId,
+      useExplicitScope: useExplicitScope,
+    );
   }
 
   static const branch = 'desktop-main';
@@ -532,6 +557,7 @@ class DesktopController extends ChangeNotifier {
     Future<DesktopEmbeddingWorker> Function(Directory)? openEmbeddingWorker,
     ProviderKeyring providerKeyring = const DesktopProviderKeyring(),
     DesktopIntegrations? integrations,
+    UiPreferencesStore? uiPreferences,
   }) async {
     await directory.create(recursive: true);
     // Protect private transcripts and request metadata from other OS accounts.
@@ -568,6 +594,7 @@ class DesktopController extends ChangeNotifier {
       ProviderProfiles(directory, providerKeyring),
       personalMemory,
       integrations ?? DesktopIntegrations(directory),
+      uiPreferences,
     );
     try {
       controller._writer = await controller.chat.acquireWriter(newId());
@@ -1529,13 +1556,23 @@ class DesktopController extends ChangeNotifier {
     String question, {
     http.Client? client,
     String? activeRecordingId,
-  }) => _ask(question, client: client, activeRecordingId: activeRecordingId);
+    String? scopedMeetingId,
+    bool useExplicitScope = false,
+  }) => _ask(
+    question,
+    client: client,
+    activeRecordingId: activeRecordingId,
+    scopedMeetingId: scopedMeetingId,
+    useExplicitScope: useExplicitScope,
+  );
 
   Future<void> _ask(
     String question, {
     http.Client? client,
     String? activeRecordingId,
     String? retryRunId,
+    String? scopedMeetingId,
+    bool useExplicitScope = false,
   }) async {
     if (question.trim().isEmpty || question.length > 4000) {
       throw ArgumentError('Enter a question of 1–4,000 characters.');
@@ -1628,6 +1665,7 @@ class DesktopController extends ChangeNotifier {
         }
       }
 
+      final effectiveClient = client ?? defaultAskClient;
       final registration = LiveModelRegistration(
         ai: ai,
         provider: config.provider,
@@ -1635,7 +1673,7 @@ class DesktopController extends ChangeNotifier {
         modelName: config.modelId,
         upstream: config.upstream,
         journal: journal,
-        client: client,
+        client: effectiveClient,
         limits: const ProviderLimits(maxRequests: null),
         deadline: deadline,
         beforeDispatch: checkDispatch,
@@ -1661,7 +1699,7 @@ class DesktopController extends ChangeNotifier {
               journal: compactionJournal = RequestJournal.create(
                 p.join(directory.path, 'compaction-$attemptId.jsonl'),
               ),
-              client: client,
+              client: effectiveClient,
               limits: const ProviderLimits(maxRequests: 1),
               deadline: deadline,
               beforeDispatch: checkDispatch,
@@ -1740,11 +1778,15 @@ class DesktopController extends ChangeNotifier {
                     .where((c) => c.id == activeRecordingId && c.open)
                     .map((c) => recordingMeeting(c.id, c.startedAt))
                     .firstOrNull;
-      final openMeeting =
-          selectedMeeting == null ||
-              _deletedMeetings.contains(selectedMeeting!.id)
-          ? null
-          : selectedMeeting;
+      final openMeeting = useExplicitScope
+          ? (scopedMeetingId == null ||
+                    _deletedMeetings.contains(scopedMeetingId)
+                ? null
+                : meetings.where((m) => m.id == scopedMeetingId).firstOrNull)
+          : (selectedMeeting == null ||
+                    _deletedMeetings.contains(selectedMeeting!.id)
+                ? null
+                : selectedMeeting);
       final writableMeetings = [
         ...meetings,
         if (activeRecording != null &&
@@ -1799,6 +1841,10 @@ class DesktopController extends ChangeNotifier {
                       note.revision,
             ),
             personalMemory: personal,
+            hostTools: [
+              if (_uiPreferences case final prefs?)
+                UiPreferencesTool(prefs).toHostTool(),
+            ],
             readOnly: retryRunId != null,
           ).answer(
             run: run,

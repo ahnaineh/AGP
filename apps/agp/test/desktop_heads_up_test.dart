@@ -55,6 +55,7 @@ void main() {
           (
             kind: HeadsUpKind.agreed,
             title: 'Venue booking',
+            action: null,
             evidence: [
               (
                 turn: (

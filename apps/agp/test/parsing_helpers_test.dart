@@ -27,6 +27,7 @@ HeadsUpCalendarFields _extract(String text, {String? quote}) =>
         (
           kind: HeadsUpKind.agreed,
           title: 'Calendar entry',
+          action: null,
           evidence: [
             (
               turn: (
@@ -75,17 +76,25 @@ void main() {
       },
     );
 
-    test('zones and emails require complete ASCII components', () {
+    test('zones must exist in IANA and emails require ASCII components', () {
       for (final zone in [
         'UTC',
         'America/Indiana/Knox',
-        '_/9',
-        'UTC/A',
+        'EST5EDT',
         'Etc/GMT+5',
       ]) {
         expect(validHeadsUpTimezone(zone), isTrue, reason: zone);
       }
-      for (final zone in ['utc', 'UTC/', 'Etc//GMT', 'A1/B', 'A/B\n', 'A/é']) {
+      for (final zone in [
+        'utc',
+        'UTC/',
+        'Etc//GMT',
+        'A1/B',
+        'A/B\n',
+        'A/é',
+        '_/9',
+        'UTC/A',
+      ]) {
         expect(validHeadsUpTimezone(zone), isFalse, reason: zone);
       }
       for (final email in ["a!#\u0060'o+tag@sub.example", '.@-.test']) {
@@ -114,6 +123,14 @@ void main() {
         expect(fields.start, start);
         expect(fields.end, end);
         expect(fields.timezone, 'Etc/GMT+2');
+        expect(
+          _extract('from $start to $end in US/Eastern').timezone,
+          'America/New_York',
+        );
+        expect(
+          _extract('from $start to $end in Asia/Nowhere').timezone,
+          isEmpty,
+        );
         expect(_extract('from $start to $end UTC/').timezone, isEmpty);
         expect(_extract('FROM $start to $end').start, isEmpty);
         expect(_extract('_from $start to $end').start, isEmpty);
@@ -188,16 +205,16 @@ void main() {
           title: 'Review',
           start: '2024-02-29T11:02+23:59',
           end: '2024-02-29T11:02:00.000001+23:59',
-          timezone: 'A/B-9',
+          timezone: 'Etc/GMT-9',
           attendees: ['é\u0085@b..'],
         );
         expect(event.toJson()['start'], {
           'dateTime': '2024-02-29T11:02:00+23:59',
-          'timeZone': 'A/B-9',
+          'timeZone': 'Etc/GMT-9',
         });
         expect(event.toJson()['end'], {
           'dateTime': '2024-02-29T11:02:00.000001+23:59',
-          'timeZone': 'A/B-9',
+          'timeZone': 'Etc/GMT-9',
         });
 
         CalendarEventAction action({
@@ -228,7 +245,7 @@ void main() {
             reason: start,
           );
         }
-        for (final zone in ['utc', 'A1/B', 'A//B', 'UTC\n']) {
+        for (final zone in ['utc', 'A1/B', 'A//B', 'UTC\n', 'A/B-9']) {
           expect(
             () => action(zone: zone),
             throwsA(isA<IntegrationFailure>()),

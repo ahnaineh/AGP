@@ -44,6 +44,28 @@ abstract interface class PersonalMemoryStore {
   Future<bool> forget(int id);
 }
 
+/// A host-provided tool that the assistant can invoke (for example, local UI
+/// customization). Host tools cannot issue evidence citations or bypass archive
+/// policy; tools with [mutatesHostState] set to `true` are disabled when
+/// [AssistantAgent.readOnly] is `true`.
+class HostTool {
+  const HostTool({
+    required this.name,
+    required this.description,
+    required this.inputSchema,
+    required this.call,
+    this.mutatesHostState = false,
+    this.promptGuidance,
+  });
+
+  final String name;
+  final String description;
+  final Map<String, Object?> inputSchema;
+  final Future<Object?> Function(Map<String, dynamic> input) call;
+  final bool mutatesHostState;
+  final String? promptGuidance;
+}
+
 /// One earlier message of the conversation.
 class ChatTurn {
   const ChatTurn.user(this.text) : fromUser = true;
@@ -196,12 +218,20 @@ class AssistantAgent<C> {
     this.onUserNotesShown,
     this.notesWriter,
     this.personalMemory,
+    this.hostTools = const [],
     this.readOnly = false,
     DateTime Function()? clock,
     this.maxToolResultCharacters = 7000,
     this.maxRecoverableErrors = 6,
     this.singleRetrieval = false,
-  }) : _clock = clock ?? DateTime.now;
+  }) : _clock = clock ?? DateTime.now {
+    final seen = <String>{};
+    for (final tool in hostTools) {
+      if (_descriptions.containsKey(tool.name) || !seen.add(tool.name)) {
+        throw ArgumentError('Duplicate or reserved host tool ${tool.name}.');
+      }
+    }
+  }
   final Genkit ai;
   final ModelRef<C> model;
   final ModelCapabilities capabilities;
@@ -211,6 +241,7 @@ class AssistantAgent<C> {
   final void Function(List<UserNote> notes)? onUserNotesShown;
   final MeetingNotesWriter? notesWriter;
   final PersonalMemoryStore? personalMemory;
+  final List<HostTool> hostTools;
   final bool readOnly;
   final DateTime Function() _clock;
   final int maxToolResultCharacters, maxRecoverableErrors;
@@ -264,12 +295,19 @@ class AssistantAgent<C> {
       encodingAllowed: permitted.contains(semanticLocality),
     )..maxResultCharacters = maxToolResultCharacters;
     final names = toolbox.names;
-    if (!singleRetrieval) _register(ai, names);
+    final activeHostTools = toolbox.activeHostTools;
+    if (!singleRetrieval) _register(ai, names, hostTools: activeHostTools);
     final toolSize = singleRetrieval
         ? 0
         : jsonEncode([
             for (final n in names)
-              {'n': n, 'd': _descriptions[n], 's': _schema(n)},
+              {
+                'n': n,
+                'd': _descriptions[n] ?? activeHostTools[n]!.description,
+                's': _descriptions.containsKey(n)
+                    ? _schema(n)
+                    : activeHostTools[n]!.inputSchema,
+              },
           ]).length;
 
     void check() {
@@ -329,6 +367,14 @@ class AssistantAgent<C> {
                 writeNotes: names.contains('agp_note_add'),
                 activeRecording: activeRecording,
                 selectedMeeting: selectedMeeting,
+                extraGuidance: singleRetrieval
+                    ? const []
+                    : [
+                        for (final tool in activeHostTools.values)
+                          if (tool.promptGuidance case final guidance?
+                              when guidance.trim().isNotEmpty)
+                            guidance.trim(),
+                      ],
               ),
             ),
           ],

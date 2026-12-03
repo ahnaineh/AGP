@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'desktop_controller.dart';
 import 'desktop_personal_memory.dart';
 import 'desktop_settings_form.dart';
+import 'ui/theme/agp_theme_tokens.dart';
 
 Future<void> showPersonalMemorySettings(
   BuildContext context,
@@ -26,49 +27,104 @@ Future<void> showPersonalReplyEvidence(
   final dates = MaterialLocalizations.of(context);
   return openSettingsDetail<void>(
     context: context,
-    builder: (context) => SettingsForm(
-      showPageTitle: true,
-      scrollable: true,
-      title: const Text('From personal memory'),
-      content: SizedBox(
-        width: 485,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (entries.length < evidence.length)
-              const Text(
-                'Some cited entries were edited, forgotten, or are unavailable.',
-              ),
-            for (final entry in entries)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SelectableText(entry.statement),
-                    Text(
-                      [
-                        entry.topic ?? 'General',
-                        dates.formatMediumDate(entry.recordedAt.toLocal()),
-                        if (entry.edited) 'edited',
-                        if (!entry.current) 'replaced since',
-                      ].join(' · '),
-                      style: Theme.of(context).textTheme.labelMedium,
+    builder: (context) {
+      final tokens = AgpThemeTokens.of(context);
+      final theme = Theme.of(context);
+      return SettingsForm(
+        showPageTitle: true,
+        scrollable: true,
+        title: const Text('From personal memory'),
+        content: SizedBox(
+          width: 485,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (entries.length < evidence.length)
+                Padding(
+                  padding: EdgeInsets.only(bottom: tokens.spaceMd),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tokens.warningSoft,
+                      borderRadius: BorderRadius.circular(tokens.radiusMd),
+                      border: Border.all(
+                        color: tokens.warning.withValues(alpha: 0.35),
+                      ),
                     ),
-                  ],
+                    child: Padding(
+                      padding: EdgeInsets.all(tokens.spaceMd),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.warning_amber_outlined,
+                            size: 16,
+                            color: tokens.warning,
+                          ),
+                          SizedBox(width: tokens.spaceSm),
+                          Expanded(
+                            child: Text(
+                              'Some cited entries were edited, forgotten, or are unavailable.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: tokens.warning,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-          ],
+              for (final entry in entries)
+                Padding(
+                  padding: EdgeInsets.only(bottom: tokens.spaceSm + 2),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(tokens.radiusMd),
+                      border: Border.all(color: tokens.borderSubtle),
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.all(tokens.spaceMd),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SelectableText(
+                            entry.statement,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: tokens.textPrimary,
+                            ),
+                          ),
+                          SizedBox(height: tokens.spaceXs + 2),
+                          Text(
+                            [
+                              entry.topic ?? 'General',
+                              dates.formatMediumDate(
+                                entry.recordedAt.toLocal(),
+                              ),
+                              if (entry.edited) 'edited',
+                              if (!entry.current) 'replaced since',
+                            ].join(' · '),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: tokens.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Close'),
-        ),
-      ],
-    ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      );
+    },
   );
 }
 
@@ -80,6 +136,8 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller,
     builder: (context, _) {
+      final tokens = AgpThemeTokens.of(context);
+      final theme = Theme.of(context);
       final connected = controller.configuration != null;
       final enabled = controller.personalMemoryEnabled;
       final all = controller.personalMemory.entries();
@@ -99,7 +157,6 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
           if (a.isEmpty != b.isEmpty) return a.isEmpty ? -1 : 1;
           return a.toLowerCase().compareTo(b.toLowerCase());
         });
-      final theme = Theme.of(context);
       return SettingsForm(
         scrollable: true,
         title: const Text('Personal memory'),
@@ -109,41 +166,86 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Remember what I tell you'),
-                subtitle: Text(
-                  connected
-                      ? 'Permission resets when you reconnect or restart AGP.'
-                      : 'Connect a chat provider to turn on personal memory.',
+              Material(
+                color: tokens.surfaceSubtle,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(tokens.radiusMd),
+                  side: BorderSide(color: tokens.borderSubtle),
                 ),
-                value: enabled,
-                onChanged:
-                    !connected || controller.busy || controller.changingProvider
-                    ? null
-                    : controller.setPersonalMemoryEnabled,
+                clipBehavior: Clip.antiAlias,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: tokens.spaceMd,
+                    vertical: tokens.spaceXs,
+                  ),
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Remember what I tell you',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    subtitle: Text(
+                      connected
+                          ? 'Permission resets when you reconnect or restart AGP.'
+                          : 'Connect a chat provider to turn on personal memory.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                    value: enabled,
+                    onChanged:
+                        !connected ||
+                            controller.busy ||
+                            controller.changingProvider
+                        ? null
+                        : controller.setPersonalMemoryEnabled,
+                  ),
+                ),
               ),
               Padding(
-                padding: const EdgeInsets.only(top: 8),
+                padding: EdgeInsets.only(top: tokens.spaceSm + 2),
                 child: Text(
                   'Entries stay on this device. When you ask something that '
                   'depends on your preferences, the assistant can look them up '
                   'and send the relevant entries to your chat provider. While '
                   'this is on, it saves lasting preferences you state in chat.',
-                  style: theme.textTheme.bodySmall,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: tokens.textSecondary,
+                  ),
                 ),
               ),
-              const SizedBox(height: 18),
+              SizedBox(height: tokens.spaceLg),
               if (all.isEmpty)
-                const Text(
-                  'Nothing saved yet. Tell the assistant a lasting preference to get started.',
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(tokens.radiusMd),
+                    border: Border.all(color: tokens.borderSubtle),
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.all(tokens.spaceMd),
+                    child: Text(
+                      'Nothing saved yet. Tell the assistant a lasting preference to get started.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: tokens.textMuted,
+                      ),
+                    ),
+                  ),
                 ),
               for (final topic in topics) ...[
                 Padding(
-                  padding: const EdgeInsets.only(top: 8, bottom: 4),
+                  padding: EdgeInsets.only(
+                    top: tokens.spaceSm,
+                    bottom: tokens.spaceXs + 2,
+                  ),
                   child: Text(
                     topic.isEmpty ? 'General' : topic,
-                    style: theme.textTheme.titleSmall,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: tokens.accent,
+                      letterSpacing: 0.3,
+                    ),
                   ),
                 ),
                 for (final entry in groups[topic]!)
@@ -197,6 +299,7 @@ class _EntryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
     final dates = MaterialLocalizations.of(context);
     String meta(PersonalMemoryEntry e) => [
@@ -204,80 +307,132 @@ class _EntryTile extends StatelessWidget {
       if (e.edited) 'edited',
       if (!e.current) 'replaced',
     ].join(' · ');
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SelectableText(entry.statement),
-                      Text(meta(entry), style: theme.textTheme.labelSmall),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Edit',
-                  icon: const Icon(Icons.edit_outlined),
-                  onPressed: () => _edit(context),
-                ),
-                if (!entry.current)
-                  IconButton(
-                    tooltip: 'Make current again',
-                    icon: const Icon(Icons.restore),
-                    onPressed: () => _mutate(
-                      context,
-                      () => controller.restorePersonalMemory(entry.id),
+    return Padding(
+      padding: EdgeInsets.only(bottom: tokens.spaceSm),
+      child: Material(
+        color: tokens.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(tokens.radiusMd),
+          side: BorderSide(color: tokens.borderSubtle),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            tokens.spaceMd + 2,
+            tokens.spaceSm + 2,
+            tokens.spaceSm,
+            tokens.spaceSm + 2,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SelectableText(
+                          entry.statement,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          meta(entry),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: tokens.textMuted,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                IconButton(
-                  tooltip: 'Forget',
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () => _forget(context, entry),
-                ),
-              ],
-            ),
-            if (history.isNotEmpty)
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                title: Text(
-                  'Earlier: ${history.length} replaced',
-                  style: theme.textTheme.labelMedium,
-                ),
-                children: [
-                  for (final old in history)
-                    ListTile(
-                      dense: true,
-                      title: Text(old.statement),
-                      subtitle: Text(meta(old)),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: 'Make current again',
-                            icon: const Icon(Icons.restore),
-                            onPressed: () => _mutate(
-                              context,
-                              () => controller.restorePersonalMemory(old.id),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Forget',
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: () => _forget(context, old),
-                          ),
-                        ],
+                  IconButton(
+                    tooltip: 'Edit',
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    onPressed: () => _edit(context),
+                  ),
+                  if (!entry.current)
+                    IconButton(
+                      tooltip: 'Make current again',
+                      icon: Icon(Icons.restore, size: 18, color: tokens.accent),
+                      onPressed: () => _mutate(
+                        context,
+                        () => controller.restorePersonalMemory(entry.id),
                       ),
                     ),
+                  IconButton(
+                    tooltip: 'Forget',
+                    icon: Icon(
+                      Icons.delete_outline,
+                      size: 18,
+                      color: tokens.danger,
+                    ),
+                    onPressed: () => _forget(context, entry),
+                  ),
                 ],
               ),
-          ],
+              if (history.isNotEmpty)
+                ExpansionTile(
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  tilePadding: EdgeInsets.zero,
+                  title: Text(
+                    'Earlier: ${history.length} replaced',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                  children: [
+                    for (final old in history)
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          old.statement,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          meta(old),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: tokens.textMuted,
+                          ),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'Make current again',
+                              icon: Icon(
+                                Icons.restore,
+                                size: 18,
+                                color: tokens.accent,
+                              ),
+                              onPressed: () => _mutate(
+                                context,
+                                () => controller.restorePersonalMemory(old.id),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Forget',
+                              icon: Icon(
+                                Icons.delete_outline,
+                                size: 18,
+                                color: tokens.danger,
+                              ),
+                              onPressed: () => _forget(context, old),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -298,22 +453,36 @@ class _EntryTile extends StatelessWidget {
   Future<void> _forget(BuildContext context, PersonalMemoryEntry target) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Forget this?'),
-        content: Text(
-          '“${target.statement}” will be permanently deleted from this device.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+      builder: (context) {
+        final tokens = AgpThemeTokens.of(context);
+        return AlertDialog(
+          title: const Text('Forget this?'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Text(
+              '“${target.statement}” will be permanently deleted from this device.',
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: tokens.textSecondary),
+            ),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Forget'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: tokens.danger,
+                foregroundColor: AgpThemeTokens.contrastingForeground(
+                  tokens.danger,
+                ),
+              ),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Forget'),
+            ),
+          ],
+        );
+      },
     );
     if (confirmed != true || !context.mounted) return;
     _mutate(context, () => controller.forgetPersonalMemory(target.id));
@@ -325,16 +494,23 @@ class _EntryTile extends StatelessWidget {
     } catch (_) {
       showDialog<void>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Could not update personal memory'),
-          content: const Text('Reopen Personal memory and try again.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Close'),
+        builder: (context) {
+          final tokens = AgpThemeTokens.of(context);
+          return AlertDialog(
+            title: const Text('Could not update personal memory'),
+            content: Text(
+              'Reopen Personal memory and try again.',
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: tokens.textSecondary),
             ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
       );
     }
   }
@@ -361,55 +537,59 @@ class _EditMemoryDialogState extends State<_EditMemoryDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => SettingsForm(
-    showPageTitle: true,
-    scrollable: true,
-    title: const Text('Edit memory'),
-    content: SizedBox(
-      width: 485,
-      child: Form(
-        key: _form,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextFormField(
-              autofocus: true,
-              controller: _statement,
-              maxLength: 500,
-              maxLines: null,
-              decoration: const InputDecoration(labelText: 'Statement'),
-              validator: (value) => (value?.trim().isEmpty ?? true)
-                  ? 'Enter what to remember.'
-                  : null,
-            ),
-            TextFormField(
-              controller: _topic,
-              maxLength: 80,
-              decoration: const InputDecoration(
-                labelText: 'Project or topic (optional)',
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    return SettingsForm(
+      showPageTitle: true,
+      scrollable: true,
+      title: const Text('Edit memory'),
+      content: SizedBox(
+        width: 485,
+        child: Form(
+          key: _form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                autofocus: true,
+                controller: _statement,
+                maxLength: 500,
+                maxLines: null,
+                decoration: const InputDecoration(labelText: 'Statement'),
+                validator: (value) => (value?.trim().isEmpty ?? true)
+                    ? 'Enter what to remember.'
+                    : null,
               ),
-            ),
-          ],
+              SizedBox(height: tokens.spaceSm),
+              TextFormField(
+                controller: _topic,
+                maxLength: 80,
+                decoration: const InputDecoration(
+                  labelText: 'Project or topic (optional)',
+                ),
+              ),
+            ],
+          ),
         ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: () {
-          if (_form.currentState!.validate()) {
-            final topic = _topic.text.trim();
-            Navigator.pop(context, (
-              _statement.text.trim(),
-              topic.isEmpty ? null : topic,
-            ));
-          }
-        },
-        child: const Text('Save changes'),
-      ),
-    ],
-  );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (_form.currentState!.validate()) {
+              final topic = _topic.text.trim();
+              Navigator.pop(context, (
+                _statement.text.trim(),
+                topic.isEmpty ? null : topic,
+              ));
+            }
+          },
+          child: const Text('Save changes'),
+        ),
+      ],
+    );
+  }
 }
