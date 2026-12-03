@@ -4,27 +4,48 @@
 
 #include <filesystem>
 #include <fstream>
+#include <optional>
 
 #include "audio_capture.h"
+#include "capture_tray_win.h"
 #include "flutter_window.h"
 #include "utils.h"
 
 namespace {
 
+constexpr wchar_t kWindowClass[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 constexpr wchar_t kWindowTitle[] = L"AGP Meeting notebook";
 
-// Shows the window of an AGP that is already running. Returns false when
-// this is the first instance.
-bool FocusRunningInstance() {
-  // The handle stays open until this process exits.
-  ::CreateMutexW(nullptr, FALSE, L"Local\\AGPMeetingNotebook.SingleInstance");
-  if (::GetLastError() != ERROR_ALREADY_EXISTS) return false;
-  if (HWND window =
-          ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", kWindowTitle)) {
-    ::ShowWindow(window, ::IsIconic(window) ? SW_RESTORE : SW_SHOW);
-    ::SetForegroundWindow(window);
+// Hands this launch to an AGP that is already running. Returns the exit
+// code when this process should exit. Otherwise this process now owns
+// |*mutex| and continues as the running AGP.
+std::optional<int> HandOffToRunningInstance(HANDLE* mutex) {
+  *mutex = ::CreateMutexW(nullptr, TRUE,
+                          L"Local\\AGPMeetingNotebook.SingleInstance");
+  const DWORD error = ::GetLastError();
+  if (*mutex != nullptr && error != ERROR_ALREADY_EXISTS) return std::nullopt;
+  // An elevated AGP's mutex cannot be opened here, but that AGP is running.
+  if (*mutex == nullptr && error != ERROR_ACCESS_DENIED) return std::nullopt;
+  // The running AGP may still be creating its window, or closing it.
+  for (int attempt = 0; attempt < 100; ++attempt) {
+    if (HWND window = ::FindWindowW(kWindowClass, kWindowTitle)) {
+      DWORD process = 0;
+      ::GetWindowThreadProcessId(window, &process);
+      ::AllowSetForegroundWindow(process);
+      // Posting never waits on the other AGP's UI thread.
+      if (::PostMessageW(window, ShowRunningWindowMessage(), 0, 0)) {
+        return EXIT_SUCCESS;
+      }
+    }
+    if (*mutex == nullptr) {
+      ::Sleep(200);
+      continue;
+    }
+    const DWORD wait = ::WaitForSingleObject(*mutex, 200);
+    // The other AGP exited, so this launch opens the window itself.
+    if (wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED) return std::nullopt;
   }
-  return true;
+  return EXIT_FAILURE;
 }
 
 }  // namespace
@@ -57,10 +78,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     return out ? EXIT_SUCCESS : EXIT_FAILURE;
   }
 
-  // A second launch focuses the running window instead of opening another.
-  if (FocusRunningInstance()) {
+  // A second launch shows the running window instead of opening another.
+  HANDLE instance_mutex = nullptr;
+  if (auto exit_code = HandOffToRunningInstance(&instance_mutex)) {
+    if (instance_mutex != nullptr) ::CloseHandle(instance_mutex);
     ::CoUninitialize();
-    return EXIT_SUCCESS;
+    return *exit_code;
   }
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
@@ -69,6 +92,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
   if (!window.Create(kWindowTitle, origin, size)) {
+    ::ReleaseMutex(instance_mutex);
+    ::CloseHandle(instance_mutex);
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);
@@ -79,6 +104,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::DispatchMessage(&msg);
   }
 
+  // The window is gone, so a new launch can open its own.
+  ::ReleaseMutex(instance_mutex);
+  ::CloseHandle(instance_mutex);
   ::CoUninitialize();
   return EXIT_SUCCESS;
 }

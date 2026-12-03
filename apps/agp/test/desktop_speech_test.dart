@@ -9,6 +9,7 @@ import 'package:agp/desktop_speech_profiles.dart';
 import 'package:agp/desktop_speech_provider.dart';
 import 'package:agp/desktop_speech_run.dart';
 import 'package:agp_agent/agp_agent.dart' show LiveProvider;
+import 'package:agp_capture/agp_capture.dart' show captureClock;
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -184,6 +185,7 @@ void main() {
       format,
       0,
       Uint8List(rate * 4 ~/ 10),
+      captureClock.elapsed,
     );
     await _until(() => run.liveText.join().contains('Interim'));
     run.addPcm(
@@ -192,6 +194,7 @@ void main() {
       format,
       rate ~/ 10,
       Uint8List(rate * 4),
+      captureClock.elapsed,
     );
     await _until(() => liveTurns.isNotEmpty);
   }
@@ -598,6 +601,7 @@ Path(sys.argv[7]).write_text(json.dumps([
           format,
           0,
           Uint8List(rate * 4 ~/ 10),
+          captureClock.elapsed,
         );
         await _until(() => run.liveText.join().contains('Interim'));
         run.addPcm(
@@ -606,6 +610,7 @@ Path(sys.argv[7]).write_text(json.dumps([
           format,
           rate ~/ 10,
           Uint8List(rate * 4),
+          captureClock.elapsed,
         );
         await _until(() => run.liveText.join().contains('Final'));
         expect(await memory.findSources('Cedar budget'), isEmpty);
@@ -636,8 +641,14 @@ Path(sys.argv[7]).write_text(json.dumps([
       run.startCapture(id);
     }
 
-    void send(String track, String epoch, int frame, int frames) =>
-        run.addPcm(track, epoch, format, frame, Uint8List(frames * 4));
+    void send(String track, String epoch, int frame, int frames) => run.addPcm(
+      track,
+      epoch,
+      format,
+      frame,
+      Uint8List(frames * 4),
+      captureClock.elapsed,
+    );
 
     test(
       'order both routes on one recording clock and label each route',
@@ -838,6 +849,7 @@ Path(sys.argv[7]).write_text(json.dumps([
       format,
       0,
       Uint8List(rate * 4 ~/ 10),
+      captureClock.elapsed,
     );
     await _until(() => run.status?.contains('Live gap') == true);
     await Future<void>.delayed(const Duration(milliseconds: 2100));
@@ -847,6 +859,7 @@ Path(sys.argv[7]).write_text(json.dumps([
       format,
       rate * 3,
       Uint8List(rate * 4),
+      captureClock.elapsed,
     );
     await _until(() => run.liveText.join().contains('Final'));
     expect(run.liveText.join(), contains('Connection 2'));

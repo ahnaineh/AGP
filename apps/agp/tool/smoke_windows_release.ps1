@@ -50,7 +50,13 @@ try {
         $image.Dispose()
     }
 
-    # A second launch focuses the running window and exits.
+    # A second launch asks the running window to restore itself, then exits.
+    Add-Type -Namespace Win32 -Name User -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+'@
+    $hwnd = $app.MainWindowHandle
+    $null = [Win32.User]::ShowWindow($hwnd, 6) # SW_MINIMIZE
     $second = Start-Process "$release/agp.exe" -WorkingDirectory $release -PassThru
     if (!$second.WaitForExit(15000)) {
         Stop-Process -Id $second.Id
@@ -59,6 +65,11 @@ try {
     if ($second.ExitCode -ne 0) { throw "The second launch failed ($($second.ExitCode))." }
     $app.Refresh()
     if ($app.HasExited) { throw 'The running AGP exited after a second launch.' }
+    $deadline = [DateTime]::UtcNow.AddSeconds(5)
+    while ([Win32.User]::IsIconic($hwnd) -and [DateTime]::UtcNow -lt $deadline) {
+        Start-Sleep -Milliseconds 100
+    }
+    if ([Win32.User]::IsIconic($hwnd)) { throw 'A second launch did not restore the running window.' }
 } finally {
     if (!$app.HasExited) { Stop-Process -Id $app.Id }
 }

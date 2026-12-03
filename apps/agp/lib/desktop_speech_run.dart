@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:agp_capture/agp_capture.dart' show captureClock;
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/foundation.dart';
@@ -185,7 +186,7 @@ class DesktopSpeechRun extends ChangeNotifier {
   onSaved;
   final _connections = <(String, String), _LiveTrack>{};
   final _captions = LiveCaptions();
-  final _clock = Stopwatch();
+  Duration _start = Duration.zero;
   SpeechRun? _config;
   String? _recording;
   Future<void>? _job;
@@ -225,9 +226,7 @@ class DesktopSpeechRun extends ChangeNotifier {
   void startCapture(String captureId) {
     _recording = captureId;
     _captions.clear();
-    _clock
-      ..reset()
-      ..start();
+    _start = captureClock.elapsed;
     _config = profiles.automatic;
     if (_config != null && busy) {
       _config = null;
@@ -250,9 +249,8 @@ class DesktopSpeechRun extends ChangeNotifier {
     PcmFormat format,
     int startFrame,
     Uint8List pcm,
+    Duration receivedAt,
   ) {
-    // Read the clock first. This chunk ends at about this moment.
-    final now = _clock.elapsed;
     final config = _config;
     if (config?.mode != SpeechDispatch.live) return;
     final captureId = _recording!;
@@ -262,13 +260,14 @@ class DesktopSpeechRun extends ChangeNotifier {
       // cumulative frame clock from the first observed PCM: to wall time for
       // Heads Up, and to the shared clock for the live transcript. A route
       // that takes longer to set up is anchored when its audio arrives.
+      // [receivedAt] is on the capture clock, read before any disk write.
       final afterFirstChunk = Duration(
         microseconds:
             (startFrame + pcm.length ~/ format.bytesPerFrame) *
             Duration.microsecondsPerSecond ~/
             format.sampleRate,
       );
-      final routeZero = now - afterFirstChunk;
+      final routeZero = receivedAt - _start - afterFirstChunk;
       final frameZeroAt = DateTime.now().toUtc().subtract(afterFirstChunk);
       return _LiveTrack(
         route,

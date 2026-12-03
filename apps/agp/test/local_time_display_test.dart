@@ -1,6 +1,7 @@
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_meeting_picker.dart';
 import 'package:agp/desktop_notes_dialog.dart';
+import 'package:agp_memory/agp_memory.dart' show Meeting;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -33,6 +34,14 @@ void main() {
       meetingDisplayTitle(context, meeting),
       'Recording · ${labels.formatShortMonthDay(local)}, $time',
     );
+    // A title the user wrote is shown as written.
+    final named = Meeting(
+      id: meeting.id,
+      title: 'Recording • Budget review',
+      startedAt: startedAt,
+      timezone: 'UTC',
+    );
+    expect(meetingDisplayTitle(context, named), 'Recording • Budget review');
     expect(
       formatRecordingTime(context, startedAt),
       '${labels.formatMediumDate(local)}, $time',

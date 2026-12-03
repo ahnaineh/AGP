@@ -271,6 +271,8 @@ final class _WindowsTrack implements CaptureRecording {
   }
 
   void add(Uint8List pcm) {
+    // Stamp the audio before it waits behind earlier disk writes.
+    final receivedAt = captureClock.elapsed;
     if (_closed || _issue != null) return;
     if (pcm.length % _first.format.bytesPerFrame != 0) {
       fail(CaptureIssue.recorderExited);
@@ -284,7 +286,7 @@ final class _WindowsTrack implements CaptureRecording {
       return;
     }
     _writes = _writes
-        .then((_) => _write(pcm))
+        .then((_) => _write(pcm, receivedAt))
         .catchError((Object error) {
           fail(
             error is CaptureException
@@ -321,7 +323,7 @@ final class _WindowsTrack implements CaptureRecording {
     if (sink != null) await serializeMedia(_library, sink.abandon);
   }
 
-  Future<void> _write(Uint8List pcm) async {
+  Future<void> _write(Uint8List pcm, Duration receivedAt) async {
     // Audio accepted before a device failure is still saved.
     if (_closed || _issue == CaptureIssue.storageFailure) return;
     final limit = _first.maxFrames * _first.format.bytesPerFrame;
@@ -333,7 +335,11 @@ final class _WindowsTrack implements CaptureRecording {
       final chunk = Uint8List.sublistView(pcm, start, start + count);
       await serializeMedia(_library, () => _sink!.write(chunk));
       try {
-        _onPcm?.call(_first.startFrame + _capturedFrames, chunk);
+        _onPcm?.call(
+          _first.startFrame + _capturedFrames,
+          chunk,
+          receivedAt - pcmDuration(_first.format, pcm.length - start - count),
+        );
       } catch (_) {
         // Monitoring is best effort; the disk write already succeeded.
       }

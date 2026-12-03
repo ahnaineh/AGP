@@ -89,6 +89,9 @@ class DesktopSpeechProfiles extends ChangeNotifier {
       return;
     }
     _routerAssignment = route;
+    // Older files kept the language only on each provider. Carry the
+    // current provider's language to the next one.
+    _language ??= _saved[batchProvider]?.language;
     final provider = route == null
         ? null
         : _connections!.providerProfiles
@@ -130,12 +133,9 @@ class DesktopSpeechProfiles extends ChangeNotifier {
     );
   }
 
-  // A shared route follows the last choice. A provider validated in this
-  // dialog keeps the language it was validated with.
+  // The user's latest choice wins over a provider's earlier one.
   SpeechOption? _wantedLanguage(SpeechProvider provider) =>
-      (provider == _assignedProvider ? _language : null) ??
-      _saved[provider]?.language ??
-      _language;
+      _language ?? _saved[provider]?.language;
 
   /// Explains why [provider] is not using the language the user chose.
   String? languageFallback(SpeechProvider provider) {
@@ -181,7 +181,9 @@ class DesktopSpeechProfiles extends ChangeNotifier {
       }
       return _routerSession!.credential.withSpeechKey((key) => key);
     }
-    if (!ready(profile.provider) || _saved[profile.provider] != profile) {
+    // The language follows the user's latest choice; the rest must be what
+    // was validated.
+    if (!ready(profile.provider) || this.profile(profile.provider) != profile) {
       throw const SpeechFailure(
         'Validate this selection in Settings → Transcription first.',
       );
@@ -238,7 +240,9 @@ class DesktopSpeechProfiles extends ChangeNotifier {
         if (!profiles.containsKey(selected)) throw const FormatException();
       }
       _saved.addAll(profiles);
-      if (language != null) _language = SpeechOption.values.byName(language);
+      _language = language == null
+          ? profiles[selected]?.language
+          : SpeechOption.values.byName(language);
     } catch (_) {
       selected = null;
       loadError = 'Saved transcription profiles are unreadable. Repair or move transcription-profiles-v1.json before saving settings.';
