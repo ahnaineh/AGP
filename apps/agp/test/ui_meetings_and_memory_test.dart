@@ -73,6 +73,21 @@ Future<void> _waitFor(
   expect(condition(), isTrue);
 }
 
+void _expectTurnHighlight(
+  WidgetTester tester,
+  Finder text, {
+  required bool highlighted,
+}) {
+  final card = find.ancestor(of: text, matching: find.byType(Material)).first;
+  final shape = tester.widget<Material>(card).shape! as RoundedRectangleBorder;
+  final tokens = AgpThemeTokens.of(tester.element(card));
+  if (highlighted) {
+    expect(shape.side, BorderSide(color: tokens.accent, width: 1.5));
+  } else {
+    expect(shape.side.color, isNot(tokens.accent));
+  }
+}
+
 void main() {
   late Directory dir;
   late DesktopController controller;
@@ -528,6 +543,126 @@ void main() {
     );
 
     testWidgets(
+      'opening an edited citation scrolls to the exact historical revision and can return to the head',
+      (tester) async {
+        const original = 'We approved the Project Aurora budget for Q1.';
+        const revised = 'We approved the Project Aurora budget for Q2.';
+        await tester.runAsync(seedTwoMeetings);
+        final meeting = controller.meetings.singleWhere(
+          (m) => m.id == 'meeting-aurora',
+        );
+        final lastTurn = List.filled(10, 'The call ends here.').join(' ');
+        late SourceInput cited;
+        await tester.runAsync(() async {
+          await controller.selectMeeting(meeting);
+          cited = controller.sources
+              .singleWhere((row) => row.input.content == original)
+              .input;
+          for (var i = 0; i < 10; i++) {
+            await controller.memory.ingestMeetingSource(
+              meeting,
+              SourceInput(
+                eventId: 'ev-historical-filler-$i',
+                sourceId: 'historical-filler-$i',
+                revision: 1,
+                kind: SourceKind.transcript,
+                content: i == 9
+                    ? lastTurn
+                    : List.filled(
+                        10,
+                        'Discussion of agenda item $i.',
+                      ).join(' '),
+                recordedAt: meeting.startedAt.add(Duration(minutes: i + 3)),
+                ingestedAt: meeting.startedAt,
+                meetingId: meeting.id,
+                finalized: true,
+              ),
+            );
+          }
+          await controller.changeTranscript(
+            cited,
+            text: revised,
+            reason: 'Correct the quarter.',
+          );
+        });
+        expect(controller.selectedSource?.input.revision, 2);
+        expect(
+          controller.sources
+              .where((row) => row.input.sourceId == cited.sourceId)
+              .map((row) => row.input.revision),
+          [2],
+        );
+
+        await _setSize(tester, const Size(1280, 720));
+        Widget workspace({SourceRef? highlight}) => _themedScaffold(
+          MeetingDetailWorkspace(
+            controller: controller,
+            meeting: meeting,
+            highlightedSourceId: highlight?.sourceId,
+            highlightedRevision: highlight?.revision,
+          ),
+        );
+        await tester.pumpWidget(workspace());
+        await tester.pumpAndSettle();
+        final transcript = find.byType(CustomScrollView);
+        final oldText = find.text(original);
+        final latestText = find.text(revised);
+        expect(latestText, findsOneWidget);
+        expect(oldText, findsNothing);
+        await tester.scrollUntilVisible(
+          find.text(lastTurn),
+          350,
+          scrollable: find.descendant(
+            of: transcript,
+            matching: find.byType(Scrollable),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(latestText.hitTestable(), findsNothing);
+
+        final ref = SourceRef(sourceId: cited.sourceId, revision: 1);
+        await tester.runAsync(() => controller.inspectCitation(ref));
+        await tester.pumpWidget(workspace(highlight: ref));
+        await tester.pumpAndSettle();
+
+        expect(controller.selectedSource?.input.revision, 1);
+        expect(
+          find.text('Historical revision (rev 1)').hitTestable(),
+          findsOneWidget,
+        );
+        expect(oldText.hitTestable(), findsOneWidget);
+        expect(
+          tester.getRect(transcript).contains(tester.getCenter(oldText)),
+          isTrue,
+        );
+        _expectTurnHighlight(tester, oldText, highlighted: true);
+        _expectTurnHighlight(tester, latestText, highlighted: false);
+
+        await tester.tap(find.text('Return to latest revision'));
+        await _waitFor(
+          tester,
+          () => controller.selectedSource?.input.revision == 2,
+        );
+        await tester.pumpAndSettle();
+
+        expect(oldText, findsNothing);
+        expect(find.text('Historical revision (rev 1)'), findsNothing);
+        expect(latestText.hitTestable(), findsOneWidget);
+        _expectTurnHighlight(tester, latestText, highlighted: true);
+
+        await tester.runAsync(() => controller.inspectCitation(ref));
+        await tester.pumpWidget(workspace());
+        await tester.pumpAndSettle();
+        expect(oldText, findsOneWidget);
+        await tester.runAsync(() => controller.selectMeeting(meeting));
+        await tester.pumpAndSettle();
+        expect(oldText, findsNothing);
+        expect(latestText.hitTestable(), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
       'inline notes margin saves locally first, supports edit/delete, and preserves session-only Terra consent',
       (tester) async {
         await tester.runAsync(seedTwoMeetings);
@@ -596,6 +731,130 @@ void main() {
         await tester.pumpWidget(const SizedBox());
       },
     );
+
+    for (final archivePlayback in [true, false]) {
+      testWidgets(
+        archivePlayback
+            ? 'Heads Up evidence highlights its track and epoch among colliding timestamps'
+            : 'Heads Up evidence falls back to the closest turn when its route and epoch are absent',
+        (tester) async {
+          final meeting = Meeting(
+            id: 'meeting-route-jump',
+            title: 'Heads Up evidence navigation',
+            startedAt: DateTime.utc(2026, 10, 16),
+            timezone: 'UTC',
+          );
+          final playback = headsUpScript[3].text;
+          const microphone = 'The microphone picked up a different passage.';
+          const previousEpoch = 'Playback before the pause.';
+          const laterPlayback = 'Playback continued with a different subject.';
+          Future<void> saveTurn(
+            String track,
+            String epoch,
+            int ms,
+            String text,
+          ) async {
+            final id = 'asr/${meeting.id}/$track/$epoch/live/mono/1-$ms';
+            await controller.memory.ingestMeetingSource(
+              meeting,
+              SourceInput(
+                eventId: 'ingest/$id',
+                sourceId: id,
+                revision: 1,
+                kind: SourceKind.transcript,
+                content: text,
+                recordedAt: meeting.startedAt,
+                ingestedAt: meeting.startedAt,
+                meetingId: meeting.id,
+                finalized: true,
+                startMs: ms,
+                endMs: ms + 800,
+                speakerLabel: 'Speaker 2',
+                attribution: 'provider_attributed',
+              ),
+            );
+          }
+
+          final client = MockClient((request) async => replyToHeadsUp(request));
+          addTearDown(client.close);
+          final headsUp = DesktopHeadsUp(
+            dir,
+            connection: () => controller.headsUpProvider,
+            client: client,
+            interval: Duration.zero,
+          );
+          addTearDown(headsUp.dispose);
+          await tester.runAsync(() async {
+            await saveTurn('microphone', 'resume-2', 1000, microphone);
+            await saveTurn('playbackStream', 'initial', 1000, previousEpoch);
+            if (archivePlayback) {
+              await saveTurn('playbackStream', 'resume-2', 1000, playback);
+              await saveTurn('playbackStream', 'resume-2', 2600, laterPlayback);
+            }
+            await controller.selectMeeting(meeting);
+            controller.configure(
+              SessionProvider(
+                LiveProvider.openai,
+                'gpt-6.1-terra',
+                'OFFLINE-ONLY',
+              ),
+            );
+            headsUp.setEnabled(true);
+            headsUp.acceptFinalizedTurns([
+              (
+                meetingId: meeting.id,
+                track: 'playbackStream',
+                epoch: 'resume-2',
+                connection: 1,
+                speaker: 'Speaker 2',
+                startMs: 1000,
+                endMs: 1800,
+                text: playback,
+              ),
+            ]);
+            await headsUp.drain();
+          });
+
+          await _setSize(tester, const Size(1280, 900));
+          await tester.pumpWidget(
+            _themedScaffold(
+              MeetingDetailWorkspace(
+                controller: controller,
+                meeting: meeting,
+                headsUp: headsUp,
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Meeting heads-up'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Speaker 2 · 1.0–1.8 s'));
+          await tester.pumpAndSettle();
+
+          final target = find.text(archivePlayback ? playback : microphone);
+          expect(target.hitTestable(), findsOneWidget);
+          _expectTurnHighlight(tester, target, highlighted: true);
+          _expectTurnHighlight(
+            tester,
+            find.text(previousEpoch),
+            highlighted: false,
+          );
+          if (archivePlayback) {
+            _expectTurnHighlight(
+              tester,
+              find.text(microphone),
+              highlighted: false,
+            );
+            _expectTurnHighlight(
+              tester,
+              find.text(laterPlayback),
+              highlighted: false,
+            );
+          }
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
+    }
 
     testWidgets(
       'inline Follow-ups / Heads-up reviews items and enforces Calendar draft validation & confirmation',
