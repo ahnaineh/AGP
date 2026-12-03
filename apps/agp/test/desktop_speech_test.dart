@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:agp/desktop_heads_up.dart' show DesktopHeadsUp;
+import 'package:agp/desktop_live_caption.dart' show liveCaptionSpeaker;
 import 'package:agp/desktop_provider_profiles.dart' show SessionProvider;
 import 'package:agp/desktop_speech_profiles.dart';
 import 'package:agp/desktop_speech_provider.dart';
@@ -613,6 +614,76 @@ Path(sys.argv[7]).write_text(json.dumps([
     );
   }
 
+  test(
+    'live captions keep both routes in order and clear stale text',
+    () async {
+      await profiles.validateAndSave(
+        profile(SpeechProvider.deepgram),
+        'fixture-dg',
+      );
+      profiles.setDispatch(SpeechDispatch.live);
+      run.startCapture(id);
+      expect(run.liveCaptioning, isTrue);
+      const routes = ['playbackStream', 'microphone'];
+      List<LiveCaptionLine> drafts() => [
+        for (final line in run.liveCaptions)
+          if (line.interim) line,
+      ];
+      for (final track in routes) {
+        run.addPcm(track, 'initial', format, 0, Uint8List(rate * 4 ~/ 10));
+      }
+      await _until(() => drafts().length == 2);
+      for (final track in routes) {
+        run.addPcm(track, 'initial', format, rate ~/ 10, Uint8List(rate * 4));
+      }
+      await _until(
+        () => {
+          for (final line in run.liveCaptions)
+            if (!line.interim) line.turn.track,
+        }.containsAll(routes),
+      );
+      final lines = run.liveCaptions;
+      expect(drafts(), isEmpty);
+      for (var i = 1; i < lines.length; i++) {
+        expect(lines[i].at.isBefore(lines[i - 1].at), isFalse);
+      }
+      // Each route numbers its own speakers, so labels name the route.
+      final labels = {for (final line in lines) liveCaptionSpeaker(line.turn)};
+      expect(
+        labels,
+        containsAll(['Microphone · Speaker 1', 'App playback · Speaker 1']),
+      );
+      expect(
+        labels.where((label) => label.startsWith('Microphone')).length,
+        labels.length ~/ 2,
+      );
+
+      // Interim words of a paused route disappear; resumed audio is labelled.
+      run.addPcm(
+        'microphone',
+        'resume-000000000001',
+        format,
+        0,
+        Uint8List(rate * 4 ~/ 10),
+      );
+      await _until(() => drafts().isNotEmpty);
+      expect(
+        liveCaptionSpeaker(drafts().single.turn),
+        'Microphone · Unknown speaker · Resume 1',
+      );
+      run.pauseEpoch('resume-000000000001');
+      expect(drafts(), isEmpty);
+      expect(run.liveCaptioning, isTrue);
+
+      run.endCapture(id, false);
+      expect(run.liveCaptioning, isFalse);
+      expect(run.liveCaptions, isEmpty);
+      await run.wait();
+      // Late provider results after stop do not bring text back.
+      expect(run.liveCaptions, isEmpty);
+    },
+  );
+
   test('network gap reconnects, preserves WAVs and permits explicit batch recovery', () async {
     fixture.disconnectFirst = true;
     final p = profile(SpeechProvider.deepgram);
@@ -638,6 +709,10 @@ Path(sys.argv[7]).write_text(json.dumps([
     );
     await _until(() => run.liveText.join().contains('Final'));
     expect(run.liveText.join(), contains('Connection 2'));
+    expect(
+      liveCaptionSpeaker(run.liveCaptions.last.turn),
+      endsWith('Connection 2'),
+    );
     run.endCapture(id, false);
     await run.wait();
     expect(run.status, contains('incomplete'));

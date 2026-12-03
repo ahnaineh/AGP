@@ -50,6 +50,69 @@ typedef SpeechTrack = ({String track, String epoch, PcmFormat format});
 typedef SpeechRange = ({int first, int after});
 typedef SpeechSource = ({String route, String time, String speaker});
 
+/// The name of a capture route, as the user sees it.
+String speechRouteName(String track) => switch (track) {
+  'microphone' => 'Microphone',
+  'playbackStream' =>
+    defaultTargetPlatform == TargetPlatform.windows
+        ? 'System audio'
+        : 'App playback',
+  _ => track,
+};
+
+/// The name of a recording epoch: the start, or the Nth resume.
+String speechEpochName(String epoch) => epoch == 'initial'
+    ? 'Start'
+    : 'Resume ${int.tryParse(epoch.split('-').last) ?? epoch}';
+
+/// One line of the live transcript. [at] is the wall time of its first word,
+/// so lines from the microphone and system-audio routes interleave in the
+/// order they were spoken. Interim lines may still change.
+typedef LiveCaptionLine = ({
+  FinalizedSpeechTurn turn,
+  DateTime at,
+  bool interim,
+});
+
+const maxLiveCaptionLines = 120;
+
+/// The live transcript of one recording in one bounded list.
+///
+/// Final lines from every route are ordered by [LiveCaptionLine.at]. Each
+/// route's newest interim lines follow them and are replaced on every update.
+class LiveCaptions {
+  final _lines = <LiveCaptionLine>[];
+
+  List<LiveCaptionLine> get lines => List.unmodifiable(_lines);
+
+  /// Replaces the interim lines of [track] and [epoch] with [lines].
+  void put(String track, String epoch, Iterable<LiveCaptionLine> lines) {
+    clearInterim(track: track, epoch: epoch);
+    for (final line in lines) {
+      var i = _lines.length;
+      while (i > 0 && _before(line, _lines[i - 1])) {
+        i--;
+      }
+      _lines.insert(i, line);
+    }
+    if (_lines.length > maxLiveCaptionLines) {
+      _lines.removeRange(0, _lines.length - maxLiveCaptionLines);
+    }
+  }
+
+  static bool _before(LiveCaptionLine a, LiveCaptionLine b) =>
+      a.interim == b.interim ? a.at.isBefore(b.at) : b.interim;
+
+  void clearInterim({String? track, String? epoch}) => _lines.removeWhere(
+    (line) =>
+        line.interim &&
+        (track == null || line.turn.track == track) &&
+        (epoch == null || line.turn.epoch == epoch),
+  );
+
+  void clear() => _lines.clear();
+}
+
 /// Exposes the route clock and anonymous attribution from an archived source.
 SpeechSource? speechSource(SourceInput input) {
   final parts = input.sourceId.split('/');
@@ -62,12 +125,7 @@ SpeechSource? speechSource(SourceInput input) {
   }
   return (
     route:
-        '${parts[2] == 'playbackStream'
-            ? 'App playback'
-            : parts[2] == 'microphone'
-            ? 'Microphone'
-            : parts[2]}'
-        ' · ${parts[3] == 'initial' ? 'Start' : 'Resume ${int.tryParse(parts[3].split('-').last) ?? parts[3]}'}'
+        '${speechRouteName(parts[2])} · ${speechEpochName(parts[3])}'
         ' · ${parts[5] == 'stereo-mix' ? 'Stereo mix' : 'Mono'}',
     time: '${input.startMs! / 1000}–${input.endMs! / 1000} s',
     speaker: input.speakerLabel ?? 'Unknown speaker',
@@ -103,6 +161,7 @@ class DesktopSpeechRun extends ChangeNotifier {
   final Future<void> Function(String captureId, String? sourceId, bool focus)
   onSaved;
   final _connections = <(String, String), _LiveTrack>{};
+  final _captions = LiveCaptions();
   SpeechRun? _config;
   String? _recording;
   Future<void>? _job;
@@ -126,14 +185,22 @@ class DesktopSpeechRun extends ChangeNotifier {
   List<String> get liveText => [
     for (final track in _connections.values)
       if (track.latestFinal != null || track.interim != null)
-        '${track.route.track == 'playbackStream' ? 'App playback' : track.route.track}'
+        '${speechRouteName(track.route.track)}'
             '${track._scope > 1 ? ' · Connection ${track._scope}' : ''} · ${track.latestFinal ?? ''}'
             '${track.latestFinal != null && track.interim != null ? '\n' : ''}'
             '${track.interim ?? ''}',
   ];
 
+  /// Whether this recording is transcribed live.
+  bool get liveCaptioning =>
+      _recording != null && _config?.mode == SpeechDispatch.live;
+
+  /// The live transcript of the current recording, oldest first.
+  List<LiveCaptionLine> get liveCaptions => _captions.lines;
+
   void startCapture(String captureId) {
     _recording = captureId;
+    _captions.clear();
     _config = profiles.automatic;
     if (_config != null && busy) {
       _config = null;
@@ -179,6 +246,7 @@ class DesktopSpeechRun extends ChangeNotifier {
         profiles.cloud,
         (gap) {
           if (gap) {
+            _captions.clearInterim(track: track, epoch: epoch);
             _report(
               'Live gap detected. Reconnecting while recording locally. Use saved audio after stop.',
             );
@@ -188,35 +256,51 @@ class DesktopSpeechRun extends ChangeNotifier {
             _notify();
           }
         },
-        onFinalizedTurns == null
-            ? null
-            : (spans, scope, speakers) {
-                if (_disposed ||
-                    (_recording != null && _recording != captureId)) {
-                  return;
-                }
-                onFinalizedTurns!([
-                  for (final span in spans)
-                    if (!span.overlap)
-                      if (speakers[span.speaker] case final speaker?)
-                        (
-                          meetingId: captureId,
-                          track: track,
-                          epoch: epoch,
-                          connection: scope,
-                          speaker: 'Speaker $speaker',
-                          startMs: span.startMs,
-                          endMs: span.endMs,
-                          text: span.text,
-                        ),
-                ], frameZeroAt: frameZeroAt);
-              },
+        (spans, scope, speakers, interim) {
+          if (_disposed) return;
+          FinalizedSpeechTurn turn(_LiveSpeechSpan span, String speaker) => (
+            meetingId: captureId,
+            track: track,
+            epoch: epoch,
+            connection: scope,
+            speaker: speaker,
+            startMs: span.startMs,
+            endMs: span.endMs,
+            text: span.text,
+          );
+          if (_recording == captureId) {
+            _captions.put(track, epoch, [
+              for (final span in spans)
+                (
+                  turn: turn(span, switch (speakers[span.speaker]) {
+                    final number? => 'Speaker $number',
+                    null => 'Unknown speaker',
+                  }),
+                  at: frameZeroAt.add(Duration(milliseconds: span.startMs)),
+                  interim: interim,
+                ),
+            ]);
+          }
+          if (interim ||
+              onFinalizedTurns == null ||
+              (_recording != null && _recording != captureId)) {
+            return;
+          }
+          onFinalizedTurns!([
+            for (final span in spans)
+              if (!span.overlap)
+                if (speakers[span.speaker] case final speaker?)
+                  turn(span, 'Speaker $speaker'),
+          ], frameZeroAt: frameZeroAt);
+        },
       );
     });
     connection.add(startFrame, pcm);
   }
 
   void pauseEpoch(String epoch) {
+    _captions.clearInterim(epoch: epoch);
+    _notify();
     for (final track in _connections.values.where(
       (track) => track.route.epoch == epoch,
     )) {
@@ -230,6 +314,7 @@ class DesktopSpeechRun extends ChangeNotifier {
       track.abort();
     }
     _connections.clear();
+    _captions.clear();
     _config = null;
     _report(
       'Automatic transcription stopped for this recording. Audio is still saved locally.',
@@ -243,6 +328,7 @@ class DesktopSpeechRun extends ChangeNotifier {
       track.abort();
     }
     _connections.clear();
+    _captions.clear();
     _report(null);
   }
 
@@ -251,6 +337,8 @@ class DesktopSpeechRun extends ChangeNotifier {
     final config = _config;
     final tracks = _connections.values.toList();
     _connections.clear();
+    _captions.clear();
+    _notify();
     _config = null;
     _recording = null;
     if (config == null) return;
@@ -565,12 +653,13 @@ typedef _ScopedWords = ({
 });
 
 class _LiveTrack {
-  _LiveTrack(this.route, this.config, this.cloud, this.changed, this.finalized);
+  _LiveTrack(this.route, this.config, this.cloud, this.changed, this.spoken);
   final SpeechTrack route;
   final SpeechRun config;
   final SpeechCloud cloud;
   final void Function(bool gap) changed;
-  final void Function(List<_LiveSpeechSpan>, int, Map<String, int>)? finalized;
+  final void Function(List<_LiveSpeechSpan>, int, Map<String, int>, bool)
+  spoken;
   final completed = <_ScopedWords>[];
   final _buffer = <(int, Uint8List)>[];
   List<SpeechWord> _current = [];
@@ -633,34 +722,36 @@ class _LiveTrack {
               }
             }
           }
+          // A paused or stopping route only delivers its last final words.
+          if (!finalResult && _stopping) return;
+          if (finalResult && _current.length + words.length > 250000) {
+            throw const SpeechFailure(
+              'Live transcript exceeded the in-memory limit.',
+            );
+          }
+          final offset = _base / rate;
+          final clocked = <SpeechWord>[
+            for (final word in words)
+              (
+                start: offset + min(word.start, length),
+                end: offset + min(word.end, length),
+                text: word.text,
+                speaker: word.speaker,
+                overlap: word.overlap,
+              ),
+          ];
+          final spans = _liveSpeechSpans(clocked).toList();
           if (finalResult) {
             interim = null;
-            if (_current.length + words.length > 250000) {
-              throw const SpeechFailure(
-                'Live transcript exceeded the in-memory limit.',
-              );
-            }
-            final offset = _base / rate;
-            final finalizedWords = <SpeechWord>[
-              for (final word in words)
-                (
-                  start: offset + min(word.start, length),
-                  end: offset + min(word.end, length),
-                  text: word.text,
-                  speaker: word.speaker,
-                  overlap: word.overlap,
-                ),
-            ];
-            _current.addAll(finalizedWords);
-            final spans = _liveSpeechSpans(finalizedWords).toList();
+            _current.addAll(clocked);
             if (spans.isNotEmpty) {
               latestFinal =
                   'Final · ${[for (final span in spans) '${_speakerLabel(span.speaker)} — ${span.text}'].join('\n')}';
             }
-            finalized?.call(spans, scope, _speakerNames);
           } else {
             interim = words.isEmpty ? null : 'Interim · ${_preview(words)}';
           }
+          spoken(spans, scope, _speakerNames, !finalResult);
           changed(false);
         },
       );
