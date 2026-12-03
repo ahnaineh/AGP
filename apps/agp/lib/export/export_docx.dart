@@ -124,7 +124,8 @@ String _paragraph(
       '${heading == null ? '' : '<w:keepNext/>'}'
       '${rtl ? '<w:bidi/>' : ''}'
       '<w:spacing w:before="${heading == null ? 0 : 125}" w:after="105"/>'
-      '<w:jc w:val="${rtl ? 'right' : 'left'}"/>'
+      // Word mirrors this alignment for paragraphs with w:bidi.
+      '<w:jc w:val="left"/>'
       '${heading == null ? '' : '<w:outlineLvl w:val="${heading - 1}"/>'}'
       '</w:pPr>'
       '${_runs(text, size: size, bold: bold, quote: quote)}'
