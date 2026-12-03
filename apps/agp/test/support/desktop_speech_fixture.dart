@@ -13,6 +13,15 @@ class SpeechFixture {
   final requests = <Map<String, Object?>>[];
   final failures = <Object>[];
   bool disconnectFirst = false;
+
+  /// Drops the first stream right after its interim result.
+  bool disconnectAfterInterim = false;
+
+  /// Holds the final result until the client closes the stream.
+  bool finalOnClose = false;
+
+  /// Start of the Deepgram interim word, in seconds.
+  double interimStart = 0;
   bool omitDiarization = false;
   List<SpeechWord>? deepgramFinal;
   int streams = 0;
@@ -192,8 +201,8 @@ class SpeechFixture {
                           'words': [
                             {
                               'word': 'interim-preview',
-                              'start': 0.0,
-                              'end': 0.1,
+                              'start': interimStart,
+                              'end': interimStart + 0.1,
                             },
                           ],
                         },
@@ -219,6 +228,10 @@ class SpeechFixture {
           if (!partial && samples >= 4800) {
             words(false);
             partial = true;
+            if (disconnectAfterInterim && stream == 1) {
+              await socket.close(WebSocketStatus.goingAway);
+              return;
+            }
           }
           if (!sm && scriptedFinals != null && messages % 12 == 0) {
             final script = scriptedFinals!();
@@ -252,7 +265,10 @@ class SpeechFixture {
               },
             });
             emitted = after;
-          } else if (scriptedFinals == null && !finalized && samples >= 48000) {
+          } else if (scriptedFinals == null &&
+              !finalOnClose &&
+              !finalized &&
+              samples >= 48000) {
             words(true);
             finalized = true;
           }

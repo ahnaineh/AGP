@@ -8,8 +8,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-final _zero = DateTime.utc(2026, 12, 3, 10);
-
 LiveCaptionLine line(
   String text, {
   String track = 'microphone',
@@ -29,7 +27,7 @@ LiveCaptionLine line(
     endMs: atMs + 500,
     text: text,
   ),
-  at: _zero.add(Duration(milliseconds: atMs)),
+  at: Duration(milliseconds: atMs),
   interim: interim,
 );
 
@@ -42,9 +40,23 @@ double _contrast(Color a, Color b) {
   return (max(la, lb) + 0.05) / (min(la, lb) + 0.05);
 }
 
-Widget _panel(List<LiveCaptionLine> lines, {ThemeData? theme}) => MaterialApp(
+LiveCaptions captionsOf(List<LiveCaptionLine> lines) =>
+    LiveCaptions()..put('-', '-', lines);
+
+Widget _panel(
+  LiveCaptions captions, {
+  ThemeData? theme,
+  bool announce = false,
+  ValueChanged<bool>? onAnnounceChanged,
+}) => MaterialApp(
   theme: theme,
-  home: Scaffold(body: LiveTranscriptPanel(lines: lines)),
+  home: Scaffold(
+    body: LiveTranscriptPanel(
+      captions: captions,
+      announce: announce,
+      onAnnounceChanged: onAnnounceChanged,
+    ),
+  ),
 );
 
 void main() {
@@ -84,6 +96,30 @@ void main() {
         ]);
       expect(texts(captions), ['remote final', 'mic draft two']);
       expect(captions.lines.last.interim, isTrue);
+    });
+
+    test('interim lines that start together keep their order', () {
+      final captions = LiveCaptions();
+      for (final text in ['one', 'two', 'three']) {
+        captions
+          ..put('playbackStream', 'initial', [
+            line('remote $text', track: 'playbackStream', interim: true),
+          ])
+          ..put('microphone', 'initial', [line('mic $text', interim: true)]);
+        expect(texts(captions), ['mic $text', 'remote $text']);
+      }
+    });
+
+    test('counts final lines in arrival order, not display order', () {
+      final captions = LiveCaptions()
+        ..put('playbackStream', 'initial', [
+          line('remote', track: 'playbackStream', atMs: 2000),
+        ])
+        ..put('microphone', 'initial', [line('late mic', atMs: 1000)])
+        ..put('microphone', 'initial', [line('draft', interim: true)]);
+      expect(texts(captions).first, 'late mic');
+      expect(captions.newestFinal?.turn.text, 'late mic');
+      expect(captions.finalCount, 2);
     });
 
     test('drops stale interim lines on pause, gap and stop', () {
@@ -143,6 +179,8 @@ void main() {
     expect(captionDirection('Ali will send التقرير'), TextDirection.ltr);
     expect(captionDirection('٣٠٠٠ dollars'), TextDirection.ltr);
     expect(captionDirection('42 ...'), TextDirection.ltr);
+    expect(captionDirection('ـــ نعم'), TextDirection.rtl);
+    expect(captionDirection('ـ OK'), TextDirection.rtl);
   });
 
   testWidgets('Arabic lines read right to left with their digits in order', (
@@ -150,10 +188,12 @@ void main() {
   ) async {
     const arabic = 'الميزانية ٣٠٠٠ مع Ali';
     await tester.pumpWidget(
-      _panel([
-        line('Budget is ready.', atMs: 0),
-        line(arabic, track: 'playbackStream', atMs: 900, interim: true),
-      ]),
+      _panel(
+        captionsOf([
+          line('Budget is ready.', atMs: 0),
+          line(arabic, track: 'playbackStream', atMs: 900, interim: true),
+        ]),
+      ),
     );
     final text = tester.widget<Text>(find.text(arabic));
     expect(text.textDirection, TextDirection.rtl);
@@ -176,47 +216,88 @@ void main() {
     painter.dispose();
   });
 
-  testWidgets('screen readers get one label per line and paced announcements', (
-    tester,
-  ) async {
+  testWidgets('every line has a screen-reader label', (tester) async {
     final handle = tester.ensureSemantics();
-    final lines = [line('First words.', atMs: 0)];
-    await tester.pumpWidget(_panel(lines));
+    await tester.pumpWidget(
+      _panel(
+        captionsOf([
+          line('First words.', atMs: 0),
+          line('draft', atMs: 3000, interim: true),
+        ]),
+      ),
+    );
     expect(
       find.bySemanticsLabel('Microphone · Speaker 1: First words.'),
       findsOneWidget,
     );
-    expect(find.bySemanticsLabel('Live transcript'), findsOneWidget);
-    // Lines already on screen are not announced again.
-    expect(tester.takeAnnouncements(), isEmpty);
-
-    lines.add(line('Second.', track: 'playbackStream', atMs: 1000));
-    await tester.pumpWidget(_panel([...lines]));
-    lines.add(line('Third.', atMs: 2000));
-    await tester.pumpWidget(_panel([...lines]));
-    lines.add(line('draft', atMs: 3000, interim: true));
-    await tester.pumpWidget(_panel([...lines]));
     expect(
       find.bySemanticsLabel('Microphone · Speaker 1: draft (not final)'),
       findsOneWidget,
     );
+    expect(find.bySemanticsLabel('Live transcript'), findsOneWidget);
+    handle.dispose();
+  });
+
+  testWidgets('announcements are off until the user turns them on', (
+    tester,
+  ) async {
+    final captions = captionsOf([line('First.', atMs: 0)]);
+    bool? turnedOn;
+    await tester.pumpWidget(
+      _panel(captions, onAnnounceChanged: (value) => turnedOn = value),
+    );
+    captions.put('microphone', 'initial', [line('Second.', atMs: 1000)]);
+    await tester.pumpWidget(
+      _panel(captions, onAnnounceChanged: (value) => turnedOn = value),
+    );
+    expect(tester.takeAnnouncements(), isEmpty);
+    await tester.tap(find.byTooltip(RegExp('^Read new lines aloud')));
+    expect(turnedOn, isTrue);
+  });
+
+  testWidgets('announcements are paced, follow arrival and stop when folded', (
+    tester,
+  ) async {
+    final captions = captionsOf([line('First.', atMs: 0)]);
+    Future<void> add(LiveCaptionLine line) async {
+      captions.put(line.turn.track, line.turn.epoch, [line]);
+      await tester.pumpWidget(
+        _panel(captions, announce: true, onAnnounceChanged: (_) {}),
+      );
+    }
+
+    await tester.pumpWidget(
+      _panel(captions, announce: true, onAnnounceChanged: (_) {}),
+    );
+    // Lines already on screen are not announced again.
+    expect(tester.takeAnnouncements(), isEmpty);
+
+    await add(line('Second.', track: 'playbackStream', atMs: 3000));
+    await add(line('Third.', atMs: 4000));
     var said = tester.takeAnnouncements();
     expect(said.map((a) => a.message), ['App playback · Speaker 1: Second.']);
     expect(said.single.assertiveness, Assertiveness.polite);
-
     // The newest final line is announced once the quiet interval ends.
     await tester.pump(liveCaptionAnnounceInterval);
     said = tester.takeAnnouncements();
     expect(said.map((a) => a.message), ['Microphone · Speaker 1: Third.']);
     await tester.pump(liveCaptionAnnounceInterval);
-    expect(tester.takeAnnouncements(), isEmpty);
 
-    lines.add(line('مرحبا', atMs: 4000));
-    await tester.pumpWidget(_panel([...lines]));
+    // A late microphone final sorts before lines already read, but it is
+    // still the newest arrival.
+    await add(line('مرحبا', atMs: 1000));
     said = tester.takeAnnouncements();
+    expect(said.map((a) => a.message), ['Microphone · Speaker 1: مرحبا']);
     expect(said.single.textDirection, TextDirection.rtl);
     await tester.pump(liveCaptionAnnounceInterval);
-    handle.dispose();
+
+    // Nothing is read while the panel is folded, nor after unfolding it.
+    await tester.tap(find.byTooltip('Hide live transcript'));
+    await tester.pump();
+    await add(line('Hidden.', atMs: 5000));
+    await tester.tap(find.byTooltip('Show live transcript'));
+    await tester.pump(liveCaptionAnnounceInterval);
+    expect(tester.takeAnnouncements(), isEmpty);
   });
 
   testWidgets('caption text has enough contrast in every theme', (
@@ -226,11 +307,16 @@ void main() {
       for (final brightness in Brightness.values) {
         final tokens = palette.tokensFor(brightness);
         await tester.pumpWidget(
-          _panel([
-            line('final', atMs: 0),
-            line('draft', atMs: 1, interim: true),
-          ], theme: buildAgpThemeData(tokens: tokens)),
+          _panel(
+            captionsOf([
+              line('final', atMs: 0),
+              line('draft', atMs: 1, interim: true),
+            ]),
+            theme: buildAgpThemeData(tokens: tokens),
+          ),
         );
+        // MaterialApp animates between themes; read the settled colours.
+        await tester.pumpAndSettle();
         final background = tester
             .widget<Material>(
               find
@@ -259,7 +345,7 @@ void main() {
   });
 
   testWidgets('the panel can be folded away', (tester) async {
-    await tester.pumpWidget(_panel([line('hello')]));
+    await tester.pumpWidget(_panel(captionsOf([line('hello')])));
     await tester.tap(find.byTooltip('Hide live transcript'));
     await tester.pump();
     expect(find.text('hello'), findsNothing);

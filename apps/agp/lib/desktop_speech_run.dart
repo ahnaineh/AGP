@@ -65,12 +65,16 @@ String speechEpochName(String epoch) => epoch == 'initial'
     ? 'Start'
     : 'Resume ${int.tryParse(epoch.split('-').last) ?? epoch}';
 
-/// One line of the live transcript. [at] is the wall time of its first word,
-/// so lines from the microphone and system-audio routes interleave in the
-/// order they were spoken. Interim lines may still change.
+/// One line of the live transcript. Interim lines may still change.
+///
+/// [at] is the start of its first word on the recording's audio clock. Every
+/// route counts the same 48 kHz frames from the start of the recording and
+/// continues after a resume, so lines from the microphone and system audio
+/// interleave in the order they were spoken. Wall-clock changes and the
+/// delay before a route's first audio callback do not move them.
 typedef LiveCaptionLine = ({
   FinalizedSpeechTurn turn,
-  DateTime at,
+  Duration at,
   bool interim,
 });
 
@@ -85,10 +89,21 @@ class LiveCaptions {
 
   List<LiveCaptionLine> get lines => List.unmodifiable(_lines);
 
-  /// Replaces the interim lines of [track] and [epoch] with [lines].
+  /// The final line that arrived last, which may sort before older lines.
+  LiveCaptionLine? newestFinal;
+
+  /// How many final lines have arrived. It never decreases.
+  int finalCount = 0;
+
+  /// Replaces the interim lines of [track] and [epoch] with the interim
+  /// [lines], and adds the final ones.
   void put(String track, String epoch, Iterable<LiveCaptionLine> lines) {
     clearInterim(track: track, epoch: epoch);
     for (final line in lines) {
+      if (!line.interim) {
+        newestFinal = line;
+        finalCount++;
+      }
       var i = _lines.length;
       while (i > 0 && _before(line, _lines[i - 1])) {
         i--;
@@ -100,8 +115,13 @@ class LiveCaptions {
     }
   }
 
-  static bool _before(LiveCaptionLine a, LiveCaptionLine b) =>
-      a.interim == b.interim ? a.at.isBefore(b.at) : b.interim;
+  static bool _before(LiveCaptionLine a, LiveCaptionLine b) {
+    if (a.interim != b.interim) return b.interim;
+    if (a.at != b.at || !a.interim) return a.at < b.at;
+    // Interim lines are replaced on every update. Keep ties in a fixed order.
+    final route = '${a.turn.track}/${a.turn.epoch}';
+    return route.compareTo('${b.turn.track}/${b.turn.epoch}') < 0;
+  }
 
   void clearInterim({String? track, String? epoch}) => _lines.removeWhere(
     (line) =>
@@ -110,7 +130,10 @@ class LiveCaptions {
         (epoch == null || line.turn.epoch == epoch),
   );
 
-  void clear() => _lines.clear();
+  void clear() {
+    _lines.clear();
+    newestFinal = null;
+  }
 }
 
 /// Exposes the route clock and anonymous attribution from an archived source.
@@ -195,8 +218,8 @@ class DesktopSpeechRun extends ChangeNotifier {
   bool get liveCaptioning =>
       _recording != null && _config?.mode == SpeechDispatch.live;
 
-  /// The live transcript of the current recording, oldest first.
-  List<LiveCaptionLine> get liveCaptions => _captions.lines;
+  /// The live transcript of the current recording.
+  LiveCaptions get liveCaptions => _captions;
 
   void startCapture(String captureId) {
     _recording = captureId;
@@ -231,6 +254,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     final connection = _connections.putIfAbsent((track, epoch), () {
       // Each route begins receiving audio again on resume. Map its
       // cumulative frame clock to wall time from the first observed PCM.
+      // Heads Up needs wall time; the live transcript orders by frames.
       final afterFirstChunk = startFrame + pcm.length ~/ format.bytesPerFrame;
       final frameZeroAt = DateTime.now().toUtc().subtract(
         Duration(
@@ -250,13 +274,13 @@ class DesktopSpeechRun extends ChangeNotifier {
             _report(
               'Live gap detected. Reconnecting while recording locally. Use saved audio after stop.',
             );
-          } else if (!_connections.values.any((track) => track.gap)) {
+          } else if (!_connections.values.any((track) => track.reconnecting)) {
             _report('Live transcription · provider results may be revised.');
           } else {
             _notify();
           }
         },
-        (spans, scope, speakers, interim) {
+        (finals, interims, scope, speakers, finalResult) {
           if (_disposed) return;
           FinalizedSpeechTurn turn(_LiveSpeechSpan span, String speaker) => (
             meetingId: captureId,
@@ -268,26 +292,27 @@ class DesktopSpeechRun extends ChangeNotifier {
             endMs: span.endMs,
             text: span.text,
           );
+          LiveCaptionLine caption(_LiveSpeechSpan span, bool interim) => (
+            turn: turn(span, switch (speakers[span.speaker]) {
+              final number? => 'Speaker $number',
+              null => 'Unknown speaker',
+            }),
+            at: Duration(milliseconds: span.startMs),
+            interim: interim,
+          );
           if (_recording == captureId) {
             _captions.put(track, epoch, [
-              for (final span in spans)
-                (
-                  turn: turn(span, switch (speakers[span.speaker]) {
-                    final number? => 'Speaker $number',
-                    null => 'Unknown speaker',
-                  }),
-                  at: frameZeroAt.add(Duration(milliseconds: span.startMs)),
-                  interim: interim,
-                ),
+              for (final span in finals) caption(span, false),
+              for (final span in interims) caption(span, true),
             ]);
           }
-          if (interim ||
+          if (!finalResult ||
               onFinalizedTurns == null ||
               (_recording != null && _recording != captureId)) {
             return;
           }
           onFinalizedTurns!([
-            for (final span in spans)
+            for (final span in finals)
               if (!span.overlap)
                 if (speakers[span.speaker] case final speaker?)
                   turn(span, 'Speaker $speaker'),
@@ -658,7 +683,13 @@ class _LiveTrack {
   final SpeechRun config;
   final SpeechCloud cloud;
   final void Function(bool gap) changed;
-  final void Function(List<_LiveSpeechSpan>, int, Map<String, int>, bool)
+  final void Function(
+    List<_LiveSpeechSpan> finals,
+    List<_LiveSpeechSpan> interims,
+    int scope,
+    Map<String, int> speakers,
+    bool finalResult,
+  )
   spoken;
   final completed = <_ScopedWords>[];
   final _buffer = <(int, Uint8List)>[];
@@ -669,7 +700,12 @@ class _LiveTrack {
   Timer? _retry;
   int _scope = 0, _base = 0, _after = 0, _bufferBytes = 0, _retrySeconds = 2;
   bool gap = false, _stopping = false, _aborted = false;
+
+  /// Whether the connection is lost now. [gap] stays set for the archive.
+  bool get reconnecting => _down && !_stopping;
+  bool _down = false;
   String? interim, latestFinal;
+  List<SpeechWord> _interimWords = const [];
 
   void add(int frame, Uint8List data) {
     if (_stopping) return;
@@ -743,6 +779,15 @@ class _LiveTrack {
           final spans = _liveSpeechSpans(clocked).toList();
           if (finalResult) {
             interim = null;
+            // A final can cover less audio than the interim before it. Keep
+            // the provisional words after its end.
+            final end = clocked.isEmpty || _stopping
+                ? double.infinity
+                : clocked.map((word) => word.end).reduce(max);
+            _interimWords = [
+              for (final word in _interimWords)
+                if (word.start >= end) word,
+            ];
             _current.addAll(clocked);
             if (spans.isNotEmpty) {
               latestFinal =
@@ -750,8 +795,23 @@ class _LiveTrack {
             }
           } else {
             interim = words.isEmpty ? null : 'Interim · ${_preview(words)}';
+            _interimWords = clocked;
           }
-          spoken(spans, scope, _speakerNames, !finalResult);
+          // Interim words may name a speaker before any final does. Number
+          // them provisionally, in the order a final would.
+          final speakers = {..._speakerNames};
+          for (final word in _interimWords) {
+            if (word.speaker case final speaker?) {
+              speakers.putIfAbsent(speaker, () => speakers.length + 1);
+            }
+          }
+          spoken(
+            finalResult ? spans : const [],
+            finalResult ? _liveSpeechSpans(_interimWords).toList() : spans,
+            scope,
+            speakers,
+            finalResult,
+          );
           changed(false);
         },
       );
@@ -760,6 +820,7 @@ class _LiveTrack {
         return;
       }
       _socket = socket;
+      _down = false;
       if (_buffer.isNotEmpty) {
         _base = _after = _buffer.first.$1;
         for (final (frame, pcm) in _buffer) {
@@ -804,9 +865,10 @@ class _LiveTrack {
 
   void _gap() {
     if (_aborted) return;
-    gap = true;
+    gap = _down = true;
     interim = null;
     latestFinal = null;
+    _interimWords = const [];
     changed(true);
   }
 

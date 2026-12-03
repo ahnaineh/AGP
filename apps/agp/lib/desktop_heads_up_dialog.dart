@@ -5,6 +5,7 @@ import 'desktop_heads_up_actions.dart';
 import 'desktop_heads_up_calendar.dart';
 import 'desktop_integration_review.dart';
 import 'desktop_integrations.dart';
+import 'desktop_speech_run.dart' show speechEpochName, speechRouteName;
 import 'iana_time_zones.dart';
 import 'ui/theme/agp_theme_tokens.dart';
 
@@ -600,10 +601,10 @@ class _Revision extends StatelessWidget {
                     children: [
                       Text(
                         '${source.turn.speaker} · '
-                        '${source.turn.track == 'playbackStream' ? 'App playback' : 'Microphone'} · '
+                        '${speechRouteName(source.turn.track)} · '
                         '${_meetingOffset(source.turn.startMs)} · '
                         '${_seconds(source.turn.startMs)}–${_seconds(source.turn.endMs)} s · '
-                        '${source.turn.epoch == 'initial' ? 'Start' : 'Resume ${int.tryParse(source.turn.epoch.split('-').last) ?? source.turn.epoch}'}'
+                        '${speechEpochName(source.turn.epoch)}'
                         ' · Connection ${source.turn.connection}',
                         style: textTheme.labelSmall?.copyWith(
                           color: tokens.textMuted,

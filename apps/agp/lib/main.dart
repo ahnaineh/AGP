@@ -263,6 +263,9 @@ class _DesktopShellState extends State<DesktopShell>
   Future<AppExitResponse>? _exitAttempt;
   DesktopSavedRecordings? _recordings;
   DesktopSpeechRun? _speech;
+  // Off by default: on Windows, system-audio capture records screen-reader
+  // announcements of the live transcript.
+  bool _announceCaptions = false;
   late final DesktopHeadsUp _headsUp;
   bool _headsUpReviewOpen = false;
   final _seenNoteSuggestions = <String>{};
@@ -816,8 +819,11 @@ class _DesktopShellState extends State<DesktopShell>
                   children: [
                     if (_speech case final speech? when speech.liveCaptioning)
                       LiveTranscriptPanel(
-                        lines: speech.liveCaptions,
+                        captions: speech.liveCaptions,
                         status: speech.status,
+                        announce: _announceCaptions,
+                        onAnnounceChanged: (value) =>
+                            setState(() => _announceCaptions = value),
                       ),
                     Expanded(
                       child: Stack(

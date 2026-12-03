@@ -7,8 +7,9 @@ import 'desktop_speech_run.dart';
 import 'ui/theme/agp_theme_tokens.dart';
 
 final _letter = RegExp(r'\p{L}', unicode: true);
+// Tatweel (U+0640) belongs to the Common script but only appears in Arabic.
 final _rtlLetter = RegExp(
-  r'[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]',
+  r'[\u0640\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]',
   unicode: true,
 );
 final _arabicDigit = RegExp('[٠-٩۰-۹]');
@@ -36,17 +37,30 @@ String liveCaptionSpeaker(FinalizedSpeechTurn turn) => [
   if (turn.connection > 1) 'Connection ${turn.connection}',
 ].join(' · ');
 
-/// Screen readers hear at most one new final line per interval.
+/// When announcements are on, screen readers hear at most one new final
+/// line per interval.
 const liveCaptionAnnounceInterval = Duration(seconds: 5);
 
 /// Shows the live transcript while a meeting is recorded.
 class LiveTranscriptPanel extends StatefulWidget {
-  const LiveTranscriptPanel({super.key, required this.lines, this.status});
+  const LiveTranscriptPanel({
+    super.key,
+    required this.captions,
+    this.status,
+    this.announce = false,
+    this.onAnnounceChanged,
+  });
 
-  final List<LiveCaptionLine> lines;
+  final LiveCaptions captions;
 
   /// The transcription state, such as connecting or a reconnect gap.
   final String? status;
+
+  /// Whether new final lines are read aloud by the screen reader. It is off
+  /// by default: on Windows, system-audio capture records the screen
+  /// reader's voice like any other sound on the output device.
+  final bool announce;
+  final ValueChanged<bool>? onAnnounceChanged;
 
   @override
   State<LiveTranscriptPanel> createState() => _LiveTranscriptPanelState();
@@ -54,20 +68,15 @@ class LiveTranscriptPanel extends StatefulWidget {
 
 class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
   bool _open = true;
-  LiveCaptionLine? _announced;
+  int _heard = 0;
   Timer? _quiet;
 
-  LiveCaptionLine? get _latestFinal {
-    for (final line in widget.lines.reversed) {
-      if (!line.interim) return line;
-    }
-    return null;
-  }
+  bool get _announcing => widget.announce && _open;
 
   @override
   void initState() {
     super.initState();
-    _announced = _latestFinal;
+    _heard = widget.captions.finalCount;
   }
 
   @override
@@ -77,11 +86,17 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
   }
 
   void _announce() {
-    final line = _latestFinal;
-    if (!mounted || _quiet != null || line == null || line == _announced) {
+    final captions = widget.captions;
+    // Lines that arrive while announcements are off are never read later.
+    if (!_announcing) _heard = captions.finalCount;
+    final line = captions.newestFinal;
+    if (!mounted ||
+        _quiet != null ||
+        line == null ||
+        captions.finalCount == _heard) {
       return;
     }
-    _announced = line;
+    _heard = captions.finalCount;
     unawaited(
       SemanticsService.sendAnnouncement(
         View.of(context),
@@ -105,7 +120,7 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
-    final lines = widget.lines;
+    final lines = widget.captions.lines;
     return Semantics(
       container: true,
       explicitChildNodes: true,
@@ -152,12 +167,34 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
                       ),
                     ),
                   ),
+                  if (widget.onAnnounceChanged case final changed?)
+                    IconButton(
+                      isSelected: widget.announce,
+                      tooltip: widget.announce
+                          ? 'Stop reading new lines aloud'
+                          : 'Read new lines aloud. Screen-reader speech can be recorded with system audio.',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => changed(!widget.announce),
+                      icon: Icon(
+                        Icons.voice_over_off_outlined,
+                        size: 18,
+                        color: tokens.textSecondary,
+                      ),
+                      selectedIcon: Icon(
+                        Icons.record_voice_over_outlined,
+                        size: 18,
+                        color: tokens.accent,
+                      ),
+                    ),
                   IconButton(
                     tooltip: _open
                         ? 'Hide live transcript'
                         : 'Show live transcript',
                     visualDensity: VisualDensity.compact,
-                    onPressed: () => setState(() => _open = !_open),
+                    onPressed: () => setState(() {
+                      _open = !_open;
+                      _announce();
+                    }),
                     icon: Icon(
                       _open
                           ? Icons.expand_less_rounded
