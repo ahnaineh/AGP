@@ -510,8 +510,9 @@ class SpeechSocket {
               ),
               finalResult,
               switch ((data['start'], data['duration'])) {
+                // Whole milliseconds: 0.8 + 1.6 must not end past 2.4.
                 (final num start, final num duration) =>
-                  (start + duration).toDouble(),
+                  ((start + duration) * 1000).round() / 1000,
                 _ => null,
               },
             );
