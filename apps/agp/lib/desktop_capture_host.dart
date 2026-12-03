@@ -546,6 +546,9 @@ final class DesktopCaptureHost extends ChangeNotifier {
       for (final target in chosen) {
         final track = target.kind.name;
         final format = PcmFormat(sampleRate: _rate, channels: target.channels);
+        // Routes start one after another and save different frame counts.
+        // Anchor each one on the live transcript's clock as it starts.
+        speech?.startRoute(track, epoch, recording.frames[track] ?? 0);
         tracks[track] = await _capture.startRolling(
           library: library,
           target: target,

@@ -22,6 +22,12 @@ class SpeechFixture {
 
   /// Start of the Deepgram interim word, in seconds.
   double interimStart = 0;
+
+  /// Seconds of audio the Deepgram final reports covering from 0, if set.
+  double? finalCovers;
+
+  /// Drops the stream instead of closing it normally after CloseStream.
+  bool failClose = false;
   bool omitDiarization = false;
   List<SpeechWord>? deepgramFinal;
   int streams = 0;
@@ -192,6 +198,10 @@ class SpeechFixture {
           : {
               'type': 'Results',
               'is_final': isFinal,
+              if (isFinal && finalCovers != null) ...{
+                'start': 0.0,
+                'duration': finalCovers,
+              },
               'channel': {
                 'alternatives': isFinal
                     ? _deepgramWords()
@@ -296,6 +306,10 @@ class SpeechFixture {
           await socket.close(WebSocketStatus.normalClosure);
           return;
         } else if (!sm && json['type'] == 'CloseStream') {
+          if (failClose) {
+            await socket.close(WebSocketStatus.goingAway);
+            return;
+          }
           if (scriptedFinals == null && !finalized && samples >= 48000) {
             words(true);
           }

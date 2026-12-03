@@ -67,11 +67,11 @@ String speechEpochName(String epoch) => epoch == 'initial'
 
 /// One line of the live transcript. Interim lines may still change.
 ///
-/// [at] is the start of its first word on the recording's audio clock. Every
-/// route counts the same 48 kHz frames from the start of the recording and
-/// continues after a resume, so lines from the microphone and system audio
-/// interleave in the order they were spoken. Wall-clock changes and the
-/// delay before a route's first audio callback do not move them.
+/// [at] is the start of its first word on one monotonic clock that runs from
+/// the start of the recording. Each route is anchored on it when the host
+/// starts or resumes that route, so lines from the microphone and system
+/// audio interleave in the order they were spoken, whichever route started
+/// first. Wall-clock changes do not move them.
 typedef LiveCaptionLine = ({
   FinalizedSpeechTurn turn,
   Duration at,
@@ -185,6 +185,8 @@ class DesktopSpeechRun extends ChangeNotifier {
   onSaved;
   final _connections = <(String, String), _LiveTrack>{};
   final _captions = LiveCaptions();
+  final _clock = Stopwatch();
+  final _anchors = <(String, String), ({Duration at, int frame})>{};
   SpeechRun? _config;
   String? _recording;
   Future<void>? _job;
@@ -224,6 +226,10 @@ class DesktopSpeechRun extends ChangeNotifier {
   void startCapture(String captureId) {
     _recording = captureId;
     _captions.clear();
+    _anchors.clear();
+    _clock
+      ..reset()
+      ..start();
     _config = profiles.automatic;
     if (_config != null && busy) {
       _config = null;
@@ -240,6 +246,11 @@ class DesktopSpeechRun extends ChangeNotifier {
     });
   }
 
+  /// Anchors a route on the recording's clock as the host starts or resumes
+  /// it. [startFrame] is the route's frame count when this epoch begins.
+  void startRoute(String track, String epoch, int startFrame) =>
+      _anchors[(track, epoch)] = (at: _clock.elapsed, frame: startFrame);
+
   void addPcm(
     String track,
     String epoch,
@@ -254,8 +265,20 @@ class DesktopSpeechRun extends ChangeNotifier {
     final connection = _connections.putIfAbsent((track, epoch), () {
       // Each route begins receiving audio again on resume. Map its
       // cumulative frame clock to wall time from the first observed PCM.
-      // Heads Up needs wall time; the live transcript orders by frames.
+      // Heads Up needs wall time. The live transcript uses the route's anchor,
+      // or the first PCM when the host did not set one.
       final afterFirstChunk = startFrame + pcm.length ~/ format.bytesPerFrame;
+      Duration frames(int count) => Duration(
+        microseconds:
+            count * Duration.microsecondsPerSecond ~/ format.sampleRate,
+      );
+      final anchor =
+          _anchors[(track, epoch)] ??
+          (
+            at: _clock.elapsed - frames(pcm.length ~/ format.bytesPerFrame),
+            frame: startFrame,
+          );
+      final routeZero = anchor.at - frames(anchor.frame);
       final frameZeroAt = DateTime.now().toUtc().subtract(
         Duration(
           microseconds:
@@ -269,8 +292,12 @@ class DesktopSpeechRun extends ChangeNotifier {
         config!,
         profiles.cloud,
         (gap) {
-          if (gap) {
-            _captions.clearInterim(track: track, epoch: epoch);
+          if (gap) _captions.clearInterim(track: track, epoch: epoch);
+          if (_connections[(track, epoch)]?.reconnecting != true && gap) {
+            // A closing epoch keeps its gap for the archive but does not
+            // change the status of the routes that are recording now.
+            _notify();
+          } else if (gap) {
             _report(
               'Live gap detected. Reconnecting while recording locally. Use saved audio after stop.',
             );
@@ -297,7 +324,7 @@ class DesktopSpeechRun extends ChangeNotifier {
               final number? => 'Speaker $number',
               null => 'Unknown speaker',
             }),
-            at: Duration(milliseconds: span.startMs),
+            at: routeZero + Duration(milliseconds: span.startMs),
             interim: interim,
           );
           if (_recording == captureId) {
@@ -739,7 +766,7 @@ class _LiveTrack {
         config.profile,
         config.key!,
         route.format.sampleRate,
-        (words, finalResult) {
+        (words, finalResult, until) {
           if (_aborted || _scope != scope || _socket == null) return;
           final rate = route.format.sampleRate;
           final length = (_after - _base) / rate;
@@ -779,11 +806,14 @@ class _LiveTrack {
           final spans = _liveSpeechSpans(clocked).toList();
           if (finalResult) {
             interim = null;
-            // A final can cover less audio than the interim before it. Keep
-            // the provisional words after its end.
-            final end = clocked.isEmpty || _stopping
+            // A final can cover less or more audio than the interim before
+            // it. Clear the drafts in the span the provider reports, or else
+            // up to its last word, and keep the provisional words after it.
+            final end = _stopping
                 ? double.infinity
-                : clocked.map((word) => word.end).reduce(max);
+                : until == null
+                ? clocked.fold(offset, (end, word) => max(end, word.end))
+                : offset + min(until, length);
             _interimWords = [
               for (final word in _interimWords)
                 if (word.start >= end) word,
