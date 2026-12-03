@@ -27,4 +27,11 @@ bool HandleCaptureTrayWindowMessage(HWND hwnd,
                                     LPARAM lparam,
                                     LRESULT* result);
 
+// The message a second launch posts to ask the running window to show itself.
+UINT ShowRunningWindowMessage();
+
+// Shows the main window the way the tray's Open command does, which also
+// clears the hidden-to-tray state.
+void ShowCaptureTrayMainWindow(HWND hwnd);
+
 #endif  // RUNNER_CAPTURE_TRAY_WIN_H_

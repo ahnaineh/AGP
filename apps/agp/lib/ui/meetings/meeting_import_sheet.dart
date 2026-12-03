@@ -3,6 +3,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../../desktop_controller.dart';
+import '../../desktop_meeting_picker.dart' show meetingDisplayTitle;
 import '../../transcript_limits.dart';
 import '../theme/agp_theme_tokens.dart';
 
@@ -121,6 +122,7 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
 
   late final TextEditingController _meetingId;
   late final TextEditingController _title;
+  String? _attachedTitle;
   late final TextEditingController _startedAt;
   late final TextEditingController _timezone;
   late final TextEditingController _sourceId;
@@ -172,12 +174,15 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
       _error = null;
       if (value && current != null) {
         _meetingId.text = current.id;
-        _title.text = current.title;
+        // Show the display title, but keep the stored one for the import.
+        _attachedTitle = current.title;
+        _title.text = meetingDisplayTitle(context, current);
         _selectedDateUtc = current.startedAt.toUtc();
         _startedAt.text = _selectedDateUtc.toIso8601String();
         _timezone.text = current.timezone;
       } else {
         _meetingId.text = newId();
+        _attachedTitle = null;
         _title.clear();
         _selectedDateUtc = DateTime.now().toUtc();
         _startedAt.text = _selectedDateUtc.toIso8601String();
@@ -263,7 +268,7 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
       await controller.importTranscript(
         meeting: Meeting(
           id: _meetingId.text.trim(),
-          title: _title.text.trim(),
+          title: _attachedTitle ?? _title.text.trim(),
           startedAt: DateTime.parse(timestamp).toUtc(),
           timezone: _timezone.text.trim(),
         ),
@@ -333,7 +338,7 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
                         style: theme.textTheme.titleSmall,
                       ),
                       subtitle: Text(
-                        selectedMeeting.title,
+                        meetingDisplayTitle(context, selectedMeeting),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),

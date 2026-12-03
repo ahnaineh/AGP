@@ -2276,6 +2276,21 @@ void ShutdownCaptureTray() {
   g_tray.reset();
 }
 
+UINT ShowRunningWindowMessage() {
+  static const UINT message =
+      RegisterWindowMessageW(L"AGPMeetingNotebook.ShowWindow");
+  return message;
+}
+
+void ShowCaptureTrayMainWindow(HWND hwnd) {
+  if (g_tray != nullptr && g_tray->main_window == hwnd) {
+    g_tray->ShowMainWindow();
+    return;
+  }
+  ShowWindow(hwnd, IsIconic(hwnd) != FALSE ? SW_RESTORE : SW_SHOW);
+  SetForegroundWindow(hwnd);
+}
+
 bool HandleCaptureTrayWindowMessage(HWND hwnd,
                                     UINT message,
                                     WPARAM wparam,

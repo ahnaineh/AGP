@@ -84,7 +84,22 @@ final class CaptureResult {
   final CaptureIssue? issue;
 }
 
-typedef CapturePcmTap = void Function(int startFrame, Uint8List pcm);
+/// One monotonic clock shared by the capture backends and their observers.
+final Stopwatch captureClock = Stopwatch()..start();
+
+/// Observes PCM once it is saved. [receivedAt] is [captureClock] when the
+/// last frame of [pcm] reached the backend, before any queue or disk write.
+typedef CapturePcmTap =
+    void Function(int startFrame, Uint8List pcm, Duration receivedAt);
+
+/// How long [bytes] of [format] audio play.
+Duration pcmDuration(PcmFormat format, int bytes) => Duration(
+  microseconds:
+      bytes ~/
+      format.bytesPerFrame *
+      Duration.microsecondsPerSecond ~/
+      format.sampleRate,
+);
 
 /// One running track.
 abstract interface class CaptureRecording {

@@ -3,12 +3,18 @@ import 'dart:io';
 
 import 'package:agp/desktop_capture.dart';
 import 'package:agp/desktop_capture_host.dart';
+import 'package:agp/desktop_speech_profiles.dart';
+import 'package:agp/desktop_speech_provider.dart';
+import 'package:agp/desktop_speech_run.dart';
 import 'package:agp/desktop_windows_capture.dart';
 import 'package:agp_capture/agp_capture.dart';
 import 'package:agp_media/agp_media.dart';
+import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+
+import 'support/desktop_speech_fixture.dart';
 
 const _methods = MethodChannel('agp.test/windows_capture');
 const _events = EventChannel('agp.test/windows_capture/events');
@@ -35,7 +41,10 @@ final class _FakeRunner {
     'applications': ['ms-teams', 'explorer'],
   };
   String? startError;
-  void Function(int stream)? onStart;
+  FutureOr<void> Function(int stream)? onStart;
+
+  /// The runner's QueryPerformanceCounter in microseconds, if it has one.
+  int Function()? qpc;
   final calls = <MethodCall>[];
   final started = <int>[];
   MockStreamHandlerEventSink? _sink;
@@ -43,6 +52,8 @@ final class _FakeRunner {
   Future<Object?> _handle(MethodCall call) async {
     calls.add(call);
     switch (call.method) {
+      case 'clock' when qpc != null:
+        return qpc!();
       case 'discover':
         if (discovery == null) throw PlatformException(code: 'failed');
         return discovery;
@@ -50,7 +61,7 @@ final class _FakeRunner {
         if (startError case final code?) throw PlatformException(code: code);
         final id = (call.arguments as Map<Object?, Object?>)['stream'] as int;
         started.add(id);
-        onStart?.call(id);
+        await onStart?.call(id);
         return null;
       case 'stop':
         final id = (call.arguments as Map<Object?, Object?>)['stream'] as int;
@@ -61,11 +72,17 @@ final class _FakeRunner {
     throw MissingPluginException();
   }
 
-  void pcm(int stream, int frames, int channels, [int value = 1]) =>
-      _sink!.success({
-        'stream': stream,
-        'pcm': Uint8List(frames * channels * 2)..fillRange(0, 2, value),
-      });
+  void pcm(
+    int stream,
+    int frames,
+    int channels, [
+    int value = 1,
+    int? readUs,
+  ]) => _sink!.success({
+    'stream': stream,
+    'pcm': Uint8List(frames * channels * 2)..fillRange(0, 2, value),
+    'readUs': ?readUs,
+  });
 
   void error(int stream, String code) =>
       _sink!.success({'stream': stream, 'error': code});
@@ -216,7 +233,7 @@ void main() {
     final taps = <(int, int)>[];
     final recording = await start(
       system,
-      onPcm: (frame, pcm) => taps.add((frame, pcm.length)),
+      onPcm: (frame, pcm, _) => taps.add((frame, pcm.length)),
     );
     final stream = runner.started.single;
     runner.pcm(stream, 3, 2);
@@ -349,4 +366,96 @@ void main() {
       await host.close();
     }
   });
+  // Audio waits either in Dart behind the WAV writer, or in the runner while
+  // its window thread opens the second endpoint. The runner stamps the
+  // latter with QueryPerformanceCounter as it reads it.
+  for (final native in [false, true]) {
+    test(
+      'live transcript orders audio that waited ${native ? 'in the runner' : 'behind the WAV writer'} during a slow route start',
+      () async {
+        if (native) {
+          runner.qpc = () => captureClock.elapsed.inMicroseconds + 7000000;
+        }
+        int? read() => runner.qpc?.call();
+        // The speech fixture is a real loopback WebSocket server.
+        HttpOverrides.global = null;
+        final fixture = await SpeechFixture.open();
+        final workspace = Directory(p.join(directory.path, 'workspace'));
+        await workspace.create();
+        final profiles = DesktopSpeechProfiles(workspace, cloud: fixture.cloud);
+        final memory = MemoryStore.open(
+          File(p.join(directory.path, 'a.sqlite')),
+        );
+        final run = DesktopSpeechRun(
+          profiles: profiles,
+          memory: memory,
+          mediaRoot: Directory(p.join(workspace.path, 'media')),
+          inspectMedia: () async => null,
+          save: (fn) => fn(),
+          onSaved: (_, _, _) async {},
+        );
+        final host =
+            await DesktopCaptureHost.open(
+                workspace,
+                capture: WindowsCapture(methods: _methods, events: _events),
+                segmentFrames: 48000 * 30,
+              )
+              ..speech = run;
+        try {
+          await profiles.validateAndSave((
+            provider: SpeechProvider.deepgram,
+            model: 'nova-3',
+            language: SpeechOption.bilingual,
+            python: '',
+            whisper: '',
+            diarizer: '',
+          ), 'fixture-dg');
+          profiles.setDispatch(SpeechDispatch.live);
+          await host.refresh();
+          await host.saveRoutes(host.targets);
+          await host.refresh();
+          // System audio is heard as soon as its device opens, but the start
+          // reply comes 1 s later.
+          runner.onStart = (stream) async {
+            if (runner.started.length < 2) return;
+            final heard = read();
+            if (!native) runner.pcm(stream, 4800, 2);
+            await Future<void>.delayed(const Duration(seconds: 1));
+            if (native) runner.pcm(stream, 4800, 2, 1, heard);
+          };
+          final starting = host.controls.startManual();
+          await _until(() => runner.started.length == 2);
+          final [microphone, system] = runner.started;
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          runner.pcm(microphone, 4800, 1, 1, read());
+          await starting;
+          expect(host.controls.state, DesktopCaptureState.recording);
+          runner.pcm(microphone, 48000, 1, 1, read());
+          runner.pcm(system, 48000, 2, 1, read());
+          List<LiveCaptionLine> finals() => [
+            for (final line in run.liveCaptions.lines)
+              if (!line.interim) line,
+          ];
+          await _until(() => finals().length == 4);
+          final first = {
+            for (final line in finals().reversed) line.turn.track: line,
+          };
+          // Both routes heard their first words 0.1 s into their own audio.
+          // System audio was heard 500 ms before the microphone.
+          expect(finals().first.turn.track, 'playbackStream');
+          expect(
+            first['microphone']!.at - first['playbackStream']!.at,
+            greaterThan(const Duration(milliseconds: 300)),
+          );
+          await host.controls.stop();
+        } finally {
+          await host.close();
+          run.dispose();
+          profiles.dispose();
+          await memory.close();
+          await fixture.close();
+        }
+      },
+    );
+  }
 }
