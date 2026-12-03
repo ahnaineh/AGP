@@ -11,6 +11,7 @@ import 'package:http/io_client.dart';
 
 import 'core.dart';
 
+part 'provider_usage.dart';
 part 'text_adapters.dart';
 
 enum LiveProvider {
@@ -216,6 +217,8 @@ class LiveModelRegistration {
     this.beforeDispatch,
     this.reserveUsage,
     this.settleUsage,
+    this.beginUsage,
+    this.usageFeature = UsageFeature.chat,
     this.deadline,
     this.openAiLowReasoning = false,
   }) : _credential = credential,
@@ -287,6 +290,8 @@ class LiveModelRegistration {
 
   /// Replace the estimate when normalized provider totals are available.
   final Future<void> Function(int attempt, int reportedTokens)? settleUsage;
+  final BeginProviderUsage? beginUsage;
+  final UsageFeature usageFeature;
   final bool openAiLowReasoning;
 
   /// Shared absolute deadline of a desktop investigation, when provided.
@@ -371,6 +376,7 @@ class LiveModelRegistration {
   Future<ModelResponse> generate(
     ModelRequest request, {
     CancellationToken? cancel,
+    UsageFeature? feature,
   }) async {
     Duration? remaining() => deadline?.difference(DateTime.now());
     void checkDeadline() {
@@ -466,6 +472,9 @@ class LiveModelRegistration {
       'reserved_total_usd': _reserved,
       'charge': 'reserved_unknown',
     });
+    CompleteProviderUsage? completeUsage;
+    var providerUsage = const ProviderUsage();
+    var succeeded = false;
     final clock = Stopwatch()..start();
     http.Client? ownedClient;
     int? sendStartedUs, headersUs, httpStatus, firstBodyBytesUs, bodyCompleteUs;
@@ -536,6 +545,16 @@ class LiveModelRegistration {
           ? Timer(timeLeft, () => stop('deadline'))
           : Timer(limits.timeout, () => stop('provider_timeout'));
       Future<http.Response> receive() async {
+        final usageModel =
+            _credential._value.isNotEmpty &&
+                modelId.contains(_credential._value)
+            ? 'Unavailable'
+            : modelId;
+        completeUsage = beginUsage?.call(
+          provider,
+          usageModel,
+          feature ?? usageFeature,
+        );
         sendStartedUs = clock.elapsedMicroseconds;
         final incoming = await client.send(wire);
         // An injected client can buffer and validate the whole response before
@@ -564,10 +583,24 @@ class LiveModelRegistration {
       GenerationUsage? observedUsage;
       try {
         data = jsonDecode(response.body) as Map<String, dynamic>;
+        if (completeUsage != null) {
+          providerUsage = ProviderUsage.fromResponse(
+            provider,
+            data,
+            headers: response.headers,
+          );
+        }
         observedUsage = _observedUsage(data);
       } catch (_) {
         if (response.statusCode == 200) rethrow;
         // Error bodies may omit usage or use non-JSON framing.
+        if (completeUsage != null && data == null) {
+          providerUsage = ProviderUsage.fromResponse(
+            provider,
+            const {},
+            headers: response.headers,
+          );
+        }
       }
       if (observedUsage != null) {
         journal._append({
@@ -624,6 +657,7 @@ class LiveModelRegistration {
         'charge': 'reservation_retained',
         'transport': transport(),
       });
+      succeeded = true;
       return result;
     } catch (e) {
       final code =
@@ -653,6 +687,7 @@ class LiveModelRegistration {
       timer?.cancel();
       unlink?.call();
       ownedClient?.close();
+      completeUsage?.call(succeeded, providerUsage);
     }
   }
 

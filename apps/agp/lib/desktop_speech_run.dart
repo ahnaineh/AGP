@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:agp_agent/agp_agent.dart' show BeginProviderUsage;
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/foundation.dart';
@@ -165,6 +166,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     required this.onSaved,
     this.onFinalizedTurns,
     this.routerClient,
+    this.beginUsage,
     this.onRecordingState,
   }) {
     profiles.addListener(_profilesChanged);
@@ -177,6 +179,7 @@ class DesktopSpeechRun extends ChangeNotifier {
   onFinalizedTurns;
   final DesktopSpeechProfiles profiles;
   final http.Client? routerClient;
+  final BeginProviderUsage? beginUsage;
   final MemoryStore memory;
   final Directory mediaRoot;
   final Future<MediaCatalog?> Function() inspectMedia;
@@ -291,6 +294,7 @@ class DesktopSpeechRun extends ChangeNotifier {
         route,
         config!,
         profiles.cloud,
+        beginUsage,
         (gap) {
           if (gap) _captions.clearInterim(track: track, epoch: epoch);
           if (_connections[(track, epoch)]?.reconnecting != true && gap) {
@@ -597,6 +601,8 @@ class DesktopSpeechRun extends ChangeNotifier {
                 approvedRouter!,
                 wav,
                 client: routerClient,
+                beginUsage: beginUsage,
+                audioSeconds: audio.frames / route.format.sampleRate,
                 beforeDispatch: () {
                   _checkJob();
                   if (!identical(approvedRouter, profiles.routerSession)) {
@@ -607,7 +613,13 @@ class DesktopSpeechRun extends ChangeNotifier {
                 },
               )
             : profile.provider.cloud
-            ? await profiles.cloud.batch(profile, credential!, wav)
+            ? await profiles.cloud.batch(
+                profile,
+                credential!,
+                wav,
+                beginUsage: beginUsage,
+                sampleRate: route.format.sampleRate,
+              )
             : await localSpeech(
                 profiles.workspace,
                 profile,
@@ -705,10 +717,18 @@ typedef _ScopedWords = ({
 });
 
 class _LiveTrack {
-  _LiveTrack(this.route, this.config, this.cloud, this.changed, this.spoken);
+  _LiveTrack(
+    this.route,
+    this.config,
+    this.cloud,
+    this.beginUsage,
+    this.changed,
+    this.spoken,
+  );
   final SpeechTrack route;
   final SpeechRun config;
   final SpeechCloud cloud;
+  final BeginProviderUsage? beginUsage;
   final void Function(bool gap) changed;
   final void Function(
     List<_LiveSpeechSpan> finals,
@@ -844,6 +864,7 @@ class _LiveTrack {
           );
           changed(false);
         },
+        beginUsage: beginUsage,
       );
       if (_aborted) {
         socket.close();
@@ -1154,7 +1175,7 @@ List<SourceInput> _sourceRows(
   return sources;
 }
 
-Future<({List<SpeechRange> ranges})> _joinTrack(
+Future<({List<SpeechRange> ranges, int frames})> _joinTrack(
   File wav,
   List<RecoveryEntry> entries,
   String root,
@@ -1238,7 +1259,7 @@ Future<({List<SpeechRange> ranges})> _joinTrack(
   } finally {
     await writer.close();
   }
-  return (ranges: ranges);
+  return (ranges: ranges, frames: frames);
 }
 
 List<SpeechWord> _mapWords(

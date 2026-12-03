@@ -282,7 +282,11 @@ class _DesktopShellState extends State<DesktopShell>
     c.noteSuggestions.addListener(_onNoteSuggestions);
     _headsUp =
         widget.headsUp ??
-        DesktopHeadsUp(c.directory, connection: () => c.headsUpProvider);
+        DesktopHeadsUp(
+          c.directory,
+          connection: () => c.headsUpProvider,
+          beginUsage: c.usage.begin,
+        );
     for (final id in c.deletedMeetings) {
       try {
         _headsUp.deleteMeeting(id);
@@ -313,6 +317,7 @@ class _DesktopShellState extends State<DesktopShell>
       profiles.bindConnections(c);
       capture.speech = _speech = DesktopSpeechRun(
         profiles: profiles,
+        beginUsage: c.usage.begin,
         memory: c.memory,
         mediaRoot: capture.mediaRoot,
         inspectMedia: capture.inspectMedia,

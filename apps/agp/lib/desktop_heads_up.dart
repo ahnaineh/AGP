@@ -61,6 +61,7 @@ class DesktopHeadsUp extends ChangeNotifier {
     Directory workspace, {
     required this.connection,
     this.client,
+    this.beginUsage,
     @visibleForTesting this.interval = const Duration(seconds: 3),
   }) : _path = p.join(workspace.path, 'heads-up-v1.sqlite'),
        _journalDirectory = Directory(
@@ -77,6 +78,7 @@ class DesktopHeadsUp extends ChangeNotifier {
   final String _path;
   final Directory _journalDirectory;
   final http.Client? client;
+  final BeginProviderUsage? beginUsage;
   final SessionProvider? Function() connection;
   final Duration interval;
   Database? _database;
@@ -405,6 +407,8 @@ class DesktopHeadsUp extends ChangeNotifier {
         ),
       );
       final registration = LiveModelRegistration(
+        beginUsage: beginUsage,
+        usageFeature: UsageFeature.headsUp,
         ai: Genkit(),
         provider: route.provider,
         credential: route.credential,

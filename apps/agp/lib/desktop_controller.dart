@@ -20,6 +20,7 @@ import 'desktop_notes_timeline.dart';
 import 'desktop_personal_memory.dart';
 import 'desktop_provider_profiles.dart';
 import 'desktop_synthesis.dart';
+import 'desktop_usage.dart';
 import 'transcript_limits.dart';
 import 'ui/preferences/ui_preferences_store.dart';
 import 'ui/preferences/ui_preferences_tool.dart';
@@ -215,6 +216,10 @@ class DesktopController extends ChangeNotifier {
     this._uiPreferences,
   );
   final Directory directory;
+  late final usage = DesktopUsage(directory);
+
+  /// Clears provider history in this workspace.
+  void clearUsageHistory() => usage.clear();
   final DesktopIntegrations integrations;
   UiPreferencesStore? _uiPreferences;
   UiPreferencesStore? get uiPreferences => _uiPreferences;
@@ -444,6 +449,7 @@ class DesktopController extends ChangeNotifier {
         connection: () => providerForRole(ProviderRole.memory),
         canStart: () => !_closing && !providerBusy,
         newId: newId,
+        beginUsage: usage.begin,
       )..addListener(() {
         if (_closing) return;
         notifyListeners();
@@ -1478,6 +1484,7 @@ class DesktopController extends ChangeNotifier {
       cancel: cancellation,
       client: client,
       windowed: windowed,
+      beginUsage: usage.begin,
       background: background,
     );
   }
@@ -1677,6 +1684,7 @@ class DesktopController extends ChangeNotifier {
         limits: const ProviderLimits(maxRequests: null),
         deadline: deadline,
         beforeDispatch: checkDispatch,
+        beginUsage: usage.begin,
       );
       final hasCompactionOverride =
           providerRoute(ProviderRole.compaction) != null;
@@ -1703,6 +1711,7 @@ class DesktopController extends ChangeNotifier {
               limits: const ProviderLimits(maxRequests: 1),
               deadline: deadline,
               beforeDispatch: checkDispatch,
+              beginUsage: usage.begin,
             );
       final context = answerContext =
           await ChatContextAssembler(
@@ -2089,6 +2098,7 @@ class DesktopController extends ChangeNotifier {
     try {
       await embeddings.close();
     } finally {
+      usage.dispose();
       _notes?.close();
       personalMemory.close();
       await memory.close();

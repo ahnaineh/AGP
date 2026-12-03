@@ -8,6 +8,8 @@ import 'package:http/http.dart' as http;
 import 'desktop_provider_profiles.dart';
 import 'desktop_speech_provider.dart';
 
+typedef OpenRouterKeyLimit = ({double? limit, double? remaining});
+
 typedef RouterModel = ({String id, String name});
 typedef RouterUpstream = ({String slug, String name});
 
@@ -17,6 +19,18 @@ class OpenRouterCatalog {
 
   final ProviderCredential credential;
   final http.Client? client;
+
+  Future<OpenRouterKeyLimit> keyLimit() async {
+    final response = await _get('/api/v1/key');
+    final data = response['data'];
+    if (data is! Map) throw const FormatException('Missing key data');
+    double? amount(Object? value) =>
+        value is num && value.isFinite ? value.toDouble() : null;
+    return (
+      limit: amount(data['limit']),
+      remaining: amount(data['limit_remaining']),
+    );
+  }
 
   Future<List<RouterModel>> models(ProviderRole role) async {
     final speech = role == ProviderRole.transcription;
@@ -92,6 +106,8 @@ Future<List<SpeechWord>> transcribeOpenRouter(
   File wav, {
   http.Client? client,
   void Function()? beforeDispatch,
+  BeginProviderUsage? beginUsage,
+  double? audioSeconds,
 }) async {
   if (route.provider != LiveProvider.openrouter || route.upstream == null) {
     throw const SpeechFailure('Choose an OpenRouter transcription route.');
@@ -120,26 +136,42 @@ Future<List<SpeechWord>> transcribeOpenRouter(
           },
         });
   beforeDispatch?.call();
-  final data = await _routerJson(
-    request,
-    route.credential,
-    client: client,
-    timeout: const Duration(minutes: 5),
+  final complete = beginUsage?.call(
+    LiveProvider.openrouter,
+    route.credential.containsOpenRouterCredential(route.modelId)
+        ? 'Unavailable'
+        : route.modelId,
+    UsageFeature.transcription,
   );
+  var usage = const ProviderUsage();
+  var succeeded = false;
   try {
-    final rows = data['words'] as List? ?? const [];
-    if (data['text'] is! String ||
-        (rows.isEmpty && (data['text'] as String).trim().isNotEmpty)) {
-      throw const FormatException();
-    }
-    return [
-      for (final row in rows)
-        speechWord(row['start'], row['end'], row['word'], _speaker(row)),
-    ];
-  } catch (_) {
-    throw const SpeechFailure(
-      'OpenRouter returned invalid or missing timed speaker labels.',
+    final data = await _routerJson(
+      request,
+      route.credential,
+      client: client,
+      timeout: const Duration(minutes: 5),
     );
+    usage = ProviderUsage.fromResponse(LiveProvider.openrouter, data);
+    try {
+      final rows = data['words'] as List? ?? const [];
+      if (data['text'] is! String ||
+          (rows.isEmpty && (data['text'] as String).trim().isNotEmpty)) {
+        throw const FormatException();
+      }
+      final words = [
+        for (final row in rows)
+          speechWord(row['start'], row['end'], row['word'], _speaker(row)),
+      ];
+      succeeded = true;
+      return words;
+    } catch (_) {
+      throw const SpeechFailure(
+        'OpenRouter returned invalid or missing timed speaker labels.',
+      );
+    }
+  } finally {
+    complete?.call(succeeded, usage, audioSeconds: audioSeconds);
   }
 }
 
