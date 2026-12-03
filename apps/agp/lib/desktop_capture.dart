@@ -499,6 +499,7 @@ final class DesktopCaptureController extends ChangeNotifier {
     try {
       await _linuxChannel.invokeMethod<void>('update', {
         'state': state.name,
+        'elapsedMs': elapsed.inMilliseconds,
         'offerId': _offer?.occurrenceId,
         'application': _offer?.application,
         'verifiedJoined': _offer?.verifiedJoined,

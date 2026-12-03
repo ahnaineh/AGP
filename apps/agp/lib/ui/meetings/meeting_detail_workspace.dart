@@ -278,21 +278,32 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     return rows;
   }
 
+  ({SourceInput pinned, SourceInput latest})? _historicalSelection(
+    List<SourceSnapshot> rows,
+  ) {
+    final pinned = c.selectedSource?.input;
+    if (pinned == null || pinned.meetingId != widget.meeting.id) return null;
+    for (final row in rows) {
+      final latest = row.input;
+      if (latest.sourceId == pinned.sourceId &&
+          latest.revision > pinned.revision) {
+        return (pinned: pinned, latest: latest);
+      }
+    }
+    return null;
+  }
+
+  bool _isHighlighted(SourceInput source) =>
+      _highlightedSourceId == source.sourceId &&
+      (_highlightedRevision == null || _highlightedRevision == source.revision);
+
   GlobalKey _turnKeyFor(SourceInput source) => _turnKeys.putIfAbsent(
     '${source.sourceId}#${source.revision}',
     GlobalKey.new,
   );
 
   void _syncVisibleTurnToHighlighted() {
-    final sourceId = _highlightedSourceId;
-    if (sourceId == null) return;
-    final rows = _sortedSources();
-    final index = rows.indexWhere(
-      (r) =>
-          r.input.sourceId == sourceId &&
-          (_highlightedRevision == null ||
-              r.input.revision == _highlightedRevision),
-    );
+    final index = _sortedSources().indexWhere((r) => _isHighlighted(r.input));
     if (index >= 0) {
       _visibleTurnIndex = index;
     }
@@ -388,29 +399,21 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   }) {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || generation != _scrollJumpGeneration) return;
-      final sourceId = _highlightedSourceId;
-      if (sourceId == null) {
-        _scrollJumpActive = false;
-        return;
-      }
       final rows = _sortedSources();
-      final index = rows.indexWhere(
-        (r) =>
-            r.input.sourceId == sourceId &&
-            (_highlightedRevision == null ||
-                r.input.revision == _highlightedRevision),
-      );
-      if (index < 0) {
+      final index = rows.indexWhere((r) => _isHighlighted(r.input));
+      final target = index >= 0
+          ? rows[index].input
+          : _historicalSelection(rows)?.pinned;
+      if (target == null || !_isHighlighted(target)) {
         _scrollJumpActive = false;
         return;
       }
-      if (_visibleTurnIndex != index) {
+      if (index >= 0 && _visibleTurnIndex != index) {
         setState(() => _visibleTurnIndex = index);
       }
 
-      final key =
-          _turnKeys['${rows[index].input.sourceId}#${rows[index].input.revision}'];
-      final targetContext = key?.currentContext;
+      final key = _turnKeyFor(target);
+      final targetContext = key.currentContext;
       if (targetContext != null && targetContext.mounted) {
         await Scrollable.ensureVisible(
           targetContext,
@@ -419,7 +422,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
           alignment: 0.18,
         );
         if (!mounted || generation != _scrollJumpGeneration) return;
-        final postContext = key?.currentContext;
+        final postContext = key.currentContext;
         final postObj = postContext != null && postContext.mounted
             ? postContext.findRenderObject()
             : null;
@@ -440,6 +443,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
           return;
         }
         _scrollJumpActive = false;
+        if (index < 0) _onTranscriptScroll();
         return;
       }
 
@@ -454,6 +458,12 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       final position = _transcriptScroll.position;
       if (!position.hasContentDimensions || position.maxScrollExtent <= 0) {
         _scrollJumpActive = false;
+        return;
+      }
+      if (index < 0) {
+        // Historical revisions are shown before the transcript's head turns.
+        _transcriptScroll.jumpTo(position.minScrollExtent);
+        _runScrollToHighlightedStep(generation: generation, step: step + 1);
         return;
       }
 
@@ -1059,16 +1069,18 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     }
   }
 
-  void _jumpToTurnByMs(int startMs) {
-    final rows = _sortedSources();
-    if (rows.isEmpty) return;
+  void _jumpToEvidenceTurn(FinalizedSpeechTurn turn) {
+    if (turn.meetingId != widget.meeting.id) return;
+    final rows = _sortedSources().where((row) => row.input.startMs != null);
+    final routePrefix = 'asr/${turn.meetingId}/${turn.track}/${turn.epoch}/';
+    final routeRows = rows
+        .where((row) => row.input.sourceId.startsWith(routePrefix))
+        .toList();
     SourceSnapshot? best;
-    int bestDiff = 1 << 30;
-    for (final row in rows) {
-      final ms = row.input.startMs;
-      if (ms == null) continue;
-      final diff = (ms - startMs).abs();
-      if (diff < bestDiff) {
+    int? bestDiff;
+    for (final row in routeRows.isEmpty ? rows : routeRows) {
+      final diff = (row.input.startMs! - turn.startMs).abs();
+      if (bestDiff == null || diff < bestDiff) {
         bestDiff = diff;
         best = row;
       }
@@ -1617,6 +1629,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     final theme = Theme.of(context);
     final tokens = AgpThemeTokens.of(context);
     final selected = c.selectedSource;
+    final historical = _historicalSelection(rows);
 
     bool isSelected(SourceSnapshot row) =>
         selected?.input.sourceId == row.input.sourceId &&
@@ -1679,6 +1692,18 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         controller: _transcriptScroll,
         slivers: [
           ...leadingSlivers,
+          if (historical != null)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  tokens.spaceLg,
+                  tokens.spaceMd,
+                  tokens.spaceLg,
+                  0,
+                ),
+                child: _buildHistoricalRevision(context, historical),
+              ),
+            ),
           SliverPadding(
             padding: EdgeInsets.fromLTRB(
               tokens.spaceLg,
@@ -1692,10 +1717,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                 final row = rows[index];
                 final source = row.input;
                 final active = isSelected(row);
-                final highlighted =
-                    _highlightedSourceId == source.sourceId &&
-                    (_highlightedRevision == null ||
-                        _highlightedRevision == source.revision);
+                final highlighted = _isHighlighted(source);
                 final linkedNotes = notes
                     .where((n) => _noteLinkedToTurn(n, source))
                     .toList();
@@ -1749,6 +1771,58 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildHistoricalRevision(
+    BuildContext context,
+    ({SourceInput pinned, SourceInput latest}) historical,
+  ) {
+    final (:pinned, :latest) = historical;
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    final highlighted =
+        _highlightedRevision == pinned.revision && _isHighlighted(pinned);
+    return Material(
+      key: _turnKeyFor(pinned),
+      color: highlighted
+          ? tokens.accentSoft.withValues(alpha: tokens.isDark ? 0.45 : 0.55)
+          : tokens.surfaceElevated,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(tokens.radiusLg),
+        side: BorderSide(
+          color: highlighted ? tokens.accent : tokens.borderStrong,
+          width: highlighted ? 1.5 : 1,
+        ),
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(tokens.spaceMd),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Historical revision (rev ${pinned.revision})',
+              style: theme.textTheme.titleSmall,
+            ),
+            SizedBox(height: tokens.spaceSm),
+            SelectionArea(
+              child: Text(pinned.content, style: theme.textTheme.bodyLarge),
+            ),
+            SizedBox(height: tokens.spaceSm),
+            TextButton(
+              onPressed: c.busy || _openingCitation
+                  ? null
+                  : () => _jumpToCitation(
+                      SourceRef(
+                        sourceId: latest.sourceId,
+                        revision: latest.revision,
+                      ),
+                    ),
+              child: const Text('Return to latest revision'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2598,7 +2672,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                   onToggleDismiss: () => _toggleHeadsUpDismissed(item),
                   onCalendarDraft: () =>
                       _openCalendarDraft(item, drafts[item.id]!),
-                  onJumpToTurnMs: _jumpToTurnByMs,
+                  onJumpToTurn: _jumpToEvidenceTurn,
                   onOpenReceiptUrl: (Uri url) async {
                     try {
                       await c.integrations.openUrl(url);
@@ -3177,7 +3251,7 @@ class _HeadsUpMarginCard extends StatelessWidget {
     required this.onEditTitle,
     required this.onToggleDismiss,
     required this.onCalendarDraft,
-    required this.onJumpToTurnMs,
+    required this.onJumpToTurn,
     required this.onOpenReceiptUrl,
   });
 
@@ -3187,7 +3261,7 @@ class _HeadsUpMarginCard extends StatelessWidget {
   final VoidCallback onEditTitle;
   final VoidCallback onToggleDismiss;
   final VoidCallback onCalendarDraft;
-  final ValueChanged<int> onJumpToTurnMs;
+  final ValueChanged<FinalizedSpeechTurn> onJumpToTurn;
   final ValueChanged<Uri> onOpenReceiptUrl;
 
   String _kindLabel(HeadsUpRevision revision, [HeadsUpCalendarFields? fields]) {
@@ -3259,7 +3333,7 @@ class _HeadsUpMarginCard extends StatelessWidget {
               padding: EdgeInsets.only(bottom: tokens.spaceSm),
               child: InkWell(
                 borderRadius: BorderRadius.circular(tokens.radiusSm),
-                onTap: () => onJumpToTurnMs(evidence.turn.startMs),
+                onTap: () => onJumpToTurn(evidence.turn),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 2),
                   child: Column(
