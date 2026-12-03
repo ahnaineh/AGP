@@ -71,6 +71,11 @@ final class DesktopEmbeddings {
   (int, int)? _downloadProgress;
   String? _downloadError;
   bool _switching = false;
+  Set<String> _partial = const {};
+  Future<void>? _download;
+
+  /// Select and delete run one at a time, and close waits for them.
+  Future<void> _modelOps = Future<void>.value();
   DesktopEmbeddingWorker? _worker;
   Directory? _externalModels;
   Directory? _installedModels;
@@ -120,17 +125,39 @@ final class DesktopEmbeddings {
   bool isDownloaded(EmbeddingModelProfile model) =>
       model.bundled || _downloaded.contains(model.id);
 
+  /// An earlier download left files to resume or delete.
+  bool hasPartial(EmbeddingModelProfile model) => _partial.contains(model.id);
+
   Future<void> refreshDownloads() async {
+    final optional = EmbeddingModels.all.where((model) => !model.bundled);
     _downloaded = {
-      for (final model in EmbeddingModels.all)
-        if (!model.bundled && await modelStore.isDownloaded(model)) model.id,
+      for (final model in optional)
+        if (await modelStore.isDownloaded(model)) model.id,
+    };
+    _partial = {
+      for (final model in optional)
+        if (await modelStore.hasPartial(model)) model.id,
     };
     _onChanged();
   }
 
+  Future<void> _serialize(Future<void> Function() operation) {
+    final result = _modelOps.then((_) => _closed ? null : operation());
+    _modelOps = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
   /// Streams, verifies and installs [model]. A later call resumes it.
-  Future<void> downloadModel(EmbeddingModelProfile model) async {
-    if (_closed || _downloading != null || isDownloaded(model)) return;
+  Future<void> downloadModel(EmbeddingModelProfile model) {
+    if (_closed || _downloading != null || isDownloaded(model)) {
+      return Future<void>.value();
+    }
+    return _download = _runDownload(model).whenComplete(() {
+      _download = null;
+    });
+  }
+
+  Future<void> _runDownload(EmbeddingModelProfile model) async {
     final cancel = _downloadCancel = ModelDownloadCancellation();
     _downloading = model;
     _downloadProgress = (0, model.downloadBytes);
@@ -170,8 +197,10 @@ final class DesktopEmbeddings {
 
   /// Deletes a downloaded model and any partial download. The selected model
   /// stays installed.
-  Future<void> deleteModel(EmbeddingModelProfile model) async {
-    if (model.bundled || model.id == _model.id || _downloading == model) {
+  Future<void> deleteModel(EmbeddingModelProfile model) => _serialize(() async {
+    if (model.bundled ||
+        model.id == _model.id ||
+        _downloading?.id == model.id) {
       return;
     }
     try {
@@ -182,15 +211,20 @@ final class DesktopEmbeddings {
           'Could not delete ${model.displayName}. ${error.message}';
     }
     await refreshDownloads();
-  }
+  });
 
   /// Switches the index to [model]. Vectors from different models are not
   /// comparable, so this builds a new index in staging. The previous index
   /// stays in place and keyword search keeps working until the new one is
   /// ready.
-  Future<void> selectModel(EmbeddingModelProfile model) async {
-    if (_closed || _switching || model.id == _model.id) return;
-    if (!isDownloaded(model)) {
+  Future<void> selectModel(EmbeddingModelProfile model) =>
+      _serialize(() => _select(model));
+
+  Future<void> _select(EmbeddingModelProfile model) async {
+    if (model.id == _model.id) return;
+    // Check the disk, not the cached list: a delete may have just run.
+    if (!await modelStore.isDownloaded(model)) {
+      await refreshDownloads();
       throw StateError('Download ${model.displayName} first.');
     }
     _switching = true;
@@ -202,6 +236,17 @@ final class DesktopEmbeddings {
       final worker = _worker;
       _worker = null;
       await worker?.close();
+      if (_closed) return;
+      // An unfinished build for the previous model would never be used.
+      if (_buildId case final id? when id != _active?.generationId) {
+        try {
+          if ((await _store.embeddingCoverage(id)).state == 'staging') {
+            await _store.cancelEmbeddingGeneration(id);
+          }
+        } on MemoryException catch (error) {
+          if (error.code != 'index_unavailable') rethrow;
+        }
+      }
       _model = model;
       _message = null;
       _modelTestResult = null;
@@ -705,9 +750,18 @@ final class DesktopEmbeddings {
       return null;
     }
     return (String query) async {
+      // A model switch closes this encoder. The answer that captured it then
+      // continues with keyword results instead of failing.
+      if (!identical(_worker?.encoder, encoder)) return null;
       // E5 queries are short; longer text adds nothing but latency.
       final text = query.length > 240 ? query.substring(0, 240) : query;
-      return _store.semanticChunkScores(await encoder.encodeQuery(text));
+      final ProfileVector vector;
+      try {
+        vector = await encoder.encodeQuery(text);
+      } on StateError {
+        return null; // The queue closed while this search waited.
+      }
+      return _store.semanticChunkScores(vector);
     };
   }
 
@@ -715,6 +769,9 @@ final class DesktopEmbeddings {
     _closed = true;
     _sequenceProbe?.cancel();
     _downloadCancel?.cancel();
+    await _download;
+    // A model switch may still be closing its old encoder or saving.
+    await _modelOps;
     await _disabling;
     await _maintenance;
     await _modelTest;

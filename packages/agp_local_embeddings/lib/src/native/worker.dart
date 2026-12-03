@@ -32,16 +32,17 @@ Future<E5EncodingQueue> openNativeE5(
           ),
         };
   return E5EncodingQueue.open(
-    _NativeTransport(paths),
+    _NativeTransport(paths, model.dimensions),
     maxPending: maxPending,
     profile: model,
   );
 }
 
 final class _NativeTransport implements E5Transport {
-  _NativeTransport(this.paths);
+  _NativeTransport(this.paths, this.dimensions);
 
   final Map<E5ArtifactRole, String> paths;
+  final int dimensions;
   final _events = ReceivePort();
   late final StreamIterator<Object?> _messages;
   SendPort? _commands;
@@ -53,7 +54,7 @@ final class _NativeTransport implements E5Transport {
     _messages = StreamIterator(_events.cast<Object?>());
     await Isolate.spawn(
       _serve,
-      (paths, _events.sendPort),
+      (paths, dimensions, _events.sendPort),
       onExit: _events.sendPort,
       onError: _events.sendPort,
       debugName: 'agp-e5-cpu',
@@ -107,8 +108,8 @@ final class _NativeTransport implements E5Transport {
   }
 }
 
-Future<void> _serve((Map<E5ArtifactRole, String>, SendPort) start) async {
-  final (paths, results) = start;
+Future<void> _serve((Map<E5ArtifactRole, String>, int, SendPort) start) async {
+  final (paths, dimensions, results) = start;
   final commands = ReceivePort();
   NativeE5Tokenizer? tokenizer;
   OrtSession? session;
@@ -121,6 +122,7 @@ Future<void> _serve((Map<E5ArtifactRole, String>, SendPort) start) async {
     session = OrtSession(
       paths[E5ArtifactRole.runtimeLibrary]!,
       paths[E5ArtifactRole.model]!,
+      dimensions: dimensions,
     );
     results.send((commands.sendPort, session.signature));
     await for (final Object? command in commands) {

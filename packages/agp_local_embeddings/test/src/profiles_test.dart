@@ -122,6 +122,24 @@ void main() {
     );
   });
 
+  test('native output checks use the profile width', () {
+    for (final width in [384, 768, 1024]) {
+      checkHiddenTensor(E5TensorSpec('float32', [1, 5, width]), 5, width);
+      expect(
+        () => checkHiddenTensor(
+          E5TensorSpec('float32', [1, 5, width]),
+          5,
+          384 + width,
+        ),
+        throwsFormatException,
+      );
+    }
+    expect(
+      () => checkHiddenTensor(E5TensorSpec('float32', [1, 4, 768]), 5, 768),
+      throwsFormatException,
+    );
+  });
+
   test('CLS pooling uses the first token, then normalises', () {
     final bge = EmbeddingModels.bgeM3;
     final values = [
@@ -149,7 +167,7 @@ void main() {
       outputs: {
         'last_hidden_state': E5TensorSpec('float32', [null, null, 1024]),
       },
-    ).validate(bge);
+    ).validate(bge.dimensions);
     expect(
       () => E5Input.fromTokens([0, ...List.filled(512, 5), 2]),
       throwsRangeError,

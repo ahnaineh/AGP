@@ -83,6 +83,7 @@ class _ModelRow extends StatelessWidget {
     final downloaded = embeddings.isDownloaded(model);
     final downloading = embeddings.downloading?.id == model.id;
     final busy = embeddings.downloading != null;
+    final partial = !downloaded && !downloading && embeddings.hasPartial(model);
     final selectable = downloaded && !selected && !embeddings.switching;
     final progress = downloading ? embeddings.downloadProgress : null;
     final state = model.bundled
@@ -91,6 +92,8 @@ class _ModelRow extends StatelessWidget {
         ? 'Downloading'
         : downloaded
         ? 'Downloaded'
+        : partial
+        ? 'Partly downloaded'
         : 'Not downloaded';
     return Padding(
       padding: EdgeInsets.only(bottom: tokens.spaceXs),
@@ -161,16 +164,27 @@ class _ModelRow extends StatelessWidget {
                     onPressed: embeddings.cancelDownload,
                     child: const Text('Cancel'),
                   )
-                else if (!downloaded)
+                else if (!downloaded) ...[
+                  if (partial)
+                    IconButton(
+                      key: ValueKey('embedding-discard-${model.id}'),
+                      tooltip: 'Delete partial download',
+                      onPressed: () => embeddings.deleteModel(model),
+                      icon: Icon(
+                        Icons.delete_outline,
+                        size: 18,
+                        color: tokens.danger,
+                      ),
+                    ),
                   FilledButton.tonalIcon(
                     key: ValueKey('embedding-download-${model.id}'),
                     onPressed: busy
                         ? null
                         : () => embeddings.downloadModel(model),
                     icon: const Icon(Icons.download, size: 16),
-                    label: const Text('Download'),
-                  )
-                else if (!model.bundled)
+                    label: Text(partial ? 'Resume' : 'Download'),
+                  ),
+                ] else if (!model.bundled)
                   TextButton.icon(
                     key: ValueKey('embedding-delete-${model.id}'),
                     onPressed: selected || embeddings.switching

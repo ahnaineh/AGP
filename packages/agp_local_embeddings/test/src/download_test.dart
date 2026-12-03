@@ -19,7 +19,10 @@ final class _Server {
   final Map<String, List<int>> files;
   final ranges = <String?>[];
   final requests = <String>[];
+  final encodings = <String?>[];
   bool honourRange = true;
+  int? failNextWith;
+  String? redirectModelTo;
   Completer<void>? holdModelAfterHalf;
   late final HttpServer _server;
 
@@ -35,13 +38,33 @@ final class _Server {
     requests.add(request.uri.path);
     final range = request.headers.value(HttpHeaders.rangeHeader);
     ranges.add(range);
+    final accepted = request.headers.value(HttpHeaders.acceptEncodingHeader);
+    encodings.add(accepted);
     final response = request.response;
-    final body = files[name];
+    var body = files[name];
     try {
       if (body == null ||
-          !request.uri.path.startsWith('/test/tiny/resolve/$_revision/')) {
+          !(request.uri.path.startsWith('/test/tiny/resolve/$_revision/') ||
+              request.uri.path.startsWith('/mirror/'))) {
         response.statusCode = HttpStatus.notFound;
         return;
+      }
+      if (failNextWith case final status?) {
+        failNextWith = null;
+        response.statusCode = status;
+        return;
+      }
+      if (redirectModelTo case final location?
+          when name == 'model.onnx' &&
+              !request.uri.path.startsWith('/mirror/')) {
+        response.statusCode = HttpStatus.found;
+        response.headers.set(HttpHeaders.locationHeader, location);
+        return;
+      }
+      // Like Hugging Face, compress small JSON files unless told not to.
+      if (name.endsWith('.json') && (accepted ?? '').contains('gzip')) {
+        body = gzip.encode(body);
+        response.headers.set(HttpHeaders.contentEncodingHeader, 'gzip');
       }
       var start = 0;
       if (range != null && honourRange) {
@@ -53,6 +76,7 @@ final class _Server {
         );
       }
       response.contentLength = body.length - start;
+      response.headers.contentType = ContentType.binary;
       final hold = holdModelAfterHalf;
       if (name == 'model.onnx' && hold != null && start == 0) {
         holdModelAfterHalf = null;
@@ -227,6 +251,115 @@ void main() {
       await profile.verifyInstalled(store.directoryFor(profile)),
       hasLength(4),
     );
+  });
+
+  test('asks for uncompressed bytes so gzip cannot break hashes', () async {
+    await store.download(profile);
+    expect(server.encodings, everyElement('identity'));
+    expect(
+      await profile.verifyInstalled(store.directoryFor(profile)),
+      hasLength(4),
+    );
+  });
+
+  test('a transient server error keeps the partial file', () async {
+    final hold = server.holdModelAfterHalf = Completer<void>();
+    final cancellation = ModelDownloadCancellation();
+    await expectLater(
+      store.download(
+        profile,
+        cancellation: cancellation,
+        onProgress: (received, _) {
+          if (received > 0) cancellation.cancel();
+        },
+      ),
+      throwsA(isA<ModelDownloadCancelled>()),
+    );
+    hold.complete();
+    final part = File(
+      p.join('${store.directoryFor(profile).path}.partial', 'model.onnx.part'),
+    );
+    final kept = await part.length();
+    server.failNextWith = HttpStatus.serviceUnavailable;
+    await expectLater(store.download(profile), throwsA(isA<HttpException>()));
+    expect(await part.length(), kept);
+    expect(await store.hasPartial(profile), isTrue);
+    await store.download(profile);
+    expect(server.ranges.where((r) => r == 'bytes=$kept-'), hasLength(2));
+    expect(await store.hasPartial(profile), isFalse);
+  });
+
+  test('a damaged staged file is fetched again', () async {
+    final stage = await Directory(
+      '${store.directoryFor(profile).path}.partial',
+    ).create(recursive: true);
+    final config = served['config.json']!;
+    await File(
+      p.join(stage.path, 'config.json'),
+    ).writeAsBytes([...config]..[0] ^= 1);
+    await store.download(profile);
+    expect(
+      await profile.verifyInstalled(store.directoryFor(profile)),
+      hasLength(4),
+    );
+  });
+
+  test('cancelling during final verification does not install', () async {
+    final cancellation = ModelDownloadCancellation();
+    await expectLater(
+      store.download(
+        profile,
+        cancellation: cancellation,
+        onProgress: (received, total) {
+          // Every file is in; only verification and publishing remain.
+          if (received == total) cancellation.cancel();
+        },
+      ),
+      throwsA(isA<ModelDownloadCancelled>()),
+    );
+    expect(await store.isDownloaded(profile), isFalse);
+    expect(await store.hasPartial(profile), isTrue);
+    await store.delete(profile);
+    expect(await store.hasPartial(profile), isFalse);
+  });
+
+  test('redirects stay on the source or Hugging Face hosts', () async {
+    final model = 'mirror/model.onnx';
+    server.redirectModelTo = server.uri.resolve(model).toString();
+    await store.download(profile);
+    expect(server.requests, contains('/$model'));
+    await store.delete(profile);
+
+    server.redirectModelTo = server.uri
+        .replace(host: 'localhost')
+        .resolve(model)
+        .toString();
+    await expectLater(store.download(profile), throwsA(isA<HttpException>()));
+    expect(await store.isDownloaded(profile), isFalse);
+
+    final hf = Uri.parse('https://huggingface.co/x');
+    for (final host in [
+      'cdn-lfs.huggingface.co',
+      'us.aws.cdn.hf.co',
+      'hf.co',
+    ]) {
+      expect(
+        EmbeddingModelStore.trustedRedirect(hf, Uri.https(host, '/f')),
+        isTrue,
+        reason: host,
+      );
+    }
+    for (final next in [
+      Uri.https('hf.co.example.com', '/f'),
+      Uri.https('example.com', '/f'),
+      Uri.http('cdn.hf.co', '/f'),
+    ]) {
+      expect(
+        EmbeddingModelStore.trustedRedirect(hf, next),
+        isFalse,
+        reason: '$next',
+      );
+    }
   });
 
   test('the bundled model needs no download', () async {

@@ -82,6 +82,10 @@ final class EmbeddingModelStore {
       for (final role in modelFileRoles) {
         final pin = profile.files[role]!.$2;
         final file = File(p.join(stage.path, pin.path));
+        // A staged file from an earlier attempt is re-verified, not trusted.
+        if (await file.exists() && !await _matches(file, pin)) {
+          await file.delete();
+        }
         if (!await file.exists()) {
           await _fetch(
             client,
@@ -97,6 +101,10 @@ final class EmbeddingModelStore {
         onProgress?.call(done, total);
       }
       await profile.verifyInstalled(stage);
+      // Cancelling during verification must not install the model.
+      if (cancellation?.isCancelled ?? false) {
+        throw const ModelDownloadCancelled();
+      }
       await stage.rename(target.path);
       return target;
     } catch (_) {
@@ -107,6 +115,61 @@ final class EmbeddingModelStore {
     } finally {
       client.close(force: true);
     }
+  }
+
+  /// True when an earlier attempt left files to resume or discard.
+  Future<bool> hasPartial(EmbeddingModelProfile profile) =>
+      _stageFor(profile).exists();
+
+  static Future<bool> _matches(File file, E5ArtifactPin pin) async =>
+      await file.length() == pin.bytes &&
+      (await sha256.bind(file.openRead()).first).toString() == pin.sha256Hex;
+
+  /// Hugging Face redirects large files to its CDN. Only its own hosts, or
+  /// the configured source host itself, may serve the bytes.
+  static bool trustedRedirect(Uri origin, Uri next) {
+    final host = next.host.toLowerCase();
+    if (next.scheme == origin.scheme && host == origin.host.toLowerCase()) {
+      return true;
+    }
+    return next.scheme == 'https' &&
+        (host == 'huggingface.co' ||
+            host.endsWith('.huggingface.co') ||
+            host == 'hf.co' ||
+            host.endsWith('.hf.co'));
+  }
+
+  /// Raw bytes only: compressed bodies would break lengths, hashes and
+  /// resume offsets.
+  static Future<HttpClientResponse> _get(
+    HttpClient client,
+    Uri url,
+    int from,
+  ) async {
+    var current = url;
+    for (var hop = 0; hop <= 5; hop++) {
+      final request = await client.getUrl(current);
+      request.followRedirects = false;
+      request.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+      if (from > 0) {
+        request.headers.set(HttpHeaders.rangeHeader, 'bytes=$from-');
+      }
+      final response = await request.close().timeout(
+        const Duration(seconds: 60),
+      );
+      if (!response.isRedirect) return response;
+      final location = response.headers.value(HttpHeaders.locationHeader);
+      await response.drain<void>().catchError((_) {});
+      final next = location == null ? null : current.resolve(location);
+      if (next == null || !trustedRedirect(url, next)) {
+        throw HttpException(
+          'Refused a redirect to ${next?.host ?? 'nowhere'}',
+          uri: next ?? current,
+        );
+      }
+      current = next;
+    }
+    throw HttpException('Too many redirects', uri: url);
   }
 
   static Future<void> _fetch(
@@ -123,13 +186,7 @@ final class EmbeddingModelStore {
       have = 0;
     }
     if (have < pin.bytes) {
-      final request = await client.getUrl(url);
-      if (have > 0) {
-        request.headers.set(HttpHeaders.rangeHeader, 'bytes=$have-');
-      }
-      final response = await request.close().timeout(
-        const Duration(seconds: 60),
-      );
+      final response = await _get(client, url, have);
       final resumed =
           have > 0 &&
           response.statusCode == HttpStatus.partialContent &&
@@ -137,10 +194,22 @@ final class EmbeddingModelStore {
               .startsWith('bytes $have-');
       if (!resumed && response.statusCode != HttpStatus.ok) {
         await response.drain<void>().catchError((_) {});
-        // A stale partial file is discarded so the next try starts cleanly.
-        if (await part.exists()) await part.delete();
+        // Keep the partial file for a transient error such as 503. Only an
+        // unsatisfiable range means the partial file itself is wrong.
+        if (response.statusCode == HttpStatus.requestedRangeNotSatisfiable &&
+            await part.exists()) {
+          await part.delete();
+        }
         throw HttpException(
           'HTTP ${response.statusCode} while downloading ${pin.path}',
+          uri: url,
+        );
+      }
+      if (response.headers.value(HttpHeaders.contentEncodingHeader)
+          case final encoding? when encoding != 'identity') {
+        await response.drain<void>().catchError((_) {});
+        throw HttpException(
+          'Unexpected $encoding encoding for ${pin.path}',
           uri: url,
         );
       }
@@ -167,9 +236,7 @@ final class EmbeddingModelStore {
         throw HttpException('Download of ${pin.path} ended early', uri: url);
       }
     }
-    if (have != pin.bytes ||
-        (await sha256.bind(part.openRead()).first).toString() !=
-            pin.sha256Hex) {
+    if (have != pin.bytes || !await _matches(part, pin)) {
       await part.delete();
       throw ModelHashMismatch(pin.path);
     }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -13,20 +14,33 @@ import 'package:path/path.dart' as p;
 /// Gives each model profile its own index identity, as real models do.
 final class _ModelFixture {
   final opened = <String>[];
-  final encoders = <String, _Encoder>{};
+  final documents = <String, List<String>>{};
+  Completer<void>? closeStarted;
+  Completer<void>? holdClose;
 
   Future<DesktopEmbeddingWorker> open(
     Directory _,
     EmbeddingModelProfile model,
   ) async {
     opened.add(model.id);
-    final encoder = encoders.putIfAbsent(model.id, () => _Encoder(model.id));
-    return (encoder: encoder, close: () async {});
+    final encoder = _Encoder(
+      model.id,
+      documents.putIfAbsent(model.id, () => []),
+    );
+    return (
+      encoder: encoder,
+      close: () async {
+        // Like the native queue: new work is refused once closing starts.
+        encoder.closed = true;
+        closeStarted?.complete();
+        await holdClose?.future;
+      },
+    );
   }
 }
 
 final class _Encoder implements ChunkEmbeddingEncoder {
-  _Encoder(String model)
+  _Encoder(String model, this.documents)
     : profile = EmbeddingProfile(
         modelArtifact: model,
         modelRevision: '1',
@@ -46,7 +60,8 @@ final class _Encoder implements ChunkEmbeddingEncoder {
 
   @override
   final EmbeddingProfile profile;
-  final documents = <String>[];
+  final List<String> documents;
+  bool closed = false;
 
   @override
   Future<PreparedEmbeddingInput> prepareDocument(String text) async =>
@@ -75,8 +90,10 @@ final class _Encoder implements ChunkEmbeddingEncoder {
       (await encodePreparedDocument(await prepareDocument(text))).vector;
 
   @override
-  Future<ProfileVector> encodeQuery(String text) async =>
-      ProfileVector(profileId: profile.id, values: [1, 0]);
+  Future<ProfileVector> encodeQuery(String text) async {
+    if (closed) throw StateError('E5 queue is closing');
+    return ProfileVector(profileId: profile.id, values: [1, 0]);
+  }
 }
 
 Future<void> _fakeDownload(DesktopEmbeddings embeddings) async {
@@ -87,7 +104,75 @@ Future<void> _fakeDownload(DesktopEmbeddings embeddings) async {
   await embeddings.refreshDownloads();
 }
 
+Future<DesktopController> _openIndexed(
+  Directory workspace,
+  _ModelFixture fixture,
+) async {
+  final c = await DesktopController.open(
+    workspace,
+    openEmbeddingWorker: fixture.open,
+  );
+  await c.seedSynthetic();
+  await c.enableEmbeddings();
+  await c.embeddings.waitForMaintenance();
+  expect(c.embeddings.active?.complete, isTrue);
+  await _fakeDownload(c.embeddings);
+  return c;
+}
+
 void main() {
+  test('an answer started before a switch falls back to keywords', () async {
+    final workspace = await Directory.systemTemp.createTemp('agp-model-ask');
+    addTearDown(() => workspace.delete(recursive: true));
+    final c = await _openIndexed(workspace, _ModelFixture());
+    addTearDown(c.close);
+    // The answer captures its scorer before the switch.
+    final scores = (await c.embeddings.semanticScores())!;
+    expect(await scores('observatory'), isNotNull);
+    await c.embeddings.selectModel(EmbeddingModels.e5Base);
+    expect(await scores('observatory'), isNull);
+    await c.embeddings.waitForMaintenance();
+    expect(await scores('observatory'), isNull);
+    expect(
+      await (await c.embeddings.semanticScores())!('observatory'),
+      isNotNull,
+    );
+  }, skip: !DesktopX64E5Bundle.supported);
+
+  test('closing during a switch waits for it', () async {
+    final workspace = await Directory.systemTemp.createTemp('agp-model-close');
+    addTearDown(() => workspace.delete(recursive: true));
+    final fixture = _ModelFixture();
+    final c = await _openIndexed(workspace, fixture);
+    fixture.closeStarted = Completer<void>();
+    final hold = fixture.holdClose = Completer<void>();
+    final selecting = c.embeddings.selectModel(EmbeddingModels.e5Base);
+    await fixture.closeStarted!.future;
+    final closing = c.close();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    hold.complete();
+    await selecting;
+    await closing;
+  }, skip: !DesktopX64E5Bundle.supported);
+
+  test('delete and select of one model run one at a time', () async {
+    final workspace = await Directory.systemTemp.createTemp('agp-model-race');
+    addTearDown(() => workspace.delete(recursive: true));
+    final c = await _openIndexed(workspace, _ModelFixture());
+    addTearDown(c.close);
+    final deleting = c.embeddings.deleteModel(EmbeddingModels.e5Base);
+    final selecting = c.embeddings.selectModel(EmbeddingModels.e5Base);
+    await deleting;
+    await expectLater(selecting, throwsStateError);
+    expect(c.embeddings.model, EmbeddingModels.e5Small);
+    expect(c.embeddings.isDownloaded(EmbeddingModels.e5Base), isFalse);
+    final settings = File(p.join(workspace.path, 'embeddings.json'));
+    expect(
+      jsonDecode(await settings.readAsString()),
+      containsPair('model', 'multilingual-e5-small'),
+    );
+  }, skip: !DesktopX64E5Bundle.supported);
+
   test(
     'switching models rebuilds the index and persists across restart',
     () async {
@@ -151,7 +236,7 @@ void main() {
       expect(c.embeddings.isDownloaded(EmbeddingModels.e5Base), isTrue);
       expect(c.embeddings.active?.generationId, base.generationId);
       expect(fixture.opened.last, 'multilingual-e5-base');
-      expect(fixture.encoders['multilingual-e5-base']!.documents, hasLength(1));
+      expect(fixture.documents['multilingual-e5-base']!, hasLength(1));
 
       // The selected model cannot be deleted; the bundled one never can.
       await c.embeddings.deleteModel(EmbeddingModels.e5Base);
@@ -177,6 +262,10 @@ void main() {
       );
       addTearDown(controller.close);
       await _fakeDownload(controller.embeddings);
+      await Directory(
+        '${controller.embeddings.modelStore.directoryFor(EmbeddingModels.bgeM3).path}.partial',
+      ).create(recursive: true);
+      await controller.embeddings.refreshDownloads();
       return controller;
     }))!;
     await tester.pumpWidget(AgpApp(controller: controller));
@@ -189,6 +278,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('135 MB · Built in · 384 dimensions'), findsOneWidget);
     expect(find.text('296 MB · Downloaded · 768 dimensions'), findsOneWidget);
+    expect(
+      find.text('586 MB · Partly downloaded · 1024 dimensions'),
+      findsOneWidget,
+    );
+    expect(find.text('Resume'), findsOneWidget);
+    final discard = find.byKey(const ValueKey('embedding-discard-bge-m3'));
+    await tester.ensureVisible(discard);
+    await tester.runAsync(() async {
+      await tester.tap(discard);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(controller.embeddings.hasPartial(EmbeddingModels.bgeM3), isFalse);
     expect(
       find.text('586 MB · Not downloaded · 1024 dimensions'),
       findsOneWidget,
@@ -215,7 +317,8 @@ void main() {
     await tester.ensureVisible(row);
     await tester.runAsync(() async {
       await tester.tap(row);
-      while (controller.embeddings.switching) {
+      while (controller.embeddings.model != EmbeddingModels.e5Base ||
+          controller.embeddings.switching) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
     });

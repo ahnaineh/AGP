@@ -28,8 +28,8 @@ final class E5Signature {
 
   final Map<String, E5TensorSpec> inputs, outputs;
 
-  void validate([EmbeddingModelProfile? profile]) {
-    final dimensions = (profile ?? EmbeddingModels.e5Small).dimensions;
+  /// [dimensions] is the hidden width of the selected model profile.
+  void validate([int dimensions = 384]) {
     if (!inputs.keys.toSet().containsAll({'input_ids', 'attention_mask'}) ||
         inputs.keys.any(
           (key) =>
@@ -80,6 +80,17 @@ final class E5Input {
   final List<int> ids;
   List<int> get attentionMask => List.filled(ids.length, 1, growable: false);
   List<int> get tokenTypeIds => List.filled(ids.length, 0, growable: false);
+}
+
+/// Checks one inference output before its buffer is read.
+void checkHiddenTensor(E5TensorSpec tensor, int length, int dimensions) {
+  if (tensor.type != 'float32' ||
+      tensor.shape.length != 3 ||
+      tensor.shape[0] != 1 ||
+      tensor.shape[1] != length ||
+      tensor.shape[2] != dimensions) {
+    throw const FormatException('Invalid ONNX hidden state shape or type');
+  }
 }
 
 /// Flat, row-major [1, sequence, dimensions] output owned by Dart after native release.

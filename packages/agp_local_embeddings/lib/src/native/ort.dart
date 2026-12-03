@@ -54,7 +54,8 @@ abstract final class _OrtSlot {
 }
 
 final class OrtSession {
-  OrtSession(String library, String model)
+  /// [dimensions] is the model's hidden width, from its verified profile.
+  OrtSession(String library, String model, {this.dimensions = 384})
     : _library = DynamicLibrary.open(library) {
     try {
       final base = _library
@@ -143,7 +144,7 @@ final class OrtSession {
           inputs: _specs(arena, allocator, input: true),
           outputs: _specs(arena, allocator, input: false),
         );
-        info.validate();
+        info.validate(dimensions);
         return info;
       });
     } catch (_) {
@@ -153,6 +154,7 @@ final class OrtSession {
   }
 
   final DynamicLibrary _library;
+  final int dimensions;
   Pointer<_Handle> _api = nullptr;
   _Handle _environment = nullptr;
   _Handle _session = nullptr;
@@ -372,16 +374,7 @@ final class OrtSession {
         ).asFunction<_Handle Function(_Handle, _Out)>()(output.value, info),
       );
       try {
-        final tensor = _tensorSpec(arena, info.value);
-        if (tensor.type != 'float32' ||
-            tensor.shape.length != 3 ||
-            tensor.shape[0] != 1 ||
-            tensor.shape[1] != length ||
-            tensor.shape[2] != 384) {
-          throw const FormatException(
-            'Invalid ONNX hidden state shape or type',
-          );
-        }
+        checkHiddenTensor(_tensorSpec(arena, info.value), length, dimensions);
       } finally {
         _release(_OrtSlot.releaseTensorTypeAndShapeInfo, info.value);
       }
@@ -392,8 +385,8 @@ final class OrtSession {
         ).asFunction<_Handle Function(_Handle, _Out)>()(output.value, data),
       );
       return E5HiddenState(
-        shape: [1, length, 384],
-        values: data.value.cast<Float>().asTypedList(length * 384),
+        shape: [1, length, dimensions],
+        values: data.value.cast<Float>().asTypedList(length * dimensions),
       );
     } finally {
       _release(_OrtSlot.releaseValue, output.value);

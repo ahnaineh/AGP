@@ -47,7 +47,7 @@ final class E5EncodingQueue {
     final model = profile ?? EmbeddingModels.e5Small;
     final queue = E5EncodingQueue._(transport, maxPending, model);
     try {
-      (await transport.initialize()).validate(model);
+      (await transport.initialize()).validate(model.dimensions);
       return queue;
     } catch (_) {
       // Keep the initialization error if cleanup also fails.
