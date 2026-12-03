@@ -236,6 +236,7 @@ void main() {
       expect(openArgs['title'], equals('Interactive Topology'));
       expect(openArgs['width'], equals(960));
       expect(openArgs['height'], equals(700));
+      expect(openArgs['enableJavascript'], isTrue);
       expect(
         openArgs['backgroundHex'],
         equals(AgpThemeTokens.colorToHex(lightTokens.surface)),
@@ -248,11 +249,46 @@ void main() {
       );
     });
 
-    test('handles MissingPluginException gracefully', () async {
+    test('supports Linux and Windows desktop platforms only', () {
+      expect(
+        VisualWebViewHost.isSupportedDesktopPlatform(
+          isLinux: true,
+          isWindows: false,
+        ),
+        isTrue,
+      );
+      expect(
+        VisualWebViewHost.isSupportedDesktopPlatform(
+          isLinux: false,
+          isWindows: true,
+        ),
+        isTrue,
+      );
+      expect(
+        VisualWebViewHost.isSupportedDesktopPlatform(
+          isLinux: false,
+          isWindows: false,
+        ),
+        isFalse,
+      );
+      expect(
+        VisualWebViewHost.isSupportedDesktopPlatform(
+          isLinux: false,
+          isWindows: true,
+          isWeb: true,
+        ),
+        isFalse,
+      );
+    });
+
+    test('handles MissingPluginException gracefully when platform override is enabled', () async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, null);
 
-      const host = VisualWebViewHost(channel: channel, isLinuxOverride: true);
+      const host = VisualWebViewHost(
+        channel: channel,
+        isSupportedPlatformOverride: true,
+      );
 
       expect(await host.isAvailable(), isFalse);
       expect(
@@ -271,7 +307,7 @@ void main() {
     });
 
     test(
-      'falls back cleanly without invoking channel on non-Linux platforms',
+      'falls back cleanly without invoking channel on unsupported platforms',
       () async {
         var invoked = false;
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -282,7 +318,7 @@ void main() {
 
         const host = VisualWebViewHost(
           channel: channel,
-          isLinuxOverride: false,
+          isSupportedPlatformOverride: false,
         );
 
         expect(await host.isAvailable(), isFalse);

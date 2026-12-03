@@ -8,16 +8,20 @@ import '../theme/agp_theme_tokens.dart';
 /// Cross-platform bridge for AGP's sandboxed native visual WebView host.
 ///
 /// On Linux desktop, this talks to the dynamically loaded WebKit2GTK 4.1 host
-/// registered on `org.agp.notebook/visual_webview`. On non-Linux platforms,
-/// unit tests without a mock handler, or systems where `libwebkit2gtk-4.1.so.0`
-/// is unavailable, every method falls back cleanly without throwing.
+/// registered on `org.agp.notebook/visual_webview`. On Windows desktop, it
+/// talks to the sandboxed Microsoft Edge WebView2 host registered on the same
+/// channel. On other platforms, unit tests without a mock handler, or systems
+/// where the native WebView runtime (`libwebkit2gtk-4.1.so.0` on Linux or Edge
+/// WebView2 Runtime on Windows) is unavailable, every method falls back
+/// cleanly without throwing.
 class VisualWebViewHost {
   const VisualWebViewHost({
     this.channel = defaultChannel,
     @visibleForTesting this.isLinuxOverride,
+    @visibleForTesting this.isSupportedPlatformOverride,
   });
 
-  /// Method channel shared with the native Linux runner.
+  /// Method channel shared with the native desktop runners.
   static const String channelName = 'org.agp.notebook/visual_webview';
 
   /// Default channel instance.
@@ -50,11 +54,29 @@ class VisualWebViewHost {
   @visibleForTesting
   final bool? isLinuxOverride;
 
+  @visibleForTesting
+  final bool? isSupportedPlatformOverride;
+
+  /// Returns `true` when the native sandboxed visual WebView host is supported
+  /// on the given platform flags (Linux or Windows desktop, never web).
+  @visibleForTesting
+  static bool isSupportedDesktopPlatform({
+    required bool isLinux,
+    required bool isWindows,
+    bool isWeb = false,
+  }) {
+    if (isWeb) return false;
+    return isLinux || isWindows;
+  }
+
   bool get _isSupportedPlatform {
-    final override = isLinuxOverride;
+    final override = isSupportedPlatformOverride ?? isLinuxOverride;
     if (override != null) return override;
-    if (kIsWeb) return false;
-    return Platform.isLinux;
+    return isSupportedDesktopPlatform(
+      isLinux: Platform.isLinux,
+      isWindows: Platform.isWindows,
+      isWeb: kIsWeb,
+    );
   }
 
   /// Wraps [bodyHtml] (a raw HTML/SVG/CSS/JS fragment or a full HTML document)
@@ -202,6 +224,7 @@ class VisualWebViewHost {
           'backgroundHex': AgpThemeTokens.colorToHex(tokens.surface),
           'width': width,
           'height': height,
+          'enableJavascript': allowScripts,
         },
       );
       return result ?? false;
