@@ -152,7 +152,11 @@ final class DesktopCaptureController extends ChangeNotifier {
   }
 
   Future<void> connectLinux() async {
-    if (!Platform.isLinux || _linuxConnected || _disposed) return;
+    if (!(Platform.isLinux || Platform.isWindows) ||
+        _linuxConnected ||
+        _disposed) {
+      return;
+    }
     _linuxConnected = true;
     _linuxChannel.setMethodCallHandler(_onLinuxAction);
     addListener(_updateLinux);
@@ -368,7 +372,10 @@ final class DesktopCaptureController extends ChangeNotifier {
         state == DesktopCaptureState.paused) {
       await _finishRecording();
     }
-    if (state == DesktopCaptureState.idle) return true;
+    if (state == DesktopCaptureState.idle) {
+      await _notifyNativePrepareToExit();
+      return true;
+    }
     _exiting = false;
     _exitAttempt = null;
     notifyListeners();
@@ -445,6 +452,17 @@ final class DesktopCaptureController extends ChangeNotifier {
       // Meeting Notes remains available if the native view has closed.
     } on MissingPluginException {
       // Hosts without the Flutter Linux runner use the notebook view.
+    }
+  }
+
+  Future<void> _notifyNativePrepareToExit() async {
+    if (!_linuxConnected) return;
+    try {
+      await _linuxChannel.invokeMethod<void>('prepareToExit');
+    } on PlatformException {
+      // Allow exit even if the native bridge rejects or is unavailable.
+    } on MissingPluginException {
+      // Tests and hosts without a native exit hook can still exit cleanly.
     }
   }
 

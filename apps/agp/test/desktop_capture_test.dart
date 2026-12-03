@@ -478,5 +478,38 @@ void main() {
       await host.showCompanionWindow();
       await host.hideCompanionWindow();
     });
+
+    test('prepareToExit notifies native bridge when connected and tolerates missing plugin', () async {
+      final binding = TestWidgetsFlutterBinding.ensureInitialized();
+      final calls = <MethodCall>[];
+      final messenger = binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      await capture.connectLinux();
+      expect(await capture.prepareToExit(), isTrue);
+      if (Platform.isLinux || Platform.isWindows) {
+        expect(calls.map((c) => c.method), contains('update'));
+        expect(calls.map((c) => c.method), contains('prepareToExit'));
+      }
+
+      // Also ensure MissingPluginException / PlatformException do not block exit.
+      capture.dispose();
+      capture = await open();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        throw PlatformException(code: 'unavailable');
+      });
+      await capture.connectLinux();
+      expect(await capture.prepareToExit(), isTrue);
+
+      capture.dispose();
+      capture = await open();
+      messenger.setMockMethodCallHandler(channel, null);
+      await capture.connectLinux();
+      expect(await capture.prepareToExit(), isTrue);
+    });
   });
 }

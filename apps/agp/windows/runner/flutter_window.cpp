@@ -3,8 +3,10 @@
 #include <optional>
 
 #include "audio_capture.h"
+#include "capture_tray_win.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "provider_keyring.h"
+#include "visual_webview_win.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -28,6 +30,8 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterProviderKeyring(flutter_controller_->engine()->messenger());
   RegisterAudioCapture(flutter_controller_->engine()->messenger(), GetHandle());
+  RegisterCaptureTray(flutter_controller_->engine()->messenger(), GetHandle());
+  RegisterVisualWebView(flutter_controller_->engine()->messenger(), GetHandle());
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
@@ -44,6 +48,8 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  ShutdownVisualWebView();
+  ShutdownCaptureTray();
   ShutdownAudioCapture();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -56,6 +62,12 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  LRESULT tray_result = 0;
+  if (HandleCaptureTrayWindowMessage(hwnd, message, wparam, lparam,
+                                     &tray_result)) {
+    return tray_result;
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =
