@@ -203,7 +203,7 @@ void main() {
   }
 
   test(
-    'turns keep the language the provider reported for most words',
+    'a turn keeps a language reported for more than half of its words',
     () async {
       expect(speechLanguage('en-US'), 'en');
       expect(speechLanguage('AR'), 'ar');
@@ -213,17 +213,22 @@ void main() {
         speechWord(0.0, 0.5, 'Shipping', '0', language: 'en-US'),
         speechWord(0.5, 1.0, 'yalla', '0', language: 'ar'),
         speechWord(1.0, 1.5, 'invoice.', '0', language: 'en'),
+        // A tie is not more than half: the configured languages stand.
         speechWord(25.0, 25.5, 'فاتورة', '1', language: 'ar'),
-        speechWord(25.5, 26.0, 'الشحن.', '1'),
+        speechWord(25.5, 26.0, 'shipping.', '1', language: 'en'),
+        // A plurality without a majority is not enough either.
+        speechWord(26.0, 26.5, 'الشحن', '1', language: 'ar'),
+        speechWord(26.5, 27.0, 'وصلت.', '1'),
       ]);
       final sources = await memory.listSources(meetingId: id);
       expect(
         {for (final s in sources) s.input.speakerLabel: s.input.language},
-        {'Speaker 1': 'en', 'Speaker 2': 'ar'},
+        {'Speaker 1': 'en', 'Speaker 2': null},
       );
+      // Speaker 2 counts as the recording's configured Arabic + English.
       expect(await memory.archiveLanguages(), [
+        (language: 'en', passages: 2),
         (language: 'ar', passages: 1),
-        (language: 'en', passages: 1),
       ]);
     },
   );

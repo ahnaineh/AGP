@@ -323,11 +323,14 @@ extension ChunkSearch on MemoryStore {
             : semantic,
         'semantic',
       );
-      perVariant.add(own);
+      // A wording that found nothing takes no part in either pass.
+      if (own.isNotEmpty) perVariant.add(own);
     }
     // Several wordings fuse by reciprocal rank again, each ranked list with
     // weight one, so a translation counts as much as the query and adding
-    // translations never scales the query's own contribution down.
+    // translations never scales the query's own contribution down. With one
+    // wording that found anything, its own ranking and scores stand as they
+    // would without translation.
     final fused = perVariant.length == 1
         ? perVariant.single
         : <_ChunkKey, double>{};
@@ -377,8 +380,10 @@ extension ChunkSearch on MemoryStore {
         "WHERE h.state = 'active' AND c.languages IS NOT NULL "
         'GROUP BY c.languages',
       )) {
-        for (final language in row.read<String>('languages').split('|')) {
-          if (language.isEmpty) continue;
+        // Each language once per passage, by its primary subtag.
+        for (final language in MemoryDatabase.decodeLanguages(
+          row.read<String>('languages'),
+        )) {
           counts[language] = (counts[language] ?? 0) + row.read<int>('n');
         }
       }

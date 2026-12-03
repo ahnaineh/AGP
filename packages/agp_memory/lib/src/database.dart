@@ -132,9 +132,18 @@ class MemoryDatabase extends _$MemoryDatabase {
     await customStatement('PRAGMA user_version = $archiveFormatVersion');
   }
 
-  /// Stored form of a passage's known languages; null when unknown.
-  static String? encodeLanguages(List<String> languages) =>
-      languages.isEmpty ? null : '|${languages.join('|')}|';
+  /// Stored form of a passage's known languages, each by its primary
+  /// subtag ("en-US" is "en") and once; null when unknown.
+  static String? encodeLanguages(List<String> languages) {
+    final primary = decodeLanguages(languages.join('|'));
+    return primary.isEmpty ? null : '|${primary.join('|')}|';
+  }
+
+  /// The distinct primary language subtags in a stored or joined list.
+  static List<String> decodeLanguages(String stored) => {
+    for (final tag in stored.split('|'))
+      if (tag.isNotEmpty) tag.split('-').first.toLowerCase(),
+  }.toList();
 
   Future<void> writeChunks(
     String sourceId,

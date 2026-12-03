@@ -1174,7 +1174,9 @@ List<SourceInput> _sourceRows(
   return sources;
 }
 
-/// The language most of [words] were reported in, if any was.
+/// The language more than half of [words] were reported in. On a tie, a
+/// plurality or no report, null: the turn then falls back to the
+/// recording's configured languages.
 String? _reportedLanguage(List<SpeechWord> words) {
   final counts = <String, int>{};
   for (final word in words) {
@@ -1182,8 +1184,10 @@ String? _reportedLanguage(List<SpeechWord> words) {
       counts[language] = (counts[language] ?? 0) + 1;
     }
   }
-  if (counts.isEmpty) return null;
-  return counts.entries.reduce((a, b) => b.value > a.value ? b : a).key;
+  for (final MapEntry(:key, :value) in counts.entries) {
+    if (value * 2 > words.length) return key;
+  }
+  return null;
 }
 
 Future<({List<SpeechRange> ranges})> _joinTrack(

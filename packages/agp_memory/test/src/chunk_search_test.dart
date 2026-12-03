@@ -926,6 +926,56 @@ void main() {
         },
       );
 
+      test(
+        'a wording that finds nothing changes neither ranks nor scores',
+        () async {
+          List<(String, double)> view(ChunkSearchResult r) => [
+            for (final p in r.passages) (p.ref.sourceId, p.score),
+          ];
+          // Semantic scores make the query's own fused scores differ from
+          // a plain rank fusion of its ranking.
+          final vectors = {('en-1', 1, 0): 0.9, ('en-3', 1, 0): 0.8};
+          ChunkSearchRequest withVectors(List<QueryVariant> alternatives) =>
+              ChunkSearchRequest(
+                query: 'courier invoice',
+                meetingIds: {'mx'},
+                limit: 8,
+                vectorScores: vectors,
+                alternatives: alternatives,
+              );
+          final alone = await store.searchChunks(withVectors(const []));
+          expect(alone.passages, isNotEmpty);
+          // The query finds results; its translation finds none.
+          expect(
+            view(
+              await store.searchChunks(withVectors([QueryVariant('zzzqx')])),
+            ),
+            view(alone),
+          );
+          // Only the translation finds results: as if it had been searched alone.
+          final arabicAlone = await store.searchChunks(
+            ChunkSearchRequest(
+              query: 'فاتورة الشحن',
+              meetingIds: {'mx'},
+              limit: 8,
+            ),
+          );
+          expect(
+            view(
+              await store.searchChunks(
+                ChunkSearchRequest(
+                  query: 'zzzqx',
+                  meetingIds: {'mx'},
+                  limit: 8,
+                  alternatives: [QueryVariant('فاتورة الشحن')],
+                ),
+              ),
+            ),
+            view(arabicAlone),
+          );
+        },
+      );
+
       test('each wording brings its own semantic scores', () async {
         final result = await store.searchChunks(
           ChunkSearchRequest(
@@ -984,10 +1034,24 @@ void main() {
           ),
         );
       }
+      // Regional tags count by their primary subtag, once per passage.
+      await store.ingest(
+        SourceInput(
+          eventId: 'e-f',
+          sourceId: 'f',
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: 'neuf',
+          recordedAt: _t0,
+          ingestedAt: _t0,
+          finalized: true,
+          configuredLanguages: ['fr-CA', 'fr', 'fr-FR'],
+        ),
+      );
       await store.deleteSource('e', operationId: 'gone');
       expect(await store.archiveLanguages(), [
         (language: 'en', passages: 3),
-        (language: 'fr', passages: 1),
+        (language: 'fr', passages: 2),
       ]);
       final c = (await store.readSource('c'))!.input;
       expect(SourceInput.fromJson(c.toJson()).configuredLanguages, [

@@ -104,10 +104,15 @@ class QueryTranslator {
   QueryTranslator({
     required this.ai,
     required this.model,
+    required this.locality,
     this.timeout = const Duration(seconds: 12),
   });
   final Genkit ai;
   final ModelRef<dynamic> model;
+
+  /// Where [model] runs. A request that does not allow this locality is
+  /// never translated, as it would not be answered by such a model.
+  final ModelLocality locality;
   final Duration timeout;
 
   /// Language code to text for each of [languages]. Throws [AgentFailure]: `cancelled` when [cancel]

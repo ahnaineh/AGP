@@ -146,12 +146,16 @@ class _Tools {
     required this.budget,
     required this.cancel,
     required this.encodingAllowed,
+    required this.translationAllowed,
   });
   final AnswerRun run;
   final AssistantAgent<dynamic> agent;
   final RequestBudget budget;
   final CancellationToken cancel;
   final bool encodingAllowed;
+
+  /// Whether the request allows the translator's locality.
+  final bool translationAllowed;
   int maxResultCharacters = 7000;
 
   /// Set by single retrieval, which sends a search result as-is: whether the
@@ -297,13 +301,14 @@ class _Tools {
     final exact = a['exact'] == true;
     // Phrase matches (names, identifiers) and time browsing are not
     // translated.
-    final wordings = query.isEmpty || exact
+    final translated = query.isEmpty || exact
         ? [query]
         : await _translated(query);
+    final wordings = <String>[];
     final vectors = <Map<(String, int, int), double>?>[];
     String? note;
     final semantic = agent.semanticScores;
-    for (final wording in wordings) {
+    for (final (i, wording) in translated.indexed) {
       Map<(String, int, int), double>? vectorScores;
       if (query.isNotEmpty && !exact && semantic != null) {
         if (!encodingAllowed) {
@@ -319,10 +324,28 @@ class _Tools {
             );
           } on AgentFailure catch (e) {
             if (e.code == 'cancelled') rethrow;
+            // A translation is dropped; searching never fails because of
+            // one.
+            if (i > 0) {
+              run.note('translate_query', {
+                'status': 'dropped_wording',
+                'code': e.code,
+              });
+              continue;
+            }
             note = 'Semantic search timed out; results are keyword-only.';
+          } on Object catch (e) {
+            if (i == 0) rethrow;
+            run.note('translate_query', {
+              'status': 'dropped_wording',
+              'code': 'encoding_failed',
+              'error': e.runtimeType.toString(),
+            });
+            continue;
           }
         }
       }
+      wordings.add(wording);
       vectors.add(vectorScores);
     }
     final result = await run.search(
@@ -415,9 +438,6 @@ class _Tools {
 
   final _translationFailed = <String>{};
 
-  /// Translation targets for this turn, from the archive's languages.
-  List<String>? _targets;
-
   /// The query and its distinct translations, original first. One model call
   /// per distinct query this turn; on any failure, the query alone.
   Future<List<String>> _translated(String query) async {
@@ -425,14 +445,19 @@ class _Tools {
     if (translator == null) return [query];
     if (_wordings[query] case final cached?) return cached;
     var wordings = [query];
+    if (!translationAllowed) {
+      run.note('translate_query', {'status': 'skipped', 'code': 'locality'});
+      return _wordings[query] = wordings;
+    }
+    // Read for each query: the archive can change during a turn.
+    final List<String> targets;
     try {
-      _targets ??= translationTargets(await run.store.archiveLanguages());
+      targets = translationTargets(await run.store.archiveLanguages());
     } on MemoryException catch (e) {
       // The search itself still runs with the query as written.
       run.note('translate_query', {'status': 'error', 'code': e.code});
       return _wordings[query] = wordings;
     }
-    final targets = _targets!;
     if (targets.isEmpty) {
       run.note('translate_query', {
         'status': 'skipped',

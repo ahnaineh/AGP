@@ -1,14 +1,17 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:agp_agent/agp_agent.dart' show translationTargets;
+import 'package:agp_agent/agp_agent.dart'
+    show ModelLocality, translationTargets;
 import 'package:agp_memory/agp_memory.dart';
+import 'package:genkit/genkit.dart' show Genkit;
 import 'package:test/test.dart';
 
 import '../../tool/cassette.dart' show readCassetteData;
 import '../../tool/eval_answers.dart';
 import '../../tool/eval_multilingual.dart';
 import '../../tool/openrouter_model.dart';
+import '../../tool/query_translation.dart';
 
 String _completion(String content, {double cost = 0.01}) => jsonEncode({
   'choices': [
@@ -240,6 +243,57 @@ started_at: 2026-11-02T10:00:00Z
     final run = await translate('${dir.path}/failed.json', fails: true);
     expect(run.wordings['d001'], ['What is the delivery fee?']);
     expect(run.toJson()['summary'], {'translation_failed': 1});
+  });
+
+  test('the eval translator outwaits every OpenRouter attempt', () {
+    final ai = Genkit(isDevEnv: false, promptDir: null);
+    final translator = evalQueryTranslator(
+      ai,
+      ai.defineModel(name: 'unused', fn: (_, _) async => throw StateError('')),
+    );
+    expect(translator.timeout, greaterThan(openRouterRetryBudget()));
+    expect(translator.locality, ModelLocality.remote);
+  });
+
+  test('replay checks split and questions even with no calls', () async {
+    final out = '${dir.path}/none.json';
+    await translate(out, targets: const []);
+    final mismatch = await translateQuestions(
+      await Benchmark.load(bench),
+      {'test'},
+      targets: const [],
+      modelId: 'test/assistant',
+      capUsd: 1,
+      output: '${dir.path}/none-replay.json',
+      replay: '$out.cassette.jsonl.gz',
+      environment: const {},
+      args: const [],
+    );
+    expect(mismatch.divergences, [
+      startsWith('SplitMismatch('),
+      startsWith('QuestionMismatch('),
+    ]);
+  });
+
+  test('the output folder exists before the first provider call', () async {
+    final out = '${dir.path}/new/nested/run.json';
+    final run = await translate(out);
+    expect(run.toJson()['summary'], {'ok': 1});
+    expect(File('$out.cassette.jsonl.gz').existsSync(), isTrue);
+  });
+
+  test('no key is needed when there is nothing to translate', () async {
+    final run = await translateQuestions(
+      await Benchmark.load(bench),
+      {'dev'},
+      targets: const [],
+      modelId: 'test/assistant',
+      capUsd: 1,
+      output: '${dir.path}/nokey.json',
+      environment: const {},
+      args: const [],
+    );
+    expect(run.toJson()['summary'], {'one_language': 1});
   });
 
   test('a single-language archive makes no translation call', () async {

@@ -62,6 +62,9 @@ Future<void> main(List<String> args) async {
     if (options.option('output') case final out? when File(out).existsSync()) {
       throw FormatException('Refusing to overwrite $out');
     }
+    if (options.option('output') case final out?) {
+      File(out).parent.createSync(recursive: true);
+    }
   } on FormatException catch (error) {
     stderr
       ..writeln(error.message)
@@ -320,9 +323,12 @@ Future<QueryTranslationRun> translateQuestions(
   ChatTransport? liveTransport,
 }) async {
   final cassette = replay == null ? null : readCassetteData(File(replay));
+  // Before any provider call, so a paid response always has somewhere to go.
+  File(output).parent.createSync(recursive: true);
   ProviderCredential? credential;
   ChatTransport? live;
-  if (cassette == null) {
+  // With no target nothing is sent, so no key is needed.
+  if (cassette == null && targets.isNotEmpty) {
     final key = environment['OPENROUTER_API_KEY'];
     if (liveTransport == null && (key == null || key.trim().isEmpty)) {
       throw const FormatException(
@@ -344,10 +350,26 @@ Future<QueryTranslationRun> translateQuestions(
     }
     live = liveTransport ?? openRouterTransport(credential!);
   }
+  final questions = [
+    for (final q in benchmark.questions)
+      if (splits.contains(q.split) && !q.expectAbstain) q,
+  ];
+  final header = cassette?.header;
+  final sortedSplits = splits.toList()..sort();
+  final questionIds = [for (final q in questions) q.id];
   final divergences = <String>[
-    if (cassette != null && cassette.header?.benchmarkHash != benchmark.hash)
-      'BenchmarkHashMismatch(expected ${cassette.header?.benchmarkHash}, '
-          'got ${benchmark.hash})',
+    if (cassette != null) ...[
+      if (header?.benchmarkHash != benchmark.hash)
+        'BenchmarkHashMismatch(expected ${header?.benchmarkHash}, '
+            'got ${benchmark.hash})',
+      // Checked even when nothing was recorded: a cassette from another
+      // split or question set is not a replay of this run.
+      if (!jsonDeepEquals(header?.splits, sortedSplits))
+        'SplitMismatch(recorded ${header?.splits}, requested $sortedSplits)',
+      if (!jsonDeepEquals(header?.questionIds, questionIds))
+        'QuestionMismatch(recorded ${header?.questionIds?.length} '
+            'question(s), selected ${questionIds.length})',
+    ],
   ];
   final ledger = SpendLedger(
     capUsd: cassette?.header?.capUsd ?? capUsd,
@@ -356,10 +378,6 @@ Future<QueryTranslationRun> translateQuestions(
   final files = RunFiles(output);
   final wordings = <String, List<String>>{};
   final rows = <Map<String, Object?>>[];
-  final questions = [
-    for (final q in benchmark.questions)
-      if (splits.contains(q.split) && !q.expectAbstain) q,
-  ];
   final selected = {for (final q in questions) q.id};
   for (final id in cassette?.exchanges.keys ?? const <String>[]) {
     if (!selected.contains(id)) {
@@ -368,7 +386,12 @@ Future<QueryTranslationRun> translateQuestions(
   }
   for (final q in questions) {
     final tape = cassette == null
-        ? QuestionTape.record(q.id, live!, credential: credential)
+        ? QuestionTape.record(
+            q.id,
+            // Without a target no request is sent, and no key was read.
+            live ?? (_) => throw StateError('No translation target'),
+            credential: credential,
+          )
         : QuestionTape.replay(q.id, cassette.exchanges[q.id] ?? const []);
     final ai = Genkit(isDevEnv: false, promptDir: null);
     final transport = tape.transportFor('translate');
@@ -424,9 +447,9 @@ Future<QueryTranslationRun> translateQuestions(
       CassetteHeader(
         benchmark: benchmark.id,
         benchmarkHash: benchmark.hash,
-        splits: splits.toList()..sort(),
+        splits: sortedSplits,
         capUsd: ledger.capUsd,
-        questionIds: [for (final q in questions) q.id],
+        questionIds: questionIds,
         stopsOnUnknownCharge: ledger.stopOnUnknownCharge,
       ),
     )

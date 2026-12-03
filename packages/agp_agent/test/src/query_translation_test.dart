@@ -190,9 +190,11 @@ void main() {
     QueryTranslator translator(
       FutureOr<ModelResponse> Function(ModelRequest) fn, {
       Duration timeout = const Duration(seconds: 5),
+      ModelLocality locality = ModelLocality.synthetic,
     }) => QueryTranslator(
       ai: ai,
       model: ai.defineModel(name: 'tr${n++}', fn: (r, _) async => fn(r)),
+      locality: locality,
       timeout: timeout,
     );
 
@@ -440,6 +442,148 @@ void main() {
         'code': 'one_language',
       });
     });
+
+    AssistantAgent<dynamic> agentWith(
+      ModelResponse Function(ModelRequest) fn,
+      QueryTranslator translator, {
+      SemanticScores? semantic,
+    }) {
+      final model = ai.defineModel(
+        name: 'agent${n++}',
+        fn: (r, _) async => fn(r),
+      );
+      return AssistantAgent(
+        ai: ai,
+        model: model,
+        semanticLocality: ModelLocality.synthetic,
+        semanticScores: semantic,
+        queryTranslator: translator,
+        capabilities: ModelCapabilities(
+          modelName: model.name,
+          locality: ModelLocality.synthetic,
+          toolCalling: true,
+          maxContextCharacters: 60000,
+        ),
+      );
+    }
+
+    test('a translation whose encoding fails is dropped, not fatal', () async {
+      final run = await AnswerRun.start(store, runId: 'r${n++}');
+      final outcome =
+          await agentWith(
+            searcher,
+            translator(
+              (_) => text('{"ar":"فاتورة الشحن","en":"shipping invoice"}'),
+            ),
+            semantic: (q) async {
+              if (q != 'shipping invoice') throw StateError('encoder down');
+              return {};
+            },
+          ).answer(
+            run: run,
+            question: 'What was the shipping invoice number?',
+            budget: RequestBudget(maxModelCalls: 6),
+            allowedLocalities: {ModelLocality.synthetic},
+          );
+      expect(outcome.failure, isNull);
+      // Only the English query was searched, so nothing Arabic was found.
+      expect(outcome.answer!.status, AnswerStatus.notFound);
+      expect(run.trace.where((e) => e['status'] == 'dropped_wording'), [
+        {
+          'operation': 'translate_query',
+          'status': 'dropped_wording',
+          'code': 'encoding_failed',
+          'error': 'StateError',
+        },
+      ]);
+    });
+
+    test('targets are read from the archive for each query', () async {
+      await store.deleteSource('src-en', operationId: 'drop-en');
+      final requests = <ModelRequest>[];
+      final run = await AnswerRun.start(store, runId: 'r${n++}');
+      final outcome =
+          await agentWith(
+            (r) {
+              final outputs = toolOutputs(r);
+              if (outputs.isEmpty) {
+                return toolCall('agp_search', {'query': 'shipping invoice'});
+              }
+              if (outputs.length == 1) {
+                return toolCall('agp_search', {'query': 'invoice number'});
+              }
+              return answer('Not found.', status: 'not_found');
+            },
+            translator((r) async {
+              requests.add(r);
+              return text('{"ar":"رقم الفاتورة"}');
+            }),
+            semantic: (q) async {
+              // The archive gains an English recording during the turn.
+              if (q == 'invoice number') return {};
+              await store.ingest(
+                SourceInput(
+                  eventId: 'e-late',
+                  sourceId: 'src-late',
+                  revision: 1,
+                  kind: SourceKind.transcript,
+                  content: '[00:00:03] Rami: The crates leave on Monday.',
+                  recordedAt: DateTime.utc(2026, 10, 7),
+                  ingestedAt: DateTime.utc(2026, 10, 7),
+                  finalized: true,
+                  language: 'en',
+                ),
+              );
+              return {};
+            },
+          ).answer(
+            run: run,
+            question: 'Invoice?',
+            budget: RequestBudget(maxModelCalls: 6),
+            allowedLocalities: {ModelLocality.synthetic},
+          );
+      expect(outcome.failure, isNull);
+      // The first query saw one language; the second saw two.
+      expect(
+        run.trace
+            .where((e) => e['operation'] == 'translate_query')
+            .map((e) => e['status']),
+        ['skipped', 'ok'],
+      );
+      expect(requests, hasLength(1));
+    });
+
+    test(
+      'a remote translator is refused when only this machine is allowed',
+      () async {
+        var calls = 0;
+        final run = await AnswerRun.start(store, runId: 'r${n++}');
+        final outcome =
+            await agentWith(
+              searcher,
+              translator((_) {
+                calls++;
+                return text('{"ar":"فاتورة الشحن"}');
+              }, locality: ModelLocality.remote),
+            ).answer(
+              run: run,
+              question: 'What was the shipping invoice number?',
+              budget: RequestBudget(maxModelCalls: 6),
+              allowedLocalities: {ModelLocality.synthetic},
+            );
+        expect(outcome.failure, isNull);
+        expect(calls, 0);
+        expect(outcome.translationCalls, 0);
+        expect(
+          run.trace.firstWhere((e) => e['operation'] == 'translate_query'),
+          {
+            'operation': 'translate_query',
+            'status': 'skipped',
+            'code': 'locality',
+          },
+        );
+      },
+    );
 
     test('a translation timeout falls back to the original query', () async {
       final never = Completer<ModelResponse>();

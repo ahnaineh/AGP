@@ -305,6 +305,9 @@ class AssistantAgent<C> {
       budget: budget,
       cancel: controller.token,
       encodingAllowed: permitted.contains(semanticLocality),
+      translationAllowed:
+          queryTranslator == null ||
+          permitted.contains(queryTranslator!.locality),
     )..maxResultCharacters = maxToolResultCharacters;
     final names = toolbox.names;
     final activeHostTools = toolbox.activeHostTools;

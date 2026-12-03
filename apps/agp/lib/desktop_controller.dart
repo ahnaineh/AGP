@@ -1805,7 +1805,11 @@ class DesktopController extends ChangeNotifier {
             semanticScores: semanticScores,
             // Searches also run in the archive's other languages; no call is
             // made while the archive has one language.
-            queryTranslator: QueryTranslator(ai: ai, model: registration.model),
+            queryTranslator: QueryTranslator(
+              ai: ai,
+              model: registration.model,
+              locality: registration.capabilities.locality,
+            ),
             userNotes: (meetingId) async => [
               for (final note in notes.list(meetingId))
                 if (note.author == 'user')

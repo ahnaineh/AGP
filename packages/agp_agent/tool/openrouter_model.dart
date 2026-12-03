@@ -127,11 +127,27 @@ const credentialRedacted = 'credential_redacted';
 bool isCredentialRedacted(String body) =>
     body.startsWith('{"credential_redacted":true');
 
+/// How long one OpenRouter attempt may wait for a response.
+const openRouterAttemptTimeout = Duration(seconds: 120);
+
+/// The longest a [defineOpenRouterModel] call can take with the default
+/// transport: every attempt timing out, plus the backoff between them.
+Duration openRouterRetryBudget({
+  Duration attemptTimeout = openRouterAttemptTimeout,
+  int retries = 2,
+}) {
+  var total = attemptTimeout * (retries + 1);
+  for (var attempt = 0; attempt < retries; attempt++) {
+    total += _backoff(attempt);
+  }
+  return total;
+}
+
 /// The live OpenRouter endpoint. The key is held in memory only.
 ChatTransport openRouterTransport(
   ProviderCredential credential, {
   http.Client? client,
-  Duration timeout = const Duration(seconds: 120),
+  Duration timeout = openRouterAttemptTimeout,
 }) => (body) async {
   final owned = client == null;
   final c = client ?? http.Client();
