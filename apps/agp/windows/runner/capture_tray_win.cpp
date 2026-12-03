@@ -515,6 +515,10 @@ struct CaptureTrayWin {
   bool IsPausing() const { return state == "pausing"; }
   bool IsStarting() const { return state == "starting" || state == "resuming"; }
   bool IsStopping() const { return state == "stopping"; }
+  bool HasActiveCaptureSession() const {
+    return IsRecording() || IsPaused() || IsPausing() || state == "resuming" ||
+           IsStopping();
+  }
   bool KeepDraft() const { return draft_dirty || note_busy; }
 
   bool ShouldKeepAliveInTray() const {
@@ -793,10 +797,8 @@ struct CaptureTrayWin {
     pulse_dim = false;
   }
 
-  void SyncElapsedTimer() {
-    const bool active_session =
-        IsRecording() || IsPaused() || IsPausing() || IsStopping();
-    if (!active_session) {
+  void SyncElapsedTimer(std::optional<int64_t> elapsed_ms = std::nullopt) {
+    if (!HasActiveCaptureSession()) {
       StopElapsedTimer();
       elapsed_accumulated_ms = 0;
       segment_started_ms = 0;
@@ -807,6 +809,13 @@ struct CaptureTrayWin {
     if (!capture_id.empty() && timer_capture_id != capture_id) {
       timer_capture_id = capture_id;
       elapsed_accumulated_ms = 0;
+      segment_started_ms = 0;
+    }
+
+    // Use the controller's clock when present and keep ticking locally between
+    // updates. Older controllers only send the capture state.
+    if (elapsed_ms && *elapsed_ms >= 0) {
+      elapsed_accumulated_ms = static_cast<uint64_t>(*elapsed_ms);
       segment_started_ms = 0;
     }
 
@@ -990,8 +999,7 @@ void CaptureTrayWin::ComputeLayout() {
 
   int right_cursor = close_rc.left - Scale(6);
 
-  const bool show_timer =
-      IsRecording() || IsPaused() || IsPausing() || IsStopping();
+  const bool show_timer = HasActiveCaptureSession();
   timer_visible = show_timer;
   if (show_timer && measure_dc != nullptr) {
     const std::wstring elapsed = FormatElapsedWide(CurrentElapsedSeconds());
@@ -2126,7 +2134,7 @@ void HandleUpdate(CaptureTrayWin* tray, const EncodableMap& args) {
     tray->companion_requested = false;
   }
 
-  tray->SyncElapsedTimer();
+  tray->SyncElapsedTimer(ReadInt(args, "elapsedMs"));
   tray->UpdateTrayTooltipAndIcon();
 
   if (is_idle_now && !tray->KeepDraft() && !tray->companion_requested) {
