@@ -50,7 +50,7 @@ void main() {
     await chat.acquireWriter('host');
     await chat.close();
     final raw = sqlite3.open(file.path);
-    raw.execute('PRAGMA user_version=5');
+    raw.execute('PRAGMA user_version=6');
     raw.close();
     final future = ChatStore.open(file);
     try {
@@ -59,6 +59,24 @@ void main() {
       await future.close();
       await dir.delete(recursive: true);
     }
+  });
+
+  test('v4 chat database gains report storage on open', () async {
+    final dir = await Directory.systemTemp.createTemp(
+      'chat-reports-migration-',
+    );
+    final file = File('${dir.path}/chat.sqlite');
+    addTearDown(() => dir.delete(recursive: true));
+    final initial = ChatStore.open(file);
+    await initial.acquireWriter('host');
+    await initial.close();
+    final raw = sqlite3.open(file.path);
+    raw.execute('DROP TABLE chat_reports');
+    raw.execute('PRAGMA user_version=4');
+    raw.close();
+    final upgraded = ChatStore.open(file);
+    addTearDown(upgraded.close);
+    expect(await upgraded.readReports('branch'), isEmpty);
   });
 
   test('older chat schema version fails closed', () async {
