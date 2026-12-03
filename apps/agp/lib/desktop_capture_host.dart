@@ -211,20 +211,21 @@ final class DesktopCaptureHost extends ChangeNotifier {
       _localOperation == null &&
       controls.state == DesktopCaptureState.idle;
 
-  /// Whether the native Linux companion recording window bridge is supported on
-  /// the current platform.
+  /// Whether the native desktop companion recording window bridge is supported
+  /// on the current platform (Linux and Windows).
   bool get supportsCompanionWindow =>
       _companionWindowSupported ??
       (!kIsWeb &&
-          Platform.isLinux &&
-          defaultTargetPlatform == TargetPlatform.linux);
+          (Platform.isLinux || Platform.isWindows) &&
+          (defaultTargetPlatform == TargetPlatform.linux ||
+              defaultTargetPlatform == TargetPlatform.windows));
 
-  /// Syncs the active AGP theme palette to the Linux GTK companion window.
+  /// Syncs the active AGP theme palette to the native companion window.
   ///
   /// Accepts hex color strings (`#RRGGBB` or `#RGB`) for `background`,
   /// `surface`, `border`, `textPrimary`, `textSecondary`, `accent`,
   /// `accentForeground`, and `danger`, plus an optional boolean `isDark`.
-  /// Safely no-ops on non-Linux or unsupported hosts.
+  /// Safely no-ops on unsupported platforms and hosts.
   Future<void> syncThemePalette(Map<String, dynamic> palette) async {
     if (!supportsCompanionWindow || _closing) return;
     final sanitized = _sanitizePalette(palette);
@@ -232,17 +233,17 @@ final class DesktopCaptureHost extends ChangeNotifier {
     await _invokeCompanionMethod('syncThemePalette', sanitized);
   }
 
-  /// Pops out and presents the native Linux companion recording window.
+  /// Pops out and presents the native companion recording window.
   ///
-  /// Safely no-ops on non-Linux or unsupported hosts.
+  /// Safely no-ops on unsupported platforms and hosts.
   Future<void> showCompanionWindow() async {
     if (!supportsCompanionWindow || _closing) return;
     await _invokeCompanionMethod('showCompanionWindow');
   }
 
-  /// Hides the native Linux companion recording window if visible.
+  /// Hides the native companion recording window if visible.
   ///
-  /// Safely no-ops on non-Linux or unsupported hosts.
+  /// Safely no-ops on unsupported platforms and hosts.
   Future<void> hideCompanionWindow() async {
     if (!supportsCompanionWindow || _closing) return;
     await _invokeCompanionMethod('hideCompanionWindow');

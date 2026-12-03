@@ -360,7 +360,77 @@ void main() {
     );
 
     testWidgets(
-      'non-Linux platforms gracefully no-op without calling the method channel',
+      'Linux and Windows platforms support the companion window bridge',
+      (tester) async {
+        final calls = <MethodCall>[];
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+        final host = (await tester.runAsync(() async {
+          final opened = await DesktopCaptureHost.open(directory);
+          addTearDown(opened.close);
+          return opened;
+        }))!;
+
+        expect(host.supportsCompanionWindow, isTrue);
+        await host.syncThemePalette({
+          'background': '#F7F5F0',
+          'surface': '#FFFFFF',
+          'border': '#E6E1D6',
+          'textPrimary': '#1F1D1A',
+          'textSecondary': '#6E685F',
+          'accent': '#B85130',
+          'accentForeground': '#FFFFFF',
+          'danger': '#C94A4A',
+          'isDark': false,
+        });
+        await host.showCompanionWindow();
+        await host.hideCompanionWindow();
+
+        expect(calls.map((c) => c.method).toList(), [
+          'syncThemePalette',
+          'showCompanionWindow',
+          'hideCompanionWindow',
+        ]);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.linux,
+        TargetPlatform.windows,
+      }),
+    );
+
+    testWidgets(
+      'Linux and Windows companion calls no-op gracefully on MissingPluginException',
+      (tester) async {
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          throw MissingPluginException();
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+        final host = (await tester.runAsync(() async {
+          final opened = await DesktopCaptureHost.open(directory);
+          addTearDown(opened.close);
+          return opened;
+        }))!;
+
+        expect(host.supportsCompanionWindow, isTrue);
+        await host.syncThemePalette({'background': '#18181B', 'isDark': true});
+        await host.showCompanionWindow();
+        await host.hideCompanionWindow();
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.linux,
+        TargetPlatform.windows,
+      }),
+    );
+
+    testWidgets(
+      'unsupported platforms gracefully no-op without calling the method channel',
       (tester) async {
         final calls = <MethodCall>[];
         final messenger = tester.binding.defaultBinaryMessenger;
@@ -393,7 +463,7 @@ void main() {
 
         expect(calls, isEmpty);
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.windows),
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
     );
 
     test('explicitly unsupported host safely no-ops without platform channel binding', () async {
