@@ -3070,7 +3070,7 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
                       SelectableText(
                         '${source.sourceId} / revision ${source.revision}\n'
                         'Meeting: ${source.meetingId}\n'
-                        'Recorded: ${source.recordedAt.toIso8601String()}\n'
+                        'Recorded: ${formatRecordingTime(context, source.recordedAt)}\n'
                         'Speaker identity: ${source.speakerPersonId ?? 'unassigned'}',
                         style: theme.textTheme.bodySmall,
                       ),

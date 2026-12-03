@@ -3,6 +3,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../../desktop_controller.dart';
+import '../../desktop_meeting_picker.dart' show meetingDisplayTitle;
 import '../../transcript_limits.dart';
 import '../theme/agp_theme_tokens.dart';
 
@@ -333,7 +334,7 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
                         style: theme.textTheme.titleSmall,
                       ),
                       subtitle: Text(
-                        selectedMeeting.title,
+                        meetingDisplayTitle(context, selectedMeeting),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),

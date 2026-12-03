@@ -68,10 +68,10 @@ String speechEpochName(String epoch) => epoch == 'initial'
 /// One line of the live transcript. Interim lines may still change.
 ///
 /// [at] is the start of its first word on one monotonic clock that runs from
-/// the start of the recording. Each route is anchored on it when the host
-/// starts or resumes that route, so lines from the microphone and system
-/// audio interleave in the order they were spoken, whichever route started
-/// first. Wall-clock changes do not move them.
+/// the start of the recording. Each route is anchored on it when its first
+/// audio arrives after a start or resume, so lines from the microphone and
+/// system audio interleave in the order they were spoken, however long each
+/// route took to set up. Wall-clock changes do not move them.
 typedef LiveCaptionLine = ({
   FinalizedSpeechTurn turn,
   Duration at,
@@ -186,7 +186,6 @@ class DesktopSpeechRun extends ChangeNotifier {
   final _connections = <(String, String), _LiveTrack>{};
   final _captions = LiveCaptions();
   final _clock = Stopwatch();
-  final _anchors = <(String, String), ({Duration at, int frame})>{};
   SpeechRun? _config;
   String? _recording;
   Future<void>? _job;
@@ -226,7 +225,6 @@ class DesktopSpeechRun extends ChangeNotifier {
   void startCapture(String captureId) {
     _recording = captureId;
     _captions.clear();
-    _anchors.clear();
     _clock
       ..reset()
       ..start();
@@ -246,11 +244,6 @@ class DesktopSpeechRun extends ChangeNotifier {
     });
   }
 
-  /// Anchors a route on the recording's clock as the host starts or resumes
-  /// it. [startFrame] is the route's frame count when this epoch begins.
-  void startRoute(String track, String epoch, int startFrame) =>
-      _anchors[(track, epoch)] = (at: _clock.elapsed, frame: startFrame);
-
   void addPcm(
     String track,
     String epoch,
@@ -258,35 +251,25 @@ class DesktopSpeechRun extends ChangeNotifier {
     int startFrame,
     Uint8List pcm,
   ) {
+    // Read the clock first. This chunk ends at about this moment.
+    final now = _clock.elapsed;
     final config = _config;
     if (config?.mode != SpeechDispatch.live) return;
     final captureId = _recording!;
     final route = (track: track, epoch: epoch, format: format);
     final connection = _connections.putIfAbsent((track, epoch), () {
       // Each route begins receiving audio again on resume. Map its
-      // cumulative frame clock to wall time from the first observed PCM.
-      // Heads Up needs wall time. The live transcript uses the route's anchor,
-      // or the first PCM when the host did not set one.
-      final afterFirstChunk = startFrame + pcm.length ~/ format.bytesPerFrame;
-      Duration frames(int count) => Duration(
+      // cumulative frame clock from the first observed PCM: to wall time for
+      // Heads Up, and to the shared clock for the live transcript. A route
+      // that takes longer to set up is anchored when its audio arrives.
+      final afterFirstChunk = Duration(
         microseconds:
-            count * Duration.microsecondsPerSecond ~/ format.sampleRate,
+            (startFrame + pcm.length ~/ format.bytesPerFrame) *
+            Duration.microsecondsPerSecond ~/
+            format.sampleRate,
       );
-      final anchor =
-          _anchors[(track, epoch)] ??
-          (
-            at: _clock.elapsed - frames(pcm.length ~/ format.bytesPerFrame),
-            frame: startFrame,
-          );
-      final routeZero = anchor.at - frames(anchor.frame);
-      final frameZeroAt = DateTime.now().toUtc().subtract(
-        Duration(
-          microseconds:
-              afterFirstChunk *
-              Duration.microsecondsPerSecond ~/
-              format.sampleRate,
-        ),
-      );
+      final routeZero = now - afterFirstChunk;
+      final frameZeroAt = DateTime.now().toUtc().subtract(afterFirstChunk);
       return _LiveTrack(
         route,
         config!,

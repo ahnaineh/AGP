@@ -475,6 +475,77 @@ void main() {
     },
   );
 
+  test(
+    'the spoken language survives a transcription provider switch',
+    () async {
+      Future<String> addSpeech(LiveProvider provider) async {
+        await c.saveProviderProfile(
+          name: provider.name,
+          provider: provider,
+          model: '',
+          key: '',
+          keyChange: ProfileKeyChange.keep,
+        );
+        return c.providerProfiles.last.id;
+      }
+
+      final speechmatics = await addSpeech(LiveProvider.speechmatics);
+      final deepgram = await addSpeech(LiveProvider.deepgram);
+      final speech = DesktopSpeechProfiles(work)..bindConnections(c);
+      addTearDown(speech.dispose);
+      ProviderRoute speechRoute(String id, String model) =>
+          (connectionId: id, model: model, upstream: null);
+
+      await c.assignProviderRole(
+        ProviderRole.transcription,
+        speechRoute(speechmatics, 'enhanced'),
+      );
+      await speech.saveLanguage(SpeechOption.arabic);
+      await c.assignProviderRole(
+        ProviderRole.transcription,
+        speechRoute(deepgram, 'nova-3'),
+      );
+      expect(
+        speech.profile(SpeechProvider.deepgram).language,
+        SpeechOption.arabic,
+      );
+      expect(speech.languageFallback(SpeechProvider.deepgram), isNull);
+
+      await speech.saveLanguage(SpeechOption.bilingual);
+      await c.assignProviderRole(
+        ProviderRole.transcription,
+        speechRoute(speechmatics, 'standard'),
+      );
+      expect(
+        speech.profile(SpeechProvider.speechmatics).language,
+        SpeechOption.english,
+      );
+      expect(
+        speech.languageFallback(SpeechProvider.speechmatics),
+        'Speechmatics Standard does not support Arabic + English. '
+        'Using English instead.',
+      );
+      await c.assignProviderRole(
+        ProviderRole.transcription,
+        speechRoute(speechmatics, 'enhanced'),
+      );
+      expect(
+        speech.profile(SpeechProvider.speechmatics).language,
+        SpeechOption.bilingual,
+      );
+
+      // The choice is saved with the profiles.
+      final reloaded = DesktopSpeechProfiles(work)..bindConnections(c);
+      addTearDown(reloaded.dispose);
+      await reloaded.load();
+      expect(reloaded.loadError, isNull);
+      expect(
+        reloaded.profile(SpeechProvider.speechmatics).language,
+        SpeechOption.bilingual,
+      );
+    },
+  );
+
   testWidgets('changing a connection to speech resets its model editor', (
     tester,
   ) async {

@@ -9,6 +9,26 @@
 #include "flutter_window.h"
 #include "utils.h"
 
+namespace {
+
+constexpr wchar_t kWindowTitle[] = L"AGP Meeting notebook";
+
+// Shows the window of an AGP that is already running. Returns false when
+// this is the first instance.
+bool FocusRunningInstance() {
+  // The handle stays open until this process exits.
+  ::CreateMutexW(nullptr, FALSE, L"Local\\AGPMeetingNotebook.SingleInstance");
+  if (::GetLastError() != ERROR_ALREADY_EXISTS) return false;
+  if (HWND window =
+          ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", kWindowTitle)) {
+    ::ShowWindow(window, ::IsIconic(window) ? SW_RESTORE : SW_SHOW);
+    ::SetForegroundWindow(window);
+  }
+  return true;
+}
+
+}  // namespace
+
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
   // Attach to console when present (e.g., 'flutter run') or create a
@@ -37,12 +57,18 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     return out ? EXIT_SUCCESS : EXIT_FAILURE;
   }
 
+  // A second launch focuses the running window instead of opening another.
+  if (FocusRunningInstance()) {
+    ::CoUninitialize();
+    return EXIT_SUCCESS;
+  }
+
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
-  if (!window.Create(L"AGP Meeting notebook", origin, size)) {
+  if (!window.Create(kWindowTitle, origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

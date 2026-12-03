@@ -644,13 +644,11 @@ Path(sys.argv[7]).write_text(json.dumps([
       () async {
         await live(SpeechProvider.deepgram);
         expect(run.liveCaptioning, isTrue);
-        // The host starts the microphone, then system audio 500 ms later.
-        run.startRoute('microphone', 'initial', 0);
+        // The host asks both routes to start together, but system audio
+        // takes 500 ms longer to set up. Its first audio arrives later.
+        send('microphone', 'initial', 0, rate ~/ 10);
         await Future<void>.delayed(const Duration(milliseconds: 500));
-        run.startRoute('playbackStream', 'initial', 0);
-        for (final track in ['playbackStream', 'microphone']) {
-          send(track, 'initial', 0, rate ~/ 10);
-        }
+        send('playbackStream', 'initial', 0, rate ~/ 10);
         await _until(() => drafts().length == 2);
         for (final track in ['playbackStream', 'microphone']) {
           send(track, 'initial', rate ~/ 10, rate);
@@ -681,17 +679,20 @@ Path(sys.argv[7]).write_text(json.dumps([
         );
 
         // The routes saved different frame counts before the pause. On resume
-        // both are anchored when the host starts them again.
+        // each is anchored again when its first audio arrives.
         await Future<void>.delayed(const Duration(milliseconds: 700));
-        run.startRoute('microphone', 'resume-000000000001', rate * 60);
-        run.startRoute('playbackStream', 'resume-000000000001', rate * 58);
-        send('microphone', 'resume-000000000001', rate * 60, rate * 11 ~/ 10);
-        send(
-          'playbackStream',
-          'resume-000000000001',
-          rate * 58,
-          rate * 11 ~/ 10,
-        );
+        for (final (track, frame) in [
+          ('microphone', rate * 60),
+          ('playbackStream', rate * 58),
+        ]) {
+          send(track, 'resume-000000000001', frame, rate ~/ 10);
+        }
+        for (final (track, frame) in [
+          ('microphone', rate * 60),
+          ('playbackStream', rate * 58),
+        ]) {
+          send(track, 'resume-000000000001', frame + rate ~/ 10, rate);
+        }
         await _until(() => finals().length == 8);
         expect(
           [for (final line in finals().skip(4)) line.turn.text],

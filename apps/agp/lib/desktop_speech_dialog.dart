@@ -111,6 +111,9 @@ class _SpeechSettingsPanelState extends State<SpeechSettingsPanel> {
       children: [
         if (profiles.loadError case final error?) _Notice(error),
         if (_error case final error?) _Notice(error),
+        if (provider == null ? null : profiles.languageFallback(provider)
+            case final fallback?)
+          _Notice(fallback),
         if (active != null &&
             provider != SpeechProvider.openrouter &&
             provider != SpeechProvider.local)

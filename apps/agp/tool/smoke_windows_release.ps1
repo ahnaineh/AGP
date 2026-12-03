@@ -49,6 +49,16 @@ try {
         $graphics.Dispose()
         $image.Dispose()
     }
+
+    # A second launch focuses the running window and exits.
+    $second = Start-Process "$release/agp.exe" -WorkingDirectory $release -PassThru
+    if (!$second.WaitForExit(15000)) {
+        Stop-Process -Id $second.Id
+        throw 'A second launch opened another AGP instead of exiting.'
+    }
+    if ($second.ExitCode -ne 0) { throw "The second launch failed ($($second.ExitCode))." }
+    $app.Refresh()
+    if ($app.HasExited) { throw 'The running AGP exited after a second launch.' }
 } finally {
     if (!$app.HasExited) { Stop-Process -Id $app.Id }
 }
