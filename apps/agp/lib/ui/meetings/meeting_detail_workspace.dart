@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
@@ -10,6 +11,7 @@ import '../../desktop_capture_host.dart';
 import '../../desktop_controller.dart';
 import '../../desktop_evidence.dart';
 import '../../desktop_heads_up.dart';
+import '../../desktop_heads_up_actions.dart';
 import '../../desktop_heads_up_calendar.dart';
 import '../../desktop_integration_review.dart';
 import '../../desktop_integrations.dart';
@@ -21,6 +23,7 @@ import '../../desktop_provider_profiles.dart';
 import '../../desktop_saved_recordings.dart';
 import '../../desktop_speech_dialog.dart';
 import '../../desktop_speech_run.dart';
+import '../../iana_time_zones.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'meeting_import_sheet.dart';
 
@@ -70,6 +73,7 @@ class MeetingDetailWorkspace extends StatefulWidget {
     this.highlightedRevision,
     this.highlightNonce = 0,
     this.initialTab = MeetingDetailTab.transcript,
+    @visibleForTesting this.savedAudioLoader,
   });
 
   final DesktopController controller;
@@ -88,6 +92,11 @@ class MeetingDetailWorkspace extends StatefulWidget {
   final int? highlightedRevision;
   final int highlightNonce;
   final MeetingDetailTab initialTab;
+
+  /// Optional test hook returning playable [RecoveryEntry] items for the inline
+  /// saved-audio strip without touching disk-backed media libraries.
+  @visibleForTesting
+  final Future<List<RecoveryEntry>> Function()? savedAudioLoader;
 
   @override
   State<MeetingDetailWorkspace> createState() => _MeetingDetailWorkspaceState();
@@ -108,7 +117,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   int _visibleTurnIndex = 0;
 
   // Inline audio catalog lookup.
-  Future<MediaCatalog?>? _recordedAudio;
+  Future<List<RecoveryEntry>>? _recordedAudio;
   String? _recordedAudioFor;
 
   // Inline Meeting Account / Summary state.
@@ -520,6 +529,95 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     }
   });
 
+  Future<void> _showSavedAudioPicker(
+    BuildContext context,
+    DesktopCaptureHost capture,
+    List<RecoveryEntry> entries,
+  ) async {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final maxDialogHeight = math.min(
+          420.0,
+          math.max(120.0, entries.length * 60.0 + 8.0),
+        );
+        return AlertDialog(
+          title: Text(
+            'Saved audio (${entries.length} ${entries.length == 1 ? 'clip' : 'clips'})',
+          ),
+          content: SizedBox(
+            width: 460,
+            height: maxDialogHeight,
+            child: ListView.separated(
+              itemCount: entries.length,
+              separatorBuilder: (context, _) =>
+                  Divider(height: 1, color: tokens.borderSubtle),
+              itemBuilder: (context, index) {
+                final entry = entries[index];
+                final track = _audioTrackLabel(entry.spec.trackId);
+                final frames = entry.frames ?? 0;
+                final seconds = frames > 0 ? frames / 48000 : null;
+                final subtitleParts = <String>[
+                  p.basename(entry.spec.relativePath),
+                  if (seconds != null) '${seconds.toStringAsFixed(1)} s',
+                ];
+                return ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: tokens.spaceXs,
+                  ),
+                  leading: Icon(
+                    entry.spec.trackId == 'playbackStream'
+                        ? Icons.volume_up_outlined
+                        : Icons.mic_none_outlined,
+                    size: 18,
+                    color: tokens.textSecondary,
+                  ),
+                  title: Text(
+                    '$track · WAV ${index + 1}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    subtitleParts.join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: tokens.textMuted,
+                    ),
+                  ),
+                  trailing: Icon(
+                    Icons.play_arrow_rounded,
+                    size: 20,
+                    color: tokens.accent,
+                  ),
+                  onTap: () => _playSavedAudio(capture, entry),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  String _audioTrackLabel(String trackId) => switch (trackId) {
+    'playbackStream' => 'App playback',
+    'microphone' => 'Microphone',
+    _ => trackId,
+  };
+
   void _openTranscription() {
     final speech = widget.speech;
     final recordings = widget.recordings;
@@ -670,7 +768,10 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     }
   }
 
-  Future<void> _openCalendarDraft(HeadsUpItem item) async {
+  Future<void> _openCalendarDraft(
+    HeadsUpItem item,
+    HeadsUpCalendarFields prefill,
+  ) async {
     final detector = widget.headsUp;
     if (detector == null) return;
     final handoff = widget.onCalendarDraft;
@@ -694,6 +795,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       context: context,
       builder: (draftContext) => _InlineCalendarDraftDialog(
         item: item,
+        prefill: prefill,
         onHandoff: (draft) async {
           checkCurrent();
           if (handoff != null) {
@@ -720,6 +822,56 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         receipt?.outcome == IntegrationOutcome.sent &&
         handoff == null) {
       setState(() => _calendarReceipts[item.id] = receipt!);
+    }
+  }
+
+  Future<void> _editHeadsUpTimeZone(String initial) async {
+    final detector = widget.headsUp;
+    if (detector == null) return;
+    var value = initial;
+    final form = GlobalKey<FormState>();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Your time zone'),
+        content: Form(
+          key: form,
+          child: TextFormField(
+            initialValue: initial,
+            autofocus: true,
+            decoration: const InputDecoration(hintText: 'Asia/Beirut'),
+            onChanged: (text) => value = text.trim(),
+            validator: (_) => value.isEmpty || validIanaTimeZone(value)
+                ? null
+                : 'Enter a valid time zone such as Asia/Beirut.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (form.currentState!.validate()) Navigator.pop(dialog, value);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && result != null) {
+      try {
+        detector.setTimeZone(result);
+      } catch (_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Could not save the heads-up change.'),
+            ),
+          );
+        }
+      }
     }
   }
 
@@ -1100,6 +1252,24 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     );
   }
 
+  Future<List<RecoveryEntry>> _loadSavedAudio(
+    DesktopCaptureHost capture,
+  ) async {
+    if (widget.savedAudioLoader case final loader?) {
+      return loader();
+    }
+    final catalog = await capture.inspectMedia();
+    return catalog?.segments
+            .where(
+              (entry) =>
+                  entry.spec.sessionId == widget.meeting.id &&
+                  entry.isPlayable &&
+                  (entry.frames ?? 0) > 0,
+            )
+            .toList() ??
+        <RecoveryEntry>[];
+  }
+
   Widget _buildInlineAudioStrip(BuildContext context) {
     final capture = widget.capture;
     final status = widget.recordingStatus;
@@ -1115,8 +1285,8 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
             _recordedAudioFor != widget.meeting.id &&
             capture.canConfigure) {
           _recordedAudioFor = widget.meeting.id;
-          _recordedAudio = Future<MediaCatalog?>.microtask(
-            capture.inspectMedia,
+          _recordedAudio = Future<List<RecoveryEntry>>.microtask(
+            () => _loadSavedAudio(capture),
           );
         }
         return DecoratedBox(
@@ -1146,7 +1316,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                   )
                 : _recordedAudioFor != widget.meeting.id
                 ? const SizedBox.shrink()
-                : FutureBuilder<MediaCatalog?>(
+                : FutureBuilder<List<RecoveryEntry>>(
                     future: _recordedAudio,
                     builder: (context, snapshot) {
                       if (snapshot.connectionState != ConnectionState.done) {
@@ -1172,16 +1342,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                           ],
                         );
                       }
-                      final entries =
-                          snapshot.data?.segments
-                              .where(
-                                (entry) =>
-                                    entry.spec.sessionId == widget.meeting.id &&
-                                    entry.isPlayable &&
-                                    (entry.frames ?? 0) > 0,
-                              )
-                              .toList() ??
-                          <RecoveryEntry>[];
+                      final entries = snapshot.data ?? const <RecoveryEntry>[];
                       if (entries.isEmpty) {
                         return Text(
                           'No saved audio is available.',
@@ -1192,32 +1353,49 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                       final needsRetry =
                           c.notes.transcriptionState(widget.meeting.id) ==
                           RecordingTranscription.retry;
+                      final clipCount = entries.length;
+                      final openAudioLabel = clipCount == 1
+                          ? 'Open audio'
+                          : 'Open audio ($clipCount clips)';
                       return Wrap(
                         spacing: tokens.spaceSm,
                         runSpacing: tokens.spaceXs,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Icon(
-                            Icons.headphones_outlined,
-                            size: 17,
-                            color: tokens.textSecondary,
-                          ),
-                          Text(
-                            'Saved audio (${entries.length})',
-                            style: theme.textTheme.labelMedium,
-                          ),
-                          for (final (index, entry) in entries.indexed)
-                            ActionChip(
-                              avatar: Icon(
-                                Icons.play_arrow_rounded,
-                                size: 16,
-                                color: tokens.accent,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.headphones_outlined,
+                                size: 17,
+                                color: tokens.textSecondary,
                               ),
-                              label: Text(
-                                '${entry.spec.trackId} · WAV ${index + 1}',
+                              SizedBox(width: tokens.spaceXs),
+                              Text(
+                                'Saved audio ($clipCount)',
+                                style: theme.textTheme.labelMedium,
                               ),
-                              onPressed: () => _playSavedAudio(capture, entry),
+                            ],
+                          ),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
                             ),
+                            onPressed: () => clipCount == 1
+                                ? _playSavedAudio(capture, entries.single)
+                                : _showSavedAudioPicker(
+                                    context,
+                                    capture,
+                                    entries,
+                                  ),
+                            icon: Icon(
+                              clipCount == 1
+                                  ? Icons.play_arrow_rounded
+                                  : Icons.library_music_outlined,
+                              size: 16,
+                            ),
+                            label: Text(openAudioLabel),
+                          ),
                           if (widget.speech != null &&
                               widget.recordings != null)
                             FilledButton.tonalIcon(
@@ -2119,6 +2297,10 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         final visible = items
             .where((item) => _showDismissedHeadsUp || !item.dismissed)
             .toList();
+        final zone = detector.timeZone;
+        final drafts = {
+          for (final item in visible) item.id: headsUpCalendarFields(item),
+        };
         return ListView(
           padding: EdgeInsets.all(tokens.spaceMd),
           children: [
@@ -2160,6 +2342,43 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
               ),
               SizedBox(height: tokens.spaceSm),
             ],
+            Padding(
+              padding: EdgeInsets.only(bottom: tokens.spaceSm),
+              child: Material(
+                color: tokens.surfaceSubtle,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(tokens.radiusMd),
+                  side: BorderSide(color: tokens.borderSubtle),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: tokens.spaceSm + 2,
+                  ),
+                  title: Text(
+                    'Your time zone',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(
+                    zone.isEmpty
+                        ? 'Set it so meeting dates can become calendar events'
+                        : zone,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                  trailing: Icon(
+                    Icons.edit_outlined,
+                    size: 16,
+                    color: tokens.textSecondary,
+                  ),
+                  onTap: () => _editHeadsUpTimeZone(zone),
+                ),
+              ),
+            ),
             if (visible.isEmpty)
               Padding(
                 padding: EdgeInsets.symmetric(vertical: tokens.spaceLg),
@@ -2176,10 +2395,12 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                 padding: EdgeInsets.only(bottom: tokens.spaceSm),
                 child: _HeadsUpMarginCard(
                   item: item,
+                  draft: drafts[item.id]!,
                   calendarReceipt: _calendarReceipts[item.id],
                   onEditTitle: () => _editHeadsUpTitle(item),
                   onToggleDismiss: () => _toggleHeadsUpDismissed(item),
-                  onCalendarDraft: () => _openCalendarDraft(item),
+                  onCalendarDraft: () =>
+                      _openCalendarDraft(item, drafts[item.id]!),
                   onJumpToTurnMs: _jumpToTurnByMs,
                   onOpenReceiptUrl: (Uri url) async {
                     try {
@@ -2754,6 +2975,7 @@ class _NoteMarginCard extends StatelessWidget {
 class _HeadsUpMarginCard extends StatelessWidget {
   const _HeadsUpMarginCard({
     required this.item,
+    required this.draft,
     required this.calendarReceipt,
     required this.onEditTitle,
     required this.onToggleDismiss,
@@ -2763,6 +2985,7 @@ class _HeadsUpMarginCard extends StatelessWidget {
   });
 
   final HeadsUpItem item;
+  final HeadsUpCalendarFields draft;
   final IntegrationReceipt? calendarReceipt;
   final VoidCallback onEditTitle;
   final VoidCallback onToggleDismiss;
@@ -2770,13 +2993,27 @@ class _HeadsUpMarginCard extends StatelessWidget {
   final ValueChanged<int> onJumpToTurnMs;
   final ValueChanged<Uri> onOpenReceiptUrl;
 
-  String _kindLabel(HeadsUpKind kind) => switch (kind) {
-    HeadsUpKind.proposal => 'Proposal',
-    HeadsUpKind.agreed => 'Agreement',
-    HeadsUpKind.corrected => 'Correction',
-    HeadsUpKind.conflict => 'Conflicting accounts',
-    HeadsUpKind.action => 'Action',
-  };
+  String _kindLabel(HeadsUpRevision revision, [HeadsUpCalendarFields? fields]) {
+    if (revision.action case final action?) {
+      if (headsUpAction(action.name) case final type?) {
+        return [
+          type.label,
+          if (action.args case final args?
+              when fields == null || (fields.event?.date.isNotEmpty ?? false))
+            type.describe(args)
+          else
+            'Date and time need review',
+        ].join(' · ');
+      }
+    }
+    return switch (revision.kind) {
+      HeadsUpKind.proposal => 'Proposal',
+      HeadsUpKind.agreed => 'Agreement',
+      HeadsUpKind.corrected => 'Correction',
+      HeadsUpKind.conflict => 'Conflicting accounts',
+      HeadsUpKind.action => 'Action',
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2790,6 +3027,7 @@ class _HeadsUpMarginCard extends StatelessWidget {
           HeadsUpKind.corrected,
           HeadsUpKind.action,
         }.contains(latest.kind);
+    final showFullTurns = draft.event != null;
 
     return Material(
       color: tokens.surface,
@@ -2800,7 +3038,7 @@ class _HeadsUpMarginCard extends StatelessWidget {
       ),
       child: ExpansionTile(
         key: ValueKey(item.id),
-        initiallyExpanded: !item.dismissed,
+        initiallyExpanded: !item.dismissed || draft.event != null,
         tilePadding: EdgeInsets.symmetric(horizontal: tokens.spaceMd),
         childrenPadding: EdgeInsets.fromLTRB(
           tokens.spaceMd,
@@ -2812,7 +3050,7 @@ class _HeadsUpMarginCard extends StatelessWidget {
         title: Text(headsUpTitle(item), style: theme.textTheme.titleSmall),
         subtitle: Text(
           [
-            _kindLabel(latest.kind),
+            _kindLabel(latest, draft),
             if (item.editedTitle != null) 'Edited',
             if (item.dismissed) 'Dismissed',
           ].join(' · '),
@@ -2842,6 +3080,13 @@ class _HeadsUpMarginCard extends StatelessWidget {
                         '“${evidence.quote}”',
                         style: theme.textTheme.bodySmall,
                       ),
+                      if (showFullTurns && evidence.quote != evidence.turn.text)
+                        SelectableText(
+                          'Full turn: “${evidence.turn.text}”',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: tokens.textSecondary,
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -2861,7 +3106,7 @@ class _HeadsUpMarginCard extends StatelessWidget {
                   Padding(
                     padding: EdgeInsets.only(bottom: tokens.spaceXs),
                     child: Text(
-                      '${_kindLabel(rev.kind)} · ${rev.title}',
+                      '${_kindLabel(rev)} · ${rev.title}',
                       style: theme.textTheme.bodySmall,
                     ),
                   ),
@@ -2922,7 +3167,11 @@ class _HeadsUpMarginCard extends StatelessWidget {
                   ),
                   onPressed: onCalendarDraft,
                   icon: const Icon(Icons.event_outlined, size: 15),
-                  label: const Text('Calendar draft'),
+                  label: Text(
+                    draft.start.isNotEmpty && draft.event != null
+                        ? 'Approve event'
+                        : 'Calendar draft',
+                  ),
                 ),
             ],
           ),
@@ -2973,10 +3222,12 @@ class _EditHeadsUpTitleDialog extends StatelessWidget {
 class _InlineCalendarDraftDialog extends StatefulWidget {
   const _InlineCalendarDraftDialog({
     required this.item,
+    required this.prefill,
     required this.onHandoff,
   });
 
   final HeadsUpItem item;
+  final HeadsUpCalendarFields prefill;
   final Future<IntegrationReceipt?> Function(HeadsUpCalendarDraft) onHandoff;
 
   @override
@@ -2987,8 +3238,12 @@ class _InlineCalendarDraftDialog extends StatefulWidget {
 class _InlineCalendarDraftDialogState
     extends State<_InlineCalendarDraftDialog> {
   final _form = GlobalKey<FormState>();
-  late String _title = headsUpTitle(widget.item);
-  late final _prefill = headsUpCalendarFields(widget.item);
+  late final _prefill = widget.prefill;
+  late String _title = switch (_prefill.event?.title) {
+    final title? when title.isNotEmpty && widget.item.editedTitle == null =>
+      title,
+    _ => headsUpTitle(widget.item),
+  };
   late String _start = _prefill.start;
   late String _end = _prefill.end;
   late String _zone = _prefill.timezone;
@@ -3022,7 +3277,7 @@ class _InlineCalendarDraftDialogState
         title: _title.trim(),
         start: _start.trim(),
         end: _end.trim(),
-        timezone: _zone.trim(),
+        timezone: canonicalTimeZone(_zone.trim())!,
         attendees: List.unmodifiable(_emails),
       ));
       if (!mounted) return;
@@ -3049,6 +3304,7 @@ class _InlineCalendarDraftDialogState
   @override
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
     return PopScope(
       canPop: !_busy,
       child: AlertDialog(
@@ -3069,8 +3325,63 @@ class _InlineCalendarDraftDialogState
                       text!.trim().isEmpty ? 'Enter a title.' : null,
                   maxLength: 140,
                 ),
+                if (_prefill.event case final event?
+                    when _prefill.start.isEmpty) ...[
+                  Padding(
+                    padding: EdgeInsets.only(bottom: tokens.spaceSm),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: tokens.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(tokens.radiusMd),
+                        border: Border.all(color: tokens.borderSubtle),
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.all(tokens.spaceSm + 2),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              event.date.isEmpty
+                                  ? 'Enter the date and time from the quotes.'
+                                  : 'Date: ${event.date}. Enter the time.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: tokens.textPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            for (final source
+                                in widget.item.history.last.evidence) ...[
+                              const SizedBox(height: 4),
+                              SelectableText(
+                                '“${source.quote}”',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                              if (source.quote != source.turn.text)
+                                SelectableText(
+                                  'Full turn: “${source.turn.text}”',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: tokens.textSecondary,
+                                  ),
+                                ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
                 SizedBox(height: tokens.spaceSm),
                 _timeField('Start', _start, (value) => _start = value),
+                if (_prefill.event != null && _prefill.start.isNotEmpty)
+                  Padding(
+                    padding: EdgeInsets.only(top: tokens.spaceXs),
+                    child: Text(
+                      'Check the times against the quotes before you continue.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ),
                 SizedBox(height: tokens.spaceSm),
                 _timeField('End', _end, (value) => _end = value),
                 SizedBox(height: tokens.spaceSm),

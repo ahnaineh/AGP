@@ -219,9 +219,15 @@ class ChatViewState extends State<ChatView> {
     });
     if (wasOpen) widget.onEvidenceOpenChanged?.call(false);
     if (_chatScroll.hasClients) _chatScroll.jumpTo(0);
+    final scopedMeetingId = _scopedMeetingId;
     unawaited(
       widget.onAct(
-        () => c.ask(text, activeRecordingId: widget.capture?.activeMeetingId),
+        () => c.ask(
+          text,
+          activeRecordingId: widget.capture?.activeMeetingId,
+          scopedMeetingId: scopedMeetingId,
+          useExplicitScope: true,
+        ),
       ),
     );
   }
@@ -905,7 +911,13 @@ class ChatViewState extends State<ChatView> {
                   child: OutlinedButton.icon(
                     onPressed: c.providerBusy || c.configuration == null
                         ? null
-                        : () => widget.onAct(() => c.retry(turn.runId)),
+                        : () => widget.onAct(
+                            () => c.retry(
+                              turn.runId,
+                              scopedMeetingId: _scopedMeetingId,
+                              useExplicitScope: true,
+                            ),
+                          ),
                     icon: const Icon(Icons.refresh_rounded, size: 16),
                     label: const Text('Try again'),
                   ),

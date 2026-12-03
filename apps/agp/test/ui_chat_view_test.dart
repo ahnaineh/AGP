@@ -477,6 +477,179 @@ Followed by a summary line.
         await tester.pumpWidget(const SizedBox());
       },
     );
+
+    testWidgets(
+      'submitting in ChatView uses displayed composer meeting scope (and All meetings) even when controller.selectedMeeting differs',
+      (tester) async {
+        tester.view.physicalSize = const Size(1120, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final meetingA = Meeting(
+          id: 'meeting-alpha',
+          title: 'Alpha Architecture Review',
+          startedAt: DateTime.utc(2026, 11, 2, 10),
+          timezone: 'UTC',
+        );
+        final meetingB = Meeting(
+          id: 'meeting-beta',
+          title: 'Beta Budget Sync',
+          startedAt: DateTime.utc(2026, 11, 3, 14),
+          timezone: 'UTC',
+        );
+        await tester.runAsync(() async {
+          await c.importTranscript(
+            meeting: meetingA,
+            sourceId: 'src-alpha',
+            revision: 1,
+            text: 'Alice: Alpha latency target is 50ms.',
+          );
+          await c.importTranscript(
+            meeting: meetingB,
+            sourceId: 'src-beta',
+            revision: 1,
+            text: 'Bob: Beta budget is 500 dollars.',
+          );
+        });
+
+        final capturedInstructions = <String>[];
+        final mockClient = MockClient((request) async {
+          final payload = jsonDecode(request.body) as Map<String, Object?>;
+          final input = payload['input'] as List<Object?>? ?? const [];
+          final systemParts = <String>[
+            if (payload['instructions'] case final String text) text,
+          ];
+          for (final item in input) {
+            if (item is Map<String, Object?> &&
+                (item['role'] == 'system' || item['role'] == 'developer')) {
+              final content = item['content'];
+              if (content is String) {
+                systemParts.add(content);
+              } else if (content is List) {
+                for (final part in content) {
+                  if (part is Map && part['text'] is String) {
+                    systemParts.add(part['text'] as String);
+                  }
+                }
+              }
+            }
+          }
+          capturedInstructions.add(systemParts.join('\n'));
+          return http.Response(
+            jsonEncode({
+              'model': 'offline-model',
+              'status': 'completed',
+              'usage': {
+                'input_tokens': 20,
+                'output_tokens': 10,
+                'total_tokens': 30,
+              },
+              'output': [
+                {
+                  'type': 'message',
+                  'status': 'completed',
+                  'role': 'assistant',
+                  'content': [
+                    {'type': 'output_text', 'text': 'Noted.'},
+                  ],
+                },
+              ],
+            }),
+            200,
+          );
+        });
+        addTearDown(mockClient.close);
+        c.configure(offlineProvider());
+        c.defaultAskClient = mockClient;
+
+        final chatKey = GlobalKey<ChatViewState>();
+        final questionCtrl = TextEditingController();
+        final questionFocus = FocusNode();
+        addTearDown(questionCtrl.dispose);
+        addTearDown(questionFocus.dispose);
+
+        await tester.pumpWidget(
+          wrapApp(
+            Builder(
+              builder: (context) => ChatView(
+                key: chatKey,
+                controller: c,
+                questionController: questionCtrl,
+                questionFocus: questionFocus,
+                onAct: (action) => runAct(context, action),
+                onOpenConnections: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // (a) Scope composer to Meeting A, then switch controller.selectedMeeting to Meeting B.
+        chatKey.currentState!.scopeMeeting(meetingA.id);
+        await tester.pumpAndSettle();
+        await tester.runAsync(() => c.selectMeeting(meetingB));
+        await tester.pumpAndSettle();
+        expect(c.selectedMeeting?.id, meetingB.id);
+        expect(find.text(meetingA.title), findsOneWidget);
+
+        final field = find.widgetWithText(
+          TextField,
+          'Ask a question or follow up',
+        );
+        await tester.enterText(field, 'What was decided in this meeting?');
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('composer-send-stop')));
+        for (
+          var i = 0;
+          i < 80 && (capturedInstructions.isEmpty || c.busy);
+          i++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 15)),
+          );
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+
+        expect(capturedInstructions, hasLength(1));
+        final firstOpenLine = RegExp(
+          r'Currently open meeting \("this meeting"\): [^\n]+',
+        ).firstMatch(capturedInstructions.first)?.group(0);
+        expect(firstOpenLine, isNotNull);
+        expect(firstOpenLine, contains(meetingA.id));
+        expect(firstOpenLine, isNot(contains(meetingB.id)));
+
+        // (b) Clear scope pill to 'All meetings' while controller.selectedMeeting is still Meeting B.
+        await tester.tap(find.byTooltip('Clear meeting scope'));
+        await tester.pumpAndSettle();
+        expect(find.text('All meetings'), findsOneWidget);
+        expect(c.selectedMeeting?.id, meetingB.id);
+
+        await tester.enterText(field, 'Summarize across all meetings.');
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('composer-send-stop')));
+        for (
+          var i = 0;
+          i < 80 && (capturedInstructions.length < 2 || c.busy);
+          i++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 15)),
+          );
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+
+        expect(capturedInstructions, hasLength(2));
+        expect(
+          capturedInstructions[1],
+          isNot(contains('Currently open meeting ("this meeting"):')),
+        );
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
   });
 
   group(

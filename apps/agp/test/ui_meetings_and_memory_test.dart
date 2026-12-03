@@ -1,14 +1,18 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_heads_up.dart';
+import 'package:agp/ui/meetings/meeting_detail_workspace.dart';
 import 'package:agp/ui/meetings/meeting_import_sheet.dart';
 import 'package:agp/ui/meetings/meetings_workspace.dart';
 import 'package:agp/ui/memory/memory_view.dart';
 import 'package:agp/ui/theme/agp_palettes.dart';
 import 'package:agp/ui/theme/agp_theme_tokens.dart';
 import 'package:agp_agent/agp_agent.dart';
+import 'package:agp_capture/agp_capture.dart';
+import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +20,25 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'support/heads_up_fixture.dart';
+
+final class _StubCaptureBackend implements CaptureBackend {
+  @override
+  Future<CaptureDiscovery> discover() async =>
+      const CaptureDiscovery(true, [], []);
+
+  @override
+  Future<CaptureRecording> startRolling({
+    required MediaLibrary library,
+    required CaptureTarget target,
+    required String sessionId,
+    required String trackId,
+    required PcmFormat format,
+    required int segmentFrames,
+    String epochId = 'initial',
+    int startFrame = 0,
+    CapturePcmTap? onPcm,
+  }) => throw UnsupportedError('Not used in saved-audio test');
+}
 
 Widget _themedScaffold(
   Widget child, {
@@ -663,6 +686,87 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('End must be after start.'), findsOneWidget);
         expect(handoffCalls, 0);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'MeetingDetailWorkspace keeps saved-audio controls bounded with 120+ WAV segments at 1024x768',
+      (tester) async {
+        await tester.runAsync(seedTwoMeetings);
+        final meeting = controller.meetings.firstWhere(
+          (m) => m.id == 'meeting-aurora',
+        );
+        await tester.runAsync(() => controller.selectMeeting(meeting));
+
+        const segmentCount = 124;
+        final savedSegments = [
+          for (var i = 0; i < segmentCount; i++)
+            RecoveryEntry(
+              SegmentSpec(
+                sessionId: meeting.id,
+                trackId: i.isEven ? 'microphone' : 'playbackStream',
+                epochId: 'initial',
+                segmentId: 'seg-${i.toString().padLeft(4, '0')}',
+                relativePath:
+                    '${i.isEven ? 'microphone' : 'playbackStream'}-seg-$i.wav',
+                format: PcmFormat(sampleRate: 48000, channels: 1),
+                startFrame: i * 48000 * 30,
+                maxFrames: 48000 * 30,
+              ),
+              RecoveryState.ready,
+              frames: 48000 * 30,
+            ),
+        ];
+        late DesktopCaptureHost capture;
+        await tester.runAsync(() async {
+          capture = await DesktopCaptureHost.open(
+            dir,
+            capture: _StubCaptureBackend(),
+            companionWindowSupported: false,
+          );
+        });
+        addTearDown(() async {
+          await tester.runAsync(capture.close);
+        });
+
+        await _setSize(tester, const Size(1024, 768));
+        await tester.pumpWidget(
+          _themedScaffold(
+            MeetingDetailWorkspace(
+              controller: controller,
+              meeting: meeting,
+              capture: capture,
+              recordingStatus: 'Audio saved',
+              savedAudioLoader: () async => savedSegments,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(find.text('Saved audio ($segmentCount)'), findsOneWidget);
+        expect(find.text('Open audio ($segmentCount clips)'), findsOneWidget);
+        // Transcript remains clearly visible at 1024x768 (header does not overflow).
+        final transcriptFinder = find.textContaining(
+          'We approved the Project Aurora budget for Q1.',
+        );
+        expect(transcriptFinder, findsOneWidget);
+        final transcriptRect = tester.getRect(transcriptFinder);
+        expect(transcriptRect.top, lessThan(450));
+        expect(transcriptRect.bottom, lessThan(768));
+
+        // Tapping Open audio opens a bounded scrollable AlertDialog picker.
+        await tester.tap(find.text('Open audio ($segmentCount clips)'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(find.text('Saved audio ($segmentCount clips)'), findsOneWidget);
+        expect(find.text('Microphone · WAV 1'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
         await tester.pumpWidget(const SizedBox());
       },
     );

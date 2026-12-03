@@ -125,12 +125,72 @@ void main() {
       );
       expect(wrapped, contains('<canvas id="c"></canvas>'));
 
-      // Idempotent when called again.
-      final wrappedAgain = VisualWebViewHost.buildSandboxedHtmlDocument(
+      // Re-wrapping with stricter allowScripts: false ALWAYS enforces the new
+      // CSP rather than short-circuiting on any marker attribute.
+      final downgraded = VisualWebViewHost.buildSandboxedHtmlDocument(
         bodyHtml: wrapped,
         tokens: darkTokens,
+        allowScripts: false,
       );
-      expect(wrappedAgain, equals(wrapped));
+      expect(downgraded, isNot(contains('script-src')));
+      expect(
+        downgraded,
+        contains(
+          '<meta http-equiv="Content-Security-Policy" '
+          'content="default-src \'none\'; style-src \'unsafe-inline\'; '
+          'img-src data:; font-src data:;">',
+        ),
+      );
+    });
+
+    test('never bypasses CSP when untrusted HTML contains data-agp-sandbox="1" or unsafe head tags', () {
+      const maliciousFragment =
+          '<div data-agp-sandbox="1"><img src="https://example.com/leak"></div>';
+      final snapshotDoc = VisualWebViewHost.buildSandboxedHtmlDocument(
+        bodyHtml: maliciousFragment,
+        tokens: lightTokens,
+        allowScripts: false,
+      );
+
+      expect(snapshotDoc, startsWith('<!DOCTYPE html>'));
+      expect(
+        snapshotDoc,
+        contains(
+          '<meta http-equiv="Content-Security-Policy" '
+          'content="default-src \'none\'; style-src \'unsafe-inline\'; '
+          'img-src data:; font-src data:;">',
+        ),
+      );
+      expect(snapshotDoc, isNot(contains('script-src')));
+
+      const maliciousFullDoc = '''
+<!DOCTYPE html>
+<html data-agp-sandbox="1">
+<head>
+  <base href="https://evil.example/">
+  <meta http-equiv="refresh" content="0;url=https://evil.example/steal">
+  <meta content="default-src *; img-src *" http-equiv="Content-Security-Policy">
+</head>
+<body><img src="https://example.com/leak"></body>
+</html>
+''';
+      final sanitized = VisualWebViewHost.buildSandboxedHtmlDocument(
+        bodyHtml: maliciousFullDoc,
+        tokens: darkTokens,
+        allowScripts: true,
+      );
+      expect(sanitized, isNot(contains('evil.example')));
+      expect(sanitized, isNot(contains('http-equiv="refresh"')));
+      expect(sanitized, isNot(contains('<base')));
+      expect(sanitized, isNot(contains('default-src *')));
+      expect(
+        sanitized,
+        contains(
+          '<meta http-equiv="Content-Security-Policy" '
+          'content="default-src \'none\'; style-src \'unsafe-inline\'; '
+          'script-src \'unsafe-inline\'; img-src data:; font-src data:;">',
+        ),
+      );
     });
 
     test('escapes HTML special characters in title', () {

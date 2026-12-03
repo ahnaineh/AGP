@@ -34,6 +34,8 @@ constexpr int kWebKitPolicyDecisionResponse = 2;
 constexpr int kWebKitSnapshotRegionVisible = 0;
 constexpr int kWebKitSnapshotOptionsNone = 0;
 constexpr int kWebKitCacheModelDocumentViewer = 0;
+constexpr int kWebKitNetworkProxyModeCustom = 2;
+constexpr char kBlackholeProxyUri[] = "http://127.0.0.1:0";
 
 struct WebKitApi {
   using WebContextNewEphemeralFn = void* (*)();
@@ -52,9 +54,15 @@ struct WebKitApi {
   using NavigationActionGetRequestFn = void* (*)(void*);
   using ResponseDecisionGetRequestFn = void* (*)(void*);
   using UriRequestGetUriFn = const gchar* (*)(void*);
+  using UriRequestSetUriFn = void (*)(void*, const gchar*);
   using WebViewGetUriFn = const gchar* (*)(void*);
   using WebViewStopLoadingFn = void (*)(void*);
   using GetTypeFn = GType (*)();
+  using WebContextGetWebsiteDataManagerFn = void* (*)(void*);
+  using NetworkProxySettingsNewFn = void* (*)(const gchar*,
+                                              const gchar* const*);
+  using NetworkProxySettingsFreeFn = void (*)(void*);
+  using SetNetworkProxySettingsFn = void (*)(void*, int, void*);
 
   void* handle = nullptr;
   bool attempted = false;
@@ -85,8 +93,23 @@ struct WebKitApi {
 
   // Optional hardening symbols.
   WebContextSetCacheModelFn web_context_set_cache_model = nullptr;
+  WebContextGetWebsiteDataManagerFn web_context_get_website_data_manager =
+      nullptr;
+  NetworkProxySettingsNewFn network_proxy_settings_new = nullptr;
+  NetworkProxySettingsFreeFn network_proxy_settings_free = nullptr;
+  SetNetworkProxySettingsFn website_data_manager_set_network_proxy_settings =
+      nullptr;
+  SetNetworkProxySettingsFn web_context_set_network_proxy_settings = nullptr;
+  UriRequestSetUriFn uri_request_set_uri = nullptr;
   SettingsSetBoolFn settings_set_javascript_can_open_windows_automatically =
       nullptr;
+  SettingsSetBoolFn settings_set_enable_dns_prefetching = nullptr;
+  SettingsSetBoolFn settings_set_enable_hyperlink_auditing = nullptr;
+  SettingsSetBoolFn settings_set_enable_html5_database = nullptr;
+  SettingsSetBoolFn settings_set_enable_html5_local_storage = nullptr;
+  SettingsSetBoolFn settings_set_enable_offline_web_application_cache = nullptr;
+  SettingsSetBoolFn settings_set_enable_media = nullptr;
+  SettingsSetBoolFn settings_set_enable_media_stream = nullptr;
   GetTypeFn navigation_policy_decision_get_type = nullptr;
   GetTypeFn response_policy_decision_get_type = nullptr;
   ResponseDecisionGetRequestFn response_policy_decision_get_request = nullptr;
@@ -165,9 +188,37 @@ const WebKitApi& GetWebKitApi() {
   // Optional symbols for additional hardening.
   LoadSymbol(api.handle, "webkit_web_context_set_cache_model",
              &api.web_context_set_cache_model);
+  LoadSymbol(api.handle, "webkit_web_context_get_website_data_manager",
+             &api.web_context_get_website_data_manager);
+  LoadSymbol(api.handle, "webkit_network_proxy_settings_new",
+             &api.network_proxy_settings_new);
+  LoadSymbol(api.handle, "webkit_network_proxy_settings_free",
+             &api.network_proxy_settings_free);
+  LoadSymbol(api.handle,
+             "webkit_website_data_manager_set_network_proxy_settings",
+             &api.website_data_manager_set_network_proxy_settings);
+  LoadSymbol(api.handle, "webkit_web_context_set_network_proxy_settings",
+             &api.web_context_set_network_proxy_settings);
+  LoadSymbol(api.handle, "webkit_uri_request_set_uri",
+             &api.uri_request_set_uri);
   LoadSymbol(api.handle,
              "webkit_settings_set_javascript_can_open_windows_automatically",
              &api.settings_set_javascript_can_open_windows_automatically);
+  LoadSymbol(api.handle, "webkit_settings_set_enable_dns_prefetching",
+             &api.settings_set_enable_dns_prefetching);
+  LoadSymbol(api.handle, "webkit_settings_set_enable_hyperlink_auditing",
+             &api.settings_set_enable_hyperlink_auditing);
+  LoadSymbol(api.handle, "webkit_settings_set_enable_html5_database",
+             &api.settings_set_enable_html5_database);
+  LoadSymbol(api.handle, "webkit_settings_set_enable_html5_local_storage",
+             &api.settings_set_enable_html5_local_storage);
+  LoadSymbol(api.handle,
+             "webkit_settings_set_enable_offline_web_application_cache",
+             &api.settings_set_enable_offline_web_application_cache);
+  LoadSymbol(api.handle, "webkit_settings_set_enable_media",
+             &api.settings_set_enable_media);
+  LoadSymbol(api.handle, "webkit_settings_set_enable_media_stream",
+             &api.settings_set_enable_media_stream);
   LoadSymbol(api.handle, "webkit_navigation_policy_decision_get_type",
              &api.navigation_policy_decision_get_type);
   LoadSymbol(api.handle, "webkit_response_policy_decision_get_type",
@@ -185,6 +236,32 @@ bool IsAllowedSandboxUri(const gchar* uri) {
   }
   return g_strcmp0(uri, kAllowedBaseUri) == 0 ||
          g_str_has_prefix(uri, "about:blank#");
+}
+
+bool IsAllowedSubresourceUri(const gchar* uri) {
+  if (IsAllowedSandboxUri(uri)) {
+    return true;
+  }
+  if (uri == nullptr) {
+    return false;
+  }
+  return g_ascii_strncasecmp(uri, "data:", 5) == 0;
+}
+
+void OnResourceLoadStarted(void* /*web_view*/,
+                           void* /*resource*/,
+                           void* request,
+                           gpointer user_data) {
+  const auto* api = static_cast<const WebKitApi*>(user_data);
+  if (api == nullptr || request == nullptr) {
+    return;
+  }
+  const gchar* uri = api->uri_request_get_uri(request);
+  if (!IsAllowedSubresourceUri(uri) && api->uri_request_set_uri != nullptr) {
+    // Defense-in-depth: rewrite any external/file subresource request so it
+    // cannot target remote hosts or local files even if CSP were bypassed.
+    api->uri_request_set_uri(request, kAllowedBaseUri);
+  }
 }
 
 gboolean OnDecidePolicy(void* web_view,
@@ -373,9 +450,33 @@ GtkWidget* CreateSandboxedWebView(const WebKitApi& api,
       api.settings_set_javascript_can_open_windows_automatically(settings,
                                                                  FALSE);
     }
+    if (api.settings_set_enable_dns_prefetching != nullptr) {
+      api.settings_set_enable_dns_prefetching(settings, FALSE);
+    }
+    if (api.settings_set_enable_hyperlink_auditing != nullptr) {
+      api.settings_set_enable_hyperlink_auditing(settings, FALSE);
+    }
+    if (api.settings_set_enable_html5_database != nullptr) {
+      api.settings_set_enable_html5_database(settings, FALSE);
+    }
+    if (api.settings_set_enable_html5_local_storage != nullptr) {
+      api.settings_set_enable_html5_local_storage(settings, FALSE);
+    }
+    if (api.settings_set_enable_offline_web_application_cache != nullptr) {
+      api.settings_set_enable_offline_web_application_cache(settings, FALSE);
+    }
+    if (api.settings_set_enable_media != nullptr) {
+      api.settings_set_enable_media(settings, FALSE);
+    }
+    if (api.settings_set_enable_media_stream != nullptr) {
+      api.settings_set_enable_media_stream(settings, FALSE);
+    }
   }
 
   g_signal_connect(webview, "decide-policy", G_CALLBACK(OnDecidePolicy),
+                   const_cast<WebKitApi*>(&api));
+  g_signal_connect(webview, "resource-load-started",
+                   G_CALLBACK(OnResourceLoadStarted),
                    const_cast<WebKitApi*>(&api));
   g_signal_connect(webview, "create", G_CALLBACK(OnCreateWebView), nullptr);
   return webview;
@@ -436,6 +537,29 @@ void* EnsureEphemeralContext(VisualWebViewHost* host, const WebKitApi& api) {
         api.web_context_set_cache_model != nullptr) {
       api.web_context_set_cache_model(host->web_context,
                                       kWebKitCacheModelDocumentViewer);
+    }
+    if (host->web_context != nullptr &&
+        api.network_proxy_settings_new != nullptr &&
+        api.network_proxy_settings_free != nullptr) {
+      // Defense-in-depth: route all network schemes to an unreachable loopback
+      // port so remote subresource fetches and external DNS lookups fail
+      // natively at the network layer even if CSP were bypassed.
+      void* proxy = api.network_proxy_settings_new(kBlackholeProxyUri, nullptr);
+      if (proxy != nullptr) {
+        void* data_manager =
+            api.web_context_get_website_data_manager != nullptr
+                ? api.web_context_get_website_data_manager(host->web_context)
+                : nullptr;
+        if (data_manager != nullptr &&
+            api.website_data_manager_set_network_proxy_settings != nullptr) {
+          api.website_data_manager_set_network_proxy_settings(
+              data_manager, kWebKitNetworkProxyModeCustom, proxy);
+        } else if (api.web_context_set_network_proxy_settings != nullptr) {
+          api.web_context_set_network_proxy_settings(
+              host->web_context, kWebKitNetworkProxyModeCustom, proxy);
+        }
+        api.network_proxy_settings_free(proxy);
+      }
     }
   }
   return host->web_context;

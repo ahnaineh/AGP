@@ -30,8 +30,6 @@ class VisualWebViewHost {
   /// Shared default host instance.
   static const VisualWebViewHost instance = VisualWebViewHost();
 
-  static const String _sandboxMarkerAttr = 'data-agp-sandbox="1"';
-
   static final RegExp _fullDocumentPattern = RegExp(
     r'<(?:!doctype\s+html|html)\b',
     caseSensitive: false,
@@ -45,8 +43,19 @@ class VisualWebViewHost {
     caseSensitive: false,
   );
   static final RegExp _existingCspPattern = RegExp(
-    r'''<meta\b[^>]*http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>''',
+    r'''<meta\b[^>]*\bhttp-equiv\s*=\s*(?:"[^"]*content-security-policy[^"]*"|'[^']*content-security-policy[^']*'|[^\s>]*content-security-policy[^\s>]*)[^>]*>''',
     caseSensitive: false,
+    dotAll: true,
+  );
+  static final RegExp _metaRefreshPattern = RegExp(
+    r'''<meta\b[^>]*\bhttp-equiv\s*=\s*(?:"[^"]*refresh[^"]*"|'[^']*refresh[^']*'|[^\s>]*refresh[^\s>]*)[^>]*>''',
+    caseSensitive: false,
+    dotAll: true,
+  );
+  static final RegExp _baseTagPattern = RegExp(
+    r'<base\b[^>]*>',
+    caseSensitive: false,
+    dotAll: true,
   );
 
   final MethodChannel channel;
@@ -79,19 +88,26 @@ class VisualWebViewHost {
     );
   }
 
+  /// Strips attacker-supplied CSP, refresh redirect, and `<base>` tags from
+  /// untrusted HTML before injecting AGP's strict Content-Security-Policy.
+  static String _stripUnsafeHeadTags(String html) => html
+      .replaceAll(_existingCspPattern, '')
+      .replaceAll(_metaRefreshPattern, '')
+      .replaceAll(_baseTagPattern, '');
+
   /// Wraps [bodyHtml] (a raw HTML/SVG/CSS/JS fragment or a full HTML document)
   /// into a self-contained, CSP-sandboxed HTML5 document with AGP theme CSS
   /// variables injected on `:root`.
+  ///
+  /// Always enforces AGP's strict CSP and strips untrusted CSP,
+  /// `<meta http-equiv="refresh">`, and `<base>` tags regardless of any
+  /// attributes present in [bodyHtml].
   static String buildSandboxedHtmlDocument({
     required String bodyHtml,
     required AgpThemeTokens tokens,
     String? title,
     bool allowScripts = true,
   }) {
-    if (bodyHtml.contains(_sandboxMarkerAttr)) {
-      return bodyHtml;
-    }
-
     final csp = allowScripts
         ? "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:;"
         : "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:;";
@@ -102,34 +118,33 @@ class VisualWebViewHost {
       (title == null || title.trim().isEmpty) ? 'Visual Preview' : title.trim(),
     );
     final colorScheme = tokens.isDark ? 'dark' : 'light';
+    final sanitizedHtml = _stripUnsafeHeadTags(bodyHtml);
 
-    if (_fullDocumentPattern.hasMatch(bodyHtml)) {
-      final sanitizedDoc = bodyHtml.replaceAll(_existingCspPattern, '');
+    if (_fullDocumentPattern.hasMatch(sanitizedHtml)) {
       final injection =
           '\n<meta charset="utf-8">\n'
-          '<meta name="agp-sandbox" $_sandboxMarkerAttr content="1">\n'
           '$cspMeta\n'
           '$themeStyle\n';
 
-      final headMatch = _headOpenPattern.firstMatch(sanitizedDoc);
+      final headMatch = _headOpenPattern.firstMatch(sanitizedHtml);
       if (headMatch != null) {
-        return '${sanitizedDoc.substring(0, headMatch.end)}'
+        return '${sanitizedHtml.substring(0, headMatch.end)}'
             '$injection'
-            '${sanitizedDoc.substring(headMatch.end)}';
+            '${sanitizedHtml.substring(headMatch.end)}';
       }
 
-      final htmlMatch = _htmlOpenPattern.firstMatch(sanitizedDoc);
+      final htmlMatch = _htmlOpenPattern.firstMatch(sanitizedHtml);
       if (htmlMatch != null) {
-        return '${sanitizedDoc.substring(0, htmlMatch.end)}'
+        return '${sanitizedHtml.substring(0, htmlMatch.end)}'
             '\n<head>$injection<title>$escapedTitle</title></head>\n'
-            '${sanitizedDoc.substring(htmlMatch.end)}';
+            '${sanitizedHtml.substring(htmlMatch.end)}';
       }
 
-      return '<head>$injection<title>$escapedTitle</title></head>\n$sanitizedDoc';
+      return '<head>$injection<title>$escapedTitle</title></head>\n$sanitizedHtml';
     }
 
     return '<!DOCTYPE html>\n'
-        '<html lang="en" $_sandboxMarkerAttr data-agp-theme="$colorScheme">\n'
+        '<html lang="en" data-agp-theme="$colorScheme">\n'
         '<head>\n'
         '<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
@@ -138,7 +153,7 @@ class VisualWebViewHost {
         '$themeStyle\n'
         '</head>\n'
         '<body>\n'
-        '$bodyHtml\n'
+        '$sanitizedHtml\n'
         '</body>\n'
         '</html>\n';
   }
