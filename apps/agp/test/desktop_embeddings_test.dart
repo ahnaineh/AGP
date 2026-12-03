@@ -48,7 +48,7 @@ void main() {
       () => true,
       () {},
       bundledModels: root,
-      openWorker: (selected) async {
+      openWorker: (selected, _) async {
         expect(selected.path, root.path);
         final worker = await fixture.open(selected);
         return (
@@ -537,7 +537,10 @@ final class _FixtureEncoder implements ChunkEmbeddingEncoder {
   Completer<void>? _entered;
   Completer<void>? _release;
 
-  Future<DesktopEmbeddingWorker> open(Directory _) async {
+  Future<DesktopEmbeddingWorker> open(
+    Directory _, [
+    EmbeddingModelProfile? _,
+  ]) async {
     opens++;
     return (
       encoder: this,

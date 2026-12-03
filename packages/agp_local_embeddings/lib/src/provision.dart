@@ -7,10 +7,9 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import 'artifacts.dart';
+import 'profiles.dart';
 
-const _revision = '614241f622f53c4eeff9890bdc4f31cfecc418b3';
-const _modelBase =
-    'https://huggingface.co/intfloat/multilingual-e5-small/resolve/$_revision';
+final _revision = EmbeddingModels.e5Small.revision;
 
 typedef _Download = (String url, E5ArtifactPin pin);
 
@@ -57,42 +56,11 @@ abstract final class DesktopX64E5Bundle {
         );
 
   static final _downloads = <E5ArtifactRole, _Download>{
-    E5ArtifactRole.model: (
-      '$_modelBase/onnx/model_qint8_avx512_vnni.onnx?download=true',
-      E5ArtifactPin(
-        path: 'model.onnx',
-        sha256Hex:
-            'dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88',
-        bytes: 118346824,
+    for (final role in modelFileRoles)
+      role: (
+        '${EmbeddingModels.e5Small.url(role)}',
+        EmbeddingModels.e5Small.files[role]!.$2,
       ),
-    ),
-    E5ArtifactRole.tokenizer: (
-      '$_modelBase/tokenizer.json?download=true',
-      E5ArtifactPin(
-        path: 'tokenizer.json',
-        sha256Hex:
-            '0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39',
-        bytes: 17082730,
-      ),
-    ),
-    E5ArtifactRole.modelConfig: (
-      '$_modelBase/config.json',
-      E5ArtifactPin(
-        path: 'config.json',
-        sha256Hex:
-            '69137736cab8b8903a07fe8afaafdda25aac55415a12a55d1bffa9f581abf959',
-        bytes: 655,
-      ),
-    ),
-    E5ArtifactRole.tokenizerConfig: (
-      '$_modelBase/tokenizer_config.json',
-      E5ArtifactPin(
-        path: 'tokenizer_config.json',
-        sha256Hex:
-            'a1d6bc8734a6f635dc158508bef000f8e2e5a759c7d92f984b2c86e5ff53425b',
-        bytes: 443,
-      ),
-    ),
     E5ArtifactRole.tokenizerLibrary: Platform.isWindows
         ? (
             'https://github.com/Yusufihsangorgel/tokenizers/releases/download/v0.5.0/tokenizers_ffi-windows-x64.dll',

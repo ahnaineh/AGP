@@ -4,26 +4,44 @@ import 'dart:isolate';
 
 import '../artifacts.dart';
 import '../encoding.dart';
+import '../profiles.dart';
 import '../provision.dart';
 import '../queue.dart';
 import 'ort.dart';
 import 'tokenizer.dart';
 
 /// Opens the pinned CPU bundle in a persistent worker. This path never downloads
-/// or invokes native build hooks.
+/// or invokes native build hooks. A downloaded [profile] keeps the bundle's
+/// runtime and tokenizer libraries and swaps in its verified model files.
 Future<E5EncodingQueue> openNativeE5(
   Directory appModelDirectory, {
   int maxPending = 32,
+  EmbeddingModelProfile? profile,
+  Directory? profileDirectory,
 }) async {
   if (maxPending < 1) throw ArgumentError.value(maxPending, 'maxPending');
   final bundle = await DesktopX64E5Bundle.verifyInstalled(appModelDirectory);
-  return E5EncodingQueue.open(_NativeTransport(bundle), maxPending: maxPending);
+  final model = profile ?? EmbeddingModels.e5Small;
+  final paths = model.bundled
+      ? bundle.paths
+      : {
+          ...bundle.paths,
+          ...await model.verifyInstalled(
+            profileDirectory ??
+                (throw ArgumentError.notNull('profileDirectory')),
+          ),
+        };
+  return E5EncodingQueue.open(
+    _NativeTransport(paths),
+    maxPending: maxPending,
+    profile: model,
+  );
 }
 
 final class _NativeTransport implements E5Transport {
-  _NativeTransport(this.bundle);
+  _NativeTransport(this.paths);
 
-  final VerifiedE5Bundle bundle;
+  final Map<E5ArtifactRole, String> paths;
   final _events = ReceivePort();
   late final StreamIterator<Object?> _messages;
   SendPort? _commands;
@@ -35,7 +53,7 @@ final class _NativeTransport implements E5Transport {
     _messages = StreamIterator(_events.cast<Object?>());
     await Isolate.spawn(
       _serve,
-      (bundle.paths, _events.sendPort),
+      (paths, _events.sendPort),
       onExit: _events.sendPort,
       onError: _events.sendPort,
       debugName: 'agp-e5-cpu',
