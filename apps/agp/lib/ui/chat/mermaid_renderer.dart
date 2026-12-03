@@ -295,24 +295,32 @@ MermaidDiagram parseMermaidDiagram(String rawSource) {
   final header = lines.first;
   final body = lines.sublist(1);
 
-  final flowMatch = RegExp(
-    r'^(?:flowchart|graph)(?:\s+(TD|TB|BT|LR|RL))?\s*$',
-    caseSensitive: false,
-  ).firstMatch(header);
-  if (flowMatch != null) {
-    final dir = _parseDirection(flowMatch.group(1));
-    return _parseFlowchart(body, dir, rawSource, title);
-  }
+  try {
+    final flowMatch = RegExp(
+      r'^(?:flowchart|graph)(?:\s+(TD|TB|BT|LR|RL))?\s*$',
+      caseSensitive: false,
+    ).firstMatch(header);
+    if (flowMatch != null) {
+      final dir = _parseDirection(flowMatch.group(1));
+      return _parseFlowchart(body, dir, rawSource, title);
+    }
 
-  if (RegExp(r'^sequenceDiagram\b', caseSensitive: false).hasMatch(header)) {
-    return _parseSequenceDiagram(body, rawSource, title);
-  }
+    if (RegExp(r'^sequenceDiagram\b', caseSensitive: false).hasMatch(header)) {
+      return _parseSequenceDiagram(body, rawSource, title);
+    }
 
-  if (RegExp(
-    r'^stateDiagram(?:-v2)?\b',
-    caseSensitive: false,
-  ).hasMatch(header)) {
-    return _parseStateDiagram(body, rawSource, title);
+    if (RegExp(
+      r'^stateDiagram(?:-v2)?\b',
+      caseSensitive: false,
+    ).hasMatch(header)) {
+      return _parseStateDiagram(body, rawSource, title);
+    }
+  } on _MermaidRenderLimit {
+    return MermaidUnsupportedDiagram(
+      rawSource: rawSource.trim(),
+      reason: 'Too large to render.',
+      title: title,
+    );
   }
 
   final detectedHeader = header.split(RegExp(r'\s+')).first;
@@ -324,6 +332,13 @@ MermaidDiagram parseMermaidDiagram(String rawSource) {
         'Supported types: flowchart/graph, sequenceDiagram, and stateDiagram.',
     title: title,
   );
+}
+
+const _maxMermaidNodes = 500;
+const _maxMermaidEdges = 2000;
+
+class _MermaidRenderLimit implements Exception {
+  const _MermaidRenderLimit();
 }
 
 List<String> _preprocessLines(String rawSource) {
@@ -518,6 +533,9 @@ MermaidDiagram _parseFlowchart(
     final currentSub = subgraphStack.isEmpty ? null : subgraphStack.last;
     final existing = nodesById[tok.id];
     if (existing == null) {
+      if (nodesById.length == _maxMermaidNodes) {
+        throw const _MermaidRenderLimit();
+      }
       nodesById[tok.id] = _MutableFlowNode(
         id: tok.id,
         label: tok.label,
@@ -686,7 +704,11 @@ bool _parseFlowLine(
     pos = op.endIndex;
     final nextGroup = readNodeGroup();
     if (nextGroup == null) break;
-    for (final src in prevGroup!) {
+    if (prevGroup!.length >
+        (_maxMermaidEdges - edges.length) ~/ nextGroup.length) {
+      throw const _MermaidRenderLimit();
+    }
+    for (final src in prevGroup) {
       for (final dst in nextGroup) {
         edges.add(
           MermaidFlowEdge(
@@ -925,12 +947,16 @@ MermaidDiagram _parseSequenceDiagram(
   final participants = <MermaidParticipant>[];
   final participantIndex = <String, int>{};
   final items = <MermaidSequenceItem>[];
+  var messageCount = 0;
 
   void ensureParticipant(String id, {String? label, bool isActor = false}) {
     final cleanId = id.trim();
     if (cleanId.isEmpty) return;
     final existingIdx = participantIndex[cleanId];
     if (existingIdx == null) {
+      if (participants.length == _maxMermaidNodes) {
+        throw const _MermaidRenderLimit();
+      }
       participantIndex[cleanId] = participants.length;
       participants.add(
         MermaidParticipant(
@@ -1006,6 +1032,9 @@ MermaidDiagram _parseSequenceDiagram(
 
     final msg = msgRe.firstMatch(line);
     if (msg != null) {
+      if (++messageCount > _maxMermaidEdges) {
+        throw const _MermaidRenderLimit();
+      }
       final from = msg.group(1)!.trim();
       final arrow = msg.group(2)!;
       final to = msg.group(4)!.trim();
@@ -1076,24 +1105,32 @@ MermaidDiagram _parseStateDiagram(
   final stateOrder = <String>[];
   final transitions = <MermaidStateTransition>[];
 
+  void addState(_MutableState state) {
+    if (statesById.length == _maxMermaidNodes) {
+      throw const _MermaidRenderLimit();
+    }
+    statesById[state.id] = state;
+    stateOrder.add(state.id);
+  }
+
   String ensureState(String raw, {required bool asSource}) {
     final trimmed = raw.trim();
     if (trimmed == '[*]') {
       final id = asSource ? '__start__' : '__end__';
       if (!statesById.containsKey(id)) {
-        statesById[id] = _MutableState(
-          id: id,
-          label: asSource ? 'Start' : 'End',
-          isStart: asSource,
-          isEnd: !asSource,
+        addState(
+          _MutableState(
+            id: id,
+            label: asSource ? 'Start' : 'End',
+            isStart: asSource,
+            isEnd: !asSource,
+          ),
         );
-        stateOrder.add(id);
       }
       return id;
     }
     if (!statesById.containsKey(trimmed)) {
-      statesById[trimmed] = _MutableState(id: trimmed, label: trimmed);
-      stateOrder.add(trimmed);
+      addState(_MutableState(id: trimmed, label: trimmed));
     }
     return trimmed;
   }
@@ -1125,8 +1162,7 @@ MermaidDiagram _parseStateDiagram(
       final label = _cleanMermaidLabel(alias.group(1)!);
       final id = alias.group(2)!;
       if (!statesById.containsKey(id)) {
-        statesById[id] = _MutableState(id: id, label: label);
-        stateOrder.add(id);
+        addState(_MutableState(id: id, label: label));
       } else {
         statesById[id]!.label = label;
       }
@@ -1135,6 +1171,9 @@ MermaidDiagram _parseStateDiagram(
 
     final trans = transRe.firstMatch(line);
     if (trans != null) {
+      if (transitions.length == _maxMermaidEdges) {
+        throw const _MermaidRenderLimit();
+      }
       final fromId = ensureState(trans.group(1)!, asSource: true);
       final toId = ensureState(trans.group(2)!, asSource: false);
       final rawLabel = trans.group(3)?.trim();
@@ -1272,9 +1311,17 @@ _LayeredGraphLayout _layoutLayeredGraph({
   final dagOut = <String, List<String>>{for (final id in ids) id: <String>[]};
   final dagIn = <String, List<String>>{for (final id in ids) id: <String>[]};
 
-  void dfs(String u) {
-    color[u] = 1;
-    for (final v in outgoing[u]!) {
+  void dfs(String root) {
+    color[root] = 1;
+    final stack = [(id: root, successors: outgoing[root]!.iterator)];
+    while (stack.isNotEmpty) {
+      final (id: u, :successors) = stack.last;
+      if (!successors.moveNext()) {
+        color[u] = 2;
+        stack.removeLast();
+        continue;
+      }
+      final v = successors.current;
       if (color[v] == 1) {
         // Back-edge: exclude from rank calculation so graph remains acyclic.
         continue;
@@ -1282,10 +1329,10 @@ _LayeredGraphLayout _layoutLayeredGraph({
       dagOut[u]!.add(v);
       dagIn[v]!.add(u);
       if (color[v] == 0) {
-        dfs(v);
+        color[v] = 1;
+        stack.add((id: v, successors: outgoing[v]!.iterator));
       }
     }
-    color[u] = 2;
   }
 
   // Start DFS from roots (in-degree 0) first for natural top-to-bottom ranks.

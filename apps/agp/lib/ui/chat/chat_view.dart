@@ -799,6 +799,7 @@ class ChatViewState extends State<ChatView> {
               if (savedAnswer case final answer?) ...[
                 AnswerBlocksView(
                   blocks: parseAnswerBlocks(answer['text'] as String),
+                  answerId: turn.runId,
                   citationCount: evidence.isEmpty ? null : evidence.length,
                   citationLabel: (index) => index < evidence.length
                       ? (evidence[index].startUtf16 == null
