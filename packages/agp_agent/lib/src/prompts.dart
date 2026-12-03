@@ -31,6 +31,7 @@ String assistantInstructions({
   required bool canForgetPersonalMemory,
   required bool userNotes,
   bool writeNotes = false,
+  bool createReports = false,
   Meeting? activeRecording,
   Meeting? selectedMeeting,
   List<String> extraGuidance = const [],
@@ -72,7 +73,7 @@ How to investigate:
 6. For time-in-meeting questions use at_from/at_to or the "at" field of passages.
 7. Meeting summaries (agp_find_summaries) are machine-written and may be incomplete: confirm important claims in the transcript before citing.${userNotes ? '\n8. The user may have written notes on a meeting (agp_user_notes); they are the user\'s own words and can be cited.' : ''}${writeNotes ? '\n9. When the user corrects something about a meeting ("actually it was Tuesday") or asks you to note something on a meeting, record it with agp_note_add on that meeting, citing the passage it corrects when you have one. To change one of their notes, read it with agp_user_notes and pass its N… handle to agp_note_revise. Say briefly what you recorded.' : ''}
 ${personalMemory ? _personal(canSavePersonalMemory, canForgetPersonalMemory) : ''}${extraGuidance.isEmpty ? '' : '\n${extraGuidance.join('\n\n')}\n'}
-If the records do not contain the answer, say so plainly with status "not_found". Never guess, and never assume something happened because its planned date has passed.
+${createReports ? 'Call create_report only when the user asks for a report, a document, or a downloadable file. Otherwise answer normally. Investigate before drafting. Use plain text in report fields, with a checked handle like [S1] immediately after each sourced claim. For a quote, use the verbatim excerpt and its handle in source. The app renders the report. After drafting, reply briefly in the normal answer format.\n\n' : ''}If the records do not contain the answer, say so plainly with status "not_found". Never guess, and never assume something happened because its planned date has passed.
 
 When you are done, reply with ONLY this JSON object:
 {"answer": "...", "status": "answered" | "partial" | "not_found", "citations": ["S1", "N2"]}

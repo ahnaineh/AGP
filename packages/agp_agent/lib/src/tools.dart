@@ -7,6 +7,9 @@ class _ToolError implements Exception {
 }
 
 const _descriptions = {
+  'create_report':
+      'Draft a downloadable report as structured plain text. '
+      'Use only when the user asks for a report, document, or downloadable file.',
   'agp_search':
       'Search meeting transcripts and messages. Returns ranked passages, each with a citation handle (S…), '
       'meeting, when (absolute time), at (time into the meeting) and speakers. Use short keyword queries and '
@@ -43,68 +46,74 @@ const _string = {'type': 'string'};
 const _strings = {'type': 'array', 'items': _string};
 const _int = {'type': 'integer'};
 
-Map<String, Object?> _schema(String name) => {
-  'type': 'object',
-  'properties': switch (name) {
-    'agp_search' => {
-      'query': _string,
-      'meeting_ids': _strings,
-      'speakers': _strings,
-      'kinds': {
-        'type': 'array',
-        'items': {
-          'enum': ['transcript', 'user_message', 'imported_document'],
+Map<String, Object?> _schema(String name) => name == 'create_report'
+    ? reportToolSchema
+    : {
+        'type': 'object',
+        'properties': switch (name) {
+          'agp_search' => {
+            'query': _string,
+            'meeting_ids': _strings,
+            'speakers': _strings,
+            'kinds': {
+              'type': 'array',
+              'items': {
+                'enum': ['transcript', 'user_message', 'imported_document'],
+              },
+            },
+            'from': _string,
+            'before': _string,
+            'at_from': _string,
+            'at_to': _string,
+            'order': {
+              'enum': ['relevance', 'newest', 'oldest'],
+            },
+            'exact': {'type': 'boolean'},
+            'limit': {'type': 'integer', 'minimum': 1, 'maximum': 15},
+          },
+          'agp_list_meetings' => {'from': _string, 'before': _string},
+          'agp_read_source' => {
+            'source_id': _string,
+            'revision': _int,
+            'chunk': _int,
+            'radius': {'type': 'integer', 'minimum': 0, 'maximum': 3},
+            'at_from': _string,
+            'at_to': _string,
+          },
+          'agp_find_summaries' => {'query': _string},
+          'agp_read_summary' => {'page_id': _string},
+          'agp_user_notes' => {
+            'meeting_id': _string,
+            'offset': {'type': 'integer', 'minimum': 0},
+          },
+          'agp_note_add' => {
+            'meeting_id': _string,
+            'text': _string,
+            'cite': _string,
+          },
+          'agp_note_revise' => {'note': _string, 'text': _string},
+          'agp_personal_search' => {'query': _string},
+          'agp_personal_save' => {
+            'statement': _string,
+            'topic': _string,
+            'replaces': _int,
+          },
+          'agp_personal_forget' => {'id': _int},
+          _ => throw ArgumentError(name),
         },
-      },
-      'from': _string,
-      'before': _string,
-      'at_from': _string,
-      'at_to': _string,
-      'order': {
-        'enum': ['relevance', 'newest', 'oldest'],
-      },
-      'exact': {'type': 'boolean'},
-      'limit': {'type': 'integer', 'minimum': 1, 'maximum': 15},
-    },
-    'agp_list_meetings' => {'from': _string, 'before': _string},
-    'agp_read_source' => {
-      'source_id': _string,
-      'revision': _int,
-      'chunk': _int,
-      'radius': {'type': 'integer', 'minimum': 0, 'maximum': 3},
-      'at_from': _string,
-      'at_to': _string,
-    },
-    'agp_find_summaries' => {'query': _string},
-    'agp_read_summary' => {'page_id': _string},
-    'agp_user_notes' => {
-      'meeting_id': _string,
-      'offset': {'type': 'integer', 'minimum': 0},
-    },
-    'agp_note_add' => {'meeting_id': _string, 'text': _string, 'cite': _string},
-    'agp_note_revise' => {'note': _string, 'text': _string},
-    'agp_personal_search' => {'query': _string},
-    'agp_personal_save' => {
-      'statement': _string,
-      'topic': _string,
-      'replaces': _int,
-    },
-    'agp_personal_forget' => {'id': _int},
-    _ => throw ArgumentError(name),
-  },
-  'required': switch (name) {
-    'agp_read_source' => ['source_id'],
-    'agp_find_summaries' => ['query'],
-    'agp_read_summary' => ['page_id'],
-    'agp_user_notes' => ['meeting_id'],
-    'agp_note_add' => ['meeting_id', 'text'],
-    'agp_note_revise' => ['note', 'text'],
-    'agp_personal_search' => ['query'],
-    'agp_personal_save' => ['statement'],
-    'agp_personal_forget' => ['id'],
-    _ => <String>[],
-  },
-};
+        'required': switch (name) {
+          'agp_read_source' => ['source_id'],
+          'agp_find_summaries' => ['query'],
+          'agp_read_summary' => ['page_id'],
+          'agp_user_notes' => ['meeting_id'],
+          'agp_note_add' => ['meeting_id', 'text'],
+          'agp_note_revise' => ['note', 'text'],
+          'agp_personal_search' => ['query'],
+          'agp_personal_save' => ['statement'],
+          'agp_personal_forget' => ['id'],
+          _ => <String>[],
+        },
+      };
 
 final _registered = Expando<Set<String>>('agp_tools');
 
@@ -166,6 +175,9 @@ class _Tools {
   final notes = <String, NoteCitation>{};
   final personal = <String, PersonalMemoryItem>{};
   final saved = <PersonalMemoryItem>[];
+  final reports = <(ReportDraft, DateTime)>[];
+  final _noteTexts = <String, String>{};
+  final _shownNoteTexts = <String, String>{};
   final forgotten = <int>[];
   final notesWritten = <UserNote>[];
   final _handleOf = <String, String>{};
@@ -185,7 +197,10 @@ class _Tools {
       run.recordShown(pendingRefs);
       shownHandles.addAll(pendingHandles);
       for (final h in pendingHandles) {
-        if (notes[h] case final note?) shownNotes[h] = note;
+        if (notes[h] case final note?) {
+          shownNotes[h] = note;
+          if (_noteTexts[h] case final text?) _shownNoteTexts[h] = text;
+        }
       }
       if (pendingNotes.isNotEmpty) agent.onUserNotesShown?.call(pendingNotes);
       usedPrivateEvidence |= pendingHandles.any(
@@ -219,6 +234,7 @@ class _Tools {
   List<String> get names => [
     'agp_search',
     'agp_list_meetings',
+    if (agent.enableReports) 'create_report',
     'agp_read_source',
     'agp_find_summaries',
     'agp_read_summary',
@@ -249,6 +265,7 @@ class _Tools {
       }
     }
     return switch (name) {
+      'create_report' => _createReport(a),
       'agp_search' => _search(a),
       'agp_list_meetings' => _meetings(a),
       'agp_read_source' => _readSource(a),
@@ -263,6 +280,17 @@ class _Tools {
       _ => throw _ToolError('unknown_tool', 'Unknown tool $name.'),
     };
   }
+
+  Object _createReport(Map<String, dynamic> input) {
+    final report = ReportDraft.parse(input);
+    reports.add((report, agent._clock().toUtc()));
+    return {'drafted': report.title, 'sections': report.sections.length};
+  }
+
+  String? shownQuote(String handle) =>
+      sourceTexts[handle] ??
+      _shownNoteTexts[handle] ??
+      personal[handle]?.statement;
 
   String _required(Map<String, dynamic> a, String key) {
     final v = a[key];
@@ -504,8 +532,10 @@ class _Tools {
           : n.text;
       final cost = text.length + 80;
       if (page.isNotEmpty && used + cost > maxResultCharacters) break;
+      final handle = _noteHandle(n);
+      _noteTexts[handle] = text;
       page.add({
-        'cite': _noteHandle(n),
+        'cite': handle,
         if (n.offsetMs != null) 'at': _offset(n.offsetMs!),
         'text': text,
         if (text.length != n.text.length) 'shortened': true,

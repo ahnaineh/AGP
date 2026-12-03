@@ -8,6 +8,7 @@ import 'package:schemantic/schemantic.dart';
 import 'core.dart';
 import 'presentation.dart';
 import 'prompts.dart';
+import 'report.dart';
 
 part 'tools.dart';
 
@@ -91,6 +92,7 @@ class AssistantAnswer {
     List<PersonalMemoryItem> personal = const [],
     List<String> limitations = const [],
     this.presentation,
+    this.reports = const [],
   }) : sources = List.unmodifiable(sources),
        notes = List.unmodifiable(notes),
        personal = List.unmodifiable(personal),
@@ -102,50 +104,68 @@ class AssistantAnswer {
   final List<SourceRef> sources;
   final List<NoteCitation> notes;
   final List<PersonalMemoryItem> personal;
+  final List<AssistantReport> reports;
+
+  List<SourceRef> get publicationSources => [
+    ...sources,
+    for (final report in reports) ...report.sources,
+  ];
 
   /// Host-observed caveats: cut-off investigations, corrected sources.
   final List<String> limitations;
 
   /// Apply the classification from the latest archive fence.
-  AssistantAnswer withCheckedSources(ReleaseReport report) => AssistantAnswer(
-    text,
-    status: status,
-    sources: [
-      ...report.current,
-      for (final r in report.superseded)
-        SourceRef(
-          sourceId: r.sourceId,
-          revision: r.revision,
-          historical: true,
-          startUtf16: r.startUtf16,
-          endUtf16: r.endUtf16,
-        ),
-    ],
-    notes: notes,
-    personal: personal,
-    limitations: [
-      ...limitations,
-      if (report.superseded.isNotEmpty)
-        '${report.superseded.length} cited source(s) were corrected after being read; those citations are historical.',
-    ],
-    // Every row quotes a cited span; a row whose span is no longer current
-    // (corrected, removed or unreadable) must not keep showing its quote.
-    presentation:
-        presentation != null &&
-            presentation!.rows.every(
-              (row) => report.current.any(
-                (ref) =>
-                    ref.sourceId == row.source.sourceId &&
-                    ref.revision == row.source.revision,
-              ),
-            )
-        ? presentation
-        : null,
-  );
+  AssistantAnswer withCheckedSources(ReleaseReport report) {
+    final checked = _checkedRefs(report);
+    return AssistantAnswer(
+      text,
+      status: status,
+      sources: {
+        for (final ref in checked)
+          if (sources.any((s) => sameReportPassage(ref, s)))
+            (ref.sourceId, ref.revision, ref.startUtf16, ref.endUtf16): ref,
+      }.values.toList(),
+      reports: [
+        for (final report in reports) report.withCheckedSources(checked),
+      ],
+      notes: notes,
+      personal: personal,
+      limitations: [
+        ...limitations,
+        if (report.superseded.isNotEmpty)
+          '${report.superseded.length} cited source(s) were corrected after being read; those citations are historical.',
+      ],
+      // Every row quotes a cited span; a row whose span is no longer current
+      // (corrected, removed or unreadable) must not keep showing its quote.
+      presentation:
+          presentation != null &&
+              presentation!.rows.every(
+                (row) => report.current.any(
+                  (ref) =>
+                      ref.sourceId == row.source.sourceId &&
+                      ref.revision == row.source.revision,
+                ),
+              )
+          ? presentation
+          : null,
+    );
+  }
 
   /// Optional table, timeline or chart of cited evidence.
   final AnswerPresentation? presentation;
 }
+
+List<SourceRef> _checkedRefs(ReleaseReport report) => [
+  ...report.current,
+  for (final ref in report.superseded)
+    SourceRef(
+      sourceId: ref.sourceId,
+      revision: ref.revision,
+      historical: true,
+      startUtf16: ref.startUtf16,
+      endUtf16: ref.endUtf16,
+    ),
+];
 
 class AssistantOutcome {
   AssistantOutcome({
@@ -220,6 +240,7 @@ class AssistantAgent<C> {
     this.personalMemory,
     this.hostTools = const [],
     this.readOnly = false,
+    this.enableReports = false,
     DateTime Function()? clock,
     this.maxToolResultCharacters = 7000,
     this.maxRecoverableErrors = 6,
@@ -243,6 +264,7 @@ class AssistantAgent<C> {
   final PersonalMemoryStore? personalMemory;
   final List<HostTool> hostTools;
   final bool readOnly;
+  final bool enableReports;
   final DateTime Function() _clock;
   final int maxToolResultCharacters, maxRecoverableErrors;
 
@@ -367,6 +389,8 @@ class AssistantAgent<C> {
                 writeNotes: names.contains('agp_note_add'),
                 activeRecording: activeRecording,
                 selectedMeeting: selectedMeeting,
+                createReports:
+                    names.contains('create_report') && !singleRetrieval,
                 extraGuidance: singleRetrieval
                     ? const []
                     : [
@@ -654,6 +678,7 @@ class AssistantAgent<C> {
           // echo a forgotten statement. Start the next call from the question.
           messages.removeRange(initialLength, messages.length);
           toolbox.finishBatch(shown: false);
+          toolbox.reports.clear();
           messages.add(
             Message(
               role: Role.user,
@@ -705,7 +730,14 @@ class AssistantAgent<C> {
     Object? presentation,
   }) async {
     final refs = [for (final h in handles) ?tools.sources[h]];
-    final report = await run.release(refs);
+    final report = await run.release([
+      ...refs,
+      for (final (draft, _) in tools.reports)
+        for (final handle in draft.handles.toSet().where(
+          tools.shownHandles.contains,
+        ))
+          ?tools.sources[handle],
+    ]);
     if (report.withdrawn.isNotEmpty) {
       throw const AgentFailure('evidence_withdrawn');
     }
@@ -719,11 +751,59 @@ class AssistantAgent<C> {
     return AssistantAnswer(
       text,
       status: status,
+      sources: refs,
+      reports: [
+        for (final (draft, date) in tools.reports)
+          _checkReport(draft, date, tools, _checkedRefs(report)),
+      ],
       notes: [for (final h in handles) ?tools.notes[h]],
       personal: [for (final h in handles) ?tools.personal[h]],
       limitations: limitations,
       presentation: _presentation(presentation, tools, handles.toSet()),
     ).withCheckedSources(report);
+  }
+
+  AssistantReport _checkReport(
+    ReportDraft draft,
+    DateTime date,
+    _Tools tools,
+    List<SourceRef> checked,
+  ) {
+    const unverified = '(unverified)';
+    final labels = <String, String>{};
+    final evidence =
+        <
+          ({
+            SourceRef? transcript,
+            NoteCitation? note,
+            PersonalMemoryItem? personal,
+          })
+        >[];
+    String cite(String handle) {
+      if (!tools.shownHandles.contains(handle)) return unverified;
+      final transcript = tools.sources[handle];
+      final source = transcript == null
+          ? null
+          : checked
+                .where((candidate) => sameReportPassage(candidate, transcript))
+                .firstOrNull;
+      final note = tools.shownNotes[handle];
+      final personal = tools.personal[handle];
+      if (source == null && note == null && personal == null) return unverified;
+      return labels.putIfAbsent(handle, () {
+        evidence.add((transcript: source, note: note, personal: personal));
+        return '[${evidence.length}]';
+      });
+    }
+
+    final content = draft.mapText(
+      (value) =>
+          value.replaceAllMapped(reportCitationPattern, (m) => cite(m[1]!)),
+      (quote) => tools.shownQuote(quote.source)?.contains(quote.value) == true
+          ? cite(quote.source)
+          : unverified,
+    );
+    return AssistantReport(content, date, List.unmodifiable(evidence));
   }
 
   /// Builds the optional presentation only when every row cites a handle the
