@@ -139,7 +139,7 @@ void main() {
     );
   }, skip: !DesktopX64E5Bundle.supported);
 
-  test('closing during a switch waits for it', () async {
+  test('closing during a switch waits for it and keeps the choice', () async {
     final workspace = await Directory.systemTemp.createTemp('agp-model-close');
     addTearDown(() => workspace.delete(recursive: true));
     final fixture = _ModelFixture();
@@ -153,6 +153,17 @@ void main() {
     hold.complete();
     await selecting;
     await closing;
+    final settings = File(p.join(workspace.path, 'embeddings.json'));
+    expect(
+      jsonDecode(await settings.readAsString()),
+      containsPair('model', 'multilingual-e5-base'),
+    );
+    // A selection after close has started is refused.
+    await c.embeddings.selectModel(EmbeddingModels.e5Small);
+    expect(
+      jsonDecode(await settings.readAsString()),
+      containsPair('model', 'multilingual-e5-base'),
+    );
   }, skip: !DesktopX64E5Bundle.supported);
 
   test('delete and select of one model run one at a time', () async {

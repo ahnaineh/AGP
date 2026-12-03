@@ -89,6 +89,10 @@ final class DesktopEmbeddings {
   bool _opening = false;
   bool _building = false;
   bool _closed = false;
+
+  /// Set when close starts. New model operations are refused, but accepted
+  /// ones still finish and save before [_closed] is set.
+  bool _closing = false;
   int? _checkedSequence;
   Timer? _sequenceProbe;
   Future<void>? _maintenance;
@@ -142,14 +146,15 @@ final class DesktopEmbeddings {
   }
 
   Future<void> _serialize(Future<void> Function() operation) {
-    final result = _modelOps.then((_) => _closed ? null : operation());
+    if (_closing) return Future<void>.value();
+    final result = _modelOps.then((_) => operation());
     _modelOps = result.then<void>((_) {}, onError: (Object _) {});
     return result;
   }
 
   /// Streams, verifies and installs [model]. A later call resumes it.
   Future<void> downloadModel(EmbeddingModelProfile model) {
-    if (_closed || _downloading != null || isDownloaded(model)) {
+    if (_closing || _downloading != null || isDownloaded(model)) {
       return Future<void>.value();
     }
     return _download = _runDownload(model).whenComplete(() {
@@ -551,7 +556,7 @@ final class DesktopEmbeddings {
   }
 
   bool get _runnable =>
-      !_closed &&
+      !_closing &&
       !_paused &&
       !_switching &&
       _optedIn &&
@@ -766,12 +771,13 @@ final class DesktopEmbeddings {
   }
 
   Future<void> close() async {
-    _closed = true;
+    _closing = true;
     _sequenceProbe?.cancel();
     _downloadCancel?.cancel();
     await _download;
-    // A model switch may still be closing its old encoder or saving.
+    // An accepted model switch finishes and saves before shutdown continues.
     await _modelOps;
+    _closed = true;
     await _disabling;
     await _maintenance;
     await _modelTest;

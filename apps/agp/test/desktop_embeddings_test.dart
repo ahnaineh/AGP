@@ -443,12 +443,10 @@ void main() {
       await File(p.join(bundle, 'config.json')).readAsString(),
     ) as Map<String, dynamic>;
     final bytes = <E5ArtifactRole, List<int>>{
-      E5ArtifactRole.model: await File(
-        'test/fixtures/tiny_width8.onnx',
-      ).readAsBytes(),
-      E5ArtifactRole.tokenizer: await File(
-        p.join(bundle, 'tokenizer.json'),
-      ).readAsBytes(),
+      E5ArtifactRole.model: await File('test/fixtures/tiny_width8.onnx')
+          .readAsBytes(),
+      E5ArtifactRole.tokenizer: await File(p.join(bundle, 'tokenizer.json'))
+          .readAsBytes(),
       E5ArtifactRole.tokenizerConfig: await File(
         p.join(bundle, 'tokenizer_config.json'),
       ).readAsBytes(),
