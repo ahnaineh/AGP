@@ -731,8 +731,8 @@ final class _OversizedTableNode extends _MdNode {
   final String source;
 }
 
-const _maxTableColumns = 50;
-const _maxTableCells = 2000;
+const maxRenderedTableColumns = 50;
+const maxRenderedTableCells = 2000;
 
 final _headingRe = RegExp(r'^(#{1,4})\s+(.+?)\s*#*$');
 final _fenceStartRe = RegExp(r'^(`{3,}|~{3,})\s*([^\s`~]*)\s*$');
@@ -850,7 +850,7 @@ List<_MdNode> _parseMarkdownNodes(String markdown) {
       final start = i;
       final columns = headerCells.length;
       var cells = columns;
-      var tooLarge = columns > _maxTableColumns;
+      var tooLarge = columns > maxRenderedTableColumns;
       i += 2;
       final rows = <List<String>>[];
       while (i < lines.length) {
@@ -862,7 +862,9 @@ List<_MdNode> _parseMarkdownNodes(String markdown) {
             if (contents.codeUnitAt(j) == 0x7c) rowColumns++;
           }
           cells += rowColumns > columns ? rowColumns : columns;
-          tooLarge = rowColumns > _maxTableColumns || cells > _maxTableCells;
+          tooLarge =
+              rowColumns > maxRenderedTableColumns ||
+              cells > maxRenderedTableCells;
           if (!tooLarge) {
             rows.add(contents.split('|').map((cell) => cell.trim()).toList());
           }

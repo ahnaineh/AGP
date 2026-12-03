@@ -8,7 +8,8 @@ import 'package:flutter/services.dart';
 
 import '../theme/agp_theme_tokens.dart';
 import 'answer_blocks.dart';
-import 'markdown_block_view.dart' show OversizedRenderSource;
+import 'markdown_block_view.dart'
+    show OversizedRenderSource, maxRenderedTableCells, maxRenderedTableColumns;
 import 'mermaid_renderer.dart';
 import 'visual_webview_host.dart';
 
@@ -2914,31 +2915,45 @@ class AgpHtmlVisualView extends StatelessWidget {
     AgpThemeTokens tokens,
     TextStyle inheritedStyle,
   ) {
-    final rows = <(bool isHeader, List<CanvasElement> cells)>[];
-
-    void collectRows(CanvasElement container, {bool inHeader = false}) {
+    Iterable<(bool, CanvasElement)> tableRows(
+      CanvasElement container, {
+      bool inHeader = false,
+    }) sync* {
       for (final child in container.children.whereType<CanvasElement>()) {
         if (child.tag == 'thead') {
-          collectRows(child, inHeader: true);
+          yield* tableRows(child, inHeader: true);
         } else if (child.tag == 'tbody' || child.tag == 'tfoot') {
-          collectRows(child, inHeader: false);
+          yield* tableRows(child);
         } else if (child.tag == 'tr') {
-          final cells = child.children
-              .whereType<CanvasElement>()
-              .where((c) => c.tag == 'th' || c.tag == 'td')
-              .toList(growable: false);
-          if (cells.isNotEmpty) {
-            final headerRow = inHeader || cells.every((c) => c.tag == 'th');
-            rows.add((headerRow, cells));
-          }
+          yield (inHeader, child);
         }
       }
     }
 
-    collectRows(tableEl);
+    final rows = <(bool isHeader, List<CanvasElement> cells)>[];
+    var maxCols = 0;
+    var truncated = false;
+    for (final (inHeader, row) in tableRows(tableEl)) {
+      final cells = row.children
+          .whereType<CanvasElement>()
+          .where((c) => c.tag == 'th' || c.tag == 'td')
+          .take(maxRenderedTableColumns + 1)
+          .toList();
+      if (cells.isEmpty) continue;
+      if (cells.length > maxRenderedTableColumns) {
+        cells.removeLast();
+        truncated = true;
+      }
+      final nextWidth = math.max(maxCols, cells.length);
+      // Count the empty cells that widening the table would add to earlier rows.
+      if (nextWidth * (rows.length + 1) > maxRenderedTableCells) {
+        truncated = true;
+        break;
+      }
+      rows.add((inHeader || cells.every((c) => c.tag == 'th'), cells));
+      maxCols = nextWidth;
+    }
     if (rows.isEmpty) return const SizedBox.shrink();
-
-    final maxCols = rows.fold<int>(1, (m, r) => math.max(m, r.$2.length));
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -2995,7 +3010,12 @@ class AgpHtmlVisualView extends StatelessWidget {
                 )
               : tableWidget,
         );
-        return framed;
+        if (!truncated) return framed;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [framed, const Text('Table truncated')],
+        );
       },
     );
   }
@@ -3775,7 +3795,7 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
     styleRules: <CanvasCssRule>[],
   );
 
-  static final _interactChoices = <(Object, String, String), bool>{};
+  static final _interactChoices = <(Object, String, String, String), bool>{};
   static final RegExp _interactiveSvgRe = RegExp(
     r'<\s*(?:script|foreignobject)\b',
     caseSensitive: false,
@@ -3827,6 +3847,7 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
       _doc = _isMermaid ? _emptyDoc : parseCanvasDocument(widget.block.source);
     }
     if (blockChanged ||
+        oldWidget.block.title != widget.block.title ||
         oldWidget.visualId != widget.visualId ||
         (oldWidget.customBuilder == null) != (widget.customBuilder == null)) {
       _showSource = false;
@@ -3861,9 +3882,10 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
     }
   }
 
-  (Object, String, String) get _visualKey => (
+  (Object, String, String, String) get _visualKey => (
     widget.visualId ?? widget.block,
     widget.block.format,
+    widget.block.title,
     widget.block.source,
   );
 

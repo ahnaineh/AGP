@@ -10,6 +10,7 @@
 #ifdef AGP_HAS_WEBVIEW2
 #include <WebView2.h>
 #include <WebView2EnvironmentOptions.h>
+#include "visual_file_chooser_protocol.h"
 #endif
 
 #include <algorithm>
@@ -584,6 +585,7 @@ struct HostState {
   HBRUSH interactive_bg_brush = nullptr;
   ComPtr<ICoreWebView2Controller> interactive_controller;
   ComPtr<ICoreWebView2> interactive_webview;
+  ComPtr<ICoreWebView2DevToolsProtocolEventReceiver> file_chooser_events;
   bool interactive_controller_creating = false;
   bool interactive_open_requested = false;
   bool interactive_ready = false;
@@ -1067,6 +1069,7 @@ void HideInteractiveWindow(const std::shared_ptr<HostState>& host) {
   host->interactive_ready = false;
   ++host->interactive_generation;
   host->interactive_waiting_since = 0;
+  host->file_chooser_events.Reset();
   if (host->interactive_controller) {
     host->interactive_controller->Close();
     host->interactive_controller.Reset();
@@ -1110,38 +1113,67 @@ void OnInteractiveHeartbeat(const std::shared_ptr<HostState>& host) {
 void PrepareInteractiveView(const std::shared_ptr<HostState>& host) {
   const uint64_t generation = ++host->interactive_generation;
   std::weak_ptr<HostState> weak_host = host;
-  auto file_chooser_disabled = MakeHandler2<
-      ICoreWebView2CallDevToolsProtocolMethodCompletedHandler, HRESULT, LPCWSTR>(
+  auto script_installed = MakeHandler2<
+      ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler,
+      HRESULT, LPCWSTR>(
       [weak_host, generation](HRESULT hr, LPCWSTR) -> HRESULT {
         auto state = weak_host.lock();
         if (!state || state->shutdown ||
             state->interactive_generation != generation) return S_OK;
-        if (FAILED(hr)) {
+
+        // The intercepted chooser remains cancelled. Never supply a file or
+        // disable interception in response to this notification.
+        auto ignore_chooser = MakeHandler2<
+            ICoreWebView2DevToolsProtocolEventReceivedEventHandler,
+            ICoreWebView2*, ICoreWebView2DevToolsProtocolEventReceivedEventArgs*>(
+            [](ICoreWebView2*,
+               ICoreWebView2DevToolsProtocolEventReceivedEventArgs*) -> HRESULT {
+              return S_OK;
+            });
+        EventRegistrationToken token{};
+        if (FAILED(hr) ||
+            FAILED(state->interactive_webview->GetDevToolsProtocolEventReceiver(
+                L"Page.fileChooserOpened", state->file_chooser_events.Put())) ||
+            !state->file_chooser_events ||
+            FAILED(state->file_chooser_events->add_DevToolsProtocolEventReceived(
+                ignore_chooser.Get(), &token))) {
           HideInteractiveWindow(state);
           return S_OK;
         }
-        state->interactive_ready = true;
-        if (ApplyPendingInteractiveContent(state)) {
-          ResolveInteractivePendingResults(state, true);
-        } else {
-          HideInteractiveWindow(state);
-        }
-        return S_OK;
-      });
-  auto script_installed = MakeHandler2<
-      ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler,
-      HRESULT, LPCWSTR>(
-      [weak_host, generation, file_chooser_disabled](HRESULT hr,
-                                                    LPCWSTR) -> HRESULT {
-        auto state = weak_host.lock();
-        if (!state || state->shutdown ||
-            state->interactive_generation != generation) return S_OK;
-        if (FAILED(hr) ||
-            FAILED(state->interactive_webview->CallDevToolsProtocolMethod(
-                L"Page.setInterceptFileChooserDialog", LR"({"enabled":true})",
-                file_chooser_disabled.Get()))) {
-          HideInteractiveWindow(state);
-        }
+
+        agp::InterceptVisualFileChooser(
+            [weak_host, generation](LPCWSTR method, LPCWSTR params,
+                                    std::function<void(bool)> complete) {
+              auto active = weak_host.lock();
+              if (!active || active->shutdown ||
+                  active->interactive_generation != generation) return;
+              auto callback = MakeHandler2<
+                  ICoreWebView2CallDevToolsProtocolMethodCompletedHandler,
+                  HRESULT, LPCWSTR>(
+                  [complete](HRESULT result, LPCWSTR) -> HRESULT {
+                    complete(SUCCEEDED(result));
+                    return S_OK;
+                  });
+              if (FAILED(active->interactive_webview->CallDevToolsProtocolMethod(
+                      method, params, callback.Get()))) {
+                complete(false);
+              }
+            },
+            [weak_host, generation](bool intercepted) {
+              auto active = weak_host.lock();
+              if (!active || active->shutdown ||
+                  active->interactive_generation != generation) return;
+              if (!intercepted) {
+                HideInteractiveWindow(active);
+                return;
+              }
+              active->interactive_ready = true;
+              if (ApplyPendingInteractiveContent(active)) {
+                ResolveInteractivePendingResults(active, true);
+              } else {
+                HideInteractiveWindow(active);
+              }
+            });
         return S_OK;
       });
   if (FAILED(host->interactive_webview->AddScriptToExecuteOnDocumentCreated(

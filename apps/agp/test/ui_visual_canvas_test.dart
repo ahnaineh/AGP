@@ -363,6 +363,7 @@ void main() {
         expect(find.text('92%'), findsOneWidget);
         expect(find.text('Jon'), findsOneWidget);
         expect(find.text('Shipped'), findsOneWidget);
+        expect(find.text('Table truncated'), findsNothing);
         expect(find.text('status=ok'), findsOneWidget);
         expect(find.text('Graceful fallback text'), findsOneWidget);
         expect(find.byType(AgpSvgCanvas), findsOneWidget);
@@ -370,6 +371,38 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets('caps HTML tables before padding earlier rows', (tester) async {
+      const tokens = AgpThemeTokens.warmEditorialLight();
+      final wideRow = List.generate(
+        75,
+        (index) => '<td>Cell $index</td>',
+      ).join();
+      final narrowRows = List.generate(
+        45,
+        (index) => '<tr><td>Row $index</td></tr>',
+      ).join();
+      final source =
+          '<table><thead><tr><th>Header</th></tr></thead>'
+          '<tbody><tr>$wideRow</tr>$narrowRows</tbody></table>';
+      await tester.pumpWidget(
+        _wrapWithTokens(AgpVisualCanvasContent(source: source), tokens),
+      );
+
+      final table = tester.widget<Table>(find.byType(Table));
+      expect(table.children, hasLength(40));
+      expect(
+        table.children.map((row) => row.children.length),
+        everyElement(50),
+      );
+      expect(find.text('Header'), findsOneWidget);
+      expect(find.text('Cell 49'), findsOneWidget);
+      expect(find.text('Cell 50'), findsNothing);
+      expect(find.text('Row 37'), findsOneWidget);
+      expect(find.text('Row 38'), findsNothing);
+      expect(find.text('Table truncated'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('AgpVisualCanvasCard interactive controls', () {
@@ -1007,11 +1040,12 @@ stateDiagram-v2
       WidgetTester tester,
       _MockVisualWebViewHost host, {
       required Object visualId,
+      VisualCanvasBlock block = interactiveHtmlBlock,
     }) async {
       await tester.pumpWidget(
         _wrapWithTokens(
           AgpVisualCanvasCard(
-            block: interactiveHtmlBlock,
+            block: block,
             webViewHost: host,
             visualId: visualId,
           ),
@@ -1086,6 +1120,40 @@ stateDiagram-v2
       expect(button.onPressed, isNull);
       expect(host.openInteractiveCalls, 2);
       expect(host.snapshotCalls, 0);
+    });
+
+    testWidgets('a title-only edit requires new Interact consent', (
+      tester,
+    ) async {
+      final host = _MockVisualWebViewHost(available: true);
+      const visualId = 'title edit';
+      await pumpVisual(tester, host, visualId: visualId);
+      await tester.tap(find.text('Interact'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Run'));
+      await tester.pumpAndSettle();
+      expect(host.openInteractiveCalls, 1);
+
+      const newTitle = 'Renamed counter';
+      await pumpVisual(
+        tester,
+        host,
+        visualId: visualId,
+        block: VisualCanvasBlock(
+          title: newTitle,
+          format: interactiveHtmlBlock.format,
+          source: interactiveHtmlBlock.source,
+        ),
+      );
+      await tester.tap(find.text('Interact'));
+      await tester.pumpAndSettle();
+      expect(find.text('Run interactive content?'), findsOneWidget);
+      expect(host.openInteractiveCalls, 1);
+      await tester.tap(find.text('Run'));
+      await tester.pumpAndSettle();
+      expect(host.openInteractiveCalls, 2);
+      expect(host.lastInteractiveTitle, newTitle);
+      expect(host.lastInteractiveHtml, interactiveHtmlBlock.source);
     });
 
     testWidgets(
