@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Duo — ask bar and meetings</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,400..700,100&amp;family=Bricolage+Grotesque:opsz,wght@12..96,400..700&amp;family=Instrument+Serif&amp;family=Figtree:wght@400..700&amp;family=Readex+Pro:wght@300..700&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans+Arabic:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit}a:hover{opacity:.8}
+button{font:inherit;cursor:pointer}
+@keyframes duoFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+@keyframes duoRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes duoPulse{0%,100%{box-shadow:0 0 0 0 rgba(217,96,59,.5)}60%{box-shadow:0 0 0 8px rgba(217,96,59,0)}}
+@keyframes duoBar{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}
+.duo-float{animation:duoFloat 5s ease-in-out infinite}
+.duo-rise{animation:duoRise .8s cubic-bezier(.2,.8,.2,1) both}
+.duo-rise2{animation:duoRise .8s .15s cubic-bezier(.2,.8,.2,1) both}
+.duo-lift{transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s}
+.duo-lift:hover{transform:translateY(-3px);box-shadow:0 16px 32px -16px rgba(59,36,21,.4)}
+.duo-pulse{animation:duoPulse 2s ease-out infinite}
+.duo-bar{transform-origin:bottom;animation:duoBar 1.2s ease-in-out infinite}
+.duo-dot{animation:duoFloat 4s ease-in-out infinite}.duo-dot+.duo-dot{animation-delay:-2s}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</helmet>
+<div style="min-height: 800px; background: {{pal.bg}}; color: {{pal.ink}}; font-family: {{bodyFont}}; display: flex; flex-direction: column">
+
+  <header style="height: 56px; padding: 0 28px; display: flex; align-items: center; gap: 28px; border-bottom: 1px solid {{pal.line}}; flex-wrap: wrap">
+    <div style="font-family: {{displayFont}}; font-weight: 600; font-size: 24px; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px">
+      <span aria-hidden="true" style="display: inline-flex; gap: 2px"><span class="duo-dot" style="width: 9px; height: 9px; border-radius: 50%; background: {{pal.primary}}"></span><span class="duo-dot" style="width: 9px; height: 9px; border-radius: 50%; background: {{pal.accent}}"></span></span>
+      Duo
+    </div>
+    <nav style="display: flex; gap: 20px; font-size: 16px">
+      <a href="#" style="text-decoration: none; font-weight: 600; color: {{pal.ink}}">Ask</a>
+      <a href="#" style="text-decoration: none; color: {{pal.muted}}">Meetings</a>
+      <a href="#" style="text-decoration: none; color: {{pal.muted}}">Memory</a>
+    </nav>
+    <div style="flex-grow: 1"></div>
+    <button aria-label="Settings" style="width: 36px; height: 36px; border: 0; background: transparent; border-radius: 8px; display: grid; place-items: center; color: {{pal.muted}}">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>
+    </button>
+    <button style="height: 36px; padding: 0 16px; border: 0; border-radius: 18px; background: {{pal.primary}}; color: {{pal.onPrimary}}; font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px">
+      <span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: {{pal.accent}}"></span>Record
+    </button>
+  </header>
+
+  <main style="flex-grow: 1; width: 100%; max-width: 1180px; margin: 0 auto; box-sizing: border-box; padding: 48px 28px; display: flex; flex-wrap: wrap; gap: 56px; align-items: flex-start">
+
+    <section style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 36px">
+      <label style="display: flex; align-items: center; gap: 14px; border-bottom: 2px solid {{pal.primary}}; padding-bottom: 14px">
+        <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Ask your meetings</span>
+        <input value="What price will the remote sell for?" style="flex-grow: 1; min-width: 0; border: 0; outline: none; font: 500 30px {{bodyFont}}; letter-spacing: -0.02em; color: {{pal.ink}}; background: transparent">
+        <kbd style="font: 500 13px 'IBM Plex Mono', monospace; color: {{pal.muted}}; border: 1px solid {{pal.lineStrong}}; border-radius: 6px; padding: 3px 7px">Enter</kbd>
+      </label>
+
+      <div style="display: flex; flex-direction: column; gap: 28px">
+        <p style="margin: 0; font-family: {{displayFont}}; font-size: 25px; line-height: 1.5; letter-spacing: -0.01em">
+          €25 each<sup style="font: 600 12px 'IBM Plex Mono', monospace; color: {{pal.cite}}; padding-left: 2px">1</sup>. To reach the €15M profit target, each one has to cost no more than €12.50 to make<sup style="font: 600 12px 'IBM Plex Mono', monospace; color: {{pal.cite}}; padding-left: 2px">2</sup>.
+        </p>
+
+        <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 18px; border-top: 1px solid {{pal.line}}; padding-top: 22px">
+          <li style="display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 4px 0">
+            <span style="font: 600 13px 'IBM Plex Mono', monospace; color: {{pal.cite}}">1</span>
+            <span style="font-size: 17px; color: {{pal.text2}}">“…we'd like to sell it for about twenty five Euro…”</span>
+            <span></span>
+            <a href="#" style="font: 400 13px 'IBM Plex Mono', monospace; color: {{pal.muted}}; text-decoration: none">Kick-off · Project Manager · 07:25</a>
+          </li>
+          <li style="display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 4px 0">
+            <span style="font: 600 13px 'IBM Plex Mono', monospace; color: {{pal.cite}}">2</span>
+            <span style="font-size: 17px; color: {{pal.text2}}">“…produce each one at a maximum of twelve fifty Euro.”</span>
+            <span></span>
+            <a href="#" style="font: 400 13px 'IBM Plex Mono', monospace; color: {{pal.muted}}; text-decoration: none">Kick-off · Project Manager · 07:51</a>
+          </li>
+        </ol>
+
+        <div style="display: flex; gap: 10px; flex-wrap: wrap">
+          <button style="height: 34px; padding: 0 14px; border: 1px solid {{pal.lineStrong}}; background: {{pal.surface}}; border-radius: 17px; font-size: 15px; color: {{pal.ink}}">Copy</button>
+          <button style="height: 34px; padding: 0 14px; border: 1px solid {{pal.lineStrong}}; background: {{pal.surface}}; border-radius: 17px; font-size: 15px; color: {{pal.ink}}">Save to memory</button>
+        </div>
+      </div>
+    </section>
+
+    <aside style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+      <div style="display: flex; align-items: baseline; justify-content: space-between">
+        <h2 style="margin: 0; font-size: 15px; font-weight: 600; color: {{pal.ink}}">Meetings</h2>
+        <a href="#" style="font-size: 15px; color: {{pal.muted}}; text-decoration: none">Import</a>
+      </div>
+      <div style="font: 500 12px 'IBM Plex Mono', monospace; color: {{pal.muted}}; letter-spacing: 0.04em">FRI 4 FEB 2005</div>
+      <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column">
+        <li style="display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid {{pal.line}}; font-size: 16px"><a href="#" style="text-decoration: none">Detailed design</a><span style="font: 400 13px 'IBM Plex Mono', monospace; color: {{pal.muted}}">44 min</span></li>
+        <li style="display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid {{pal.line}}; font-size: 16px"><a href="#" style="text-decoration: none">Conceptual design</a><span style="font: 400 13px 'IBM Plex Mono', monospace; color: {{pal.muted}}">35 min</span></li>
+        <li style="display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid {{pal.line}}; font-size: 16px"><a href="#" style="text-decoration: none">Functional design</a><span style="font: 400 13px 'IBM Plex Mono', monospace; color: {{pal.muted}}">37 min</span></li>
+        <li style="display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid {{pal.line}}; border-bottom: 1px solid {{pal.line}}; font-size: 16px; font-weight: 600"><a href="#" style="text-decoration: none">Kick-off</a><span style="font: 400 13px 'IBM Plex Mono', monospace; color: {{pal.muted}}">17 min</span></li>
+      </ul>
+    </aside>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","default":"Avocado","options":["Avocado","Figs","Sea","Sunflower"]},"mode":{"editor":"enum","default":"Light","options":["Light","Dark"]},"font":{"editor":"enum","default":"Fraunces + Bricolage","options":["Fraunces + Bricolage","Instrument Serif + Figtree","Bricolage only","Readex Pro (Arabic-ready)"]},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const P = {"Avocado": {"light": {"bg": "#FBFCF5", "surface": "#FFFFFF", "panel": "#F4F7E8", "line": "#E2E7D0", "lineStrong": "#CFD6B8", "lineDash": "#B5BE98", "ink": "#3B2415", "inkHover": "#2A190E", "text2": "#3C4432", "muted": "#5E6650", "primary": "#6B3E23", "onPrimary": "#FFFFFF", "accent": "#9DB84A", "accentLine": "#C9D79A", "accentSoft": "#EEF3D6", "selected": "#E6EECB", "cite": "#4F6B22", "verified": "#3E5418", "rec": "#D9603B", "sh": "59,36,21", "ash": "79,107,34"}, "dark": {"bg": "#141810", "surface": "#1E2418", "panel": "#192014", "line": "#2E3622", "lineStrong": "#3F4A2E", "lineDash": "#56624A", "ink": "#EEF2E2", "inkHover": "#FFFFFF", "text2": "#D3DAC2", "muted": "#A3AD8E", "primary": "#C08A5C", "onPrimary": "#1E120A", "accent": "#A9C45A", "accentLine": "#4A5A2A", "accentSoft": "#2A3419", "selected": "#323D20", "cite": "#B9D46E", "verified": "#C6DB8A", "rec": "#E0734F", "sh": "0,0,0", "ash": "0,0,0"}}, "Figs": {"light": {"bg": "#FCF9FB", "surface": "#FFFFFF", "panel": "#F6EEF3", "line": "#EBDDE6", "lineStrong": "#D9C3D2", "lineDash": "#BFA2B6", "ink": "#2E1A2A", "inkHover": "#1E0F1B", "text2": "#4A3646", "muted": "#6E5A69", "primary": "#6E2F5E", "onPrimary": "#FFFFFF", "accent": "#D9668C", "accentLine": "#EDB9C9", "accentSoft": "#FBE7EE", "selected": "#F3DDE8", "cite": "#8E2F52", "verified": "#7A2346", "rec": "#D9603B", "sh": "46,26,42", "ash": "142,47,82"}, "dark": {"bg": "#17101A", "surface": "#221824", "panel": "#1D1520", "line": "#33263A", "lineStrong": "#46354D", "lineDash": "#5E4A66", "ink": "#F4EAF2", "inkHover": "#FFFFFF", "text2": "#DCCAD7", "muted": "#B09CAD", "primary": "#C98BB8", "onPrimary": "#24101F", "accent": "#E77C9F", "accentLine": "#5A2E43", "accentSoft": "#33192A", "selected": "#3D2135", "cite": "#F29AB8", "verified": "#F2B1C8", "rec": "#E0734F", "sh": "0,0,0", "ash": "0,0,0"}}, "Sea": {"light": {"bg": "#F6FAFB", "surface": "#FFFFFF", "panel": "#EBF4F6", "line": "#D8E6EA", "lineStrong": "#BCD3DA", "lineDash": "#9BBBC5", "ink": "#0E2A33", "inkHover": "#061B21", "text2": "#2A4650", "muted": "#4E6A73", "primary": "#0F5E73", "onPrimary": "#FFFFFF", "accent": "#3FB5C2", "accentLine": "#A8DDE3", "accentSoft": "#DDF2F4", "selected": "#CFEBEF", "cite": "#0B6577", "verified": "#0A5262", "rec": "#E06A4F", "sh": "14,42,51", "ash": "11,101,119"}, "dark": {"bg": "#0B171C", "surface": "#112229", "panel": "#0E1D23", "line": "#1E343C", "lineStrong": "#2B4852", "lineDash": "#3E5F6A", "ink": "#E6F2F5", "inkHover": "#FFFFFF", "text2": "#C3D8DE", "muted": "#8FAAB2", "primary": "#5CC6D3", "onPrimary": "#052028", "accent": "#4FC9D6", "accentLine": "#1E4D56", "accentSoft": "#12323A", "selected": "#163C45", "cite": "#7DDAE5", "verified": "#9DE4EC", "rec": "#E8795C", "sh": "0,0,0", "ash": "0,0,0"}}, "Sunflower": {"light": {"bg": "#FFFCF0", "surface": "#FFFFFF", "panel": "#FFF6D6", "line": "#F1E4B5", "lineStrong": "#E3CD86", "lineDash": "#CBB25E", "ink": "#1C1B17", "inkHover": "#000000", "text2": "#3A382F", "muted": "#5F5B4C", "primary": "#1C1B17", "onPrimary": "#FFFFFF", "accent": "#F2B705", "accentLine": "#F5D978", "accentSoft": "#FFF1C2", "selected": "#FDE9A6", "cite": "#7A5A00", "verified": "#6A4E00", "rec": "#D9603B", "sh": "28,27,23", "ash": "122,90,0"}, "dark": {"bg": "#121211", "surface": "#1C1C1A", "panel": "#171715", "line": "#2E2D29", "lineStrong": "#403E38", "lineDash": "#57554C", "ink": "#F7F3E6", "inkHover": "#FFFFFF", "text2": "#DEDACB", "muted": "#A9A595", "primary": "#F2C230", "onPrimary": "#1C1B17", "accent": "#F5C518", "accentLine": "#5C4A12", "accentSoft": "#33290C", "selected": "#3F3210", "cite": "#F7D460", "verified": "#F9DE85", "rec": "#EF7A5A", "sh": "0,0,0", "ash": "0,0,0"}}};
+    const pairs = {
+      'Fraunces + Bricolage': ["'Fraunces', Georgia, serif", "'Bricolage Grotesque', 'IBM Plex Sans Arabic', sans-serif"],
+      'Instrument Serif + Figtree': ["'Instrument Serif', Georgia, serif", "'Figtree', 'IBM Plex Sans Arabic', sans-serif"],
+      'Bricolage only': ["'Bricolage Grotesque', sans-serif", "'Bricolage Grotesque', 'IBM Plex Sans Arabic', sans-serif"],
+      'Readex Pro (Arabic-ready)': ["'Readex Pro', sans-serif", "'Readex Pro', sans-serif"]
+    };
+    const f = pairs[this.props.font ?? 'Fraunces + Bricolage'] || pairs['Fraunces + Bricolage'];
+    const theme = P[(this.state && this.state.theme) ?? this.props.theme ?? 'Avocado'] ? ((this.state && this.state.theme) ?? this.props.theme ?? 'Avocado') : 'Avocado';
+    const mode = ((this.state && this.state.mode) ?? this.props.mode ?? 'Light') === 'Dark' ? 'dark' : 'light';
+    const t = P[theme][mode];
+    const themes = Object.keys(P).map((name) => ({
+      label: name + ' theme',
+      swatch: 'linear-gradient(135deg, ' + P[name].light.primary + ' 50%, ' + P[name].light.accent + ' 50%)',
+      ring: name === theme ? '0 0 0 2px ' + t.surface + ', 0 0 0 4px ' + t.ink : '0 0 0 1px ' + t.line,
+      pick: () => this.setState({ theme: name })
+    }));
+    const extra = { notDark: mode !== 'dark' };
+    return Object.assign({ pal: t, displayFont: f[0], bodyFont: f[1], themes: themes, isDark: mode === 'dark',
+      modeLabel: mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode',
+      toggleMode: () => this.setState({ mode: mode === 'dark' ? 'Light' : 'Dark' }) }, extra);
+  }
+}
+</script>
+</body>
+</html>
