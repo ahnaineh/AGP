@@ -50,21 +50,28 @@ Future<Uint8List> renderPdf(ExportDocument document, ByteData fontBytes) {
                   width ?? pageWidth,
                 )
               : text;
-          return pw.ConstrainedBox(
-            constraints: pw.BoxConstraints.tightFor(width: width ?? pageWidth),
-            child: pw.Text(
-              visual,
-              textDirection: pw.TextDirection.ltr,
-              textAlign: rtl ? pw.TextAlign.right : pw.TextAlign.left,
-              overflow: span ? pw.TextOverflow.span : pw.TextOverflow.visible,
-              style: pw.TextStyle(
-                font: font,
-                fontSize: size,
-                color: color,
-                lineSpacing: 2.5,
-              ),
-            ),
+          final style = pw.TextStyle(
+            font: font,
+            fontSize: size,
+            color: color,
+            lineSpacing: 2.5,
           );
+          final overflow = span
+              ? pw.TextOverflow.span
+              : pw.TextOverflow.visible;
+          return rtl
+              ? _RightAlignedText(
+                  visual,
+                  width: width ?? pageWidth,
+                  style: style,
+                  overflow: overflow,
+                )
+              : pw.Text(
+                  visual,
+                  textDirection: pw.TextDirection.ltr,
+                  style: style,
+                  overflow: overflow,
+                );
         }
 
         return [
@@ -134,6 +141,34 @@ Future<Uint8List> renderPdf(ExportDocument document, ByteData fontBytes) {
     ),
   );
   return pdf.save();
+}
+
+// Keep RichText as the page-spanning widget while giving it a right margin.
+class _RightAlignedText extends pw.Text {
+  _RightAlignedText(
+    super.text, {
+    required this.width,
+    super.style,
+    super.overflow,
+  }) : super(
+         textAlign: pw.TextAlign.right,
+         textDirection: pw.TextDirection.ltr,
+       );
+
+  final double width;
+
+  @override
+  void layout(
+    pw.Context context,
+    pw.BoxConstraints constraints, {
+    bool parentUsesSize = false,
+  }) {
+    super.layout(
+      context,
+      constraints.copyWith(minWidth: constraints.constrainWidth(width)),
+      parentUsesSize: parentUsesSize,
+    );
+  }
 }
 
 double _headingSize(int level) => switch (level) {

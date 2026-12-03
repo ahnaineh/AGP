@@ -1731,8 +1731,8 @@ class DesktopController extends ChangeNotifier {
             isCancelled: isCancelled,
             limits: ContextLimits(
               maxBytes: max(
-                // Allow for provider wrappers and escaped report guidance.
-                registration.chatContextBytes - reportToolContextBytes - 256,
+                // Keep room for provider framing and structured tool replies.
+                registration.chatContextBytes - reportToolContextBytes - 384,
                 utf8.encode(jsonEncode(question)).length + 512,
               ),
               maxHistoryTurns: 16,

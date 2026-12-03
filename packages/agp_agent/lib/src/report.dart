@@ -17,14 +17,6 @@ ReportJson _object(ReportJson properties, [List<String>? required]) => {
   'additionalProperties': false,
 };
 
-ReportJson _block(String type, ReportJson fields) => _object({
-  'type': {
-    'type': 'string',
-    'enum': [type],
-  },
-  ...fields,
-});
-
 const reportToolDescription =
     'Draft a downloadable report as structured plain text.';
 const reportPromptGuidance =
@@ -58,17 +50,20 @@ final reportToolSchema = _object(
         'blocks': {
           'type': 'array',
           'maxItems': 200,
-          'items': {
-            'anyOf': [
-              _block('paragraph', {'text': _text}),
-              _block('quote', {'text': _text, 'source': _text}),
-              _block('bullets', {'items': _textList}),
-              _block('table', {
-                'columns': _textList,
-                'rows': {'type': 'array', 'items': _textList},
-              }),
-            ],
-          },
+          'items': _object(
+            {
+              'type': {
+                'type': 'string',
+                'enum': ['paragraph', 'bullets', 'table', 'quote'],
+              },
+              'text': _text,
+              'items': _textList,
+              'columns': _textList,
+              'rows': {'type': 'array', 'items': _textList},
+              'source': _text,
+            },
+            ['type'],
+          ),
         },
       }),
     },
