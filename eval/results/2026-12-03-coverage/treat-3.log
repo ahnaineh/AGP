@@ -1,0 +1,70 @@
+Running build hooks...Running build hooks...d001 correct    $0.012  What price did the Spanish and Portuguese store group lock in per speaker?
+d002 correct    $0.021  If somebody's speaker quits working six weeks after it arrives, do they get an unopened replacement?
+d003 correct    $0.047  Which factory molds the outer casing for us, and is it virgin plastic?
+d004 correct    $0.061  Once we place a fresh casing order up north, how long until the parts are ready?
+d005 correct    $0.090  How long does a full refill from empty take, and do buyers bring their own power adapter?
+d006 correct    $0.097  How far across a lively sitting room can somebody talk to the device and still be heard?
+d007 correct    $0.110  What fee are we paying our outside PR shop each month, and when does that deal end?
+d008 correct    $0.116  Who weaves the cloth wrapping the front of the speaker, and what keeps water from soaking in?
+d009 correct    $0.126  How old can a customer's phone software be and still run our mobile software?
+d010 correct    $0.139  What standard retail price did we end up locking for Wren?
+d011 correct    $0.178  Which battery supplier are we shipping in production units, and what's the pack capacity?
+d012 correct    $0.182  What wake phrase did we finally lock for launch, and what false-trigger rate did it hit?
+d013 correct    $0.191  Where did our Android app crash rate actually end up for launch?
+d014 correct    $0.206  What staged rollout rings are configured on the production OTA controller now?
+d015 correct    $0.261  How did Wren's standard retail price change from our September kickoff to final lock, in order?
+d016 correct    $0.324  Walk me through every battery cell supplier we used or switched to, in order, and why we dropped the earlier ones.
+d017 correct    $0.356  How many times did the retail store shelf launch date slip, and what were all the dates in order?
+d018 partial    $0.379  Did swapping battery cell vendors end up delaying CE and FCC certification, and why or why not?
+d019 correct    $0.399  What two conditions did Henrique set before we could commit to Kestrel's Q1 10,000-unit forecast, when were both met, and what assembly-fee discount did that unlock?
+d020 partial    $0.434  What did we end up doing about the speaker buzz, and why did that mean buyers still face a mandatory update out of the box?
+d021 partial    $0.458  Who first took on our EU customs tariff classification, who took it over after Tiago left, and what code and duty rate did we land on?
+d022 correct    $0.478  Why didn't KlangWelt end up in our Wave 1 retail launch, and how did that connect to our launch colors?
+d023 correct    $0.487  When we set up BLE antenna range testing in September, who committed to supplying the six Rev-B enclosures and who committed to adding RSSI logging to the phone debug builds?
+d024 correct    $0.506  Why did Tiago Ferreira leave Larkspur, when was his last day, and how were his responsibilities divided afterward?
+d025 correct    $0.521  Who ended up handling our Google Play Store submission versus the Apple App Store submission, and why did that change?
+d026 failed     $0.522 (known charges)  On what exact calendar date did the EuroSound Expo press review embargo lift?
+d027 correct    $0.532 (known charges)  On what exact calendar date did the upgraded 2.5 mm molded-pulp retail packaging pass ISTA 2A drop testing?
+d028 correct    $0.543 (known charges)  On what exact calendar date are the first direct pre-order parcels scheduled to ship from Lisbon?
+d029 partial    $0.575 (known charges)  Which hardware component suppliers did we drop or reject during Wren's development, and why?
+d030 correct    $0.596 (known charges)  Which speaker and firmware features did we explicitly cut from launch and defer to post-launch OTA v1.1?
+d031 correct    $0.629 (known charges)  Which retail chains are in our final Wave 1 launch roster, and which original target got dropped?
+d032 correct    $0.643 (known charges)  Did we ever settle on letting shoppers mail back old speakers for a discount?
+d033 partial    $0.664 (known charges)  Are we setting up a backup factory in Poland, or did we rule it out?
+d034 correct    $0.675 (known charges)  Are we charging buyers a monthly membership fee for extra app features?
+d035 correct    $0.686 (known charges)  How much does OndaTone charge us per speaker driver?
+d036 correct    $0.738 (known charges)  How many units are on LumenMart's opening purchase order, and what wholesale unit price are they paying?
+d037 correct    $0.754 (known charges)  How many shipped Wren units had to be recalled after the Koralia battery swelling incident?
+{
+  "summary": {
+    "questions": 37,
+    "mean_score": 0.9054054054054054,
+    "correct": 31,
+    "partial": 5,
+    "incorrect": 0,
+    "failed_runs": 1,
+    "judge_errors": 0,
+    "judge_verdict_disagreements": 0,
+    "encoding_calls": 0,
+    "grounded_citation_rate": 0.7575757575757576,
+    "model_latency_ms_p50": 16554,
+    "model_latency_ms_p95": 57565,
+    "assistant_cost_usd": 0.42918799999999996,
+    "assistant_cost_usd_per_correct": 0.013844774193548386,
+    "judge_cost_usd": 0.3243780000000001,
+    "cost_usd": 0.7535660000000003,
+    "cost_usd_per_correct": 0.0243085806451613,
+    "unknown_charges": {
+      "assistant": 1,
+      "judge": 1
+    }
+  },
+  "spend": {
+    "spent_usd": 0.753566,
+    "unknown_charges": 2,
+    "requests": 257,
+    "prompt_tokens": 3920879,
+    "completion_tokens": 106638,
+    "cap_usd": 1.5
+  }
+}
