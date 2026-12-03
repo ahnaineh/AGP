@@ -1,80 +1,68 @@
-# Agent vs. single retrieval on AMI ES2008, 2026-12-02
+# AMI ES2008 answer results, 2026-12-02
 
-**Question.** Does the agent's lead over single retrieval on Larkspur (0.908 vs.
-0.562, synthetic meetings) hold on real meetings that neither system was
-developed on?
+The agent scored higher than single retrieval on 7 of 22 reporting-only test questions, tied on 15 and scored lower on none. The mean difference was **+0.295 points per question** (paired 95% bootstrap interval across questions, +0.114 to +0.477). This was one live run per design on four recorded meetings from one AMI role-play series. The direction matches the [Larkspur result](../2026-12-02-baselines/README.md), which used synthetic meetings and three runs per design.
 
-**Result.** Yes. On the 22 AMI ES2008 questions the agent scores **0.932** and
-single retrieval **0.636**. The agent is better on 7 questions, tied on 15 and
-worse on none. Assistant cost per correct answer is $0.0060 for the agent and
-$0.0011 for single retrieval (about 5.5× higher, close to the ~5× on Larkspur).
-This is one run per system, so treat the numbers as a replication check, not a
-precise estimate.
+| Recorded live result | Agent loop | Single retrieval |
+|---|---:|---:|
+| Mean answer score (0–1, 22 questions each) | 0.932 | 0.636 |
+| Correct / partial / incorrect / failed (answers) | 20 / 1 / 1 / 0 | 14 / 0 / 8 / 0 |
+| Answers citing a complete gold evidence group (20 answerable questions) | 17/20 (85%) | 11/20 (55%) |
+| Assistant cost per fully correct answer (USD, all attempts included) | $0.0060 | $0.0011 |
+| Judge cost for the run (USD) | $0.1416 | $0.1086 |
+| Total assistant and judge cost for the run (USD) | $0.2615 | $0.1238 |
+| Assistant model time per question, p50 / p95 (seconds) | 10.6 / 17.5 | 3.4 / 4.6 |
 
-| Design (1 run, 22 questions) | Mean score | Correct / partial / incorrect / failed | Grounded citations | Assistant cost / correct | Judge cost | Model latency p50 / p95 |
-|---|---|---|---|---|---|---|
-| Agent loop | **0.932** | 20 / 1 / 1 / 0 | 0.85 | $0.0060 | $0.1416 | 10.6 s / 17.5 s |
-| Single retrieval | 0.636 | 14 / 0 / 8 / 0 | 0.55 | $0.0011 | $0.1086 | 3.4 s / 4.6 s |
+Correct answers earn 1 point, partial answers 0.5 and incorrect or failed answers 0. The citation measure excludes the two questions designed for abstention. Assistant cost per correct answer was 5.5× higher for the agent. Both runs recorded zero judge errors and zero disagreements between the judge's stated verdict and its checklist.
 
-| Category | n | Agent | Single retrieval |
-|---|---|---|---|
+| Category | Test questions | Agent mean (0–1) | Single retrieval mean (0–1) |
+|---|---:|---:|---:|
 | paraphrase_fact | 14 | 0.93 | 0.64 |
 | latest_state | 4 | 0.88 | 0.25 |
 | attribution | 1 | 1.00 | 1.00 |
 | needle | 1 | 1.00 | 1.00 |
 | abstain_absent | 2 | 1.00 | 1.00 |
 
-## Setup
+## Recorded conditions
 
-- **Benchmark:** `eval/benchmarks/ami-es2008` at commit `4c75c18` (labels after
-  the PR #77 review corrections), test split, 22 questions. Benchmark hash
-  `b4426b018e1e…` in both reports.
-- **Model:** `anthropic/claude-haiku-5.5` via OpenRouter. **Judge:**
-  `anthropic/claude-sonnet-5.5`, grading rules version 2. 0 judge errors, 0
-  verdict disagreements.
-- **Search:** keyword (BM25) only, no E5 (`"e5": false`).
-- **Matched conditions:** same questions, model, judge, index, date
-  (`--now 2026-12-01T09:00:00Z`) and scoring code. The agent uses the app's
-  budget (24 model calls, 120 tool calls). Median per question: agent 4 model
-  calls and 6.5 tool calls, single retrieval 1 model call and 2 tool calls.
-- **Machine:** Windows 11 x64, Dart 3.13.5. It was run independently of the
-  machine that produced the Larkspur results.
+The author ran both designs on Windows 11 x64 with Dart 3.13.5. Both used the reviewed AMI labels from `4c75c18` (merged in `f3ad242`), benchmark hash `b4426b018e1e8bdcc4a7a7f610702cbc498526dc5c021d25dadd676a70470748`, and the same 22 test IDs. The assistant was `anthropic/claude-haiku-5.5` via OpenRouter and the judge was `anthropic/claude-sonnet-5.5`, rules v2. Both used BM25, the clock `2026-12-01T09:00:00Z`, a $2 cap per run, and ceilings of 24 model calls and 120 tool calls per question.
 
-## What the difference comes from
+The agent made a median of 4 model calls and 6.5 tool calls per question. Single retrieval made a median of 1 model call and 2 host tool calls. The reports, cassettes, traces and spend journals are alongside this README. [Agent report](agent-1.json) · [Single-retrieval report](single-1.json)
 
-All 7 questions where the agent wins (`a04`, `a09`, `a10`, `a12`, `a16`,
-`a18`, `a20`) are ones where the answer is a late decision or is phrased
-differently from the question. Six of them (`a04`, `a09`, `a10`, `a12`, `a16`,
-`a18`) are among the 7 questions whose gold passage the keyword search missed in
-the top 10 in the PR #77 retrieval baseline (measured before the label review). One search with the user's wording does not
-reach the passage. The agent searches again with other words and checks the
-last meeting.
+## Where the answers differed
 
-**Single retrieval fails safely.** All 8 of its incorrect answers are
-abstentions ("the records don't confirm…"). None states a false fact or
-violates a forbidden claim. The cost of the simpler design is missed answers,
-not wrong ones.
+An offline BM25 check against the reviewed labels found a complete evidence group in the top 10 passages for **11/20** answerable questions. All seven agent wins (`a04`, `a09`, `a10`, `a12`, `a16`, `a18`, `a20`) were among the nine retrieval misses. The agent made multiple searches on each of those seven questions. Retrieval rank and final answer grade are separate measurements. For example, on `a13` single retrieval earned full credit even though its citations did not contain a complete gold evidence group. [Benchmark and retrieval results](../../benchmarks/ami-es2008/README.md)
 
-## Agent errors
+The judge marked all eight incorrect single-retrieval answers as abstentions and flagged zero listed forbidden claims. Some abstentions included incorrect statements about the meetings. On `a10` the answer said the material was unsettled and named titanium and wood as the only candidates. In ES2008d at 25:12, the project manager says the case is rubber. [Single-retrieval answers](single-1.json) · [ES2008d transcript](../../benchmarks/ami-es2008/meetings/ES2008d.txt#L435)
 
-| Question | Verdict | Cause from the trace |
+| Agent question | Grade | What the recording shows |
 |---|---|---|
-| `a09` lost-remote finder | partial | Says correctly that the final design has no finder, but does not give bright colours as what replaces it. |
-| `a15` final prototype | incorrect | 10 tool calls. Finds "leaning towards the potato" and also "I do like the Martian remote" / "let's all go for the yellow" in `ES2008d`, and concludes no final pick is recorded. The transcript has preference statements but no explicit vote, so this label should be reviewed. The label may be stricter than the source supports. |
+| `a09`, lost-remote finder | Partial | The answer correctly says the finder was dropped. It omits the bright colours that replaced it. |
+| `a15`, final prototype | Incorrect | After 10 tool calls, the agent said no final pick was recorded. The author flagged the label for review because the dialogue expresses preferences without an explicit vote. At 11:24–11:27 the designers name the potato and the project manager agrees tentatively. At 29:58 the project manager calls the Martian a second choice. The published grade uses the potato label. |
 
-## Reproduce
+## Reproduce offline
 
-```sh
-cd packages/agp_agent
-# Live (needs OPENROUTER_API_KEY).
-dart run tool/eval_answers.dart --benchmark ../../eval/benchmarks/ami-es2008 --split test \
-  --spend-cap 2 --now 2026-12-01T09:00:00Z --output ../../eval/results/2026-12-02-ami/agent-1.json
-dart run tool/eval_answers.dart --benchmark ../../eval/benchmarks/ami-es2008 --split test \
-  --spend-cap 2 --now 2026-12-01T09:00:00Z --system single-retrieval \
-  --output ../../eval/results/2026-12-02-ami/single-1.json
-# Offline replay, no key.
-dart run tool/eval_answers.dart --benchmark ../../eval/benchmarks/ami-es2008 --split test \
-  --replay ../../eval/results/2026-12-02-ami/agent-1.json.cassette.jsonl.gz --output /tmp/replay.json
+From the repository root, use Bash and Dart 3.13.5. The merged benchmark revision below has the same evaluation code and labels as `4c75c18`. Later agent prompts change the recorded requests. The commands read both live recordings and write all generated files to a fresh temporary directory.
+
+```bash
+r="$(git rev-parse --show-toplevel)/eval/results/2026-12-02-ami"
+work=$(mktemp -d)
+git archive f3ad242 packages eval/benchmarks/ami-es2008 | tar -x -C "$work"
+cd "$work/packages/agp_agent"
+dart pub get --enforce-lockfile
+dart run tool/compare_runs.dart --split test --baseline single-retrieval \
+  --run "agent=$r/agent-1.json" --run "single-retrieval=$r/single-1.json"
+for system in agent single-retrieval; do
+  case "$system" in agent) run=agent-1 ;; single-retrieval) run=single-1 ;; esac
+  dart run tool/eval_answers.dart --benchmark ../../eval/benchmarks/ami-es2008 \
+    --split test --system "$system" --now 2026-12-01T09:00:00Z \
+    --replay "$r/$run.json.cassette.jsonl.gz" --output "$work/$run.replayed.json"
+done
+cd ../agp_memory
+dart pub get --enforce-lockfile
+dart run agp_memory eval-retrieval --benchmark ../../eval/benchmarks/ami-es2008 \
+  --split test --k 10 --output "$work/retrieval.json"
 ```
 
-Total spend: $0.26 (agent) + $0.12 (single retrieval), judge included.
+Each strict replay reports `exact_reproduction: true`, 22 questions and zero divergences. Replay incurs $0 in new model charges. With dependencies already cached, add `--offline` to both `dart pub get` commands.
+
+For a new live measurement, use the pinned `agp_agent` checkout and the same benchmark, split, system and clock. Supply `OPENROUTER_API_KEY`, omit `--replay`, set `--spend-cap 2` and use a fresh output path for each system. Run-to-run variation on AMI and the wording of the `a15` label remain open.
