@@ -594,14 +594,14 @@ void StopElapsedTimer(CaptureTray* tray) {
   }
 }
 
-void SyncElapsedTimer(CaptureTray* tray) {
-  const bool recording = tray->state == "recording";
-  const bool paused = tray->state == "paused";
-  const bool pausing = tray->state == "pausing";
-  const bool stopping = tray->state == "stopping";
-  const bool active_session = recording || paused || pausing || stopping;
+bool HasActiveCaptureSession(const CaptureTray* tray) {
+  return tray->state == "recording" || tray->state == "paused" ||
+         tray->state == "pausing" || tray->state == "resuming" ||
+         tray->state == "stopping";
+}
 
-  if (!active_session) {
+void SyncElapsedTimer(CaptureTray* tray, gint64 elapsed_ms) {
+  if (!HasActiveCaptureSession(tray)) {
     StopElapsedTimer(tray);
     tray->elapsed_accumulated_us = 0;
     tray->segment_started_us = 0;
@@ -616,7 +616,14 @@ void SyncElapsedTimer(CaptureTray* tray) {
     tray->segment_started_us = 0;
   }
 
-  if (recording) {
+  // Use the controller's clock when present and keep ticking locally between
+  // updates. Older controllers only send the capture state.
+  if (elapsed_ms >= 0 && elapsed_ms <= G_MAXINT64 / G_TIME_SPAN_MILLISECOND) {
+    tray->elapsed_accumulated_us = elapsed_ms * G_TIME_SPAN_MILLISECOND;
+    tray->segment_started_us = 0;
+  }
+
+  if (tray->state == "recording") {
     if (tray->segment_started_us == 0) {
       tray->segment_started_us = g_get_monotonic_time();
     }
@@ -1476,7 +1483,7 @@ void RefreshOverlayUi(CaptureTray* tray) {
   const bool starting = tray->state == "starting" || tray->state == "resuming";
   const bool stopping = tray->state == "stopping";
   const bool keep_draft = tray->draft_dirty || tray->note_busy;
-  const bool show_timer = recording || paused || pausing || stopping;
+  const bool show_timer = HasActiveCaptureSession(tray);
 
   std::string detail = tray->error_message;
   const bool showing_error = !has_offer && !tray->error_message.empty();
@@ -1600,7 +1607,12 @@ void Update(CaptureTray* tray, FlValue* args) {
     tray->companion_requested = false;
   }
 
-  SyncElapsedTimer(tray);
+  FlValue* elapsed = fl_value_lookup_string(args, "elapsedMs");
+  const gint64 elapsed_ms =
+      elapsed != nullptr && fl_value_get_type(elapsed) == FL_VALUE_TYPE_INT
+          ? fl_value_get_int(elapsed)
+          : -1;
+  SyncElapsedTimer(tray, elapsed_ms);
 
   const char* status = StatusLabel(tray);
   if (tray->indicator != nullptr) {

@@ -281,6 +281,91 @@ void main() {
     },
   );
 
+  test('native bridge publishes a frozen elapsed time through pause, resume and stop', () async {
+    const channel = MethodChannel('org.agp.notebook/desktop_capture');
+    final binding = TestWidgetsFlutterBinding.ensureInitialized();
+    final messenger = binding.defaultBinaryMessenger;
+    final updates = <({String state, int elapsedMs, String? captureId})>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'update');
+      final args = call.arguments as Map<Object?, Object?>;
+      updates.add((
+        state: args['state'] as String,
+        elapsedMs: args['elapsedMs'] as int,
+        captureId: args['notesCapture'] as String?,
+      ));
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    capture.dispose();
+    final watch = _TestStopwatch();
+    final pausing = Completer<void>();
+    var resuming = Completer<void>();
+    final stopping = Completer<void>();
+    String? captureId;
+    capture = await DesktopCaptureController.open(
+      preferences: preferences,
+      start: (_) async => captureId = 'session',
+      pause: () => pausing.future,
+      resume: () => resuming.future,
+      stop: () async {
+        await stopping.future;
+        captureId = null;
+      },
+      elapsedStopwatch: watch,
+      notesCommand: (command, _) {
+        expect(command, 'notesCapture');
+        return captureId;
+      },
+    );
+    await capture.connectLinux();
+    await capture.startManual();
+    watch.advance(const Duration(milliseconds: 42500));
+
+    final pause = capture.pause();
+    expect(capture.state, DesktopCaptureState.pausing);
+    watch.advance(const Duration(seconds: 30));
+    pausing.complete();
+    await pause;
+    watch.advance(const Duration(seconds: 35));
+
+    final failedResume = capture.resume();
+    expect(capture.state, DesktopCaptureState.resuming);
+    watch.advance(const Duration(seconds: 40));
+    resuming.completeError(StateError('Route unavailable'));
+    await failedResume;
+    expect(capture.state, DesktopCaptureState.paused);
+
+    resuming = Completer<void>();
+    final resume = capture.resume();
+    expect(capture.state, DesktopCaptureState.resuming);
+    watch.advance(const Duration(seconds: 45));
+    resuming.complete();
+    await resume;
+    watch.advance(const Duration(milliseconds: 17500));
+
+    final stop = capture.stop();
+    expect(capture.state, DesktopCaptureState.stopping);
+    watch.advance(const Duration(seconds: 50));
+    stopping.complete();
+    await stop;
+
+    expect(updates, [
+      (state: 'idle', elapsedMs: 0, captureId: null),
+      (state: 'starting', elapsedMs: 0, captureId: null),
+      (state: 'recording', elapsedMs: 0, captureId: 'session'),
+      (state: 'pausing', elapsedMs: 42500, captureId: 'session'),
+      (state: 'paused', elapsedMs: 42500, captureId: 'session'),
+      (state: 'resuming', elapsedMs: 42500, captureId: 'session'),
+      (state: 'paused', elapsedMs: 42500, captureId: 'session'),
+      (state: 'resuming', elapsedMs: 42500, captureId: 'session'),
+      (state: 'recording', elapsedMs: 42500, captureId: 'session'),
+      (state: 'stopping', elapsedMs: 60000, captureId: 'session'),
+      (state: 'idle', elapsedMs: 0, captureId: null),
+    ]);
+  }, skip: !(Platform.isLinux || Platform.isWindows));
+
   test(
     'automatic capture turns off even when preference writing fails',
     () async {
