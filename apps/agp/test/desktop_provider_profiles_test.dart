@@ -98,6 +98,21 @@ void main() {
     );
   }
 
+  test('composer and meeting speech routes persist independently', () async {
+    await save(provider: LiveProvider.speechmatics, model: 'standard');
+    final id = desktop.providerProfiles.single.id;
+    final meeting = (connectionId: id, model: 'standard', upstream: null);
+    final dictation = (connectionId: id, model: 'enhanced', upstream: null);
+    await desktop.assignProviderRole(ProviderRole.transcription, meeting);
+    await desktop.assignProviderRole(ProviderRole.dictation, dictation);
+    await reopen();
+    expect(desktop.providerRoute(ProviderRole.transcription), meeting);
+    expect(desktop.providerRoute(ProviderRole.dictation), dictation);
+    await desktop.assignProviderRole(ProviderRole.dictation, null);
+    expect(desktop.providerRoute(ProviderRole.dictation), isNull);
+    expect(desktop.providerRoute(ProviderRole.transcription), meeting);
+  });
+
   test(
     'stored profile names and keyring IDs keep their original character bounds',
     () async {

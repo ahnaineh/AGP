@@ -11,6 +11,7 @@ import '../../desktop_answer_surface.dart';
 import '../../desktop_capture.dart';
 import '../../desktop_capture_host.dart';
 import '../../desktop_controller.dart';
+import '../../desktop_dictation.dart';
 import '../../desktop_evidence.dart';
 import '../../desktop_meeting_picker.dart' show meetingDisplayTitle;
 import '../../desktop_notes.dart';
@@ -59,6 +60,7 @@ class ChatView extends StatefulWidget {
     this.onImportTranscript,
     this.onEvidenceOpenChanged,
     this.visualCanvasBuilder,
+    this.composerActive = true,
   });
 
   final DesktopController controller;
@@ -67,6 +69,7 @@ class ChatView extends StatefulWidget {
   final Future<void> Function(Future<void> Function()) onAct;
   final VoidCallback onOpenConnections;
   final DesktopCaptureHost? capture;
+  final bool composerActive;
 
   /// Optional explicit UI preferences override. When omitted, reads from
   /// `controller.uiPreferences` if attached, else [UiPreferences.defaults].
@@ -117,6 +120,28 @@ class ChatViewState extends State<ChatView> {
   ({String runId, int index, Future<ExportDocument> document})? _reportPreview;
 
   DesktopController get c => widget.controller;
+
+  DictationTranscriber? get _transcribe {
+    final capture = widget.capture;
+    final profiles = capture?.speech?.profiles;
+    if (capture == null || profiles == null) return null;
+    return ({
+      required finish,
+      required cancelled,
+      required onRecording,
+      required onTranscribing,
+      required onLevel,
+    }) => transcribeDictation(
+      c,
+      capture,
+      profiles,
+      finish: finish,
+      cancelled: cancelled,
+      onRecording: onRecording,
+      onTranscribing: onTranscribing,
+      onLevel: onLevel,
+    );
+  }
 
   /// Whether the desktop Evidence Inspector side panel is currently open.
   bool get hasOpenEvidence => _inspector != null;
@@ -834,6 +859,8 @@ class ChatViewState extends State<ChatView> {
                   onStop: c.cancel,
                   onOpenConnections: widget.onOpenConnections,
                   onAct: widget.onAct,
+                  transcribe: _transcribe,
+                  active: widget.composerActive,
                   sendWithEnter: prefs.sendWithEnter,
                   meetings: c.meetings,
                   scopedMeeting: _resolvedScopedMeeting(),

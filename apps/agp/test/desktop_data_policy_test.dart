@@ -111,7 +111,9 @@ class _RetrySpeechCloud extends SpeechCloud {
     File wav, {
     BeginProviderUsage? beginUsage,
     int? sampleRate,
+    void Function()? beforeDispatch,
   }) async {
+    beforeDispatch?.call();
     if (failing) throw const SpeechFailure('Fixture transcription failed.');
     if (decode case final provider?) return provider(await wav.readAsBytes());
     return [

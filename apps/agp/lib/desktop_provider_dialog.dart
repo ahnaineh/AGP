@@ -644,7 +644,8 @@ class ProviderRolePanel extends StatelessWidget {
     final parent = role == ProviderRole.noteSuggestions ? 'memory' : 'chat';
     final fallback = switch (role) {
       ProviderRole.chat => 'No chat model',
-      ProviderRole.transcription => 'Local speech engine',
+      ProviderRole.transcription ||
+      ProviderRole.dictation => 'Local speech engine',
       ProviderRole.noteSuggestions => 'Use memory model',
       _ => 'Inherit chat model',
     };
@@ -721,7 +722,11 @@ class ProviderRolePanel extends StatelessWidget {
             key: ValueKey((role, assigned)),
             initialValue: assigned,
             isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Use model'),
+            decoration: InputDecoration(
+              labelText: role == ProviderRole.dictation
+                  ? 'Dictation model'
+                  : 'Use model',
+            ),
             items: [
               DropdownMenuItem(child: Text(fallback)),
               for (final route in choices)
