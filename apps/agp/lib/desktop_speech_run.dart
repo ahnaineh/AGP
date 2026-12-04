@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:agp_agent/agp_agent.dart' show BeginProviderUsage;
 import 'package:agp_capture/agp_capture.dart' show captureClock;
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
@@ -183,6 +184,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     required this.onSaved,
     this.onFinalizedTurns,
     this.routerClient,
+    this.beginUsage,
     this.onRecordingState,
     this.recordingNotes,
     this.canStartJob,
@@ -197,6 +199,7 @@ class DesktopSpeechRun extends ChangeNotifier {
   onFinalizedTurns;
   final DesktopSpeechProfiles profiles;
   final http.Client? routerClient;
+  final BeginProviderUsage? beginUsage;
   final bool Function()? canStartJob;
   final MemoryStore memory;
   final Directory mediaRoot;
@@ -312,6 +315,7 @@ class DesktopSpeechRun extends ChangeNotifier {
         wavId,
         config!,
         profiles.cloud,
+        beginUsage,
         wavId == null ? null : _liveSpeakers.putIfAbsent(track, () => {}),
         (gap) {
           if (gap) _captions.clearInterim(track: track, epoch: epoch);
@@ -942,10 +946,18 @@ class DesktopSpeechRun extends ChangeNotifier {
                 approvedRouter!,
                 wav,
                 client: routerClient,
+                beginUsage: beginUsage,
+                audioSeconds: entry.frames! / rate,
                 beforeDispatch: checkRoute,
               )
             : profile.provider.cloud
-            ? await profiles.cloud.batch(profile, credential!, wav)
+            ? await profiles.cloud.batch(
+                profile,
+                credential!,
+                wav,
+                beginUsage: beginUsage,
+                sampleRate: route.format.sampleRate,
+              )
             : await localSpeech(
                 profiles.workspace,
                 profile,
@@ -1126,6 +1138,7 @@ class _LiveTrack {
     this.wavId,
     this.config,
     this.cloud,
+    this.beginUsage,
     this.sessionSpeakers,
     this.changed,
     this.spoken,
@@ -1134,6 +1147,7 @@ class _LiveTrack {
   final SpeechTrack route;
   final SpeechRun config;
   final SpeechCloud cloud;
+  final BeginProviderUsage? beginUsage;
   final void Function(bool gap) changed;
   final void Function(
     List<_LiveSpeechSpan> finals,
@@ -1279,6 +1293,7 @@ class _LiveTrack {
           );
           changed(false);
         },
+        beginUsage: beginUsage,
       );
       if (_aborted) {
         socket.close();

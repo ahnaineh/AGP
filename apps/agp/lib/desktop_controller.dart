@@ -22,6 +22,7 @@ import 'desktop_notes_timeline.dart';
 import 'desktop_personal_memory.dart';
 import 'desktop_provider_profiles.dart';
 import 'desktop_synthesis.dart';
+import 'desktop_usage.dart';
 import 'transcript_limits.dart';
 import 'ui/preferences/ui_preferences_store.dart';
 import 'ui/preferences/ui_preferences_tool.dart';
@@ -217,6 +218,10 @@ class DesktopController extends ChangeNotifier {
     this._uiPreferences,
   );
   final Directory directory;
+  late final usage = DesktopUsage(directory);
+
+  /// Clears provider history in this workspace.
+  void clearUsageHistory() => usage.clear();
   final DesktopIntegrations integrations;
   UiPreferencesStore? _uiPreferences;
   UiPreferencesStore? get uiPreferences => _uiPreferences;
@@ -448,6 +453,7 @@ class DesktopController extends ChangeNotifier {
         connection: () => providerForRole(ProviderRole.memory),
         canStart: () => !_closing && !providerBusy,
         newId: newId,
+        beginUsage: usage.begin,
       )..addListener(() {
         if (_closing) return;
         notifyListeners();
@@ -597,6 +603,7 @@ class DesktopController extends ChangeNotifier {
         'chat.sqlite',
         'meeting-notes.sqlite',
         'personal-memory.sqlite',
+        DesktopUsage.fileName,
         'provider-profiles-v1.json',
         'background-synthesis.json',
         'embeddings.json',
@@ -655,6 +662,7 @@ class DesktopController extends ChangeNotifier {
       controller.notes.recoverInterruptedCaptures();
       await controller._syncRecordingTimeline(project: false);
       await controller.refresh();
+      controller.usage.openExistingLedger();
       await controller._providerProfiles.load();
       await controller._restoreBackgroundSynthesis();
       await controller.embeddings.restore();
@@ -800,7 +808,9 @@ class DesktopController extends ChangeNotifier {
       key: key,
     );
     if (credential != null && !_closing) {
-      _connectionCredentials[saved.id] = credential;
+      _connectionCredentials[saved.id] = provider == LiveProvider.openrouter
+          ? credential.withUsageScope(saved.id)
+          : credential;
     } else if (id != null) {
       _connectionCredentials.remove(id);
     }
@@ -818,6 +828,7 @@ class DesktopController extends ChangeNotifier {
           );
         }
         final retiredKey = await _providerProfiles.delete(id);
+        usage.connectionDeleted(id);
         _connectionCredentials.remove(id);
         _connectionUpdated(id);
         if (retiredKey) await _cleanProviderKeyring();
@@ -1545,6 +1556,7 @@ class DesktopController extends ChangeNotifier {
       cancel: cancellation,
       client: client,
       windowed: windowed,
+      beginUsage: usage.begin,
       background: background,
     );
   }
@@ -1766,6 +1778,7 @@ class DesktopController extends ChangeNotifier {
         limits: const ProviderLimits(maxRequests: null),
         deadline: deadline,
         beforeDispatch: checkDispatch,
+        beginUsage: usage.begin,
       );
       final hasCompactionOverride =
           providerRoute(ProviderRole.compaction) != null;
@@ -1792,6 +1805,7 @@ class DesktopController extends ChangeNotifier {
               limits: const ProviderLimits(maxRequests: 1),
               deadline: deadline,
               beforeDispatch: checkDispatch,
+              beginUsage: usage.begin,
             );
       final context = answerContext =
           await ChatContextAssembler(
@@ -1887,7 +1901,14 @@ class DesktopController extends ChangeNotifier {
             // made while the archive has one language.
             queryTranslator: QueryTranslator(
               ai: ai,
-              model: registration.model,
+              model: ai.defineModel(
+                name: '${registration.model.name}/translation',
+                fn: (request, ctx) => registration.generate(
+                  request,
+                  cancel: ctx.cancel,
+                  feature: UsageFeature.translation,
+                ),
+              ),
               locality: registration.capabilities.locality,
             ),
             userNotes: (meetingId) async => [
@@ -2186,6 +2207,7 @@ class DesktopController extends ChangeNotifier {
     try {
       await embeddings.close();
     } finally {
+      usage.dispose();
       _notes?.close();
       personalMemory.close();
       await memory.close();

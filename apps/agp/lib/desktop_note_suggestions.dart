@@ -38,6 +38,7 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
     required this.connection,
     required this.canStart,
     required this.newId,
+    this.beginUsage,
     this.waitForTranscript = const Duration(minutes: 3),
     this.pollInterval = const Duration(seconds: 2),
     DateTime Function()? now,
@@ -49,6 +50,7 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
   final SessionProvider? Function() connection;
   final bool Function() canStart;
   final String Function() newId;
+  final BeginProviderUsage? beginUsage;
   final Duration waitForTranscript, pollInterval;
   final DateTime Function() _now;
   bool _enabled = false;
@@ -299,6 +301,8 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
     final ai = Genkit();
     try {
       final registration = LiveModelRegistration(
+        beginUsage: beginUsage,
+        usageFeature: UsageFeature.summaries,
         ai: ai,
         provider: LiveProvider.openai,
         credential: provider.credential,

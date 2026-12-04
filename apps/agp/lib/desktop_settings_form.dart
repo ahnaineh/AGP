@@ -30,16 +30,22 @@ Future<T?> openSettingsDetail<T>({
 }
 
 class SettingsScroll extends StatelessWidget {
-  const SettingsScroll({super.key, required this.child, this.maxWidth = 670});
+  const SettingsScroll({
+    super.key,
+    required this.child,
+    this.maxWidth = 670,
+    this.alignment = Alignment.topLeft,
+  });
   final Widget child;
   final double maxWidth;
+  final Alignment alignment;
   @override
   Widget build(BuildContext context) => Material(
     color: Theme.of(context).colorScheme.surface,
     child: SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 22, 24, 28),
       child: Align(
-        alignment: Alignment.topLeft,
+        alignment: alignment,
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxWidth),
           child: SizedBox(width: double.infinity, child: child),

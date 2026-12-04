@@ -1,3 +1,5 @@
+import 'package:agp/desktop_openrouter.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -8,6 +10,7 @@ import 'package:agp/desktop_provider_profiles.dart' show SessionProvider;
 import 'package:agp/desktop_speech_profiles.dart';
 import 'package:agp/desktop_speech_provider.dart';
 import 'package:agp/desktop_speech_run.dart';
+import 'package:agp/desktop_usage.dart';
 import 'package:agp_agent/agp_agent.dart' show LiveProvider;
 import 'package:agp_capture/agp_capture.dart' show captureClock;
 import 'package:agp_media/agp_media.dart';
@@ -48,6 +51,7 @@ void main() {
   late SpeechFixture fixture;
   late DesktopSpeechProfiles profiles;
   late DesktopSpeechRun run;
+  late DesktopUsage usage;
   late List<FinalizedSpeechTurn> liveTurns;
   var finalResults = 0;
   late MemoryStore memory;
@@ -78,8 +82,10 @@ void main() {
     memory = MemoryStore.open(File('${root.path}/archive.sqlite'));
     liveTurns = [];
     finalResults = 0;
+    usage = DesktopUsage(root);
     run = DesktopSpeechRun(
       profiles: profiles,
+      beginUsage: usage.begin,
       memory: memory,
       mediaRoot: media,
       inspectMedia: () async {
@@ -101,6 +107,7 @@ void main() {
 
   tearDown(() async {
     run.dispose();
+    usage.dispose();
     profiles.dispose();
     if (!memoryClosed) await memory.close();
     await fixture.close();
@@ -558,6 +565,266 @@ void main() {
       defaultSpeechOption(speechOptions(SpeechProvider.local, '')),
       SpeechOption.detect,
     );
+  });
+
+  for (final uploaded in [60, 1]) {
+    test(
+      'Deepgram final transcript after a disconnect is capped at ${uploaded}s',
+      () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((request) async {
+          final peer = await WebSocketTransformer.upgrade(request);
+          peer.listen((_) async {
+            peer.add(
+              jsonEncode({
+                'type': 'Results',
+                'is_final': true,
+                'start': 0,
+                'duration': 60,
+                'channel': {
+                  'alternatives': [
+                    {
+                      'words': [
+                        {'start': 59, 'end': 60, 'word': 'done', 'speaker': 0},
+                      ],
+                    },
+                  ],
+                },
+              }),
+            );
+            await peer.close(WebSocketStatus.goingAway);
+          });
+        });
+        final cloud = SpeechCloud(
+          deepgramLive: Uri.parse('ws://127.0.0.1:${server.port}/listen'),
+        );
+        final socket = await cloud.connect(
+          profile(SpeechProvider.deepgram),
+          'fixture',
+          16000,
+          (_, _, _) {},
+          beginUsage: usage.begin,
+        );
+        expect(socket.add(Uint8List(16000 * 2 * uploaded)), isTrue);
+        await expectLater(socket.done, throwsA(isA<SpeechFailure>()));
+        final total = usage
+            .report(
+              from: DateTime.now().subtract(const Duration(minutes: 1)),
+              through: DateTime.now(),
+            )
+            .total;
+        expect(total.failures, 1);
+        expect(total.audioSeconds, uploaded);
+        expect(total.cost, closeTo(.0112 * uploaded / 60, 1e-10));
+      },
+    );
+  }
+
+  test(
+    'OpenRouter transcription error records 18 seconds and reported cost',
+    () async {
+      final wav = File('${root.path}/test.wav')
+        ..writeAsBytesSync(List.filled(44, 0));
+      final client = MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'error': {'code': 502, 'message': 'upstream interrupted'},
+            'usage': {'seconds': 18, 'cost': .032},
+          }),
+          502,
+        ),
+      );
+      addTearDown(client.close);
+      final session = SessionProvider(
+        LiveProvider.openrouter,
+        'openai/whisper-large-v3',
+        'fixture-key-for-accounting',
+        upstream: 'openai',
+      );
+      await expectLater(
+        transcribeOpenRouter(
+          session,
+          wav,
+          client: client,
+          beginUsage: usage.begin,
+        ),
+        throwsA(isA<SpeechFailure>()),
+      );
+      final total = usage
+          .report(
+            from: DateTime.now().subtract(const Duration(minutes: 1)),
+            through: DateTime.now(),
+          )
+          .total;
+      expect(total.failures, 1);
+      expect(total.audioSeconds, 18);
+      expect(total.cost, .032);
+    },
+  );
+
+  test(
+    'locally rejected OpenRouter transcript still reconciles generation',
+    () async {
+      final wav = File('${root.path}/test.wav')
+        ..writeAsBytesSync(List.filled(44, 0));
+      final client = MockClient(
+        (request) async => request.method == 'POST'
+            ? http.Response(
+                '{"id":"gen-transcript","text":"hi","words":[{"word":"hi","start":0,"end":1}]}',
+                200,
+              )
+            : http.Response('{"data":{"total_cost":0.032}}', 200),
+      );
+      await expectLater(
+        transcribeOpenRouter(
+          SessionProvider(
+            LiveProvider.openrouter,
+            'openai/whisper-large-v3',
+            'fixture-key-for-accounting',
+            upstream: 'openai',
+          ),
+          wav,
+          client: client,
+          beginUsage: usage.begin,
+        ),
+        throwsA(isA<SpeechFailure>()),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(
+        usage
+            .report(
+              from: DateTime.now().subtract(const Duration(minutes: 1)),
+              through: DateTime.now(),
+            )
+            .total
+            .cost,
+        .032,
+      );
+    },
+  );
+
+  test('Speechmatics polling error retains job duration', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      await request.drain<void>();
+      if (request.method == 'POST') {
+        request.response.write('{"id":"fixture-job"}');
+      } else {
+        request.response.statusCode = 500;
+        request.response.write('{"job":{"duration":18}}');
+      }
+      await request.response.close();
+    });
+    final cloud = SpeechCloud(
+      speechmaticsBatch: Uri.http('127.0.0.1:${server.port}', '/jobs'),
+    );
+    final wav = File('${root.path}/test.wav')
+      ..writeAsBytesSync(List.filled(44, 0));
+    await expectLater(
+      cloud.batch(
+        profile(SpeechProvider.speechmatics),
+        'fixture',
+        wav,
+        beginUsage: usage.begin,
+      ),
+      throwsA(isA<SpeechFailure>()),
+    );
+    expect(
+      usage
+          .report(
+            from: DateTime.now().subtract(const Duration(minutes: 1)),
+            through: DateTime.now(),
+          )
+          .total
+          .audioSeconds,
+      18,
+    );
+  });
+
+  test(
+    'Speechmatics rejects StartRecognition before audio at zero cost',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        final peer = await WebSocketTransformer.upgrade(request);
+        peer.listen((_) {
+          peer.add('{"message":"Error","type":"not_authorised"}');
+        });
+      });
+      final cloud = SpeechCloud(
+        speechmaticsLive: Uri.parse('ws://127.0.0.1:${server.port}/'),
+      );
+      await expectLater(
+        cloud.connect(
+          profile(SpeechProvider.speechmatics),
+          'fixture',
+          16000,
+          (_, _, _) {},
+          beginUsage: usage.begin,
+        ),
+        throwsA(isA<SpeechFailure>()),
+      );
+      final total = usage
+          .report(
+            from: DateTime.now().subtract(const Duration(minutes: 1)),
+            through: DateTime.now(),
+          )
+          .total;
+      expect(total.failures, 1);
+      expect(total.cost, 0);
+    },
+  );
+
+  test('Deepgram 401 and 429 uploads record failures without spend', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final cloud = SpeechCloud(
+      deepgramBatch: Uri.http('127.0.0.1:${server.port}', '/listen'),
+    );
+    var requests = 0;
+    server.listen((request) async {
+      await request.drain<void>();
+      request.response.statusCode = [401, 429][requests++];
+      await request.response.close();
+    });
+    final wav = await File('${root.path}/upload.wav')
+        .writeAsBytes(Uint8List(44 + rate * 2 * 60));
+    final direct = profiles.profile(SpeechProvider.deepgram);
+    final selected = (
+      provider: direct.provider,
+      model: direct.model,
+      language: SpeechOption.english,
+      python: '',
+      whisper: '',
+      diarizer: '',
+    );
+    for (var i = 0; i < 2; i++) {
+      await expectLater(
+        cloud.batch(
+          selected,
+          'fixture-key',
+          wav,
+          sampleRate: rate,
+          beginUsage: usage.begin,
+        ),
+        throwsA(isA<SpeechFailure>()),
+      );
+    }
+    final total = usage
+        .report(
+          from: DateTime.now().subtract(const Duration(hours: 1)),
+          through: DateTime.now(),
+        )
+        .total;
+    expect(requests, 2);
+    expect(total.requests, 2);
+    expect(total.failures, 2);
+    expect(total.knownSpend, 0);
+    expect(total.audioSeconds, 0);
+    expect(total.tokens, 0);
   });
 
   test('Speechmatics polls jobs only for valid returned IDs', () async {
@@ -1023,6 +1290,19 @@ Path(sys.argv[7]).write_text(json.dumps(words))
     expect(await memory.findSources('Cedar budget'), isEmpty);
     expect(fixture.batches, 0);
     await run.batch(id, p);
+    final totals = usage
+        .report(
+          from: DateTime.now().subtract(const Duration(hours: 1)),
+          through: DateTime.now(),
+          provider: LiveProvider.deepgram,
+        )
+        .total;
+    expect(totals.requests, 3); // Two streaming sessions and one upload.
+    expect(totals.failures, 1);
+    expect(
+      totals.audioSeconds,
+      closeTo(28 + fixture.audioBytes / (rate * 2) - .1, 0.001),
+    );
     await checkRestart(batch: true);
   });
 

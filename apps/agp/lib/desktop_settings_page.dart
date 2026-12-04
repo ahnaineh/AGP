@@ -1,3 +1,4 @@
+import 'package:agp_agent/agp_agent.dart' show LiveProvider;
 import 'package:flutter/material.dart';
 
 import 'desktop_background_synthesis_dialog.dart';
@@ -19,12 +20,14 @@ import 'ui/settings/appearance_settings_section.dart';
 import 'ui/settings/embedding_model_panel.dart';
 import 'ui/settings/models_and_keys_section.dart';
 import 'ui/settings/privacy_data_section.dart';
+import 'ui/settings/usage_page.dart';
 import 'ui/theme/agp_theme_tokens.dart';
 
 enum _Section {
   appearance('Appearance', Icons.palette_outlined),
   chat('Chat provider', Icons.chat_bubble_outline),
   connections('Connections', Icons.hub_outlined),
+  usage('Usage', Icons.insights_outlined),
   speech('Transcription', Icons.subtitles_outlined),
   memory('Memory & notes', Icons.notes_outlined),
   integrations('Integrations', Icons.extension_outlined),
@@ -221,6 +224,15 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
       _Section.connections => ConnectionsSettingsSection(
         controller: c,
         onOpenChatProvider: () => _select(_Section.chat),
+      ),
+      _Section.usage => UsagePage(
+        ledger: c.usage,
+        routerKeys: [
+          for (final profile in c.providerProfiles)
+            if (c.connectionCredential(profile.id) case final credential?
+                when profile.provider == LiveProvider.openrouter)
+              (label: profile.name, credential: credential),
+        ],
       ),
       _Section.speech => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -576,6 +588,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
                   _sidebarItem(context, _Section.chat),
                   _sidebarItem(context, _Section.connections),
                   _sidebarGroupHeader(context, 'WORKSPACE'),
+                  _sidebarItem(context, _Section.usage),
                   _sidebarItem(context, _Section.speech),
                   _sidebarItem(context, _Section.memory),
                   _sidebarItem(context, _Section.integrations),
@@ -642,19 +655,25 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
           else
             TickerMode(
               enabled: _selected == section,
-              child: Navigator(
-                key: _stacks[section],
-                observers: [_observers[section]!],
-                onGenerateRoute: (_) => MaterialPageRoute<void>(
-                  builder: (_) => SettingsScroll(
-                    maxWidth: section == _Section.appearance ? 820 : 670,
-                    child: ListenableBuilder(
-                      listenable: widget.controller,
-                      builder: (context, _) => _panel(context, section),
+              child: section == _Section.usage
+                  ? SettingsScroll(
+                      alignment: Alignment.topCenter,
+                      maxWidth: UsagePage.maxWidth,
+                      child: _panel(context, section),
+                    )
+                  : Navigator(
+                      key: _stacks[section],
+                      observers: [_observers[section]!],
+                      onGenerateRoute: (_) => MaterialPageRoute<void>(
+                        builder: (_) => SettingsScroll(
+                          maxWidth: section == _Section.appearance ? 820 : 670,
+                          child: ListenableBuilder(
+                            listenable: widget.controller,
+                            builder: (context, _) => _panel(context, section),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ),
             ),
       ],
     );
