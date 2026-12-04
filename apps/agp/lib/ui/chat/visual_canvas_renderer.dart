@@ -1523,12 +1523,27 @@ class _SvgInheritedStyle {
   final String dominantBaseline;
   final Color? color;
 
+  bool fillsShape(String tag) => fill != null
+      ? fill!.trim().toLowerCase() != 'none'
+      : stroke == null && tag != 'line' && tag != 'polyline';
+
+  bool get strokesShape =>
+      stroke != null &&
+      stroke!.trim().toLowerCase() != 'none' &&
+      strokeWidth > 0;
+
+  Color textFill(AgpThemeTokens tokens) =>
+      resolveCanvasColor(fill, tokens, currentColor: color) ??
+      tokens.textPrimary;
+
+  String get textFontFamily =>
+      fontFamily?.toLowerCase().contains('mono') == true ? 'monospace' : 'Lato';
+
   _SvgInheritedStyle merge(
     CanvasElement el,
-    ParsedCanvasDocument doc,
+    Map<String, String> styleMap,
     AgpThemeTokens tokens,
   ) {
-    final styleMap = doc.computeStyle(el);
     String? pick(String key) => styleMap[key] ?? el.attr(key);
 
     final rawColor = pick('color');
@@ -1631,7 +1646,7 @@ class AgpSvgPainter extends CustomPainter {
     try {
       final rootStyle = const _SvgInheritedStyle().merge(
         svgElement,
-        document,
+        document.computeStyle(svgElement),
         tokens,
       );
       for (final child in svgElement.children.whereType<CanvasElement>()) {
@@ -1744,7 +1759,7 @@ class AgpSvgPainter extends CustomPainter {
 
     final rootStyle = const _SvgInheritedStyle().merge(
       svgElement,
-      document,
+      document.computeStyle(svgElement),
       tokens,
     );
 
@@ -1779,7 +1794,7 @@ class AgpSvgPainter extends CustomPainter {
       return;
     }
 
-    final style = parentStyle.merge(el, document, tokens);
+    final style = parentStyle.merge(el, styleMap, tokens);
     if (style.opacity <= 0) return;
 
     final transformAttr = styleMap['transform'] ?? el.attr('transform');
@@ -1812,13 +1827,7 @@ class AgpSvgPainter extends CustomPainter {
             if (canvas == null) {
               checkPath!(el, path, style.strokeDashArray!);
             } else {
-              _drawShapePath(
-                canvas,
-                path,
-                el,
-                style,
-                defaultFilled: tag != 'line' && tag != 'polyline',
-              );
+              _drawShapePath(canvas, path, el, style);
             }
           }
         }
@@ -1921,21 +1930,15 @@ class AgpSvgPainter extends CustomPainter {
     Canvas canvas,
     Path path,
     CanvasElement el,
-    _SvgInheritedStyle style, {
-    required bool defaultFilled,
-  }) {
+    _SvgInheritedStyle style,
+  ) {
     final bounds = path.getBounds();
 
     // Fill pass
-    final rawFill = style.fill;
-    final shouldFill = rawFill != null
-        ? rawFill.trim().toLowerCase() != 'none'
-        : defaultFilled && (style.stroke == null);
-
-    if (shouldFill) {
+    if (style.fillsShape(el.tag)) {
       final fillAlpha = (style.opacity * style.fillOpacity).clamp(0.0, 1.0);
       final paint = _buildSvgPaint(
-        rawPaint: rawFill,
+        rawPaint: style.fill,
         fallbackColor: tokens.textPrimary,
         bounds: bounds,
         opacity: fillAlpha,
@@ -1948,13 +1951,10 @@ class AgpSvgPainter extends CustomPainter {
     }
 
     // Stroke pass
-    final rawStroke = style.stroke;
-    if (rawStroke != null &&
-        rawStroke.trim().toLowerCase() != 'none' &&
-        style.strokeWidth > 0) {
+    if (style.strokesShape) {
       final strokeAlpha = (style.opacity * style.strokeOpacity).clamp(0.0, 1.0);
       final paint = _buildSvgPaint(
-        rawPaint: rawStroke,
+        rawPaint: style.stroke,
         fallbackColor: tokens.textPrimary,
         bounds: bounds,
         opacity: strokeAlpha,
@@ -2037,7 +2037,11 @@ class AgpSvgPainter extends CustomPainter {
           if (txt.isEmpty) continue;
           _drawSingleTextRun(canvas, txt, curX, curY, style);
         } else if (child is CanvasElement && child.tag == 'tspan') {
-          final tStyle = style.merge(child, document, tokens);
+          final tStyle = style.merge(
+            child,
+            document.computeStyle(child),
+            tokens,
+          );
           final tx = _parseSvgLength(child.attr('x'));
           final ty = _parseSvgLength(child.attr('y'));
           final tdx = _parseSvgLength(child.attr('dx')) ?? 0.0;
@@ -2062,7 +2066,7 @@ class AgpSvgPainter extends CustomPainter {
           spans.add(TextSpan(text: txt, style: _svgTextStyle(style)));
         }
       } else if (child is CanvasElement && child.tag == 'tspan') {
-        final tStyle = style.merge(child, document, tokens);
+        final tStyle = style.merge(child, document.computeStyle(child), tokens);
         final txt = _collapseSvgWhitespace(child.textContent);
         if (txt.isNotEmpty) {
           spans.add(TextSpan(text: txt, style: _svgTextStyle(tStyle)));
@@ -2115,18 +2119,13 @@ class AgpSvgPainter extends CustomPainter {
   }
 
   TextStyle _svgTextStyle(_SvgInheritedStyle style) {
-    final fillColor = style.fill != null
-        ? (resolveCanvasColor(style.fill, tokens, currentColor: style.color) ??
-              tokens.textPrimary)
-        : tokens.textPrimary;
+    final fillColor = style.textFill(tokens);
     final alpha = (fillColor.a * style.opacity * style.fillOpacity).clamp(
       0.0,
       1.0,
     );
     return TextStyle(
-      fontFamily: style.fontFamily?.toLowerCase().contains('mono') == true
-          ? 'monospace'
-          : 'Lato',
+      fontFamily: style.textFontFamily,
       fontSize: style.fontSize,
       fontWeight: style.fontWeight,
       fontStyle: style.fontStyle,
@@ -2233,9 +2232,7 @@ class _SvgDashLimit implements Exception {
 }
 
 bool _hasDashedStroke(_SvgInheritedStyle style) =>
-    style.stroke != null &&
-    style.stroke!.trim().toLowerCase() != 'none' &&
-    style.strokeWidth > 0 &&
+    style.strokesShape &&
     style.strokeOpacity > 0 &&
     (style.strokeDashArray?.isNotEmpty ?? false);
 
@@ -3796,10 +3793,7 @@ class AgpVisualCanvasCard extends StatefulWidget {
 String _standaloneSvg(ParsedCanvasDocument document, AgpThemeTokens tokens) {
   final root = document.rootSvg;
   if (root == null) throw StateError('No SVG available.');
-  const tags = {
-    'svg',
-    'g',
-    'defs',
+  const shapes = {
     'rect',
     'circle',
     'ellipse',
@@ -3807,6 +3801,12 @@ String _standaloneSvg(ParsedCanvasDocument document, AgpThemeTokens tokens) {
     'polyline',
     'polygon',
     'path',
+  };
+  const tags = {
+    'svg',
+    'g',
+    'defs',
+    ...shapes,
     'text',
     'tspan',
     'lineargradient',
@@ -3874,13 +3874,70 @@ String _standaloneSvg(ParsedCanvasDocument document, AgpThemeTokens tokens) {
   };
   const paints = {'fill', 'stroke', 'color', 'stop-color'};
   final localPaint = RegExp(r'^url\(#[a-zA-Z0-9_.-]+\)$');
+  final localGradient = RegExp(
+    r'''^url\(\s*(['"]?)#([a-zA-Z0-9_.-]+)\1\s*\)$''',
+    caseSensitive: false,
+  );
+  final gradients = AgpSvgPainter._extractGradients(root);
+
+  String hex(Color color) {
+    final argb = color.toARGB32();
+    final rgb = (argb & 0xffffff).toRadixString(16).padLeft(6, '0');
+    final alpha = argb >> 24;
+    return alpha == 255
+        ? '#$rgb'
+        : '#$rgb${alpha.toRadixString(16).padLeft(2, '0')}';
+  }
+
+  String shapePaint(String? raw, _SvgInheritedStyle style) {
+    if (raw == null) return hex(tokens.textPrimary);
+    final id = localGradient.firstMatch(raw.trim())?.group(2);
+    if (id != null && gradients[id]?.stops.isNotEmpty == true) {
+      return 'url(#$id)';
+    }
+    final color = resolveCanvasColor(raw, tokens, currentColor: style.color);
+    return color == null ? 'none' : hex(color);
+  }
+
   final xml = XmlBuilder();
-  void visit(CanvasNode node, {bool isRoot = false}) {
+  void visit(
+    CanvasNode node,
+    _SvgInheritedStyle inherited, {
+    bool isRoot = false,
+  }) {
     switch (node) {
       case CanvasText(:final text):
         xml.text(exportText(text));
       case CanvasElement(:final tag, :final children) when tags.contains(tag):
-        final values = {...node.attributes, ...document.computeStyle(node)};
+        final styleMap = document.computeStyle(node);
+        final values = {...node.attributes, ...styleMap};
+        final style = inherited.merge(node, styleMap, tokens);
+        if (shapes.contains(tag)) {
+          values['fill'] = style.fillsShape(tag)
+              ? shapePaint(style.fill, style)
+              : 'none';
+          values['stroke'] = style.strokesShape
+              ? shapePaint(style.stroke, style)
+              : 'none';
+          if (style.strokesShape) {
+            values['stroke-width'] = '${style.strokeWidth}';
+          }
+        } else if (tag == 'text' || tag == 'tspan') {
+          values['fill'] = hex(style.textFill(tokens));
+          values['stroke'] = 'none';
+          values['font-size'] = '${style.fontSize}';
+          values['font-family'] = style.textFontFamily;
+        } else if (gradients[node.id] case final gradient?
+            when gradient.userSpaceOnUse) {
+          // Viewer defaults are viewport percentages in user space.
+          if (tag == 'lineargradient') {
+            values.putIfAbsent('x2', () => '${gradient.x2}');
+          } else if (tag == 'radialgradient') {
+            values.putIfAbsent('cx', () => '${gradient.cx}');
+            values.putIfAbsent('cy', () => '${gradient.cy}');
+            values.putIfAbsent('r', () => '${gradient.r}');
+          }
+        }
         xml.element(
           caseSensitive[tag] ?? tag,
           nest: () {
@@ -3892,8 +3949,7 @@ String _standaloneSvg(ParsedCanvasDocument document, AgpThemeTokens tokens) {
                 if (value.startsWith('var(')) {
                   final color = resolveCanvasColor(value, tokens);
                   if (color == null) continue;
-                  value =
-                      '#${(color.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, '0')}';
+                  value = hex(color);
                 }
                 if (value.contains('(') &&
                     !localPaint.hasMatch(value) &&
@@ -3904,7 +3960,7 @@ String _standaloneSvg(ParsedCanvasDocument document, AgpThemeTokens tokens) {
               xml.attribute(caseSensitive[name] ?? name, exportText(value));
             }
             for (final child in children) {
-              visit(child);
+              visit(child, style);
             }
           },
         );
@@ -3913,7 +3969,7 @@ String _standaloneSvg(ParsedCanvasDocument document, AgpThemeTokens tokens) {
     }
   }
 
-  visit(root, isRoot: true);
+  visit(root, const _SvgInheritedStyle(), isRoot: true);
   return xml.buildDocument().toXmlString();
 }
 

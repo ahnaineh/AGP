@@ -525,4 +525,66 @@ void main() {
       isNot(contains(RegExp(r'onclick|<script|example\.invalid'))),
     );
   });
+
+  testWidgets('saved SVG keeps the native fill and stroke of each shape', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        const VisualCanvasBlockView(
+          block: VisualCanvasBlock(
+            title: 'Paint styles',
+            format: 'SVG',
+            source: '''
+<svg viewBox="0 0 100 30">
+  <style>.outlined { stroke: var(--accent); } .filled { fill: currentColor; }</style>
+  <defs>
+    <linearGradient id="gradient" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#000"/>
+      <stop offset="1" stop-color="#fff"/>
+    </linearGradient>
+  </defs>
+  <g class="outlined" color="#38506f">
+    <rect id="outline" width="12" height="12"/>
+    <circle id="filled" class="filled" cx="22" cy="6" r="6"/>
+    <text id="label" x="38" y="12">Label</text>
+    <rect id="shaded" width="12" height="12" fill="url(#gradient)" stroke="none"/>
+  </g>
+  <path id="solid" d="M40 15h10v10z"/>
+  <polyline id="open" points="60,15 65,25 70,15"/>
+</svg>''',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final date = DateTime.now().toIso8601String().split('T').first;
+    final output = await _export(
+      tester,
+      directory,
+      'Save as SVG',
+      'Paint styles – $date.svg',
+    );
+    final doc = XmlDocument.parse(output.readAsStringSync());
+    XmlElement element(String id) => doc.descendants
+        .whereType<XmlElement>()
+        .singleWhere((node) => node.getAttribute('id') == id);
+    final tokens = AgpThemeTokens.of(tester.element(find.byType(Scaffold)));
+    String hex(Color color) =>
+        '#${(color.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, '0')}';
+
+    expect(element('outline').getAttribute('fill'), 'none');
+    expect(element('outline').getAttribute('stroke'), hex(tokens.accent));
+    expect(element('filled').getAttribute('fill'), '#38506f');
+    expect(element('solid').getAttribute('fill'), hex(tokens.textPrimary));
+    expect(element('solid').getAttribute('stroke'), 'none');
+    expect(element('open').getAttribute('fill'), 'none');
+    expect(element('label').getAttribute('stroke'), 'none');
+    expect(element('label').getAttribute('fill'), hex(tokens.textPrimary));
+    expect(double.parse(element('label').getAttribute('font-size')!), 13);
+    expect(element('label').getAttribute('font-family'), 'Lato');
+    expect(element('shaded').getAttribute('fill'), 'url(#gradient)');
+    expect(element('shaded').getAttribute('stroke'), 'none');
+    expect(double.parse(element('gradient').getAttribute('x2')!), 1);
+  });
 }
