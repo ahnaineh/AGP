@@ -95,8 +95,12 @@ class DesktopUsage extends ChangeNotifier {
   late final DateTime _receiptEpoch;
   final _receiptQueues = <String, _ReceiptQueue>{};
   final _lateConnections = <int, String?>{};
+  // Deleted connections matter only while a request could still complete.
   final _deletedConnections = <String>{};
+  final _inFlight = <int>{};
   Timer? _checkpointTimer;
+  @visibleForTesting
+  int get retainedDeletedConnections => _deletedConnections.length;
   int _generation = 0, _revision = 0;
   int get revision => _revision;
   int get resetRevision => _generation;
@@ -119,7 +123,17 @@ class DesktopUsage extends ChangeNotifier {
     }
   }
 
-  Database get _db => _database ??= _open();
+  Database get _db {
+    // A closed ledger must not reopen its file behind the workspace's back.
+    if (_closed) throw StateError('The usage ledger is closed.');
+    return _database ??= _open();
+  }
+
+  void _forgetDeletedConnections() {
+    if (_inFlight.isEmpty && _lateConnections.isEmpty) {
+      _deletedConnections.clear();
+    }
+  }
 
   Database _open() {
     final db = sqlite3.open(_path);
@@ -201,13 +215,14 @@ class DesktopUsage extends ChangeNotifier {
         [occurredAt.millisecondsSinceEpoch, provider.name, model, feature.name],
       );
       id = _db.lastInsertRowId;
+      _inFlight.add(id);
       _changed();
     } on SqliteException {
       writeFailed = true;
       _changed();
       return null;
     }
-    void complete(bool success, ProviderUsage usage, {double? audioSeconds}) {
+    void record(bool success, ProviderUsage usage, {double? audioSeconds}) {
       if (_closed || generation != _generation) return;
       if (usage.rateLimits case final limits?) {
         _limits[provider] = (model: model, at: _now(), values: limits);
@@ -319,13 +334,23 @@ class DesktopUsage extends ChangeNotifier {
           }
           _lateConnections.remove(id);
           if (receipt == null || late?.generation != null) {
-            complete(
+            record(
               success,
               late ?? const ProviderUsage(unconfirmedCharge: true),
               audioSeconds: audioSeconds,
             );
           }
+          _forgetDeletedConnections();
         }());
+      }
+    }
+
+    void complete(bool success, ProviderUsage usage, {double? audioSeconds}) {
+      try {
+        record(success, usage, audioSeconds: audioSeconds);
+      } finally {
+        _inFlight.remove(id);
+        if (!_closed) _forgetDeletedConnections();
       }
     }
 
@@ -344,6 +369,9 @@ class DesktopUsage extends ChangeNotifier {
     required DateTime through,
     LiveProvider? provider,
   }) {
+    if (_closed) {
+      return Future.error(StateError('The usage ledger is closed.'));
+    }
     // Initialize or migrate the file once on the writer connection.
     _db;
     return _readUsageAsync(_path, from, through, provider);
@@ -360,23 +388,36 @@ class DesktopUsage extends ChangeNotifier {
     _changed();
   }
 
+  /// Stops reconciliation and closes the file before returning. Close never
+  /// waits: lookups are aborted, the checkpoint retry is abandoned, and a
+  /// reader or another writer cannot stall the final update.
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    _clearReceiptQueues();
+    _inFlight.clear();
+    _deletedConnections.clear();
+    final db = _database;
+    _database = null;
+    if (db == null) return;
+    try {
+      db.execute('PRAGMA busy_timeout = 0');
+      db.execute("""
+        UPDATE provider_usage SET state = 'complete', cost = NULL, estimated = 0,
+          cost_authority = 0, cache_savings = NULL, input_cost = NULL,
+          read_cost = NULL, write_cost = NULL, output_cost = NULL
+        WHERE state = 'reconciling'
+      """);
+    } on SqliteException {
+      // Startup clears pending rows if closing could not write the ledger.
+    } finally {
+      db.close();
+    }
+  }
+
   @override
   void dispose() {
-    _clearReceiptQueues();
-    if (_database case final db?) {
-      try {
-        db.execute("""
-          UPDATE provider_usage SET state = 'complete', cost = NULL, estimated = 0,
-            cost_authority = 0, cache_savings = NULL, input_cost = NULL,
-            read_cost = NULL, write_cost = NULL, output_cost = NULL
-          WHERE state = 'reconciling'
-        """);
-      } on SqliteException {
-        // Startup clears pending rows if closing could not write the ledger.
-      }
-    }
-    _closed = true;
-    _database?.close();
+    close();
     super.dispose();
   }
 }
