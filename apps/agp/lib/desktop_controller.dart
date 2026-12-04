@@ -603,6 +603,7 @@ class DesktopController extends ChangeNotifier {
         'chat.sqlite',
         'meeting-notes.sqlite',
         'personal-memory.sqlite',
+        DesktopUsage.fileName,
         'provider-profiles-v1.json',
         'background-synthesis.json',
         'embeddings.json',

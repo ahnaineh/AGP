@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_usage.dart';
+import 'package:agp/workspace_store_paths.dart' show UnsafeWorkspacePath;
 import 'package:agp_agent/agp_agent.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -160,4 +161,22 @@ void main() {
       expect(client.started, 1);
     },
   );
+
+  test('a linked usage ledger blocks opening the workspace', () async {
+    if (Platform.isWindows) return;
+    final dir = Directory.systemTemp.createTempSync('agp-usage-link-');
+    final outside = Directory.systemTemp.createTempSync('agp-usage-outside-');
+    addTearDown(() {
+      dir.deleteSync(recursive: true);
+      outside.deleteSync(recursive: true);
+    });
+    final target = File(p.join(outside.path, 'elsewhere.sqlite'))
+      ..writeAsStringSync('');
+    Link(p.join(dir.path, DesktopUsage.fileName)).createSync(target.path);
+    await expectLater(
+      DesktopController.open(dir),
+      throwsA(isA<UnsafeWorkspacePath>()),
+    );
+    expect(target.lengthSync(), 0);
+  });
 }
