@@ -25,7 +25,7 @@ Future<void> sweepExportStaging(Directory workspace) async {
     final id = p.basenameWithoutExtension(file.path);
     if (!_uuidPattern.hasMatch(id)) continue;
     try {
-      final Object? entry = jsonDecode(await file.readAsString());
+      final Object? entry = jsonDecode(utf8.decode(await file.readAsBytes()));
       if (entry
           case {
             'id': final String recordedId,

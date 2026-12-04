@@ -91,13 +91,22 @@ SavedTurn _turn(
     'evidence': [ref.toJson()],
   });
 
-Future<String?> _extractPdfText(Uint8List pdf) async {
+Future<String?> _extractPdfText(Uint8List pdf, {String? embeddedFont}) async {
   // Poppler is optional on developer machines and Windows CI.
   const tool = '/usr/bin/pdftotext';
   if (!Platform.isLinux || !File(tool).existsSync()) return null;
   final temp = await Directory.systemTemp.createTemp('agp-export-pdf-');
   addTearDown(() => temp.delete(recursive: true));
   final file = await File(p.join(temp.path, 'report.pdf')).writeAsBytes(pdf);
+  const fonts = '/usr/bin/pdffonts';
+  if (embeddedFont != null && File(fonts).existsSync()) {
+    final listed = await Process.run(fonts, [file.path]);
+    expect(listed.exitCode, 0, reason: '${listed.stderr}');
+    expect(
+      listed.stdout,
+      matches(RegExp('${RegExp.escape(embeddedFont)}.* yes +no +yes ')),
+    );
+  }
   final result = await Process.run(tool, ['-layout', file.path, '-']);
   expect(result.exitCode, 0, reason: '${result.stderr}');
   return result.stdout as String;
@@ -694,6 +703,28 @@ void main() {
       'first',
     ]);
   });
+
+  test(
+    'PDF embeds and extracts Chinese, Japanese and Korean glyphs',
+    () async {
+      const line = '中文 日本語 한국어';
+      final font = ByteData.sublistView(
+        File('assets/fonts/DejaVuSans.ttf').readAsBytesSync(),
+      );
+      final pdf = await renderPdf(
+        ExportDocument('Languages', [const ExportParagraph(line)]),
+        font,
+      );
+      if (await _extractPdfText(pdf, embeddedFont: 'NotoSansCJK')
+          case final text?) {
+        expect(text, contains(line));
+      }
+    },
+    skip:
+        !Platform.isLinux ||
+        !File('/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc')
+            .existsSync(),
+  );
 
   test(
     'mixed Arabic and English citations keep balanced brackets in PDF and Word',

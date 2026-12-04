@@ -1,3 +1,4 @@
+import 'dart:io' show zlib;
 import 'dart:typed_data';
 
 import 'package:bidi/bidi.dart' as bidi;
@@ -6,10 +7,33 @@ import 'package:pdf/widgets.dart' as pw;
 
 import 'export_direction.dart';
 import 'export_document.dart';
+import 'export_pdf_fonts.dart';
 
-Future<Uint8List> renderPdf(ExportDocument document, ByteData fontBytes) {
+Future<Uint8List> renderPdf(
+  ExportDocument document,
+  ByteData fontBytes, {
+  Iterable<String>? fontPaths,
+}) async {
+  final primary = TtfParser(fontBytes);
+  final missing = {
+    for (final block in document.content)
+      for (final value in _blockText(block))
+        for (final rune in exportText(value).runes)
+          if (rune != 0x09 &&
+              rune != 0x0a &&
+              !primary.charToGlyphIndexMap.containsKey(rune))
+            rune,
+  };
+  final fallback = await pdfFallbackFonts(missing, fontPaths: fontPaths);
   final font = pw.Font.ttf(fontBytes);
-  final pdf = pw.Document(title: exportText(document.title), creator: 'AGP');
+  final pdf = pw.Document(
+    title: exportText(document.title),
+    creator: 'AGP',
+    deflate: zlib.encode,
+  );
+  if (fallback.isNotEmpty) {
+    pdf.document.catalog.params['/Version'] = const PdfName('/1.6');
+  }
   const page = PdfPageFormat.a4;
   const margin = 48.0;
   final pageWidth = page.width - 2 * margin;
@@ -31,7 +55,25 @@ Future<Uint8List> renderPdf(ExportDocument document, ByteData fontBytes) {
         ),
       ),
       build: (context) {
-        final metrics = font.getFont(context);
+        final primaryMetrics = font.getFont(context);
+        final fallbackMetrics = fallback
+            .map((font) => font.getFont(context))
+            .toList();
+        double measure(String value) {
+          if (fallbackMetrics.isEmpty) {
+            return primaryMetrics.stringMetrics(value).advanceWidth;
+          }
+          var width = 0.0;
+          for (final rune in value.runes) {
+            final metrics = primaryMetrics.isRuneSupported(rune)
+                ? primaryMetrics
+                : fallbackMetrics
+                      .where((font) => font.isRuneSupported(rune))
+                      .firstOrNull;
+            width += metrics?.glyphMetrics(rune).advanceWidth ?? 0;
+          }
+          return width;
+        }
 
         pw.Widget line(
           String value, {
@@ -46,13 +88,14 @@ Future<Uint8List> renderPdf(ExportDocument document, ByteData fontBytes) {
               ? _visualLines(
                   text,
                   rtl,
-                  (value) => metrics.stringMetrics(value).advanceWidth * size,
+                  (value) => measure(value) * size,
                   width ?? pageWidth,
                 )
               : text;
           final style = pw.TextStyle(
             font: font,
             fontSize: size,
+            fontFallback: fallback,
             color: color,
             lineSpacing: 2.5,
           );
@@ -107,8 +150,7 @@ Future<Uint8List> renderPdf(ExportDocument document, ByteData fontBytes) {
                           final text = exportText(value);
                           return _wrap(
                             text,
-                            (line) =>
-                                metrics.stringMetrics(line).advanceWidth * 9,
+                            (line) => measure(line) * 9,
                             pageWidth / headers.length - 12,
                           );
                         },
@@ -142,6 +184,22 @@ Future<Uint8List> renderPdf(ExportDocument document, ByteData fontBytes) {
   );
   return pdf.save();
 }
+
+Iterable<String> _blockText(ExportBlock block) => switch (block) {
+  ExportHeading(:final text) ||
+  ExportParagraph(:final text) ||
+  ExportQuote(:final text) => [text],
+  ExportList(:final items) => ['•', ...items],
+  ExportTable(:final headers, :final rows) => [
+    ...headers,
+    ...rows.expand((row) => row),
+  ],
+  ExportFootnote(:final label, :final attribution, :final quote) => [
+    label,
+    attribution,
+    ?quote,
+  ],
+};
 
 // Keep RichText as the page-spanning widget while giving it a right margin.
 class _RightAlignedText extends pw.Text {

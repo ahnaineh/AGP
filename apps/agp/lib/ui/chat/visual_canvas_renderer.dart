@@ -3908,7 +3908,14 @@ String _standaloneSvg(ParsedCanvasDocument document, AgpThemeTokens tokens) {
     switch (node) {
       case CanvasText(:final text):
         xml.text(exportText(text));
-      case CanvasElement(:final tag, :final children) when tags.contains(tag):
+      case CanvasElement(:final tag, :final children):
+        final supported = tags.contains(tag);
+        if (!supported &&
+            (tag == 'style' ||
+                tag == 'metadata' ||
+                !children.any((child) => child is CanvasElement))) {
+          return;
+        }
         final styleMap = document.computeStyle(node);
         final values = {...node.attributes, ...styleMap};
         final style = inherited.merge(node, styleMap, tokens);
@@ -3939,7 +3946,7 @@ String _standaloneSvg(ParsedCanvasDocument document, AgpThemeTokens tokens) {
           }
         }
         xml.element(
-          caseSensitive[tag] ?? tag,
+          supported ? (caseSensitive[tag] ?? tag) : 'g',
           nest: () {
             if (isRoot) xml.attribute('xmlns', 'http://www.w3.org/2000/svg');
             for (final name in attributes) {
@@ -3960,12 +3967,10 @@ String _standaloneSvg(ParsedCanvasDocument document, AgpThemeTokens tokens) {
               xml.attribute(caseSensitive[name] ?? name, exportText(value));
             }
             for (final child in children) {
-              visit(child, style);
+              if (supported || child is CanvasElement) visit(child, style);
             }
           },
         );
-      default:
-        break;
     }
   }
 

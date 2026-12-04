@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_controller.dart';
+import 'package:agp/export/export_document.dart';
 import 'package:agp/export/export_staging.dart';
 import 'package:agp/export/export_wav.dart';
 import 'package:agp/ui/chat/answer_blocks.dart';
@@ -543,6 +544,54 @@ void main() {
       }
       await sweepExportStaging(directory);
       expect(recording.readAsStringSync(), 'mine');
+    },
+  );
+
+  test(
+    'startup reclaims valid entries around a truncated UTF-8 entry',
+    () async {
+      final first = await ExportStaging.create(directory.path);
+      final firstFile = first.fileFor('first.wav')..writeAsStringSync('first');
+      final registry = Directory(p.join(directory.path, 'export-staging'));
+      final corrupt = File(
+        p.join(registry.path, '88888888-8888-4888-8888-888888888888.json'),
+      )..writeAsBytesSync([...utf8.encode('{"path":"台'), 0xe5, 0x8c]);
+      final second = await ExportStaging.create(directory.path);
+      final secondFile = second.fileFor('second.wav')
+        ..writeAsStringSync('second');
+      await initializeExportCleanup(directory);
+      expect(firstFile.existsSync(), isFalse);
+      expect(secondFile.existsSync(), isFalse);
+      expect(registry.listSync().map((entry) => entry.path), [corrupt.path]);
+    },
+  );
+
+  testWidgets(
+    'PDF warns before opening the picker if no font covers the text',
+    (tester) async {
+      await tester.pumpWidget(_app(const Text('Anchor')));
+      final context = tester.element(find.text('Anchor'));
+      await tester.runAsync(
+        () => downloadDocument(
+          context,
+          title: 'Languages',
+          date: DateTime(2026),
+          format: ExportFormat.pdf,
+          pdfFontPaths: const [],
+          load: () async => ExportDocument('Languages', [
+            const ExportParagraph('中文 日本語 한국어'),
+          ]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          "This PDF can't display some characters on this computer. Export as Word "
+          'or Markdown instead, or install a font that covers them.',
+        ),
+        findsOneWidget,
+      );
+      expect(picker.names, isEmpty);
     },
   );
 
@@ -1311,6 +1360,52 @@ void main() {
       isNot(contains(RegExp(r'onclick|<script|example\.invalid'))),
     );
   });
+
+  testWidgets(
+    'saved SVG preserves shapes and labels in unsupported containers',
+    (tester) async {
+      await tester.pumpWidget(
+        _app(
+          const VisualCanvasBlockView(
+            block: VisualCanvasBlock(
+              title: 'Linked diagram',
+              format: 'SVG',
+              source: '''
+<svg viewBox="0 0 100 30">
+  <a href="https://example.invalid" transform="translate(4 5)" fill="#345678">
+    <rect id="shape" width="12" height="12"/>
+    <switch transform="scale(2)"><text id="label" x="16" y="10">Label</text></switch>
+  </a>
+</svg>''',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final date = DateTime.now().toIso8601String().split('T').first;
+      final output = await _export(
+        tester,
+        directory,
+        'Save as SVG',
+        'Linked diagram – $date.svg',
+      );
+      final doc = XmlDocument.parse(output.readAsStringSync());
+      final rect = doc.findAllElements('rect').single;
+      final label = doc.findAllElements('text').single;
+      expect(rect.getAttribute('fill'), '#345678');
+      expect(
+        (rect.parent as XmlElement).getAttribute('transform'),
+        'translate(4 5)',
+      );
+      expect(label.innerText, 'Label');
+      expect(label.getAttribute('fill'), '#345678');
+      expect(
+        (label.parent as XmlElement).getAttribute('transform'),
+        'scale(2)',
+      );
+      expect(output.readAsStringSync(), isNot(contains('example.invalid')));
+    },
+  );
 
   testWidgets('saved SVG keeps the native fill and stroke of each shape', (
     tester,

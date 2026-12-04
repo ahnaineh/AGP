@@ -12,6 +12,7 @@ import '../../export/export_docx.dart';
 import '../../export/export_document.dart';
 import '../../export/export_markdown.dart';
 import '../../export/export_pdf.dart';
+import '../../export/export_pdf_fonts.dart';
 
 import '../../export/export_staging.dart';
 
@@ -51,21 +52,43 @@ Future<void> downloadDocument(
   required ExportFormat format,
   String separator = ' – ',
   required Future<ExportDocument> Function() load,
-}) => saveExportFile(
-  context,
-  title: title,
-  date: date,
-  format: format,
-  separator: separator,
-  write: (file) async {
+  List<String>? pdfFontPaths,
+}) async {
+  Future<List<int>> render() async {
     final document = await load();
     final font = format == ExportFormat.markdown
         ? null
         : await rootBundle.load('assets/fonts/DejaVuSans.ttf');
-    final bytes = await _render(format, document, font);
-    await file.writeAsBytes(bytes, flush: true);
-  },
-);
+    return _render(format, document, font, pdfFontPaths);
+  }
+
+  List<int>? pdf;
+  if (format == ExportFormat.pdf) {
+    try {
+      pdf = await render();
+    } on PdfGlyphCoverageException {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text(PdfGlyphCoverageException.message)),
+        );
+      }
+      return;
+    } catch (_) {
+      if (context.mounted) _showSaveFailure(context);
+      return;
+    }
+  }
+  if (!context.mounted) return;
+  await saveExportFile(
+    context,
+    title: title,
+    date: date,
+    format: format,
+    separator: separator,
+    write: (file) async =>
+        file.writeAsBytes(pdf ?? await render(), flush: true),
+  );
+}
 
 String exportFileName(
   String title,
@@ -244,12 +267,14 @@ Future<void> saveExportParts(
       );
     }
   } catch (_) {
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not save the export. Try again.')),
-      );
-    }
+    if (context.mounted) _showSaveFailure(context);
   }
+}
+
+void _showSaveFailure(BuildContext context) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(content: Text('Could not save the export. Try again.')),
+  );
 }
 
 String _partFileName(String path, int part, ExportFormat format) {
@@ -285,10 +310,15 @@ Future<List<int>> _render(
   ExportFormat format,
   ExportDocument document,
   ByteData? font,
+  List<String>? pdfFontPaths,
 ) => Isolate.run(
   () async => switch (format) {
     ExportFormat.markdown => utf8.encode(renderMarkdown(document)),
-    ExportFormat.pdf => await renderPdf(document, font!),
+    ExportFormat.pdf => await renderPdf(
+      document,
+      font!,
+      fontPaths: pdfFontPaths,
+    ),
     ExportFormat.docx => renderDocx(document, font!),
     _ => throw ArgumentError.value(
       format,
