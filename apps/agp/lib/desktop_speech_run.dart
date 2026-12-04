@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:agp_capture/agp_capture.dart' show captureClock;
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/foundation.dart';
@@ -68,10 +69,10 @@ String speechEpochName(String epoch) => epoch == 'initial'
 /// One line of the live transcript. Interim lines may still change.
 ///
 /// [at] is the start of its first word on one monotonic clock that runs from
-/// the start of the recording. Each route is anchored on it when the host
-/// starts or resumes that route, so lines from the microphone and system
-/// audio interleave in the order they were spoken, whichever route started
-/// first. Wall-clock changes do not move them.
+/// the start of the recording. Each route is anchored on it when its first
+/// audio arrives after a start or resume, so lines from the microphone and
+/// system audio interleave in the order they were spoken, however long each
+/// route took to set up. Wall-clock changes do not move them.
 typedef LiveCaptionLine = ({
   FinalizedSpeechTurn turn,
   Duration at,
@@ -185,8 +186,7 @@ class DesktopSpeechRun extends ChangeNotifier {
   onSaved;
   final _connections = <(String, String), _LiveTrack>{};
   final _captions = LiveCaptions();
-  final _clock = Stopwatch();
-  final _anchors = <(String, String), ({Duration at, int frame})>{};
+  Duration _start = Duration.zero;
   SpeechRun? _config;
   String? _recording;
   Future<void>? _job;
@@ -226,10 +226,7 @@ class DesktopSpeechRun extends ChangeNotifier {
   void startCapture(String captureId) {
     _recording = captureId;
     _captions.clear();
-    _anchors.clear();
-    _clock
-      ..reset()
-      ..start();
+    _start = captureClock.elapsed;
     _config = profiles.automatic;
     if (_config != null && busy) {
       _config = null;
@@ -246,17 +243,13 @@ class DesktopSpeechRun extends ChangeNotifier {
     });
   }
 
-  /// Anchors a route on the recording's clock as the host starts or resumes
-  /// it. [startFrame] is the route's frame count when this epoch begins.
-  void startRoute(String track, String epoch, int startFrame) =>
-      _anchors[(track, epoch)] = (at: _clock.elapsed, frame: startFrame);
-
   void addPcm(
     String track,
     String epoch,
     PcmFormat format,
     int startFrame,
     Uint8List pcm,
+    Duration receivedAt,
   ) {
     final config = _config;
     if (config?.mode != SpeechDispatch.live) return;
@@ -264,29 +257,18 @@ class DesktopSpeechRun extends ChangeNotifier {
     final route = (track: track, epoch: epoch, format: format);
     final connection = _connections.putIfAbsent((track, epoch), () {
       // Each route begins receiving audio again on resume. Map its
-      // cumulative frame clock to wall time from the first observed PCM.
-      // Heads Up needs wall time. The live transcript uses the route's anchor,
-      // or the first PCM when the host did not set one.
-      final afterFirstChunk = startFrame + pcm.length ~/ format.bytesPerFrame;
-      Duration frames(int count) => Duration(
+      // cumulative frame clock from the first observed PCM: to wall time for
+      // Heads Up, and to the shared clock for the live transcript. A route
+      // that takes longer to set up is anchored when its audio arrives.
+      // [receivedAt] is on the capture clock, read before any disk write.
+      final afterFirstChunk = Duration(
         microseconds:
-            count * Duration.microsecondsPerSecond ~/ format.sampleRate,
+            (startFrame + pcm.length ~/ format.bytesPerFrame) *
+            Duration.microsecondsPerSecond ~/
+            format.sampleRate,
       );
-      final anchor =
-          _anchors[(track, epoch)] ??
-          (
-            at: _clock.elapsed - frames(pcm.length ~/ format.bytesPerFrame),
-            frame: startFrame,
-          );
-      final routeZero = anchor.at - frames(anchor.frame);
-      final frameZeroAt = DateTime.now().toUtc().subtract(
-        Duration(
-          microseconds:
-              afterFirstChunk *
-              Duration.microsecondsPerSecond ~/
-              format.sampleRate,
-        ),
-      );
+      final routeZero = receivedAt - _start - afterFirstChunk;
+      final frameZeroAt = DateTime.now().toUtc().subtract(afterFirstChunk);
       return _LiveTrack(
         route,
         config!,
@@ -422,7 +404,15 @@ class DesktopSpeechRun extends ChangeNotifier {
         }
         final sources = <SourceInput>[];
         for (final track in tracks) {
-          sources.addAll(_sourceRows(id, track.route, 'live', track.completed));
+          sources.addAll(
+            _sourceRows(
+              id,
+              track.route,
+              'live',
+              track.completed,
+              configuredLanguages: config.profile.language.languages,
+            ),
+          );
         }
         await _commit(
           id,
@@ -616,16 +606,22 @@ class DesktopSpeechRun extends ChangeNotifier {
               );
         final mapped = _mapWords(words, audio.ranges, route.format.sampleRate);
         sources.addAll(
-          _sourceRows(id, route, 'batch', [
-            (
-              scope: 1,
-              words: mapped,
-              breaks: [
-                for (final range in audio.ranges.skip(1))
-                  range.first / route.format.sampleRate,
-              ],
-            ),
-          ]),
+          _sourceRows(
+            id,
+            route,
+            'batch',
+            [
+              (
+                scope: 1,
+                words: mapped,
+                breaks: [
+                  for (final range in audio.ranges.skip(1))
+                    range.first / route.format.sampleRate,
+                ],
+              ),
+            ],
+            configuredLanguages: routed ? const [] : profile.language.languages,
+          ),
         );
         await wav.delete();
       }
@@ -801,6 +797,7 @@ class _LiveTrack {
                 text: word.text,
                 speaker: word.speaker,
                 overlap: word.overlap,
+                language: word.language,
               ),
           ];
           final spans = _liveSpeechSpans(clocked).toList();
@@ -1090,12 +1087,15 @@ int _liveTextCut(String text, int start, Set<int> pauses) {
   return pause ?? space ?? maxEnd;
 }
 
+/// Each stored turn keeps the language its provider reported for most of its
+/// words, and the recording's [configuredLanguages].
 List<SourceInput> _sourceRows(
   String id,
   SpeechTrack route,
   String mode,
-  List<_ScopedWords> scopes,
-) {
+  List<_ScopedWords> scopes, {
+  List<String> configuredLanguages = const [],
+}) {
   final sources = <SourceInput>[];
   final recorded = _recordedAt(id);
   final now = DateTime.now().toUtc();
@@ -1145,6 +1145,8 @@ List<SourceInput> _sourceRows(
             wordTimings: timings,
             speakerLabel: label,
             attribution: label == null ? 'unknown' : 'provider_attributed',
+            language: _reportedLanguage(words.sublist(first, after)),
+            configuredLanguages: configuredLanguages,
           ),
         );
       }
@@ -1152,6 +1154,22 @@ List<SourceInput> _sourceRows(
     }
   }
   return sources;
+}
+
+/// The language more than half of [words] were reported in. On a tie, a
+/// plurality or no report, null: the turn then falls back to the
+/// recording's configured languages.
+String? _reportedLanguage(List<SpeechWord> words) {
+  final counts = <String, int>{};
+  for (final word in words) {
+    if (word.language case final language?) {
+      counts[language] = (counts[language] ?? 0) + 1;
+    }
+  }
+  for (final MapEntry(:key, :value) in counts.entries) {
+    if (value * 2 > words.length) return key;
+  }
+  return null;
 }
 
 Future<({List<SpeechRange> ranges})> _joinTrack(
@@ -1274,6 +1292,7 @@ List<SpeechWord> _mapWords(
         text: word.text,
         speaker: end > packedEnd ? null : word.speaker,
         overlap: word.overlap,
+        language: word.language,
       ));
       break;
     }

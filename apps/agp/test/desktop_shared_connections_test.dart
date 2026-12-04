@@ -7,6 +7,7 @@ import 'package:agp/desktop_heads_up.dart';
 import 'package:agp/desktop_openrouter.dart';
 import 'package:agp/desktop_provider_dialog.dart';
 import 'package:agp/desktop_provider_profiles.dart';
+import 'package:agp/desktop_speech_dialog.dart';
 import 'package:agp/desktop_speech_profiles.dart';
 import 'package:agp/desktop_speech_provider.dart';
 import 'package:agp/desktop_speech_run.dart';
@@ -68,6 +69,50 @@ void main() {
 
   ProviderRoute route(String id, String model) =>
       (connectionId: id, model: model, upstream: 'example/region');
+
+  Future<String> addSpeech(LiveProvider provider) async {
+    await c.saveProviderProfile(
+      name: provider.name,
+      provider: provider,
+      model: '',
+      key: '',
+      keyChange: ProfileKeyChange.keep,
+    );
+    return c.providerProfiles.last.id;
+  }
+
+  ProviderRoute speechRoute(String id, String model) =>
+      (connectionId: id, model: model, upstream: null);
+
+  // A profile file saved before the language was kept across providers.
+  Future<DesktopSpeechProfiles> olderSpeechProfiles(
+    Map<SpeechProvider, SpeechOption> languages, {
+    SpeechProvider? selected,
+  }) async {
+    await File('${work.path}/transcription-profiles-v1.json').writeAsString(
+      jsonEncode({
+        'version': 1,
+        'selected': selected?.name,
+        'profiles': [
+          for (final MapEntry(key: provider, value: language)
+              in languages.entries)
+            {
+              'provider': provider.name,
+              'model': provider.models.keys.first,
+              'language': language.name,
+              'python': '',
+              'whisper': '',
+              'diarizer': '',
+            },
+        ],
+      }),
+    );
+    final speech = DesktopSpeechProfiles(work);
+    addTearDown(speech.dispose);
+    await speech.load();
+    expect(speech.loadError, isNull);
+    return speech..bindConnections(c);
+  }
 
   setUp(() async {
     work = await Directory.systemTemp.createTemp('agp-shared-connections-');
@@ -472,6 +517,196 @@ void main() {
       await c.disconnectConnection(id);
       expect(speech.batchProvider, SpeechProvider.openrouter);
       expect(speech.routerSession, isNull);
+    },
+  );
+
+  test(
+    'the spoken language survives a transcription provider switch',
+    () async {
+      final speechmatics = await addSpeech(LiveProvider.speechmatics);
+      final deepgram = await addSpeech(LiveProvider.deepgram);
+      final speech = DesktopSpeechProfiles(work)..bindConnections(c);
+      addTearDown(speech.dispose);
+
+      await c.assignProviderRole(
+        ProviderRole.transcription,
+        speechRoute(speechmatics, 'enhanced'),
+      );
+      await speech.saveLanguage(SpeechOption.arabic);
+      await c.assignProviderRole(
+        ProviderRole.transcription,
+        speechRoute(deepgram, 'nova-3'),
+      );
+      expect(
+        speech.profile(SpeechProvider.deepgram).language,
+        SpeechOption.arabic,
+      );
+      expect(speech.languageFallback(SpeechProvider.deepgram), isNull);
+
+      await speech.saveLanguage(SpeechOption.bilingual);
+      await c.assignProviderRole(
+        ProviderRole.transcription,
+        speechRoute(speechmatics, 'standard'),
+      );
+      expect(
+        speech.profile(SpeechProvider.speechmatics).language,
+        SpeechOption.english,
+      );
+      expect(
+        speech.languageFallback(SpeechProvider.speechmatics),
+        'Speechmatics Standard does not support Arabic + English. '
+        'Using English instead.',
+      );
+      await c.assignProviderRole(
+        ProviderRole.transcription,
+        speechRoute(speechmatics, 'enhanced'),
+      );
+      expect(
+        speech.profile(SpeechProvider.speechmatics).language,
+        SpeechOption.bilingual,
+      );
+
+      // The choice is saved with the profiles.
+      final reloaded = DesktopSpeechProfiles(work)..bindConnections(c);
+      addTearDown(reloaded.dispose);
+      await reloaded.load();
+      expect(reloaded.loadError, isNull);
+      expect(
+        reloaded.profile(SpeechProvider.speechmatics).language,
+        SpeechOption.bilingual,
+      );
+    },
+  );
+
+  test(
+    'an older profile file keeps its language on the first switch',
+    () async {
+      final deepgram = await addSpeech(LiveProvider.deepgram);
+      final speechmatics = await addSpeech(LiveProvider.speechmatics);
+      await c.assignProviderRole(
+        ProviderRole.transcription,
+        speechRoute(deepgram, 'nova-3'),
+      );
+      final speech = await olderSpeechProfiles({
+        SpeechProvider.deepgram: SpeechOption.arabic,
+      });
+      await c.assignProviderRole(
+        ProviderRole.transcription,
+        speechRoute(speechmatics, 'standard'),
+      );
+      expect(
+        speech.profile(SpeechProvider.speechmatics).language,
+        SpeechOption.arabic,
+      );
+    },
+  );
+
+  test(
+    'an older file takes its language from the route in use at startup',
+    () async {
+      final deepgram = await addSpeech(LiveProvider.deepgram);
+      await c.assignProviderRole(
+        ProviderRole.transcription,
+        speechRoute(deepgram, 'nova-3'),
+      );
+      final speech = await olderSpeechProfiles({
+        SpeechProvider.local: SpeechOption.english,
+        SpeechProvider.deepgram: SpeechOption.arabic,
+      }, selected: SpeechProvider.local);
+      expect(
+        speech.profile(SpeechProvider.deepgram).language,
+        SpeechOption.arabic,
+      );
+    },
+  );
+
+  testWidgets('the local language editor follows the language in effect', (
+    tester,
+  ) async {
+    final (speech, deepgram) = (await tester.runAsync(() async {
+      final deepgram = await addSpeech(LiveProvider.deepgram);
+      final speech = await olderSpeechProfiles({
+        SpeechProvider.local: SpeechOption.english,
+      }, selected: SpeechProvider.local);
+      return (speech, deepgram);
+    }))!;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: speech,
+            builder: (_, _) => SpeechSettingsPanel(speech),
+          ),
+        ),
+      ),
+    );
+    final languages = find.byType(DropdownButtonFormField<SpeechOption>);
+    Future<void> openLocal() async {
+      if (languages.evaluate().isNotEmpty) return;
+      await tester.tap(find.text('Local speech engine'));
+      await tester.pumpAndSettle();
+    }
+
+    // The user picks English for the local engine.
+    await openLocal();
+    tester.widget<DropdownButtonFormField<SpeechOption>>(languages).onChanged!(
+      SpeechOption.english,
+    );
+    await tester.pump();
+    // Then chooses Arabic on Deepgram and returns to the local engine.
+    await tester.runAsync(() async {
+      await c.assignProviderRole(
+        ProviderRole.transcription,
+        speechRoute(deepgram, 'nova-3'),
+      );
+      await speech.saveLanguage(SpeechOption.arabic);
+      await c.assignProviderRole(ProviderRole.transcription, null);
+    });
+    await tester.pumpAndSettle();
+    await openLocal();
+    expect(
+      tester
+          .widget<DropdownButtonFormField<SpeechOption>>(languages)
+          .initialValue,
+      SpeechOption.arabic,
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test(
+    'the latest language wins when the local engine is used again',
+    () async {
+      final deepgram = await addSpeech(LiveProvider.deepgram);
+      final speech = await olderSpeechProfiles({
+        SpeechProvider.local: SpeechOption.english,
+      }, selected: SpeechProvider.local);
+      await c.assignProviderRole(
+        ProviderRole.transcription,
+        speechRoute(deepgram, 'nova-3'),
+      );
+      await speech.saveLanguage(SpeechOption.arabic);
+      await c.assignProviderRole(ProviderRole.transcription, null);
+      expect(speech.batchProvider, SpeechProvider.local);
+      expect(
+        speech.profile(SpeechProvider.local).language,
+        SpeechOption.arabic,
+      );
+      expect(speech.languageFallback(SpeechProvider.local), isNull);
+
+      await c.assignProviderRole(
+        ProviderRole.transcription,
+        speechRoute(deepgram, 'nova-3'),
+      );
+      await speech.saveLanguage(SpeechOption.bilingual);
+      await c.assignProviderRole(ProviderRole.transcription, null);
+      expect(
+        speech.profile(SpeechProvider.local).language,
+        SpeechOption.detect,
+      );
+      expect(
+        speech.languageFallback(SpeechProvider.local),
+        contains('does not support Arabic + English. Using Detect language'),
+      );
     },
   );
 

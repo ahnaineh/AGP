@@ -538,8 +538,11 @@ Future<void> _choose(WidgetTester tester, SegmentSpec spec) async {
   await _waitFor(tester, find.text('Save intervals'));
 }
 
+/// Waits on real time as well as frames: saving to disk can take seconds on
+/// a loaded Windows runner, longer than any fixed number of short polls.
 Future<void> _waitFor(WidgetTester tester, Finder finder) async {
-  for (var attempt = 0; attempt < 100; attempt++) {
+  final clock = Stopwatch()..start();
+  while (clock.elapsed < const Duration(seconds: 20)) {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 10)),
     );

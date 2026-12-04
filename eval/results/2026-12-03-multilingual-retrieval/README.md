@@ -137,7 +137,7 @@ Separately, the reviewer observed **2/30 → 27/30** complete top-ten hits on th
 
 Use the [local E5 bundle](../../../packages/agp_local_embeddings/README.md) installed by the app, or provision it in advance with `packages/agp_local_embeddings/tool/install.dart`. Resolve Dart dependencies before disabling networking. Set `AGP_E5_TEST_INSTALL` to the parent directory of the versioned bundle, as for the native integration tests. Without that variable the runner can execute the two lexical conditions. The optional translation diagnostic requires the model.
 
-From `packages/agp_memory_embeddings` on Linux:
+From `packages/agp_agent` on Linux (the runner moved there from `packages/agp_memory_embeddings` so it can record translation calls):
 
 ```sh
 export AGP_E5_TEST_INSTALL=/path/to/embedding-models

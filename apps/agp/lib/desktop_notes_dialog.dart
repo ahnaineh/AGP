@@ -538,8 +538,20 @@ class _MeetingNotesDialogState extends State<_MeetingNotesDialog> {
   }
 }
 
-String formatRecordingTime(BuildContext context, DateTime time) {
+/// Formats [time] in local time. [offset] adds the UTC offset, which tells
+/// apart the repeated hour when clocks go back.
+String formatRecordingTime(
+  BuildContext context,
+  DateTime time, {
+  bool offset = false,
+}) {
   final local = time.toLocal();
   final settings = MaterialLocalizations.of(context);
-  return '${settings.formatMediumDate(local)}, ${settings.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
+  final text =
+      '${settings.formatMediumDate(local)}, ${settings.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
+  if (!offset) return text;
+  final minutes = local.timeZoneOffset.inMinutes;
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '$text (UTC${minutes < 0 ? '-' : '+'}'
+      '${two(minutes.abs() ~/ 60)}:${two(minutes.abs() % 60)})';
 }

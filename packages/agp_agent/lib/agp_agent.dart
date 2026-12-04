@@ -20,5 +20,6 @@ export 'src/assistant.dart'
 
 export 'src/core.dart';
 export 'src/presentation.dart';
+export 'src/query_translation.dart';
 export 'src/live_provider.dart';
 export 'src/meeting_synthesis.dart';

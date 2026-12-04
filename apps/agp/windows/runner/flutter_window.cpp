@@ -18,6 +18,10 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
 
+  // A second launch, possibly less elevated, asks this window to show.
+  ::ChangeWindowMessageFilterEx(GetHandle(), ShowRunningWindowMessage(),
+                                MSGFLT_ALLOW, nullptr);
+
   RECT frame = GetClientArea();
 
   // The size here must match the window dimensions to avoid unnecessary surface
@@ -62,6 +66,11 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message != 0 && message == ShowRunningWindowMessage()) {
+    ShowCaptureTrayMainWindow(hwnd);
+    return 0;
+  }
+
   LRESULT tray_result = 0;
   if (HandleCaptureTrayWindowMessage(hwnd, message, wparam, lparam,
                                      &tray_result)) {

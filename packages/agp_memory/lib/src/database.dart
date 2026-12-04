@@ -22,16 +22,17 @@ part 'database.g.dart';
 /// - Format 3: the same layout under new physical names (see
 ///   [MemoryDatabase.derivedTables]), with every derived table rebuilt.
 /// - Format 4: Arabic spelling folded in keyword index bodies and speakers.
+/// - Format 5: known languages on every retrieval chunk.
 ///
 /// Opening an archive with a format newer than [archiveFormatVersion] fails
 /// closed so older binaries never overwrite or erase newer archives. Opening
 /// an older one drops every derived table, including older diagnostics, and
 /// rebuilds them from the canonical source text.
-const archiveFormatVersion = 4;
+const archiveFormatVersion = 5;
 
 /// Current derived-index marker version for [archiveFormatVersion].
 const derivedIndexVersion =
-    '$chunkingVersion;embedding-parts-v1;arabic-fold-v1';
+    '$chunkingVersion;embedding-parts-v1;arabic-fold-v1;passage-languages-v1';
 
 /// Derived tables of earlier formats, in drop order.
 const _legacyDerivedTables = [
@@ -121,15 +122,29 @@ class MemoryDatabase extends _$MemoryDatabase {
     await customStatement('PRAGMA user_version = $archiveFormatVersion');
   }
 
+  /// Stored form of a passage's known languages, each by its primary
+  /// subtag ("en-US" is "en") and once; null when unknown.
+  static String? encodeLanguages(List<String> languages) {
+    final primary = decodeLanguages(languages.join('|'));
+    return primary.isEmpty ? null : '|${primary.join('|')}|';
+  }
+
+  /// The distinct primary language subtags in a stored or joined list.
+  static List<String> decodeLanguages(String stored) => {
+    for (final tag in stored.split('|'))
+      if (tag.isNotEmpty) tag.split('-').first.toLowerCase(),
+  }.toList();
+
   Future<void> writeChunks(
     String sourceId,
     int revision,
     List<SourceChunk> chunks, {
     required bool indexed,
+    List<String> languages = const [],
   }) async {
     for (final c in chunks) {
       await customStatement(
-        'INSERT OR REPLACE INTO retrieval_chunks VALUES (?,?,?,?,?,?,?,?,?,?)',
+        'INSERT OR REPLACE INTO retrieval_chunks VALUES (?,?,?,?,?,?,?,?,?,?,?)',
         [
           sourceId,
           revision,
@@ -141,6 +156,7 @@ class MemoryDatabase extends _$MemoryDatabase {
           c.openEnd ? 1 : 0,
           encodeSpeakers(c.speakers),
           c.text,
+          encodeLanguages(languages),
         ],
       );
       if (indexed) {
