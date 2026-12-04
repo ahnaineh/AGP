@@ -89,8 +89,12 @@ final Stopwatch captureClock = Stopwatch()..start();
 
 /// Observes PCM once it is saved. [receivedAt] is [captureClock] when the
 /// last frame of [pcm] reached the backend, before any queue or disk write.
-typedef CapturePcmTap =
-    void Function(int startFrame, Uint8List pcm, Duration receivedAt);
+typedef CapturePcmTap = void Function(
+  SegmentSpec wav,
+  int startFrame,
+  Uint8List pcm,
+  Duration receivedAt,
+);
 
 /// How long [bytes] of [format] audio play.
 Duration pcmDuration(PcmFormat format, int bytes) => Duration(

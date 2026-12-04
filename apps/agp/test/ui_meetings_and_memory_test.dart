@@ -1179,6 +1179,89 @@ void main() {
     );
 
     testWidgets(
+      'a repaired gap shows its speaker and timestamp between original turns',
+      (tester) async {
+        final meeting = Meeting(
+          id: 'meeting-repaired-gap',
+          title: 'Repaired recording',
+          startedAt: DateTime.utc(2026, 10, 15, 10),
+          timezone: 'UTC',
+        );
+        final turns = [
+          (
+            text: 'Original opening turn.',
+            mode: 'live',
+            start: 1000,
+            speaker: 'Speaker 1',
+          ),
+          (
+            text: 'Recovered turn from the gap.',
+            mode: 'batch-repair-${'a' * 64}',
+            start: 3000,
+            speaker: 'Speaker 2',
+          ),
+          (
+            text: 'Original closing turn.',
+            mode: 'live',
+            start: 5000,
+            speaker: 'Speaker 1',
+          ),
+        ];
+        await tester.runAsync(() async {
+          for (final (index, turn) in turns.indexed) {
+            await controller.memory.ingestMeetingSource(
+              meeting,
+              SourceInput(
+                eventId: 'repair-gap-$index',
+                sourceId:
+                    'asr/${meeting.id}/microphone/initial/${turn.mode}/mono/1-$index',
+                revision: 1,
+                kind: SourceKind.transcript,
+                content: turn.text,
+                recordedAt: meeting.startedAt,
+                ingestedAt: meeting.startedAt,
+                meetingId: meeting.id,
+                finalized: true,
+                startMs: turn.start,
+                endMs: turn.start + 500,
+                speakerLabel: turn.speaker,
+                attribution: 'provider_attributed',
+              ),
+            );
+          }
+          await controller.refresh();
+          await controller.selectMeeting(meeting);
+        });
+
+        await _setSize(tester, const Size(1280, 900));
+        await tester.pumpWidget(
+          _themedScaffold(
+            MeetingDetailWorkspace(controller: controller, meeting: meeting),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final visibleTurns = [
+          for (final turn in turns)
+            (text: turn.text, y: tester.getTopLeft(find.text(turn.text)).dy),
+        ]..sort((a, b) => a.y.compareTo(b.y));
+        expect(
+          {
+            'order': visibleTurns.map((turn) => turn.text).toList(),
+            'repaired timestamp': find.text('3.0–3.5 s').evaluate().length,
+            'repaired speaker': find.text('Speaker 2').evaluate().length,
+          },
+          {
+            'order': turns.map((turn) => turn.text).toList(),
+            'repaired timestamp': 1,
+            'repaired speaker': 1,
+          },
+        );
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
       'scrolling transcript updates In view timestamp and This section notes filter even when selectedSource stays on turn 0',
       (tester) async {
         final meeting = Meeting(

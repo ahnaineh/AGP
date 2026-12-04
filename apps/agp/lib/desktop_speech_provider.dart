@@ -477,7 +477,11 @@ class SpeechSocket {
   final SpeechUpdate _onUpdate;
   final _ready = Completer<void>(), _done = Completer<void>();
   bool _finishing = false, _metadata = false;
-  int _chunks = 0, _ack = 0, _pendingBytes = 0;
+  int _chunks = 0, _ack = 0, _pendingBytes = 0, _sentFrames = 0;
+  double? _metadataDuration;
+  double? get processedDuration => _sm
+      ? (_ack == _chunks ? _sentFrames / _sampleRate : null)
+      : _metadataDuration;
   final _unacknowledged = <int, int>{};
   Future<void> get done => _done.future;
 
@@ -530,6 +534,10 @@ class SpeechSocket {
             );
           case 'Metadata':
             _metadata = true;
+            final duration = (data['duration'] as num?)?.toDouble();
+            if (duration != null && duration.isFinite && duration >= 0) {
+              _metadataDuration = duration;
+            }
           case 'Error':
             _fail();
         }
@@ -550,6 +558,7 @@ class SpeechSocket {
     try {
       _ws.add(pcm);
       _chunks++;
+      _sentFrames += pcm.length ~/ 2;
       if (_sm) {
         _unacknowledged[_chunks] = pcm.length;
         _pendingBytes += pcm.length;

@@ -6,6 +6,7 @@ import 'package:agp_meeting_records/agp_meeting_records.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
+import 'workspace_store_paths.dart' show requireUnlinkedWorkspaceStores;
 import 'desktop_recording_media.dart';
 
 typedef InspectMeetingMedia = Future<MediaCatalog?> Function();
@@ -160,6 +161,9 @@ Future<T> _withStore<T>(
   String path,
   T Function(MeetingRecords store) operation,
 ) => Isolate.run(() {
+  requireUnlinkedWorkspaceStores(Directory(p.dirname(path)), [
+    p.basename(path),
+  ]);
   final store = MeetingRecords.open(path);
   try {
     return operation(store);
