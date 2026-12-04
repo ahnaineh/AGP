@@ -81,15 +81,21 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
             key: ValueKey(profile.id),
             builder: (context) {
               final authorized = c.connectionAuthorized(profile.id);
+              final restoreError = c.connectionRestoreError(profile.id);
               final statusText = authorized
-                  ? (profile.provider == LiveProvider.local
-                        ? 'Enabled for this session'
-                        : 'Key available for this session')
+                  ? (profile.provider == LiveProvider.local ||
+                            profile.remembersKey && profile.autoConnect
+                        ? 'Connected · reconnects at startup'
+                        : 'Connected until Duo closes')
+                  : restoreError != null
+                  ? 'Reconnect needed'
                   : profile.remembersKey
-                  ? 'Key in system keyring'
+                  ? 'Disconnected · key in system keyring'
                   : 'Disconnected';
               final (Color statusBg, Color statusFg) = authorized
                   ? (tokens.successSoft, tokens.success)
+                  : restoreError != null
+                  ? (tokens.warningSoft, tokens.warning)
                   : profile.remembersKey
                   ? (tokens.infoSoft, tokens.info)
                   : (tokens.surfaceSubtle, tokens.textMuted);
@@ -178,6 +184,13 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
                           ],
                         ),
                         SizedBox(height: tokens.spaceSm),
+                        if (restoreError != null && !authorized)
+                          _Notice(
+                            'Could not reconnect at startup. $restoreError',
+                          ),
+                        if (c.connectionNotice(profile.id) case final notice?
+                            when authorized)
+                          _Notice(notice),
                         if (_editing == profile.id)
                           _ConnectionEditor(c, profile: profile, close: _close)
                         else
@@ -281,7 +294,7 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
             alignment: Alignment.centerLeft,
             child: TextButton(
               onPressed: enabled ? () => setState(() => _adding = true) : null,
-              child: const Text('Use chat for this session'),
+              child: const Text('Use a chat key until Duo closes'),
             ),
           )
         else
@@ -346,7 +359,6 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
   late LiveProvider _provider =
       widget.profile?.provider ??
       (widget.recovery ? LiveProvider.openai : LiveProvider.openrouter);
-  late bool _remember = widget.profile?.remembersKey ?? false;
   bool _working = false;
   String? _error;
 
@@ -371,18 +383,18 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
         if (mounted) widget.close();
         return;
       }
-      if (_remember && key.isEmpty && prior?.remembersKey != true) {
-        throw const ProviderProfileException('Enter the API key to remember.');
-      }
+      // A connection saved without a key is connected later from its card.
       final newName = _name.text.trim();
       await c.saveProviderProfile(
         id: prior?.id,
         name: newName,
         provider: _provider,
         model: prior?.modelId ?? '',
-        keyChange: _remember
-            ? (key.isEmpty ? ProfileKeyChange.keep : ProfileKeyChange.remember)
-            : ProfileKeyChange.forget,
+        // Keys always go to the system keyring. An empty field keeps the
+        // saved key.
+        keyChange: key.isEmpty
+            ? ProfileKeyChange.keep
+            : ProfileKeyChange.remember,
         key: key,
         authorizeForSession: key.isNotEmpty || _provider == LiveProvider.local,
       );
@@ -434,7 +446,6 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
                         setState(() {
                           _provider = value!;
                           _key.clear();
-                          _remember = false;
                         });
                       },
               ),
@@ -460,17 +471,14 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
                 SizedBox(height: tokens.spaceSm + 2),
                 _KeyField(_key, enabled: !_working),
                 if (!widget.recovery)
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    value: _remember,
-                    onChanged: _working
-                        ? null
-                        : (value) => setState(() => _remember = value!),
-                    title: Text(
-                      'Remember in the system keyring',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: tokens.textPrimary,
+                  Padding(
+                    padding: EdgeInsets.only(top: tokens.spaceXs),
+                    child: Text(
+                      widget.profile?.remembersKey == true
+                          ? 'The key is in your system keyring. Leave this empty to keep it.'
+                          : 'The key is saved in your system keyring and reconnects at every startup until you disconnect.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: tokens.textSecondary,
                       ),
                     ),
                   ),
@@ -485,7 +493,7 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
                     onPressed: _working ? null : _save,
                     child: Text(
                       widget.recovery
-                          ? 'Connect for this session'
+                          ? 'Use until Duo closes'
                           : 'Save connection',
                     ),
                   ),
@@ -565,12 +573,18 @@ class _ConnectionAuthState extends State<ConnectionAuth> {
                 onPressed: enabled
                     ? () => _run(() => c.authorizeConnection(id))
                     : null,
-                child: Text(local ? 'Connect Ollama' : 'Use keyring'),
+                child: Text(
+                  local
+                      ? 'Connect Ollama'
+                      : c.connectionRestoreError(id) != null
+                      ? 'Reconnect'
+                      : 'Connect',
+                ),
               ),
             if (!local && !_open)
               TextButton(
                 onPressed: enabled ? () => setState(() => _open = true) : null,
-                child: const Text('Enter session key'),
+                child: Text(keyring ? 'Use a different key' : 'Enter key'),
               ),
           ],
         ),
@@ -584,11 +598,10 @@ class _ConnectionAuthState extends State<ConnectionAuth> {
           TextButton(
             onPressed: enabled
                 ? () => _run(
-                    () =>
-                        c.authorizeConnection(id, sessionKey: _key.text.trim()),
+                    () => c.authorizeConnection(id, key: _key.text.trim()),
                   )
                 : null,
-            child: const Text('Connect for this session'),
+            child: const Text('Connect'),
           ),
         ],
         if (_error case final message?) _Notice(message),
@@ -638,7 +651,7 @@ class ProviderRolePanel extends StatelessWidget {
     final routeSummary = effective != null
         ? '${inherited ? "Inherits $parent · " : ""}${effective.routeLabel}'
         : assigned != null
-        ? '${c.routeLabel(assigned)} · Unlock in Connections'
+        ? '${c.routeLabel(assigned)} · Connect in Connections'
         : inherited
         ? 'Inherits $parent · no $parent model connected'
         : fallback;

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:agp_agent/agp_agent.dart' show LiveProvider;
 import 'package:flutter/foundation.dart';
@@ -9,19 +10,25 @@ import 'package:path/path.dart' as p;
 
 import 'desktop_controller.dart';
 import 'desktop_provider_profiles.dart';
+import 'desktop_route_consent.dart';
 import 'desktop_speech_provider.dart';
 import 'desktop_speech_scratch.dart';
 
-/// A saved selection is metadata. Credential validation and automatic dispatch
-/// are session-scoped.
+/// A saved selection is metadata. Automatic dispatch is remembered for the
+/// exact provider, model, language and connection key it was allowed for.
+/// Keys typed directly here are never saved.
 class DesktopSpeechProfiles extends ChangeNotifier {
   DesktopSpeechProfiles(this.workspace, {SpeechCloud? cloud})
     : cloud = cloud ?? SpeechCloud(),
-      _file = File(p.join(workspace.path, 'transcription-profiles-v1.json'));
+      _file = File(p.join(workspace.path, 'transcription-profiles-v1.json')),
+      _dispatchFile = File(p.join(workspace.path, dispatchFileName));
 
+  static const dispatchFileName = 'transcription-dispatch-v1.json';
   final Directory workspace;
   final SpeechCloud cloud;
   final File _file;
+  final File _dispatchFile;
+  Map<String, Object?>? _savedDispatch;
   final _saved = <SpeechProvider, SpeechProfile>{};
   final _keys = <SpeechProvider, String>{};
   final _validated = <SpeechProvider>{};
@@ -70,6 +77,7 @@ class DesktopSpeechProfiles extends ChangeNotifier {
       rethrow;
     }
     dispatch = SpeechDispatch.manual;
+    _clearSavedDispatch();
     notifyListeners();
   }
 
@@ -107,7 +115,9 @@ class DesktopSpeechProfiles extends ChangeNotifier {
     };
     _routerSession = session;
     // Switching routes never carries an earlier automatic dispatch grant.
+    // A saved grant resumes only for the same route and key.
     dispatch = SpeechDispatch.manual;
+    _applySavedDispatch();
     notifyListeners();
   }
 
@@ -204,10 +214,136 @@ class DesktopSpeechProfiles extends ChangeNotifier {
       );
     }
     dispatch = mode;
+    if (mode == SpeechDispatch.manual) {
+      _clearSavedDispatch();
+    } else {
+      _saveDispatch(provider!);
+    }
     notifyListeners();
   }
 
+  void _saveDispatch(SpeechProvider provider) {
+    final active = profile(provider);
+    final routed = provider == _assignedProvider;
+    final random = Random.secure();
+    final nonce = base64Url.encode(
+      List.generate(32, (_) => random.nextInt(256)),
+    );
+    final route = _routerAssignment;
+    final record = <String, Object?>{
+      'version': 1,
+      'mode': dispatch.name,
+      'provider': provider.name,
+      'model': active.model,
+      'language': active.language.name,
+      'python': active.python,
+      'whisper': active.whisper,
+      'diarizer': active.diarizer,
+      if (routed && route != null) ...{
+        'connection': route.connectionId,
+        'routeModel': route.model,
+        'upstream': route.upstream,
+        'nonce': nonce,
+        'proof': routeConsentProof(_routerSession!.credential, nonce),
+      },
+    };
+    final temporary = File('${_dispatchFile.path}.tmp');
+    temporary.writeAsStringSync(jsonEncode(record), flush: true);
+    temporary.renameSync(_dispatchFile.path);
+    _savedDispatch = record;
+  }
+
+  void _clearSavedDispatch() {
+    _savedDispatch = null;
+    if (_dispatchFile.existsSync()) _dispatchFile.deleteSync();
+  }
+
+  /// Restores a saved automatic dispatch when the provider, model, language
+  /// and connection key still match. A changed selection clears it. A
+  /// connection that is not connected yet leaves it waiting.
+  void _applySavedDispatch() {
+    final saved = _savedDispatch;
+    if (saved == null) return;
+    final routed = saved.containsKey('connection');
+    // Routed grants wait until the shared connections are known.
+    if (routed && _connections == null) return;
+    final provider = batchProvider;
+    final mode = SpeechDispatch.values
+        .where((value) => value.name == saved['mode'])
+        .firstOrNull;
+    if (mode == null ||
+        mode == SpeechDispatch.manual ||
+        provider == null ||
+        provider.name != saved['provider'] ||
+        hasRouterAssignment ||
+        routed != (provider == _assignedProvider)) {
+      _clearSavedDispatch();
+      return;
+    }
+    final active = profile(provider);
+    final route = _routerAssignment;
+    if (active.model != saved['model'] ||
+        active.language.name != saved['language'] ||
+        active.python != saved['python'] ||
+        active.whisper != saved['whisper'] ||
+        active.diarizer != saved['diarizer'] ||
+        (routed &&
+            (route == null ||
+                route.connectionId != saved['connection'] ||
+                route.model != saved['routeModel'] ||
+                route.upstream != saved['upstream']))) {
+      _clearSavedDispatch();
+      return;
+    }
+    if (routed) {
+      final session = _routerSession;
+      if (session == null) return;
+      if (routeConsentProof(session.credential, saved['nonce'] as String) !=
+          saved['proof']) {
+        _clearSavedDispatch();
+        return;
+      }
+    }
+    if (!ready(provider)) return;
+    if (mode == SpeechDispatch.live && !canLive(active)) {
+      _clearSavedDispatch();
+      return;
+    }
+    dispatch = mode;
+  }
+
+  Future<void> _loadSavedDispatch() async {
+    try {
+      if (!await _dispatchFile.exists() ||
+          await _dispatchFile.length() > 4096) {
+        return;
+      }
+      final data = jsonDecode(await _dispatchFile.readAsString());
+      if (data
+          case {
+            'version': 1,
+            'mode': String _,
+            'provider': String _,
+            'model': String _,
+            'language': String _,
+            'python': String _,
+            'whisper': String _,
+            'diarizer': String _,
+          }
+          when data['connection'] == null ||
+              (data['connection'] is String &&
+                  data['routeModel'] is String &&
+                  data['nonce'] is String &&
+                  data['proof'] is String)) {
+        _savedDispatch = Map<String, Object?>.from(data);
+      }
+    } on Object {
+      // An unreadable grant is treated as manual dispatch.
+    }
+  }
+
   Future<void> load() async {
+    await _loadSavedDispatch();
     try {
       if (!await _file.exists()) return;
       final data = jsonDecode(await _file.readAsString()) as Map;
@@ -242,6 +378,15 @@ class DesktopSpeechProfiles extends ChangeNotifier {
       }
       _saved.addAll(profiles);
       if (language != null) _language = SpeechOption.values.byName(language);
+      // A local engine is saved only after its check passed. It stays ready
+      // while its files are still there.
+      if (profiles[SpeechProvider.local] case final local?
+          when File(local.python).existsSync() &&
+              Directory(local.whisper).existsSync() &&
+              Directory(local.diarizer).existsSync()) {
+        _validated.add(SpeechProvider.local);
+      }
+      _applySavedDispatch();
     } catch (_) {
       selected = null;
       loadError = 'Saved transcription profiles are unreadable. Repair or move transcription-profiles-v1.json before saving settings.';
@@ -284,6 +429,7 @@ class DesktopSpeechProfiles extends ChangeNotifier {
     }
     selected = provider;
     dispatch = SpeechDispatch.manual;
+    _clearSavedDispatch();
     if (key != null) _keys[provider] = key;
     _validated.add(provider);
     notifyListeners();
@@ -292,7 +438,10 @@ class DesktopSpeechProfiles extends ChangeNotifier {
   Future<void> disconnect(SpeechProvider provider) async {
     _validated.remove(provider);
     _keys.remove(provider);
-    if (selected == provider) dispatch = SpeechDispatch.manual;
+    if (selected == provider) {
+      dispatch = SpeechDispatch.manual;
+      _clearSavedDispatch();
+    }
     notifyListeners();
   }
 

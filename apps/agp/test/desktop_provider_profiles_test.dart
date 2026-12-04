@@ -14,7 +14,7 @@ class ControlledKeyring implements ProviderKeyring {
   final lockedSlots = <String>{};
   KeyringProblem? readProblem, writeProblem, removeProblem;
   int reads = 0;
-  Completer<void>? readGate;
+  Completer<void>? readGate, writeGate;
 
   @override
   Future<String> read(String id) async {
@@ -29,6 +29,7 @@ class ControlledKeyring implements ProviderKeyring {
 
   @override
   Future<void> write(String id, String key) async {
+    await writeGate?.future;
     if (writeProblem != null &&
         writeProblem != KeyringProblem.writeUnconfirmed) {
       throw ProviderKeyringException(writeProblem!);
@@ -196,48 +197,46 @@ void main() {
     },
   );
 
-  test(
-    'profiles persist, session connection and consent reset on reopen',
-    () async {
-      await save(keyChange: ProfileKeyChange.remember, key: 'synthetic-key-a');
-      final remembered = desktop.providerProfiles.single.id;
-      await save(name: 'Offline Gemini', provider: LiveProvider.gemini);
-      final session = desktop.providerProfiles.last.id;
+  test('profiles persist, remembered keys reconnect, session keys and unrouted consent do not', () async {
+    await save(keyChange: ProfileKeyChange.remember, key: 'synthetic-key-a');
+    final remembered = desktop.providerProfiles.single.id;
+    await save(name: 'Offline Gemini', provider: LiveProvider.gemini);
+    final session = desktop.providerProfiles.last.id;
 
-      await desktop.connectProviderProfile(remembered);
-      expect(desktop.configuration!.provider, LiveProvider.openai);
-      consent();
-      await desktop.connectProviderProfile(
-        session,
-        sessionKey: 'synthetic-key-b',
-      );
-      expect(desktop.configuration!.provider, LiveProvider.gemini);
-      expect(desktop.connectedProfileId, session);
-      expect(desktop.backgroundSynthesisEnabled, isFalse);
-      consent();
-      await reopen();
+    await desktop.connectProviderProfile(remembered);
+    expect(desktop.configuration!.provider, LiveProvider.openai);
+    consent();
+    await desktop.connectProviderProfile(
+      session,
+      sessionKey: 'synthetic-key-b',
+    );
+    expect(desktop.configuration!.provider, LiveProvider.gemini);
+    expect(desktop.connectedProfileId, session);
+    expect(desktop.backgroundSynthesisEnabled, isFalse);
+    consent();
+    await reopen();
 
-      expect(desktop.configuration, isNull);
-      expect(desktop.connectedProfileId, isNull);
-      expect(desktop.backgroundSynthesisEnabled, isFalse);
-      expect(keyring.reads, 1);
-      expect(desktop.providerProfiles.map((p) => p.id), [remembered, session]);
-      expect(desktop.providerProfiles.map((p) => p.remembersKey), [
-        true,
-        false,
-      ]);
-      await desktop.connectProviderProfile(remembered);
-      expect(desktop.backgroundSynthesisEnabled, isFalse);
-      expect(keyring.reads, 2);
+    // No chat route was assigned, so chat stays unconfigured, but the
+    // keyring connection is back without an unlock step.
+    expect(desktop.configuration, isNull);
+    expect(desktop.connectedProfileId, isNull);
+    expect(desktop.backgroundSynthesisEnabled, isFalse);
+    expect(desktop.connectionAuthorized(remembered), isTrue);
+    expect(desktop.connectionAuthorized(session), isFalse);
+    expect(keyring.reads, 2);
+    expect(desktop.providerProfiles.map((p) => p.id), [remembered, session]);
+    expect(desktop.providerProfiles.map((p) => p.remembersKey), [true, false]);
+    await desktop.connectProviderProfile(remembered);
+    expect(desktop.backgroundSynthesisEnabled, isFalse);
+    expect(keyring.reads, 3);
 
-      // Release the Windows byte-range lock before scanning every saved file.
-      await desktop.close();
-      for (final file in workspace.listSync().whereType<File>()) {
-        final contents = latin1.decode(await file.readAsBytes());
-        expect(contents, isNot(contains('synthetic-key-')), reason: file.path);
-      }
-    },
-  );
+    // Release the Windows byte-range lock before scanning every saved file.
+    await desktop.close();
+    for (final file in workspace.listSync().whereType<File>()) {
+      final contents = latin1.decode(await file.readAsBytes());
+      expect(contents, isNot(contains('synthetic-key-')), reason: file.path);
+    }
+  });
 
   test('background synthesis resumes on the enrolled route after restart and unlock', () async {
     await save(
@@ -261,8 +260,11 @@ void main() {
     expect(desktop.backgroundSynthesisWaiting, isTrue);
     expect(desktop.configuration, isNull);
 
-    await desktop.authorizeConnection(id, sessionKey: 'different-account-key');
+    // A key that cannot be stored works for this run only.
+    keyring.writeProblem = KeyringProblem.unavailable;
+    await desktop.authorizeConnection(id, key: 'different-account-key');
     expect(desktop.backgroundSynthesisWaiting, isTrue);
+    keyring.writeProblem = null;
     keyring.readProblem = null;
     await desktop.authorizeConnection(id);
     expect(desktop.backgroundSynthesisWaiting, isFalse);
@@ -277,6 +279,63 @@ void main() {
     await reopen();
     expect(desktop.backgroundSynthesisEnabled, isFalse);
   });
+
+  test('disconnecting turns off background synthesis after restart', () async {
+    await save(keyChange: ProfileKeyChange.remember, key: 'synthetic-bg-key');
+    final id = desktop.providerProfiles.single.id;
+    await desktop.authorizeConnection(id);
+    await desktop.assignProviderRole(ProviderRole.chat, (
+      connectionId: id,
+      model: 'offline-model',
+      upstream: null,
+    ));
+    consent();
+    await desktop.waitForBackgroundSynthesis();
+    await desktop.disconnectConnection(id);
+    expect(desktop.backgroundSynthesisEnabled, isFalse);
+
+    final reads = keyring.reads;
+    await reopen();
+    expect(keyring.reads, reads);
+    expect(desktop.connectionAuthorized(id), isFalse);
+    expect(desktop.backgroundSynthesisEnabled, isFalse);
+  });
+
+  test(
+    'synthesis restore does not read a key the user left disconnected',
+    () async {
+      await save(keyChange: ProfileKeyChange.remember, key: 'synthetic-bg-key');
+      final id = desktop.providerProfiles.single.id;
+      await desktop.authorizeConnection(id);
+      await desktop.assignProviderRole(ProviderRole.chat, (
+        connectionId: id,
+        model: 'offline-model',
+        upstream: null,
+      ));
+      consent();
+      await desktop.waitForBackgroundSynthesis();
+      await desktop.close();
+      // A connection that is enrolled but not set to reconnect, such as one
+      // saved before connections were remembered.
+      final file = File('${workspace.path}/provider-profiles-v1.json');
+      final data =
+          jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      for (final profile in data['profiles'] as List) {
+        (profile as Map)['connected'] = false;
+      }
+      await file.writeAsString(jsonEncode(data));
+
+      final reads = keyring.reads;
+      desktop = await DesktopController.open(
+        workspace,
+        providerKeyring: keyring,
+      );
+      expect(keyring.reads, reads);
+      expect(desktop.connectionAuthorized(id), isFalse);
+      expect(desktop.configuration, isNull);
+      expect(desktop.backgroundSynthesisWaiting, isTrue);
+    },
+  );
 
   test(
     'an auth failure uses only the selected profile without retrying',
@@ -391,13 +450,10 @@ void main() {
       expect(keyring.items.values.single, 'synthetic-new');
       await desktop.connectProviderProfile(saved);
       expect(desktop.configuration!.provider, LiveProvider.gemini);
-      await save(
-        id: saved,
-        provider: LiveProvider.gemini,
-        keyChange: ProfileKeyChange.forget,
-      );
+      // Keys are always kept; removing the connection is how a key goes.
+      await desktop.deleteProviderProfile(saved);
       expect(desktop.configuration, isNull);
-      expect(desktop.providerProfiles.single.remembersKey, isFalse);
+      expect(desktop.providerProfiles, isEmpty);
       expect(keyring.items, isEmpty);
     },
   );
@@ -517,4 +573,256 @@ void main() {
       expect(desktop.configuration, isNull);
     },
   );
+
+  ProviderRoute chatRoute(String id, [String model = 'offline-model']) =>
+      (connectionId: id, model: model, upstream: null);
+
+  Future<String> connectedChat({String key = 'synthetic-chat-key'}) async {
+    await desktop.saveProviderProfile(
+      name: 'Synthetic chat',
+      provider: LiveProvider.openai,
+      model: 'offline-model',
+      keyChange: ProfileKeyChange.remember,
+      key: key,
+      authorizeForSession: true,
+    );
+    final id = desktop.providerProfiles.last.id;
+    await desktop.assignProviderRole(ProviderRole.chat, chatRoute(id));
+    return id;
+  }
+
+  group('remembered connections', () {
+    test('a saved key reconnects at startup without an unlock step', () async {
+      final id = await connectedChat();
+      expect(desktop.configuration, isNotNull);
+      expect(keyring.reads, 0);
+
+      await reopen();
+      expect(desktop.connectionAuthorized(id), isTrue);
+      expect(desktop.configuration?.routeLabel, contains('offline-model'));
+      expect(desktop.connectionRestoreError(id), isNull);
+      expect(keyring.reads, 1);
+    });
+
+    test('disconnecting stays off after restart', () async {
+      final id = await connectedChat();
+      await desktop.disconnectConnection(id);
+      expect(desktop.configuration, isNull);
+
+      await reopen();
+      expect(desktop.connectionAuthorized(id), isFalse);
+      expect(desktop.configuration, isNull);
+      expect(keyring.reads, 0);
+
+      await desktop.authorizeConnection(id);
+      await reopen();
+      expect(desktop.connectionAuthorized(id), isTrue);
+    });
+
+    test('a locked keyring at startup asks to reconnect', () async {
+      final id = await connectedChat();
+      keyring.readProblem = KeyringProblem.locked;
+      await reopen();
+      expect(desktop.connectionAuthorized(id), isFalse);
+      expect(desktop.connectionRestoreError(id), contains('locked'));
+
+      keyring.readProblem = null;
+      await desktop.authorizeConnection(id);
+      expect(desktop.connectionAuthorized(id), isTrue);
+      expect(desktop.connectionRestoreError(id), isNull);
+      expect(desktop.configuration, isNotNull);
+    });
+
+    test('a typed key is always saved to the keyring', () async {
+      await save(name: 'Typed key');
+      final id = desktop.providerProfiles.single.id;
+      await desktop.authorizeConnection(id, key: 'synthetic-typed-key');
+      expect(keyring.items.values, ['synthetic-typed-key']);
+      expect(desktop.providerProfiles.single.remembersKey, isTrue);
+      expect(desktop.connectionNotice(id), isNull);
+      await reopen();
+      expect(desktop.connectionAuthorized(id), isTrue);
+    });
+
+    test(
+      'without a keyring a typed key lasts until close, with a reason',
+      () async {
+        await save(name: 'Typed key');
+        final id = desktop.providerProfiles.single.id;
+        keyring.writeProblem = KeyringProblem.unavailable;
+        await desktop.authorizeConnection(id, key: 'synthetic-typed-key');
+        expect(desktop.connectionAuthorized(id), isTrue);
+        expect(desktop.connectionNotice(id), contains('only until Duo closes'));
+        expect(keyring.items, isEmpty);
+        await reopen();
+        expect(desktop.connectionAuthorized(id), isFalse);
+      },
+    );
+
+    test(
+      'a new connection falls back to this run when no keyring exists',
+      () async {
+        keyring.writeProblem = KeyringProblem.unavailable;
+        await desktop.saveProviderProfile(
+          name: 'No keyring',
+          provider: LiveProvider.openai,
+          model: 'offline-model',
+          keyChange: ProfileKeyChange.remember,
+          key: 'synthetic-unstored',
+          authorizeForSession: true,
+        );
+        final id = desktop.providerProfiles.single.id;
+        expect(desktop.connectionAuthorized(id), isTrue);
+        expect(desktop.connectionNotice(id), contains('keyring'));
+        expect(desktop.providerProfiles.single.remembersKey, isFalse);
+        await reopen();
+        expect(desktop.providerProfiles.single.id, id);
+        expect(desktop.connectionAuthorized(id), isFalse);
+      },
+    );
+  });
+
+  group('personal memory sharing', () {
+    test('survives restart for the same chat model and key', () async {
+      await connectedChat();
+      desktop.setPersonalMemoryEnabled(true);
+      await reopen();
+      expect(desktop.personalMemoryEnabled, isTrue);
+    });
+
+    test('turning it off stays off after restart', () async {
+      await connectedChat();
+      desktop.setPersonalMemoryEnabled(true);
+      desktop.setPersonalMemoryEnabled(false);
+      await reopen();
+      expect(desktop.personalMemoryEnabled, isFalse);
+    });
+
+    test('waits while disconnected and resumes for the same key', () async {
+      final id = await connectedChat();
+      desktop.setPersonalMemoryEnabled(true);
+      keyring.readProblem = KeyringProblem.locked;
+      await reopen();
+      expect(desktop.personalMemoryEnabled, isFalse);
+      keyring.readProblem = null;
+      await desktop.authorizeConnection(id);
+      expect(desktop.personalMemoryEnabled, isTrue);
+    });
+
+    test('a chat route change or a different key resets it', () async {
+      final id = await connectedChat();
+      desktop.setPersonalMemoryEnabled(true);
+      await desktop.setConnectionModels(id, [
+        (id: 'offline-model', upstream: null, capability: ModelCapability.chat),
+        (id: 'next-model', upstream: null, capability: ModelCapability.chat),
+      ]);
+      await desktop.assignProviderRole(
+        ProviderRole.chat,
+        chatRoute(id, 'next-model'),
+      );
+      expect(desktop.personalMemoryEnabled, isFalse);
+      await desktop.assignProviderRole(ProviderRole.chat, chatRoute(id));
+      await reopen();
+      expect(desktop.personalMemoryEnabled, isFalse);
+
+      desktop.setPersonalMemoryEnabled(true);
+      await desktop.authorizeConnection(id, key: 'synthetic-other-key');
+      expect(desktop.personalMemoryEnabled, isFalse);
+      await desktop.authorizeConnection(id);
+      expect(desktop.personalMemoryEnabled, isFalse);
+    });
+  });
+
+  group('note suggestion consent', () {
+    test('survives restart for the same model route', () async {
+      await connectedChat();
+      desktop.noteSuggestions.consent(true);
+      desktop.noteSuggestions.automaticConsent(true);
+      await reopen();
+      expect(desktop.noteSuggestions.enabled, isTrue);
+      expect(desktop.noteSuggestions.automaticEnabled, isTrue);
+    });
+
+    test('turning it off stays off after restart', () async {
+      await connectedChat();
+      desktop.noteSuggestions.consent(true);
+      desktop.noteSuggestions.automaticConsent(true);
+      desktop.noteSuggestions.automaticConsent(false);
+      await reopen();
+      expect(desktop.noteSuggestions.enabled, isTrue);
+      expect(desktop.noteSuggestions.automaticEnabled, isFalse);
+      desktop.noteSuggestions.consent(false);
+      await reopen();
+      expect(desktop.noteSuggestions.enabled, isFalse);
+    });
+
+    test('a route change resets it', () async {
+      final id = await connectedChat();
+      desktop.noteSuggestions.consent(true);
+      await desktop.assignProviderRole(ProviderRole.memory, chatRoute(id));
+      expect(desktop.noteSuggestions.enabled, isFalse);
+      await reopen();
+      expect(desktop.noteSuggestions.enabled, isFalse);
+    });
+
+    test('keys on the note suggestion model when one is assigned', () async {
+      final id = await connectedChat();
+      await desktop.assignProviderRole(
+        ProviderRole.noteSuggestions,
+        chatRoute(id),
+      );
+      desktop.noteSuggestions.consent(true);
+      await reopen();
+      expect(desktop.noteSuggestions.enabled, isTrue);
+
+      // A memory model change does not move the assigned note route.
+      await desktop.assignProviderRole(ProviderRole.memory, chatRoute(id));
+      expect(desktop.noteSuggestions.enabled, isTrue);
+
+      await desktop.assignProviderRole(ProviderRole.noteSuggestions, null);
+      await desktop.assignProviderRole(
+        ProviderRole.noteSuggestions,
+        chatRoute(id),
+      );
+      expect(desktop.noteSuggestions.enabled, isFalse);
+      await reopen();
+      expect(desktop.noteSuggestions.enabled, isFalse);
+    });
+  });
+
+  group('learning from chat', () {
+    test('its consent comes back with personal memory sharing', () async {
+      await connectedChat();
+      desktop.setPersonalMemoryEnabled(true);
+      expect(desktop.personalMemoryLearner.active, isTrue);
+      await reopen();
+      expect(desktop.personalMemoryLearner.active, isTrue);
+      desktop.setPersonalMemoryEnabled(false);
+      await reopen();
+      expect(desktop.personalMemoryLearner.active, isFalse);
+    });
+
+    test('a different memory model key resets sharing', () async {
+      final chat = await connectedChat();
+      await desktop.saveProviderProfile(
+        name: 'Synthetic memory',
+        provider: LiveProvider.openai,
+        model: 'offline-model',
+        keyChange: ProfileKeyChange.remember,
+        key: 'synthetic-memory-key',
+        authorizeForSession: true,
+      );
+      final memory = desktop.providerProfiles.last.id;
+      await desktop.assignProviderRole(ProviderRole.memory, chatRoute(memory));
+      desktop.setPersonalMemoryEnabled(true);
+      await reopen();
+      expect(desktop.personalMemoryEnabled, isTrue);
+
+      await desktop.authorizeConnection(memory, key: 'synthetic-other-memory');
+      expect(desktop.personalMemoryEnabled, isFalse);
+      await desktop.authorizeConnection(chat);
+      await reopen();
+      expect(desktop.personalMemoryEnabled, isFalse);
+    });
+  });
 }

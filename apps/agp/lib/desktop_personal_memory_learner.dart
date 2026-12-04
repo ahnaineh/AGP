@@ -128,7 +128,7 @@ final class PersonalMemoryLearner extends ChangeNotifier {
   bool get running => _cancel != null;
   String? get error => _error;
 
-  /// Facts saved by learning in this session.
+  /// Facts saved by learning since Duo opened.
   int get learnedThisSession => _learned;
 
   String get status {
@@ -139,13 +139,13 @@ final class PersonalMemoryLearner extends ChangeNotifier {
       return 'Off. Facts are saved only when you ask the assistant to remember them.';
     }
     if (!consented()) {
-      return 'Waiting for personal memory sharing to be turned on for this session.';
+      return 'Waiting for personal memory sharing to be turned on.';
     }
     if (running) return 'Learning from the latest reply…';
     if (_error case final error?) return error;
     return _learned == 0
         ? 'On. Reads new chat turns after each reply.'
-        : 'On. Learned $_learned ${_learned == 1 ? "fact" : "facts"} this session.';
+        : 'On. Learned $_learned ${_learned == 1 ? "fact" : "facts"} since Duo opened.';
   }
 
   /// Called after each chat exchange ends. [sequence] is the submission

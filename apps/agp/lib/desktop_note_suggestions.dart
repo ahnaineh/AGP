@@ -30,7 +30,8 @@ typedef NoteSuggestion = ({
 
 typedef _QueuedNote = ({MeetingNote note, DateTime until, int permission});
 
-/// Consent and the submission queue live only for this desktop session.
+/// The submission queue lives only for this run. The host can save consent
+/// through [onConsentChanged]; a connection change still resets it.
 final class DesktopNoteSuggestions extends ChangeNotifier {
   DesktopNoteSuggestions(
     this.notes,
@@ -40,6 +41,7 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
     required this.canStart,
     required this.newId,
     this.beginUsage,
+    this.onConsentChanged,
     this.waitForTranscript = const Duration(minutes: 3),
     this.pollInterval = const Duration(seconds: 2),
     DateTime Function()? now,
@@ -52,6 +54,10 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
   final bool Function() canStart;
   final String Function() newId;
   final BeginProviderUsage? beginUsage;
+
+  /// Called after the user turns a consent on or off, not after a reset.
+  final void Function()? onConsentChanged;
+  bool _resetting = false;
   final Duration waitForTranscript, pollInterval;
   final DateTime Function() _now;
   bool _enabled = false;
@@ -121,6 +127,7 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
     _enabled = value;
     _permission++;
     if (!value && !_activeAutomatic) _cancel?.cancel();
+    if (!_resetting) onConsentChanged?.call();
     notifyListeners();
   }
 
@@ -139,6 +146,7 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
       _ready.clear();
       _stopIdlePoll();
     }
+    if (!_resetting) onConsentChanged?.call();
     notifyListeners();
   }
 
@@ -150,8 +158,13 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
   }
 
   void connectionChanged() {
-    consent(false);
-    automaticConsent(false);
+    _resetting = true;
+    try {
+      consent(false);
+      automaticConsent(false);
+    } finally {
+      _resetting = false;
+    }
   }
 
   /// Called after the transaction, only for an explicit note submission.
@@ -227,7 +240,7 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
 
   Future<NoteSuggestion?> request(NoteLink link, {http.Client? client}) async {
     if (!enabled) {
-      throw StateError('Allow note suggestions for this session first.');
+      throw StateError('Allow note suggestions first.');
     }
     if (running || !canStart()) {
       throw StateError('Wait for the current provider request to finish.');
@@ -271,7 +284,7 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
     } on AgentFailure catch (error) {
       throw StateError(
         !_allowed(permission, automatic)
-            ? 'Session permission ended. Your note is saved.'
+            ? 'The permission was turned off. Your note is saved.'
             : error.code == 'provider_input_budget'
             ? 'The note and context exceed the suggestion request limit. Your note is saved.'
             : 'The model did not return a suggestion. Your note is saved.',
@@ -535,7 +548,7 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
 
   void _check(MeetingNote note, int permission, bool automatic) {
     if (!_allowed(permission, automatic)) {
-      throw StateError('Session permission ended. Your note is saved.');
+      throw StateError('The permission was turned off. Your note is saved.');
     }
     if (notes.readNote(note.link)?.revision != note.revision) {
       throw StateError('The note changed. Open the current revision.');

@@ -84,7 +84,7 @@ void main() {
 
   test('a session override with a remembered connection looks up its own generation', () async {
     await app.disconnectConnection(profile);
-    await app.authorizeConnection(profile, sessionKey: other);
+    await app.authorizeConnection(profile, key: other);
     final trace = <String>[];
     await app.ask(
       'Hello',

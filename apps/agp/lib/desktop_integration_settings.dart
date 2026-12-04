@@ -98,7 +98,7 @@ class _DesktopIntegrationSettingsState
                   ),
                   SizedBox(height: tokens.spaceXs),
                   Text(
-                    'Choose what AGP can access in this session. Every write needs its own review.',
+                    'Choose what Duo can access. Connections and permissions are remembered after restart until you turn them off or disconnect. Every write needs its own review.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: tokens.textSecondary,
                     ),
@@ -252,6 +252,10 @@ class _DesktopIntegrationSettingsState
     final account = integrations.connectedAccount(provider);
     final available = integrations.permissions(provider);
     final registration = integrations.oauthClient(provider);
+    final reconnect = integrations.reconnectReason(provider);
+    final connectLabel = reconnect == null
+        ? 'Connect in browser'
+        : 'Reconnect in browser';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -283,16 +287,22 @@ class _DesktopIntegrationSettingsState
           ),
           subtitle: Text(
             account ??
-                (registration != null
+                (reconnect != null
+                    ? 'Reconnect needed · $reconnect'
+                    : registration != null
                     ? 'Sign in with your browser'
                     : 'Unavailable in this build'),
             style: theme.textTheme.bodySmall?.copyWith(
-              color: account != null ? tokens.success : tokens.textMuted,
+              color: account != null
+                  ? tokens.success
+                  : reconnect != null
+                  ? tokens.warning
+                  : tokens.textMuted,
             ),
           ),
           trailing: account == null && registration?.write == true
               ? PopupMenuButton<bool>(
-                  tooltip: 'Connect in browser',
+                  tooltip: connectLabel,
                   enabled: !_busy,
                   onSelected: (write) =>
                       _run(() => _connect(provider, write: write)),
@@ -320,7 +330,7 @@ class _DesktopIntegrationSettingsState
                         vertical: 8,
                       ),
                       child: Text(
-                        'Connect in browser',
+                        connectLabel,
                         style: theme.textTheme.labelLarge?.copyWith(
                           color: _busy ? tokens.textMuted : tokens.textPrimary,
                         ),
@@ -336,11 +346,25 @@ class _DesktopIntegrationSettingsState
                               ? () => _connect(provider)
                               : () => _disconnect(provider),
                         ),
-                  child: Text(
-                    account == null ? 'Connect in browser' : 'Disconnect',
-                  ),
+                  child: Text(account == null ? connectLabel : 'Disconnect'),
                 ),
         ),
+        if (account == null && reconnect != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: _busy ? null : () => _run(() => _disconnect(provider)),
+              child: const Text('Disconnect and forget'),
+            ),
+          ),
+        if (integrations.rememberNotice(provider) case final notice?)
+          Padding(
+            padding: EdgeInsets.only(bottom: tokens.spaceSm),
+            child: Text(
+              notice,
+              style: theme.textTheme.bodySmall?.copyWith(color: tokens.warning),
+            ),
+          ),
         if (account != null && provider == IntegrationProvider.calendar)
           for (final operation in available)
             _access(context, (operation: operation, target: 'primary')),
@@ -442,7 +466,7 @@ class _DesktopIntegrationSettingsState
         style: theme.textTheme.bodyMedium?.copyWith(color: tokens.textPrimary),
       ),
       subtitle: Text(
-        granted ? 'Allowed for this session' : 'Permission off',
+        granted ? 'Allowed · remembered' : 'Permission off',
         style: theme.textTheme.labelSmall?.copyWith(
           color: granted ? tokens.success : tokens.textMuted,
         ),

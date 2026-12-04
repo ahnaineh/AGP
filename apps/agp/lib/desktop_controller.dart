@@ -22,6 +22,7 @@ import 'desktop_notes_timeline.dart';
 import 'desktop_personal_memory.dart';
 import 'desktop_personal_memory_learner.dart';
 import 'desktop_provider_profiles.dart';
+import 'desktop_route_consent.dart';
 import 'desktop_synthesis.dart';
 import 'desktop_usage.dart';
 import 'export/desktop_report.dart';
@@ -379,6 +380,16 @@ class DesktopController extends ChangeNotifier {
   String? get providerProfilesError => _providerProfiles.loadError;
   String? _connectedProfileId;
   String? get connectedProfileId => _connectedProfileId;
+  final _connectionRestoreErrors = <String, String>{};
+  final _connectionNotices = <String, String>{};
+
+  /// Why a remembered connection did not reconnect at startup. The user can
+  /// reconnect it from Connections.
+  String? connectionRestoreError(String id) => _connectionRestoreErrors[id];
+
+  /// Explains a connection that could not be remembered, such as a key used
+  /// only until Duo closes because the system keyring is unavailable.
+  String? connectionNotice(String id) => _connectionNotices[id];
   SessionProvider? _configuration;
   SessionProvider? get configuration => _configuration;
 
@@ -467,23 +478,89 @@ class DesktopController extends ChangeNotifier {
     );
   }
 
-  Future<void> authorizeConnection(String id, {String? sessionKey}) =>
+  /// Connects a saved connection. Without [key] the key comes from the
+  /// system keyring, or none is needed for Ollama. A typed key is always saved
+  /// in the keyring first; only when no keyring can store it does it last
+  /// until Duo closes, with a notice. The connection then reconnects at every
+  /// startup until the user disconnects it.
+  Future<void> authorizeConnection(String id, {String? key}) =>
       _changeProviderProfile(() async {
+        final remembered = key == null || await _rememberConnectionKey(id, key);
         final credential = await _providerProfiles.authorize(
           id,
-          sessionKey: sessionKey,
+          sessionKey: key,
         );
-        if (!_closing) {
-          _connectionCredentials[id] = credential;
-          _connectionUpdated(id);
-        }
+        if (_closing) return;
+        _connectionCredentials[id] = credential;
+        _connectionRestoreErrors.remove(id);
+        if (remembered) _connectionNotices.remove(id);
+        _connectionUpdated(id);
+        if (remembered) await _providerProfiles.setAutoConnect(id, true);
       });
 
+  /// Saves a typed key in the keyring for an existing connection. Returns
+  /// false, with a notice, when the keyring cannot store it.
+  Future<bool> _rememberConnectionKey(String id, String key) async {
+    final profile = _providerProfiles.find(id);
+    if (profile.provider == LiveProvider.local) return true;
+    try {
+      final saved = await _providerProfiles.save(
+        id: id,
+        name: profile.name,
+        provider: profile.provider,
+        model: profile.modelId,
+        keyChange: ProfileKeyChange.remember,
+        key: key,
+      );
+      if (saved.retiredKey) await _cleanProviderKeyring();
+      return true;
+    } on ProviderKeyringException catch (error) {
+      if (error.problem == KeyringProblem.writeUnconfirmed) rethrow;
+      _connectionNotices[id] = _keyringFallbackNotice(error.problem);
+      return false;
+    }
+  }
+
+  static String _keyringFallbackNotice(KeyringProblem problem) =>
+      '${problem == KeyringProblem.locked ? "The system keyring is locked" : "No system keyring is available"}, '
+      'so this key works only until Duo closes. '
+      '${Platform.isLinux ? "Install or unlock a Secret Service keyring, such as GNOME Keyring or KWallet, " : "Check Windows Credential Manager, "}'
+      'then connect again to remember it.';
+
+  /// Disconnecting is remembered: the connection stays off after restart,
+  /// and background synthesis enrolled on it is turned off.
   Future<void> disconnectConnection(String id) =>
       _changeProviderProfile(() async {
+        if (_savedSynthesisAuthorization?.route.connectionId == id) {
+          _clearBackgroundSynthesisAuthorization();
+        }
         _connectionCredentials.remove(id);
+        _connectionRestoreErrors.remove(id);
+        _connectionNotices.remove(id);
         _connectionUpdated(id);
+        await _providerProfiles.setAutoConnect(id, false);
       });
+
+  /// Reconnects every connection the user left connected. A locked or
+  /// missing key leaves that connection waiting for a manual reconnect.
+  Future<void> _restoreConnections() async {
+    final restoring = [
+      for (final profile in providerProfiles)
+        if (profile.autoConnect) profile.id,
+    ];
+    Future<void> restore(String id) async {
+      try {
+        _connectionCredentials[id] = await _providerProfiles.authorize(id);
+      } on ProviderProfileException catch (error) {
+        _connectionRestoreErrors[id] = error.message;
+      }
+    }
+
+    await Future.wait(restoring.map(restore));
+    for (final id in restoring) {
+      if (_connectionCredentials.containsKey(id)) _connectionUpdated(id);
+    }
+  }
 
   Future<void> assignProviderRole(ProviderRole role, ProviderRoute? route) =>
       _changeProviderProfile(() async {
@@ -497,6 +574,11 @@ class DesktopController extends ChangeNotifier {
           );
         } else if (role == ProviderRole.memory) {
           _resetMemoryConsent();
+          // A new memory route asks again, as it does within one run.
+          _personalMemoryConsent.clear();
+          if (providerRoute(ProviderRole.noteSuggestions) == null) {
+            _noteSuggestionConsent.clear();
+          }
         } else if (role == ProviderRole.noteSuggestions) {
           _noteSuggestions?.connectionChanged();
         }
@@ -574,6 +656,7 @@ class DesktopController extends ChangeNotifier {
         canStart: () => !_closing && !providerBusy,
         newId: newId,
         beginUsage: usage.begin,
+        onConsentChanged: _noteSuggestionConsentChanged,
       )..addListener(() {
         if (_closing) return;
         notifyListeners();
@@ -734,6 +817,8 @@ class DesktopController extends ChangeNotifier {
         DesktopUsage.fileName,
         'provider-profiles-v1.json',
         'background-synthesis.json',
+        personalMemoryConsentFile,
+        noteSuggestionConsentFile,
         'embeddings.json',
       ]);
       await WorkspaceResources.step(
@@ -770,7 +855,7 @@ class DesktopController extends ChangeNotifier {
       openEmbeddingWorker,
       ProviderProfiles(directory, providerKeyring),
       personalMemory,
-      integrations ?? DesktopIntegrations(directory),
+      integrations ?? DesktopIntegrations(directory, keyring: providerKeyring),
       uiPreferences,
     );
     try {
@@ -822,11 +907,16 @@ class DesktopController extends ChangeNotifier {
       await step('open: refresh', controller.refresh);
       await step('open: usage ledger', controller.usage.openExistingLedger);
       await step('open: provider profiles', controller._providerProfiles.load);
+      await step('open: connections', controller._restoreConnections);
       await step(
         'open: background synthesis',
         controller._restoreBackgroundSynthesis,
       );
+      controller._syncSavedConsents();
       await step('open: embeddings', controller.embeddings.restore);
+      // Remembered integrations refresh in the background; a refusal shows
+      // Reconnect in Settings instead of blocking startup.
+      unawaited(controller.integrations.restore());
       return controller;
     } catch (_) {
       await controller.close();
@@ -920,6 +1010,7 @@ class DesktopController extends ChangeNotifier {
     }
     _setConnection(value);
     _syncBackgroundSynthesis();
+    _syncSavedConsents();
     notifyListeners();
   }
 
@@ -954,7 +1045,11 @@ class DesktopController extends ChangeNotifier {
             : SessionProvider.withCredential(profile.modelId, credential);
         if (!_closing) {
           _connectionCredentials[id] = credential;
+          _connectionRestoreErrors.remove(id);
           _setConnection(connection, profileId: id);
+          if (sessionKey == null) {
+            await _providerProfiles.setAutoConnect(id, true);
+          }
         }
       });
 
@@ -970,22 +1065,56 @@ class DesktopController extends ChangeNotifier {
     final credential = authorizeForSession
         ? ProviderCredential(provider, key)
         : null;
-    final saved = await _providerProfiles.save(
-      id: id,
-      name: name,
-      provider: provider,
-      model: model,
-      keyChange: keyChange,
-      key: key,
-    );
+    String? notice;
+    ({String id, bool retiredKey}) saved;
+    try {
+      saved = await _providerProfiles.save(
+        id: id,
+        name: name,
+        provider: provider,
+        model: model,
+        keyChange: keyChange,
+        key: key,
+      );
+    } on ProviderKeyringException catch (error) {
+      // Without a usable keyring, keep the connection and its key for this
+      // run, and say why it cannot be remembered.
+      final previous = id == null ? null : _providerProfiles.find(id);
+      if (error.problem == KeyringProblem.writeUnconfirmed ||
+          credential == null ||
+          previous?.remembersKey == true) {
+        rethrow;
+      }
+      saved = await _providerProfiles.save(
+        id: id,
+        name: name,
+        provider: provider,
+        model: model,
+        keyChange: ProfileKeyChange.keep,
+        key: '',
+      );
+      notice = _keyringFallbackNotice(error.problem);
+    }
     if (credential != null && !_closing) {
       _connectionCredentials[saved.id] = provider == LiveProvider.openrouter
           ? credential.withUsageScope(saved.id)
           : credential;
+      _connectionRestoreErrors.remove(saved.id);
+      if (notice == null) {
+        _connectionNotices.remove(saved.id);
+      } else {
+        _connectionNotices[saved.id] = notice;
+      }
     } else if (id != null) {
       _connectionCredentials.remove(id);
     }
     if (id != null || credential != null) _connectionUpdated(saved.id);
+    if (credential != null &&
+        notice == null &&
+        (keyChange == ProfileKeyChange.remember ||
+            provider == LiveProvider.local)) {
+      await _providerProfiles.setAutoConnect(saved.id, true);
+    }
     if (saved.retiredKey) await _cleanProviderKeyring();
   });
 
@@ -1001,6 +1130,8 @@ class DesktopController extends ChangeNotifier {
         final retiredKey = await _providerProfiles.delete(id);
         usage.connectionDeleted(id);
         _connectionCredentials.remove(id);
+        _connectionRestoreErrors.remove(id);
+        _connectionNotices.remove(id);
         _connectionUpdated(id);
         if (retiredKey) await _cleanProviderKeyring();
       });
@@ -1031,6 +1162,7 @@ class DesktopController extends ChangeNotifier {
       _profileChange = null;
       change.complete();
       _syncBackgroundSynthesis();
+      _syncSavedConsents();
       _scheduleBackgroundSynthesis();
       embeddings.wake();
       if (!_closing) notifyListeners();
@@ -1078,9 +1210,18 @@ class DesktopController extends ChangeNotifier {
           return;
         }
         final id = saved.route.connectionId;
+        // A connection the user disconnected stays off: its key is not read.
+        if (!_connectionCredentials.containsKey(id) &&
+            !_providerProfiles.find(id).autoConnect) {
+          _syncBackgroundSynthesis();
+          return;
+        }
         try {
-          final credential = await _providerProfiles.authorize(id);
-          if (credential.backgroundSynthesisProof(nonce) == proof) {
+          final credential =
+              _connectionCredentials[id] ??
+              await _providerProfiles.authorize(id);
+          if (!_connectionCredentials.containsKey(id) &&
+              credential.backgroundSynthesisProof(nonce) == proof) {
             _connectionCredentials[id] = credential;
             if (providerRoute(ProviderRole.chat)?.connectionId == id) {
               _setConnection(
@@ -1741,8 +1882,132 @@ class DesktopController extends ChangeNotifier {
     }
     _personalMemoryEnabled = enabled;
     personalMemoryError = null;
-    if (!enabled) _learner?.connectionChanged();
+    final route = providerRoute(ProviderRole.chat);
+    if (!enabled) {
+      _learner?.connectionChanged();
+      _personalMemoryConsent.clear();
+    } else if (route != null &&
+        identical(_resolveRoute(route), configuration)) {
+      // A direct connection without a saved route is shared for this run only.
+      _personalMemoryConsent.write(
+        route,
+        configuration!,
+        extra: _memoryRouteBinding(),
+      );
+    }
     notifyListeners();
+  }
+
+  static const personalMemoryConsentFile = 'personal-memory-sharing.json';
+  static const noteSuggestionConsentFile = 'note-suggestions-consent.json';
+  late final _personalMemoryConsent = RouteConsentFile(
+    directory,
+    personalMemoryConsentFile,
+  );
+  late final _noteSuggestionConsent = RouteConsentFile(
+    directory,
+    noteSuggestionConsentFile,
+  );
+  bool _applyingConsents = false;
+
+  /// Applies saved consents whose route and credential match what is
+  /// connected now. A changed route or key clears the saved consent. A
+  /// connection that is not connected yet leaves it waiting.
+  void _syncSavedConsents() {
+    if (_closing) return;
+    final chatRoute = providerRoute(ProviderRole.chat);
+    final chatConfig = chatRoute == null ? null : _resolveRoute(chatRoute);
+    if (_personalMemoryConsent.read() case final saved?) {
+      // Sharing also lets the memory model learn from chat, so the consent
+      // covers that route and key too.
+      final memoryRoute = _synthesisRoute;
+      final memory = routeBindingState(
+        saved.extra['memory'],
+        route: memoryRoute,
+        inherited: providerRoute(ProviderRole.memory) == null,
+        config: memoryRoute == null ? null : _resolveRoute(memoryRoute),
+      );
+      final chat = routeConsentState(
+        saved,
+        route: chatRoute,
+        inherited: false,
+        config: chatConfig,
+      );
+      if (chat == RouteConsentState.stale ||
+          memory == RouteConsentState.stale) {
+        _personalMemoryConsent.clear();
+      } else if (chat == RouteConsentState.active &&
+          identical(chatConfig, configuration)) {
+        _personalMemoryEnabled = true;
+      }
+    }
+    if (_noteSuggestionConsent.read() case final saved?) {
+      final route = _noteSuggestionRoute;
+      final config = route == null ? null : _resolveRoute(route);
+      final current = providerForRole(ProviderRole.noteSuggestions);
+      switch (routeConsentState(
+        saved,
+        route: route,
+        inherited: providerRoute(ProviderRole.noteSuggestions) == null,
+        config: config,
+      )) {
+        case RouteConsentState.stale:
+          _noteSuggestionConsent.clear();
+        case RouteConsentState.active when identical(config, current):
+          _applyingConsents = true;
+          try {
+            if (noteSuggestions.available) {
+              if (saved.extra['manual'] == true) noteSuggestions.consent(true);
+              if (saved.extra['automatic'] == true) {
+                noteSuggestions.automaticConsent(true);
+              }
+            }
+          } finally {
+            _applyingConsents = false;
+          }
+        default:
+          break;
+      }
+    }
+  }
+
+  /// Note suggestions use their own model, else the memory model, else chat.
+  ProviderRoute? get _noteSuggestionRoute =>
+      providerRoute(ProviderRole.noteSuggestions) ?? _synthesisRoute;
+
+  Map<String, Object?> _memoryRouteBinding() {
+    final route = _synthesisRoute;
+    if (route == null) return const {};
+    return {
+      'memory': routeBinding(
+        route,
+        _resolveRoute(route),
+        inherited: providerRoute(ProviderRole.memory) == null,
+      ),
+    };
+  }
+
+  void _noteSuggestionConsentChanged() {
+    final suggestions = _noteSuggestions;
+    if (_applyingConsents || _closing || suggestions == null) return;
+    if (!suggestions.enabled && !suggestions.automaticEnabled) {
+      _noteSuggestionConsent.clear();
+      return;
+    }
+    final route = _noteSuggestionRoute;
+    final config = providerForRole(ProviderRole.noteSuggestions);
+    // A direct connection without a saved route is allowed for this run only.
+    if (route == null || config == null) return;
+    if (!identical(_resolveRoute(route), config)) return;
+    _noteSuggestionConsent.write(
+      route,
+      config,
+      inherited: providerRoute(ProviderRole.noteSuggestions) == null,
+      extra: {
+        'manual': suggestions.enabled,
+        'automatic': suggestions.automaticEnabled,
+      },
+    );
   }
 
   void editPersonalMemory(int id, String statement, String? topic) {

@@ -69,8 +69,9 @@ class _SpeechSettingsPanelState extends State<SpeechSettingsPanel> {
             content: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 460),
               child: Text(
-                'This applies to every new recording during this session, including '
-                'recordings started automatically. You can switch back to manual at any time.',
+                'This applies to every new recording, including recordings started '
+                'automatically. Duo remembers this after restart for this provider, '
+                'model, language and key. Switch back to "start manually" here at any time.',
                 style: Theme.of(context).textTheme.bodyMedium
                     ?.copyWith(color: tokens.textSecondary),
               ),
@@ -82,7 +83,7 @@ class _SpeechSettingsPanelState extends State<SpeechSettingsPanel> {
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Enable for this session'),
+                child: const Text('Allow'),
               ),
             ],
           );
@@ -193,7 +194,7 @@ class _SpeechSettingsPanelState extends State<SpeechSettingsPanel> {
               ),
               subtitle: Text(
                 localReady
-                    ? 'Ready for this session'
+                    ? 'Ready · checked models are remembered'
                     : 'Faster Whisper + Community-1',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: localReady ? tokens.success : tokens.textSecondary,

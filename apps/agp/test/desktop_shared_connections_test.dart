@@ -63,7 +63,7 @@ void main() {
       keyChange: remember ? ProfileKeyChange.remember : ProfileKeyChange.keep,
     );
     final id = c.providerProfiles.last.id;
-    await c.authorizeConnection(id, sessionKey: remember ? null : key);
+    await c.authorizeConnection(id, key: remember ? null : key);
     return id;
   }
 
@@ -217,10 +217,7 @@ void main() {
       ));
       expect(resolve(), isNull);
       expect(await detect('locked'), 0);
-      await c.authorizeConnection(
-        detectorId,
-        sessionKey: 'synthetic-detector-key',
-      );
+      await c.authorizeConnection(detectorId, key: 'synthetic-detector-key');
       expect(resolve(), same(resolve()));
       expect(await detect('override'), 1);
       await c.disconnectConnection(detectorId);
@@ -781,6 +778,50 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('new keys are always saved to the keyring, with no opt-out', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(AgpApp(controller: c));
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label).first);
+      await tester.pumpAndSettle();
+    }
+
+    await tap('Settings');
+    await tap('Connections');
+    await tap('Add connection');
+    expect(find.text('Remember in the system keyring'), findsNothing);
+    expect(find.byType(CheckboxListTile), findsNothing);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Connection name'),
+      'Typed router',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'API key'),
+      'synthetic-typed-router-key',
+    );
+    await tester.tap(find.text('Save connection'));
+    await tester.pump();
+    // Saving writes to disk and the keyring, which needs real time.
+    for (var i = 0; i < 200 && c.changingProvider; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    final profile = c.providerProfiles.single;
+    expect(profile.remembersKey, isTrue);
+    expect(profile.autoConnect, isTrue);
+    expect(keyring.items.values, ['synthetic-typed-router-key']);
+    expect(find.text('Connected · reconnects at startup'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Settings shows shared connection and advanced inheritance', (
     tester,
   ) async {
@@ -813,7 +854,7 @@ void main() {
     await tap('Settings');
     await tap('Connections');
     expect(find.text('Work OpenRouter'), findsOneWidget);
-    expect(find.text('Key available for this session'), findsOneWidget);
+    expect(find.text('Connected · reconnects at startup'), findsOneWidget);
     await captureEvidence(tester, frame, 'connections');
     await tap('Advanced');
     await tap('Model overrides');
@@ -821,7 +862,15 @@ void main() {
     expect(c.providerForRole(ProviderRole.headsUp)?.modelId, 'fixture/chat');
     await captureEvidence(tester, frame, 'model-overrides');
     await tap('Connections');
-    await tap('Disconnect');
+    await tester.tap(find.text('Disconnect').first);
+    // Disconnecting is saved to disk, which needs real time to finish.
+    for (var i = 0; i < 200 && c.changingProvider; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 5)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
     expect(c.connectionAuthorized(id), isFalse);
     expect(c.configuration, isNull);
     expect(tester.takeException(), isNull);
@@ -963,6 +1012,117 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  group('remembered transcription dispatch', () {
+    Future<String> rememberedDeepgram() async {
+      await c.saveProviderProfile(
+        name: 'Remembered Deepgram',
+        provider: LiveProvider.deepgram,
+        model: '',
+        key: 'synthetic-deepgram-key',
+        keyChange: ProfileKeyChange.remember,
+        authorizeForSession: true,
+      );
+      final id = c.providerProfiles.last.id;
+      await c.assignProviderRole(
+        ProviderRole.transcription,
+        speechRoute(id, 'nova-3'),
+      );
+      return id;
+    }
+
+    Future<DesktopSpeechProfiles> startSpeech() async {
+      final speech = DesktopSpeechProfiles(work);
+      addTearDown(speech.dispose);
+      await speech.load();
+      speech.bindConnections(c);
+      return speech;
+    }
+
+    Future<DesktopSpeechProfiles> restart(DesktopSpeechProfiles speech) async {
+      speech.bindConnections(null);
+      await c.close();
+      await open();
+      return startSpeech();
+    }
+
+    test('live dispatch survives restart for the same route and key', () async {
+      await rememberedDeepgram();
+      var speech = await startSpeech();
+      speech.setDispatch(SpeechDispatch.live);
+      speech = await restart(speech);
+      expect(speech.dispatch, SpeechDispatch.live);
+      expect(speech.automatic?.mode, SpeechDispatch.live);
+    });
+
+    test('switching back to manual stays manual after restart', () async {
+      await rememberedDeepgram();
+      var speech = await startSpeech();
+      speech.setDispatch(SpeechDispatch.automatic);
+      speech.setDispatch(SpeechDispatch.manual);
+      speech = await restart(speech);
+      expect(speech.dispatch, SpeechDispatch.manual);
+    });
+
+    test('a route change resets it, a locked key leaves it waiting', () async {
+      final id = await rememberedDeepgram();
+      var speech = await startSpeech();
+      speech.setDispatch(SpeechDispatch.live);
+
+      keyring.readProblem = KeyringProblem.locked;
+      speech = await restart(speech);
+      expect(speech.dispatch, SpeechDispatch.manual);
+      keyring.readProblem = null;
+      await c.authorizeConnection(id);
+      expect(speech.dispatch, SpeechDispatch.live);
+
+      await c.assignProviderRole(ProviderRole.transcription, null);
+      expect(speech.dispatch, SpeechDispatch.manual);
+      await c.assignProviderRole(
+        ProviderRole.transcription,
+        speechRoute(id, 'nova-3'),
+      );
+      expect(speech.dispatch, SpeechDispatch.manual);
+      speech = await restart(speech);
+      expect(speech.dispatch, SpeechDispatch.manual);
+    });
+
+    test('a checked local engine stays ready and keeps its dispatch', () async {
+      final python = File('${work.path}/fake-python')..writeAsStringSync('');
+      final whisper = Directory('${work.path}/fake-whisper')..createSync();
+      final diarizer = Directory('${work.path}/fake-diarizer')..createSync();
+      await File('${work.path}/transcription-profiles-v1.json').writeAsString(
+        jsonEncode({
+          'version': 1,
+          'selected': 'local',
+          'profiles': [
+            {
+              'provider': 'local',
+              'model': 'whisper-community-1',
+              'language': 'english',
+              'python': python.path,
+              'whisper': whisper.path,
+              'diarizer': diarizer.path,
+            },
+          ],
+        }),
+      );
+      var speech = await startSpeech();
+      expect(speech.ready(SpeechProvider.local), isTrue);
+      speech.setDispatch(SpeechDispatch.automatic);
+      speech = await restart(speech);
+      expect(speech.ready(SpeechProvider.local), isTrue);
+      expect(speech.dispatch, SpeechDispatch.automatic);
+
+      speech.setDispatch(SpeechDispatch.manual);
+      speech = await restart(speech);
+      expect(speech.dispatch, SpeechDispatch.manual);
+
+      await whisper.delete();
+      speech = await restart(speech);
+      expect(speech.ready(SpeechProvider.local), isFalse);
+    });
+  });
 }
 
 Future<void> loadEvidenceFonts(WidgetTester tester) async {

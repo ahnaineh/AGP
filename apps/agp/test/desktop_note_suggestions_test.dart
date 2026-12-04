@@ -164,7 +164,7 @@ void main() {
         await openReview();
         final suggest = find.widgetWithText(FilledButton, 'Suggest wording');
         expect(tester.widget<FilledButton>(suggest).onPressed, isNull);
-        await tester.tap(find.text('Allow note suggestions for this session'));
+        await tester.tap(find.text('Allow note suggestions'));
         await tester.pumpAndSettle();
         final requests = <Map<String, Object?>>[];
 

@@ -669,7 +669,7 @@ void main() {
     );
 
     testWidgets(
-      'inline notes margin saves locally first, supports edit/delete, and preserves session-only note suggestion consent',
+      'inline notes margin saves locally first, supports edit/delete, and preserves note suggestion consent',
       (tester) async {
         await tester.runAsync(seedTwoMeetings);
         await tester.runAsync(
@@ -699,13 +699,10 @@ void main() {
           'asr/meeting-aurora/microphone/initial/batch/mono/1-0',
         );
 
-        // Review wording opens session-only note suggestion consent dialog
+        // Review wording opens the note suggestion consent dialog
         await tester.tap(find.text('Review wording…'));
         await tester.pumpAndSettle();
-        expect(
-          find.text('Allow note suggestions for this session'),
-          findsOneWidget,
-        );
+        expect(find.text('Allow note suggestions'), findsOneWidget);
         expect(
           tester
               .widget<FilledButton>(
@@ -1505,10 +1502,10 @@ void main() {
         expect(find.text('Personal memory'), findsOneWidget);
         expect(find.text('Prefer afternoon standups.'), findsOneWidget);
 
-        // Session toggle disabled when disconnected
+        // Sharing toggle disabled when disconnected
         final toggleFinder = find.widgetWithText(
           SwitchListTile,
-          'Share personal memory this session',
+          'Share personal memory with chat',
         );
         // Learning from chat is a separate, persistent switch, on by default.
         final learnFinder = find.widgetWithText(
