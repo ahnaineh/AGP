@@ -129,10 +129,7 @@ final class DesktopRetention extends ChangeNotifier {
     requireUnlinkedWorkspaceStores(directory, const ['meeting-notes.sqlite']);
     MediaInventory inventory = (files: {}, segments: []);
     if (capture case final host?) {
-      requireUnlinkedWorkspaceStores(directory, const [
-        'media',
-        'media/.agp-media.sqlite',
-      ]);
+      _requireMediaStore();
       inventory = await MediaLibrary.inspectInventory(host.mediaRoot);
     }
     final retries = <String, bool>{};
@@ -228,6 +225,7 @@ final class DesktopRetention extends ChangeNotifier {
         if (clock.jumped) {
           throw StateError('Retention was skipped after a forward clock jump.');
         }
+        await _recoverApprovedAudio(openMedia);
         final (:plan, :retries) = await _plan(selection, clock.time);
         if (!setEquals(plan.meetings, confirmed.meetings) ||
             plan.files != confirmed.files ||
@@ -274,18 +272,37 @@ final class DesktopRetention extends ChangeNotifier {
           'retention-pending.json',
         ]);
         final clock = _clock.sample();
-        if (!clock.jumped &&
-            (policy != defaultRetention || await _pending.exists())) {
-          final (:plan, :retries) = await _plan(policy, clock.time);
-          _checkDeletionStores(plan);
-          final library = plan.audio.isEmpty ? null : await openMedia();
-          await _delete(plan, retries, clock.time, library);
+        if (!clock.jumped) {
+          await _recoverApprovedAudio(openMedia);
+          if (policy != defaultRetention || await _pending.exists()) {
+            final (:plan, :retries) = await _plan(policy, clock.time);
+            _checkDeletionStores(plan);
+            final library = plan.audio.isEmpty ? null : await openMedia();
+            await _delete(plan, retries, clock.time, library);
+          }
         }
         blockedStore = null;
         error = null;
       });
     } catch (_) {
       // The journal and the meeting tombstones outlive this run.
+    }
+  }
+
+  void _requireMediaStore() => requireUnlinkedWorkspaceStores(
+    controller.directory,
+    const ['media', 'media/.agp-media.sqlite'],
+  );
+
+  Future<void> _recoverApprovedAudio(
+    Future<MediaLibrary?> Function() openMedia,
+  ) async {
+    final host = capture;
+    if (host == null) return;
+    _requireMediaStore();
+    if (await MediaLibrary.wavDeletionsNeedRecovery(host.mediaRoot)) {
+      // A cached library can have pending work from an earlier failed sweep.
+      await (await openMedia())?.recoverWavDeletions();
     }
   }
 

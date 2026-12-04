@@ -439,6 +439,77 @@ void main() {
   }
 
   test(
+    'retention recovers a WAV unlinked before its catalog row was deleted',
+    () async {
+      final (id, wav) = await oldRecording();
+      final before = await _service(controller);
+      await finishBatch(before, id);
+      final root = before.capture!.mediaRoot;
+      final catalog = p.join(root.path, '.agp-media.sqlite');
+      T queryCatalog<T>(T Function(Database) query) {
+        final db = sqlite3.open(catalog);
+        try {
+          return query(db);
+        } finally {
+          db.close();
+        }
+      }
+
+      int assetCount() => queryCatalog(
+        (db) =>
+            db.select('SELECT COUNT(*) AS n FROM assets').single['n'] as int,
+      );
+      // Abort the SQL commit after the WAV has been unlinked.
+      queryCatalog(
+        (db) => db.execute('''
+      CREATE TRIGGER interrupt_audio_retirement BEFORE DELETE ON assets
+      BEGIN SELECT RAISE(ABORT, 'Simulated interruption after WAV unlink'); END
+    '''),
+      );
+      await expectLater(
+        before.apply(monthAndAudio, await before.preview(monthAndAudio)),
+        throwsA(isA<SqliteException>()),
+      );
+      expect(await wav.exists(), isFalse);
+      expect(assetCount(), 1);
+      expect(await controller.memory.isMeetingDeleted(id), isFalse);
+      await before.stop();
+      await before.capture!.close();
+      await controller.close();
+
+      queryCatalog(
+        (db) => db.execute('DROP TRIGGER interrupt_audio_retirement'),
+      );
+      final preview = await MediaLibrary.inspectInventory(root);
+      controller = await DesktopController.open(workspace);
+      final after = await _service(controller);
+      await after.start();
+      final rowsAfterSweep = assetCount();
+      final picker = DesktopSavedRecordings(
+        memory: controller.memory,
+        inspectMedia: after.capture!.inspectMedia,
+        notes: controller.notes,
+      );
+      expect(
+        (
+          inventoryEntries: preview.segments.length,
+          catalogRows: rowsAfterSweep,
+          pickerEntries: (await picker.recordings()).length,
+          state: controller.notes.transcriptionState(id),
+          meetingExpired: await controller.memory.isMeetingDeleted(id),
+        ),
+        (
+          inventoryEntries: 0,
+          catalogRows: 0,
+          pickerEntries: 0,
+          state: RecordingTranscription.complete,
+          meetingExpired: true,
+        ),
+      );
+    },
+  );
+
+  test(
     'recheck A1 imported lookalike cannot resolve to the original recording',
     () async {
       final (id, wav) = await oldRecording();

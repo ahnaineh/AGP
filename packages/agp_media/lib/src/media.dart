@@ -6,7 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart' show Variable;
 import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
-import 'package:sqlite3/sqlite3.dart' show OpenMode, sqlite3;
+import 'package:sqlite3/sqlite3.dart'
+    show Database, OpenMode, SqlExtendedError, SqliteException, sqlite3;
 
 import 'database.dart';
 
@@ -20,6 +21,7 @@ enum MediaBoundary {
   sealed,
   renamed,
   ready,
+  wavDeletionApproved,
 }
 
 enum RecoveryState { ready, recovered, interrupted, missing, corrupt }
@@ -306,7 +308,13 @@ final class MediaLibrary {
       await db.customStatement(
         'CREATE TABLE IF NOT EXISTS deleted_sessions (id TEXT PRIMARY KEY)',
       );
-      return MediaLibrary._(root, lock, db, onBoundary);
+      await db.customStatement(
+        'CREATE TABLE IF NOT EXISTS wav_deletion_intents ('
+        'relative_path TEXT NOT NULL PRIMARY KEY, digest TEXT NOT NULL)',
+      );
+      final library = MediaLibrary._(root, lock, db, onBoundary);
+      await library.recoverWavDeletions();
+      return library;
     } catch (_) {
       await db?.close();
       await lock?.close();
@@ -361,6 +369,10 @@ final class MediaLibrary {
     if (deleted != null) throw StateError('Recording was deleted');
   }
 
+  static const _withoutPendingDeletion =
+      'NOT EXISTS ('
+      'SELECT 1 FROM wav_deletion_intents d WHERE d.relative_path=assets.relative_path)';
+
   /// Sizes and known gaps of managed recordings, without decoding the audio.
   Future<({Map<String, Map<String, int>> files, Set<String> incomplete})>
   recordingFiles() => _run(() async {
@@ -379,7 +391,8 @@ final class MediaLibrary {
             .customSelect(
               "SELECT relative_path, state, "
               "json_extract(metadata,'\$.sessionId') AS session, "
-              "coalesce(json_array_length(metadata,'\$.gaps'), 0) AS gaps FROM assets",
+              "coalesce(json_array_length(metadata,'\$.gaps'), 0) AS gaps FROM assets "
+              'WHERE $_withoutPendingDeletion',
             )
             .get()) {
       final session = row.read<String>('session');
@@ -404,43 +417,20 @@ final class MediaLibrary {
 
   /// Inspect managed recordings without opening or modifying the media library.
   static Future<MediaInventory> inspectInventory(Directory libraryRoot) async {
-    const MediaInventory empty = (files: {}, segments: []);
+    final rows =
+        await _readCatalog(libraryRoot, (db) {
+          if (!_hasTable(db, 'assets')) return const <Map<String, Object?>>[];
+          final filter = _hasTable(db, 'wav_deletion_intents')
+              ? 'WHERE $_withoutPendingDeletion'
+              : '';
+          return db
+              .select(
+                'SELECT metadata,state,frames,digest FROM assets $filter ORDER BY identity',
+              )
+              .toList();
+        }) ??
+        const <Map<String, Object?>>[];
     final root = libraryRoot.path;
-    if (await FileSystemEntity.type(root, followLinks: false) ==
-        FileSystemEntityType.notFound) {
-      return empty;
-    }
-    final catalog = p.join(root, '.agp-media.sqlite');
-    for (final path in [
-      root,
-      catalog,
-      '$catalog-journal',
-      '$catalog-wal',
-      '$catalog-shm',
-    ]) {
-      if (await FileSystemEntity.type(path, followLinks: false) ==
-          FileSystemEntityType.link) {
-        throw StateError('Unsafe media catalog path');
-      }
-    }
-    if (!await File(catalog).exists()) return empty;
-    final db = sqlite3.open(catalog, mode: OpenMode.readOnly);
-    final rows = <Map<String, Object?>>[];
-    try {
-      if (db
-          .select(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='assets'",
-          )
-          .isNotEmpty) {
-        rows.addAll(
-          db.select(
-            'SELECT metadata,state,frames,digest FROM assets ORDER BY identity',
-          ),
-        );
-      }
-    } finally {
-      db.close();
-    }
     final files = <String, Map<String, int>>{};
     final segments = <RecoveryEntry>[];
     for (final row in rows) {
@@ -466,6 +456,62 @@ final class MediaLibrary {
       }
     }
     return (files: files, segments: segments);
+  }
+
+  /// Checks whether replay needs a writable catalog, without modifying it.
+  static Future<bool> wavDeletionsNeedRecovery(Directory libraryRoot) async {
+    try {
+      return await _readCatalog(
+            libraryRoot,
+            (db) =>
+                _hasTable(db, 'wav_deletion_intents') &&
+                db
+                    .select('SELECT 1 FROM wav_deletion_intents LIMIT 1')
+                    .isNotEmpty,
+          ) ??
+          false;
+    } on SqliteException catch (error) {
+      // A crash during row retirement can leave SQLite rollback work of its own.
+      if (error.extendedResultCode ==
+              SqlExtendedError.SQLITE_READONLY_ROLLBACK ||
+          error.extendedResultCode ==
+              SqlExtendedError.SQLITE_READONLY_RECOVERY) {
+        return true;
+      }
+      rethrow;
+    }
+  }
+
+  static bool _hasTable(Database db, String table) => db.select(
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+    [table],
+  ).isNotEmpty;
+
+  static Future<T?> _readCatalog<T>(
+    Directory libraryRoot,
+    T Function(Database) read,
+  ) async {
+    final root = libraryRoot.path;
+    final catalog = p.join(root, '.agp-media.sqlite');
+    for (final path in [
+      root,
+      catalog,
+      '$catalog-journal',
+      '$catalog-wal',
+      '$catalog-shm',
+    ]) {
+      if (await FileSystemEntity.type(path, followLinks: false) ==
+          FileSystemEntityType.link) {
+        throw StateError('Unsafe media catalog path');
+      }
+    }
+    if (!await File(catalog).exists()) return null;
+    final db = sqlite3.open(catalog, mode: OpenMode.readOnly);
+    try {
+      return read(db);
+    } finally {
+      db.close();
+    }
   }
 
   /// Recheck the exact bytes the transcription job processed. An asset that
@@ -504,12 +550,87 @@ final class MediaLibrary {
         if (_writers.isNotEmpty) {
           throw StateError('Stop capture before deleting audio');
         }
-        if (!await _matchesTranscribedWav(id, path, digest)) return;
-        await (await _file(path)).delete();
-        await _db.customStatement('DELETE FROM assets WHERE relative_path=?', [
-          path,
-        ]);
+        final approved = await _db.transaction(() async {
+          if (!await _matchesTranscribedWav(id, path, digest)) return false;
+          await _db.customStatement(
+            'INSERT INTO wav_deletion_intents VALUES (?, ?) '
+            'ON CONFLICT(relative_path) DO UPDATE SET digest=excluded.digest',
+            [path, digest],
+          );
+          return true;
+        });
+        if (!approved) return;
+        _boundary?.call(MediaBoundary.wavDeletionApproved);
+        await _finishWavDeletion(path, digest);
       });
+
+  /// Finishes committed WAV deletions before the caller plans new cleanup.
+  Future<void> recoverWavDeletions() => _run(() async {
+    if (_writers.isNotEmpty) {
+      throw StateError('Stop capture before recovering audio deletions');
+    }
+    final intents = await _db
+        .customSelect('SELECT relative_path,digest FROM wav_deletion_intents')
+        .get();
+    for (final row in intents) {
+      await _finishWavDeletion(
+        row.read<String>('relative_path'),
+        row.read<String>('digest'),
+      );
+    }
+  });
+
+  Future<void> _finishWavDeletion(String path, String digest) async {
+    final row = await _db
+        .customSelect(
+          'SELECT metadata,digest FROM assets WHERE relative_path=?',
+          variables: [Variable(path)],
+        )
+        .getSingleOrNull();
+    if (row == null || row.readNullable<String>('digest') != digest) {
+      await _clearWavDeletion(path);
+      return;
+    }
+    final file = await _file(path);
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    final partial = await _file('$path.partial');
+    if (await FileSystemEntity.type(partial.path, followLinks: false) !=
+        FileSystemEntityType.notFound) {
+      await _clearWavDeletion(path);
+      return;
+    }
+    if (type != FileSystemEntityType.notFound) {
+      final spec = SegmentSpec.fromJson(
+        jsonDecode(row.read<String>('metadata')) as Map<String, dynamic>,
+      );
+      var matches = false;
+      try {
+        matches =
+            type == FileSystemEntityType.file &&
+            (await _inspect(file, spec)).$2 == digest;
+      } on FormatException {
+        // A replacement or damaged WAV has not been approved for deletion.
+      }
+      if (!matches) {
+        await _clearWavDeletion(path);
+        return;
+      }
+      await file.delete();
+    }
+    await _retireAsset(path);
+  }
+
+  Future<void> _clearWavDeletion(String path) => _db.customStatement(
+    'DELETE FROM wav_deletion_intents WHERE relative_path=?',
+    [path],
+  );
+
+  Future<void> _retireAsset(String path) => _db.transaction(() async {
+    await _db.customStatement('DELETE FROM assets WHERE relative_path=?', [
+      path,
+    ]);
+    await _clearWavDeletion(path);
+  });
 
   /// Retire the recording before unlinking its managed WAV and partial files.
   /// Catalog rows remain until their files are gone so restart can retry.
@@ -541,9 +662,7 @@ final class MediaLibrary {
         final file = await _file(name);
         if (await file.exists()) await file.delete();
       }
-      await _db.customStatement('DELETE FROM assets WHERE identity=?', [
-        identity,
-      ]);
+      await _retireAsset(path);
     }
     if (keepAssets.isEmpty) {
       await _db.customStatement('DELETE FROM track_runs WHERE session_id=?', [
@@ -610,7 +729,7 @@ final class MediaLibrary {
       });
 
   /// Revalidates every ready file and promotes only sealed, renamed files.
-  /// Never renames or promotes a partial; never deletes any file.
+  /// Never renames or promotes a partial. Approved deletions are omitted.
   Future<List<RecoveryEntry>> reconcile() async =>
       (await reconcileCatalog()).segments;
 
@@ -621,7 +740,9 @@ final class MediaLibrary {
     final result = <RecoveryEntry>[];
     for (final row
         in await _db
-            .customSelect('SELECT * FROM assets ORDER BY identity')
+            .customSelect(
+              'SELECT * FROM assets WHERE $_withoutPendingDeletion ORDER BY identity',
+            )
             .get()) {
       final spec = SegmentSpec.fromJson(
         jsonDecode(row.read<String>('metadata')) as Map<String, dynamic>,
