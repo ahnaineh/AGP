@@ -160,13 +160,15 @@ class ProviderCredential {
     if (!id.startsWith('gen-') ||
         id.length > 256 ||
         !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id) ||
-        containsOpenRouterCredential(id))
+        containsOpenRouterCredential(id)) {
       return null;
+    }
     final client = transport ?? http.Client();
     try {
       for (final delay in [0, 250, 750]) {
-        if (delay != 0)
+        if (delay != 0) {
           await Future<void>.delayed(Duration(milliseconds: delay));
+        }
         final request = http.Request(
           'GET',
           Uri.https('openrouter.ai', '/api/v1/generation', {'id': id}),
@@ -180,7 +182,7 @@ class ProviderCredential {
           if (response.statusCode == 401 || response.statusCode == 403) break;
           if (response.statusCode != 200) continue;
           final json = jsonDecode(response.body);
-          if (json case {'data': final Map data}) {
+          if (json case {'data': final Map<String, dynamic> data}) {
             final cost = _usageNumber(data['total_cost']);
             if (cost != null) {
               int? tokens(String key) => switch (data[key]) {
@@ -660,8 +662,9 @@ class LiveModelRegistration {
         // returning. These times describe this interface, not network phases.
         headersUs = clock.elapsedMicroseconds;
         httpStatus = incoming.statusCode;
-        if (keepRouterReceipt)
+        if (keepRouterReceipt) {
           generationId = incoming.headers['x-generation-id'];
+        }
         final body = await http.ByteStream(
           incoming.stream.map((chunk) {
             if (chunk.isNotEmpty) {
