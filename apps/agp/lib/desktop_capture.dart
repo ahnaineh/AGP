@@ -459,12 +459,23 @@ final class DesktopCaptureController extends ChangeNotifier {
 
   void _updateLinux() => unawaited(_sendLinuxState());
 
-  Future<void> refreshOverlayHeadsUp(String meeting, int count) async {
+  /// Updates the companion window's follow-up count. [latest] shows a short
+  /// Heads Up line there ("Decision · Book the venue") for a few seconds.
+  Future<void> refreshOverlayHeadsUp(
+    String meeting,
+    int count, {
+    ({String kind, String title, bool updated})? latest,
+  }) async {
     if (!_linuxConnected) return;
     try {
       await _linuxChannel.invokeMethod<void>('refreshHeadsUp', {
         'meeting': meeting,
         'count': count,
+        if (latest != null) ...{
+          'latestKind': latest.kind,
+          'latestTitle': latest.title,
+          'latestUpdated': latest.updated,
+        },
       });
     } on PlatformException {
       // The notebook can still open heads-up review.

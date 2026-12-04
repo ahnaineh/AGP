@@ -45,6 +45,9 @@ final class DesktopCaptureHost extends ChangeNotifier {
     'accent',
     'accentForeground',
     'danger',
+    'companion',
+    'companionInk',
+    'recording',
   ];
   static final _hexColorPattern = RegExp(
     r'^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})$',

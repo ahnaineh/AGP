@@ -26,6 +26,8 @@ import 'desktop_speech_provider.dart' show SpeechCloud;
 import 'desktop_speech_run.dart';
 import 'export/export_staging.dart';
 import 'ui/chat/chat_view.dart';
+import 'ui/heads_up/heads_up_popups.dart';
+import 'ui/heads_up/heads_up_style.dart';
 import 'ui/meetings/meeting_import_sheet.dart';
 import 'ui/meetings/meetings_workspace.dart';
 import 'ui/memory/memory_view.dart';
@@ -794,7 +796,11 @@ class _DesktopShellState extends State<DesktopShell>
     unawaited(capture.controls.refreshOverlayHeadsUp(meeting, count));
   }
 
-  Future<void> _openHeadsUp([String? meetingId]) async {
+  Future<void> _openHeadsUp(
+    String? meetingId, {
+    String? focusItemId,
+    String? calendarItemId,
+  }) async {
     if (!mounted || _exitAttempt != null || _headsUpReviewOpen) return;
     _headsUpReviewOpen = true;
     try {
@@ -804,9 +810,54 @@ class _DesktopShellState extends State<DesktopShell>
         meetingId: meetingId,
         onCalendarDraft: widget.onCalendarDraft,
         integrations: c.integrations,
+        focusItemId: focusItemId,
+        calendarItemId: calendarItemId,
       );
     } finally {
       _headsUpReviewOpen = false;
+    }
+  }
+
+  /// Live Heads Up pop-ups for the meeting being recorded.
+  Widget _headsUpPopups(DesktopCaptureHost capture) => HeadsUpPopupStack(
+    listenable: Listenable.merge([_headsUp, capture]),
+    meeting: () => _exitAttempt == null ? capture.activeMeetingId : null,
+    items: _headsUp.items,
+    onOpen: (item) =>
+        unawaited(_openHeadsUp(item.meetingId, focusItemId: item.id)),
+    onCalendarDraft: (item) =>
+        unawaited(_openHeadsUp(item.meetingId, calendarItemId: item.id)),
+    onDismiss: (item) => _changeHeadsUp(() => _headsUp.dismiss(item, true)),
+    onHide: (item) => _changeHeadsUp(() => _headsUp.markSeen([item])),
+    onReviewAll: () {
+      if (capture.activeMeetingId case final meeting?) {
+        unawaited(_openHeadsUp(meeting));
+      }
+    },
+    onChange: (change) {
+      final item = change.item;
+      unawaited(
+        capture.controls.refreshOverlayHeadsUp(
+          item.meetingId,
+          _headsUp.count(item.meetingId),
+          latest: (
+            kind: headsUpKindName(item.history.last.kind),
+            title: headsUpTitle(item),
+            updated: change.updated,
+          ),
+        ),
+      );
+    },
+  );
+
+  void _changeHeadsUp(VoidCallback change) {
+    try {
+      change();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save the heads-up change.')),
+      );
     }
   }
 
@@ -978,149 +1029,179 @@ class _DesktopShellState extends State<DesktopShell>
             child: Focus(
               autofocus: true,
               skipTraversal: true,
-              child: AgpShellLayout(
-                sidebar: AgpSidebar(
-                  selected: _settingsOpen
-                      ? AgpDestination.settings
-                      : _destination,
-                  onSelectDestination: _selectDestination,
-                  collapsed: prefs.sidebarCollapsed,
-                  onToggleCollapsed: () =>
-                      unawaited(widget.uiPreferences.toggleSidebar()),
-                  bookmarks: _sidebarBookmarks(),
-                  onOpenBookmark: _openBookmarkFromSidebar,
-                  recentMeetings: _sidebarRecentMeetings(),
-                  onOpenMeeting: (id) => unawaited(_openMeetingFromSidebar(id)),
-                  onImportText: c.busy ? null : _import,
-                  onAskOrFind: _askOrFind,
-                  capture: widget.capture,
-                  themeMode: prefs.themeMode,
-                  onThemeModeChanged: (mode) =>
-                      unawaited(widget.uiPreferences.setThemeMode(mode)),
-                ),
-                floatingOverlay: widget.capture == null
-                    ? null
-                    : FloatingRecordingPill(
-                        capture: widget.capture,
-                        speech: _speech,
-                      ),
-                child: Column(
-                  children: [
-                    if (_retention case final retention?)
-                      ListenableBuilder(
-                        listenable: retention,
-                        builder: (context, _) {
-                          final blocked = retention.blockedStore;
-                          if (blocked == null) return const SizedBox.shrink();
-                          return MaterialBanner(
-                            content: Text(blocked.message),
-                            actions: [
-                              TextButton(
-                                onPressed: retention.running
-                                    ? null
-                                    : () => unawaited(retention.start()),
-                                child: const Text('Retry'),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                    if (_speech case final speech? when speech.liveCaptioning)
-                      LiveTranscriptPanel(
-                        captions: speech.liveCaptions,
-                        status: speech.status,
-                        announce: _announceCaptions,
-                        onAnnounceChanged: (value) =>
-                            setState(() => _announceCaptions = value),
-                      ),
-                    Expanded(
-                      child: DestinationFade(
-                        destination: _settingsOpen
-                            ? AgpDestination.settings
-                            : _destination,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            Visibility(
-                              visible:
-                                  !_settingsOpen &&
-                                  _destination == AgpDestination.chat,
-                              maintainState: true,
-                              child: ChatView(
-                                key: _chatKey,
-                                controller: c,
-                                questionController: _questionController,
-                                questionFocus: _questionFocus,
-                                onAct: act,
-                                onOpenConnections: _openConnections,
-                                capture: widget.capture,
-                                uiPreferences: prefs,
-                                onOpenMeetings: () =>
-                                    _selectDestination(AgpDestination.meetings),
-                                onOpenMeeting: _openMeetingFromChat,
-                                onOpenNotes: _openNotes,
-                                onImportTranscript: _import,
-                                onEvidenceOpenChanged: (open) {
-                                  if (_evidenceOpen != open && mounted) {
-                                    setState(() => _evidenceOpen = open);
-                                  }
-                                },
-                              ),
-                            ),
-                            if (!_settingsOpen &&
-                                _destination == AgpDestination.meetings)
-                              MeetingsWorkspace(
-                                controller: c,
-                                capture: widget.capture,
-                                speech: _speech,
-                                recordings: _recordings,
-                                headsUp: _headsUp,
-                                onCalendarDraft: widget.onCalendarDraft,
-                                onScopeInChat: _scopeMeetingInChat,
-                                onOpenConnections: _openConnections,
-                                onImportTranscript: _import,
-                                onAct: act,
-                                showImportButton: false,
-                                highlightedSourceId: _highlightedSourceId,
-                                highlightedRevision: _highlightedRevision,
-                                highlightNonce: _highlightNonce,
-                              ),
-                            if (!_settingsOpen &&
-                                _destination == AgpDestination.memory)
-                              MemoryView(
-                                controller: c,
-                                onOpenConnections: _openConnections,
-                              ),
-                            if (_settingsVisited)
-                              Visibility(
-                                visible: _settingsOpen,
-                                maintainState: true,
-                                child: SettingsOverlayHost(
-                                  onClose: () =>
-                                      setState(() => _settingsOpen = false),
-                                  child: DesktopSettingsPage(
-                                    key: _settingsKey,
-                                    controller: c,
-                                    profiles: _speech?.profiles,
-                                    capture: widget.capture,
-                                    headsUpSetting: _headsUpSetting(),
-                                    uiPreferences: widget.uiPreferences,
-                                    retention: _retention,
-                                    resetWorkspace:
-                                        widget.reopenWorkspace == null
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  AgpShellLayout(
+                    sidebar: AgpSidebar(
+                      selected: _settingsOpen
+                          ? AgpDestination.settings
+                          : _destination,
+                      onSelectDestination: _selectDestination,
+                      collapsed: prefs.sidebarCollapsed,
+                      onToggleCollapsed: () =>
+                          unawaited(widget.uiPreferences.toggleSidebar()),
+                      bookmarks: _sidebarBookmarks(),
+                      onOpenBookmark: _openBookmarkFromSidebar,
+                      recentMeetings: _sidebarRecentMeetings(),
+                      onOpenMeeting: (id) =>
+                          unawaited(_openMeetingFromSidebar(id)),
+                      onImportText: c.busy ? null : _import,
+                      onAskOrFind: _askOrFind,
+                      capture: widget.capture,
+                      themeMode: prefs.themeMode,
+                      onThemeModeChanged: (mode) =>
+                          unawaited(widget.uiPreferences.setThemeMode(mode)),
+                    ),
+                    floatingOverlay: widget.capture == null
+                        ? null
+                        : FloatingRecordingPill(
+                            capture: widget.capture,
+                            speech: _speech,
+                          ),
+                    child: Column(
+                      children: [
+                        if (_retention case final retention?)
+                          ListenableBuilder(
+                            listenable: retention,
+                            builder: (context, _) {
+                              final blocked = retention.blockedStore;
+                              if (blocked == null) {
+                                return const SizedBox.shrink();
+                              }
+                              return MaterialBanner(
+                                content: Text(blocked.message),
+                                actions: [
+                                  TextButton(
+                                    onPressed: retention.running
                                         ? null
-                                        : _resetWorkspace,
-                                    leave: () =>
-                                        setState(() => _settingsOpen = false),
+                                        : () => unawaited(retention.start()),
+                                    child: const Text('Retry'),
                                   ),
+                                ],
+                              );
+                            },
+                          ),
+                        if (_speech case final speech?
+                            when speech.liveCaptioning)
+                          LiveTranscriptPanel(
+                            captions: speech.liveCaptions,
+                            status: speech.status,
+                            announce: _announceCaptions,
+                            onAnnounceChanged: (value) =>
+                                setState(() => _announceCaptions = value),
+                          ),
+                        Expanded(
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              DestinationFade(
+                                destination: _settingsOpen
+                                    ? AgpDestination.settings
+                                    : _destination,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    Visibility(
+                                      visible:
+                                          !_settingsOpen &&
+                                          _destination == AgpDestination.chat,
+                                      maintainState: true,
+                                      child: ChatView(
+                                        key: _chatKey,
+                                        controller: c,
+                                        questionController: _questionController,
+                                        questionFocus: _questionFocus,
+                                        onAct: act,
+                                        onOpenConnections: _openConnections,
+                                        capture: widget.capture,
+                                        uiPreferences: prefs,
+                                        onOpenMeetings: () =>
+                                            _selectDestination(
+                                              AgpDestination.meetings,
+                                            ),
+                                        onOpenMeeting: _openMeetingFromChat,
+                                        onOpenNotes: _openNotes,
+                                        onImportTranscript: _import,
+                                        onEvidenceOpenChanged: (open) {
+                                          if (_evidenceOpen != open &&
+                                              mounted) {
+                                            setState(
+                                              () => _evidenceOpen = open,
+                                            );
+                                          }
+                                        },
+                                      ),
+                                    ),
+                                    if (!_settingsOpen &&
+                                        _destination == AgpDestination.meetings)
+                                      MeetingsWorkspace(
+                                        controller: c,
+                                        capture: widget.capture,
+                                        speech: _speech,
+                                        recordings: _recordings,
+                                        headsUp: _headsUp,
+                                        onCalendarDraft: widget.onCalendarDraft,
+                                        onScopeInChat: _scopeMeetingInChat,
+                                        onOpenConnections: _openConnections,
+                                        onImportTranscript: _import,
+                                        onAct: act,
+                                        showImportButton: false,
+                                        highlightedSourceId:
+                                            _highlightedSourceId,
+                                        highlightedRevision:
+                                            _highlightedRevision,
+                                        highlightNonce: _highlightNonce,
+                                      ),
+                                    if (!_settingsOpen &&
+                                        _destination == AgpDestination.memory)
+                                      MemoryView(
+                                        controller: c,
+                                        onOpenConnections: _openConnections,
+                                      ),
+                                  ],
                                 ),
                               ),
-                          ],
+                              if (widget.capture case final capture?)
+                                Positioned(
+                                  top: 12,
+                                  right: 16,
+                                  left: 16,
+                                  // Clear of the floating recording pill.
+                                  bottom: 96,
+                                  child: Align(
+                                    alignment: Alignment.topRight,
+                                    child: _headsUpPopups(capture),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_settingsVisited)
+                    Visibility(
+                      visible: _settingsOpen,
+                      maintainState: true,
+                      child: SettingsOverlayHost(
+                        onClose: () => setState(() => _settingsOpen = false),
+                        child: DesktopSettingsPage(
+                          key: _settingsKey,
+                          controller: c,
+                          profiles: _speech?.profiles,
+                          capture: widget.capture,
+                          headsUpSetting: _headsUpSetting(),
+                          uiPreferences: widget.uiPreferences,
+                          retention: _retention,
+                          resetWorkspace: widget.reopenWorkspace == null
+                              ? null
+                              : _resetWorkspace,
+                          leave: () => setState(() => _settingsOpen = false),
                         ),
                       ),
                     ),
-                  ],
-                ),
+                ],
               ),
             ),
           ),

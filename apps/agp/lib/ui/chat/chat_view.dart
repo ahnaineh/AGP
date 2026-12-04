@@ -28,7 +28,7 @@ import '../preferences/ui_preferences.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'answer_blocks.dart';
 import 'chat_composer.dart';
-import 'answer_quote_cards.dart';
+import 'citation_quote_preview.dart';
 import 'evidence_inspector.dart';
 import '../duo/duo_mark.dart';
 import '../duo/duo_reaction.dart';
@@ -926,6 +926,17 @@ class ChatViewState extends State<ChatView> {
                         PersonalEvidence _ => 'Personal memory ${index + 1}',
                         _ => null,
                       },
+                  citationPreview: (index) =>
+                      switch (citations.sources.elementAtOrNull(index)) {
+                        SourceRef ref when ref.startUtf16 != null =>
+                          CitationQuotePreview(
+                            key: ValueKey((turn.runId, index)),
+                            controller: c,
+                            source: ref,
+                            number: index + 1,
+                          ),
+                        _ => null,
+                      },
                   onCitationTap: inlineSourceCount == 0
                       ? null
                       : (index) {
@@ -963,25 +974,6 @@ class ChatViewState extends State<ChatView> {
                         },
                   visualCanvasBuilder: widget.visualCanvasBuilder,
                 ),
-                if (answer['status'] != 'not_found' && evidence.isNotEmpty)
-                  AnswerQuoteCards(
-                    key: ValueKey(('quotes', turn.runId)),
-                    controller: c,
-                    sources: evidence,
-                    citationNumber: turn.citationNumber,
-                    onOpen: (ref) => unawaited(
-                      widget.onAct(
-                        () => _openVerifiedSource(
-                          turn: turn,
-                          ref: ref,
-                          allSources: evidence,
-                          allNotes: notes,
-                          desk: desk,
-                          activeIndex: evidence.indexOf(ref),
-                        ),
-                      ),
-                    ),
-                  ),
                 for (final (index, report) in turn.reports.indexed) ...[
                   SizedBox(height: tokens.spaceMd),
                   ReportCard(

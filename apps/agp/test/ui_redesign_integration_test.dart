@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:agp/ui/shell/agp_sidebar.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/main.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
@@ -69,10 +70,13 @@ void main() {
       final sheetSurface = find.byKey(SettingsOverlayHost.surfaceKey);
       expect(sheetSurface, findsOneWidget);
       final wideSheetSize = tester.getSize(sheetSurface);
-      // Content area at 1200px minus 248px sidebar is 952px (>= 900px sheet breakpoint),
-      // so the sheet is narrower and shorter than the content area.
-      expect(wideSheetSize.width, lessThan(952));
+      // The sheet floats over the whole 1200px window, sidebar included,
+      // and is narrower and shorter than the window.
+      expect(wideSheetSize.width, lessThan(1200));
       expect(wideSheetSize.height, lessThan(800));
+      final sheetLeft = tester.getTopLeft(sheetSurface).dx;
+      final sidebarRight = tester.getTopRight(find.byType(AgpSidebar)).dx;
+      expect(sheetLeft, lessThan(sidebarRight));
 
       // Resize to 700x700 -> switches seamlessly to full-canvas edge-to-edge Settings.
       tester.view.physicalSize = const Size(700, 700);
