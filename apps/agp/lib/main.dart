@@ -1173,6 +1173,7 @@ class _DesktopShellState extends State<DesktopShell>
                                         highlightedRevision:
                                             _highlightedRevision,
                                         highlightNonce: _highlightNonce,
+                                        uiPreferences: widget.uiPreferences,
                                       ),
                                     if (!_settingsOpen &&
                                         _destination == AgpDestination.memory)

@@ -28,6 +28,8 @@ import '../../export/export_wav.dart';
 import '../../iana_time_zones.dart';
 import '../export/export_file.dart';
 import '../export/export_menu.dart';
+import '../preferences/ui_preferences.dart';
+import '../preferences/ui_preferences_store.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'meeting_facts.dart';
 import 'meeting_import_sheet.dart';
@@ -36,10 +38,13 @@ import '../duo/duo_mark.dart';
 import '../heads_up/heads_up_card.dart';
 import '../heads_up/heads_up_style.dart';
 
-/// Active primary view inside [MeetingDetailWorkspace].
+/// A view inside [MeetingDetailWorkspace].
+///
+/// Summary and Transcript are the main tabs. Notes and Heads Up open in the
+/// side panel, which stays beside whichever main tab is showing.
 enum MeetingDetailTab { transcript, summary, notes, headsUp }
 
-/// Active section in the margin beside the transcript on wide viewports.
+/// Active section of the Notes and Heads Up panel.
 enum _MarginTab { notes, headsUp }
 
 /// Compares transcript sources in chronological and clock-consistent order.
@@ -48,9 +53,10 @@ int compareMeetingTranscriptSources(SourceSnapshot a, SourceSnapshot b) =>
 
 /// Unified editorial detail workspace for a single [Meeting].
 ///
-/// One header (title, facts, Ask, Export, More actions) above four exclusive
-/// tabs: Summary (the evidence-linked meeting account), Transcript, Notes and
-/// Heads Up. On wide screens the transcript can show notes in a margin.
+/// One header (title, facts, Ask, Export, More actions) above two main tabs:
+/// Summary (the evidence-linked meeting account) and Transcript. A Notes and
+/// Heads Up panel sits beside them, open by default. The reader can resize or
+/// hide it and the app remembers that. Where it cannot fit, it slides over.
 class MeetingDetailWorkspace extends StatefulWidget {
   const MeetingDetailWorkspace({
     super.key,
@@ -70,6 +76,7 @@ class MeetingDetailWorkspace extends StatefulWidget {
     this.highlightedRevision,
     this.highlightNonce = 0,
     this.initialTab,
+    this.uiPreferences,
     @visibleForTesting this.savedAudioLoader,
     @visibleForTesting this.maxExportWavBytes = maxMeetingWavBytes,
   });
@@ -94,6 +101,10 @@ class MeetingDetailWorkspace extends StatefulWidget {
   /// account, otherwise Transcript.
   final MeetingDetailTab? initialTab;
 
+  /// Remembers whether the Notes and Heads Up panel is open and its width.
+  /// Without it the panel starts open at the default width each time.
+  final UiPreferencesStore? uiPreferences;
+
   /// Optional test hook returning playable [RecoveryEntry] items for the inline
   /// saved-audio strip without touching disk-backed media libraries.
   @visibleForTesting
@@ -105,14 +116,21 @@ class MeetingDetailWorkspace extends StatefulWidget {
 }
 
 class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
-  /// Content width from which notes can sit beside the transcript.
-  static const double _wideMarginBreakpoint = 1200;
+  /// The narrowest main column the side panel leaves beside it.
+  static const double _minMainWidth = 380;
 
   /// The transcript's maximum reading width.
   static const double _readingWidth = 860;
 
-  late MeetingDetailTab _activeTab =
-      widget.initialTab ?? MeetingDetailTab.transcript;
+  late MeetingDetailTab _activeTab = _mainTab(widget.initialTab);
+
+  /// The main tab for [requested]: Notes and Heads Up open in the panel, so
+  /// the main view stays on Transcript.
+  static MeetingDetailTab _mainTab(MeetingDetailTab? requested) =>
+      switch (requested) {
+        MeetingDetailTab.summary => MeetingDetailTab.summary,
+        _ => MeetingDetailTab.transcript,
+      };
 
   /// Whether the user (or a citation jump) picked the tab, so the default
   /// must not change it any more.
@@ -121,10 +139,50 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   /// The meeting whose default tab was already decided.
   String? _defaultTabFor;
   _MarginTab _marginTab = _MarginTab.notes;
-  bool _marginVisible = true;
 
-  /// Whether the last layout had room for the notes margin.
-  bool _marginAvailable = false;
+  /// Panel state used when no [MeetingDetailWorkspace.uiPreferences] store
+  /// is given, and the width while the reader drags the resize handle.
+  bool _localPanelOpen = true;
+  double? _draggingPanelWidth;
+  double _localPanelWidth = UiPreferences.defaultMeetingPanelWidth;
+
+  /// Whether the last layout had room for the panel beside the main view.
+  bool _marginAvailable = true;
+
+  /// Whether the panel is shown over the main view on a narrow layout.
+  bool _slideOverOpen = false;
+
+  bool get _marginVisible =>
+      widget.uiPreferences?.preferences.meetingPanelOpen ?? _localPanelOpen;
+
+  double get _panelWidth =>
+      _draggingPanelWidth ??
+      widget.uiPreferences?.preferences.meetingPanelWidth ??
+      _localPanelWidth;
+
+  void _setPanelOpen(bool open) {
+    setState(() => _localPanelOpen = open);
+    unawaited(widget.uiPreferences?.update(meetingPanelOpen: open));
+  }
+
+  void _commitPanelWidth(double width) {
+    final next = UiPreferences.clampMeetingPanelWidth(width);
+    setState(() {
+      _draggingPanelWidth = null;
+      _localPanelWidth = next;
+    });
+    unawaited(widget.uiPreferences?.update(meetingPanelWidth: next));
+  }
+
+  /// Shows [section] in the panel: docked beside the main view when it fits,
+  /// otherwise sliding over it.
+  void _showPanel(_MarginTab section) {
+    setState(() {
+      _marginTab = section;
+      if (!_marginAvailable) _slideOverOpen = true;
+    });
+    if (_marginAvailable && !_marginVisible) _setPanelOpen(true);
+  }
 
   List<SourceSnapshot>? _factsSources;
   MeetingFacts _facts = const MeetingFacts(segments: 0);
@@ -181,7 +239,9 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     _lastSynthesisRevision = c.backgroundSynthesisRevision;
     c.addListener(_onControllerChanged);
     c.noteSuggestions.addListener(_onSuggestionsChanged);
+    widget.uiPreferences?.addListener(_onPreferencesChanged);
     _transcriptScroll.addListener(_onTranscriptScroll);
+    _openInitialPanel();
     if (_highlightedSourceId != null) {
       _tabChosen = true;
       _syncVisibleTurnToHighlighted();
@@ -203,24 +263,51 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     if (c.sourcesMeetingHasAccount) _activeTab = MeetingDetailTab.summary;
   }
 
-  void _selectTab(MeetingDetailTab tab) {
-    setState(() {
-      _tabChosen = true;
-      if (tab == MeetingDetailTab.summary && _activeTab != tab) {
-        _accountData = null;
-      }
-      _activeTab = tab;
+  /// Opens the panel on Notes or Heads Up when [initialTab] asks for it.
+  void _openInitialPanel() {
+    final section = switch (widget.initialTab) {
+      MeetingDetailTab.notes => _MarginTab.notes,
+      MeetingDetailTab.headsUp => _MarginTab.headsUp,
+      _ => null,
+    };
+    if (section == null) return;
+    _marginTab = section;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _showPanel(section);
     });
-    if (tab == MeetingDetailTab.notes) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _noteFocus.requestFocus();
-      });
+  }
+
+  void _onPreferencesChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _selectTab(MeetingDetailTab tab) {
+    switch (tab) {
+      case MeetingDetailTab.notes:
+        _showPanel(_MarginTab.notes);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _noteFocus.requestFocus();
+        });
+      case MeetingDetailTab.headsUp:
+        _showPanel(_MarginTab.headsUp);
+      case MeetingDetailTab.summary || MeetingDetailTab.transcript:
+        setState(() {
+          _tabChosen = true;
+          if (tab == MeetingDetailTab.summary && _activeTab != tab) {
+            _accountData = null;
+          }
+          _activeTab = tab;
+        });
     }
   }
 
   @override
   void didUpdateWidget(covariant MeetingDetailWorkspace oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.uiPreferences != widget.uiPreferences) {
+      oldWidget.uiPreferences?.removeListener(_onPreferencesChanged);
+      widget.uiPreferences?.addListener(_onPreferencesChanged);
+    }
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onControllerChanged);
       oldWidget.controller.noteSuggestions.removeListener(
@@ -246,7 +333,9 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       _highlightedRevision = widget.highlightedRevision;
       _tabChosen = widget.initialTab != null;
       _defaultTabFor = null;
-      _activeTab = widget.initialTab ?? MeetingDetailTab.transcript;
+      _slideOverOpen = false;
+      _activeTab = _mainTab(widget.initialTab);
+      _openInitialPanel();
       if (_highlightedSourceId != null) {
         _tabChosen = true;
         _activeTab = MeetingDetailTab.transcript;
@@ -274,6 +363,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     _scrollJumpActive = false;
     c.removeListener(_onControllerChanged);
     c.noteSuggestions.removeListener(_onSuggestionsChanged);
+    widget.uiPreferences?.removeListener(_onPreferencesChanged);
     _transcriptScroll.removeListener(_onTranscriptScroll);
     _transcriptScroll.dispose();
     _noteEditor.dispose();
@@ -1248,11 +1338,22 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final wideMargin = constraints.maxWidth >= _wideMarginBreakpoint;
+        // The panel docks when the main view keeps at least [_minMainWidth];
+        // it narrows down to its minimum before it stops fitting.
+        final panelWidth = math.min(
+          _panelWidth,
+          math.max(
+            UiPreferences.minMeetingPanelWidth,
+            constraints.maxWidth - _minMainWidth,
+          ),
+        );
+        final wideMargin =
+            constraints.maxWidth - UiPreferences.minMeetingPanelWidth >=
+            _minMainWidth;
         _marginAvailable = wideMargin;
         final tab = _activeTab;
-        final showMargin =
-            wideMargin && _marginVisible && tab == MeetingDetailTab.transcript;
+        final showMargin = wideMargin && _marginVisible;
+        final slideOver = !wideMargin && _slideOverOpen;
 
         final compactHeight = constraints.maxHeight < 460;
         final headerWidgets = <Widget>[
@@ -1288,7 +1389,8 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         // with zero vertical overflow.
         if (compactHeight &&
             tab == MeetingDetailTab.transcript &&
-            !showMargin) {
+            !showMargin &&
+            !slideOver) {
           return _buildTranscriptReader(
             context,
             rows,
@@ -1321,12 +1423,15 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                 children: headerWidgets,
               );
 
-        Widget readable(Widget child) => Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: _readingWidth),
-            child: child,
-          ),
+        final main = tab == MeetingDetailTab.summary
+            ? _buildSummaryView(context)
+            : _buildTranscriptReader(context, rows, notes);
+        Widget panel({required bool docked}) => _buildMarginColumn(
+          context,
+          rows: rows,
+          notes: notes,
+          headsUpCount: headsUpCount,
+          docked: docked,
         );
 
         return Column(
@@ -1334,48 +1439,57 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
           children: [
             headerBlock,
             Expanded(
-              child: switch (tab) {
-                MeetingDetailTab.summary => _buildSummaryView(context),
-                MeetingDetailTab.notes => readable(
-                  _buildNotesPane(
-                    context,
-                    rows: rows,
-                    notes: notes,
-                    inlineTab: false,
-                  ),
-                ),
-                MeetingDetailTab.headsUp => readable(
-                  _buildHeadsUpPane(context, inlineTab: false),
-                ),
-                MeetingDetailTab.transcript =>
-                  showMargin
-                      ? Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: _buildTranscriptReader(
-                                context,
-                                rows,
-                                notes,
+              child: showMargin
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: main),
+                        _PanelResizeHandle(
+                          width: panelWidth,
+                          onChanged: (width) =>
+                              setState(() => _draggingPanelWidth = width),
+                          onCommitted: _commitPanelWidth,
+                        ),
+                        SizedBox(
+                          key: const ValueKey('meeting-side-panel'),
+                          width: panelWidth,
+                          child: panel(docked: true),
+                        ),
+                      ],
+                    )
+                  : Stack(
+                      children: [
+                        Positioned.fill(child: main),
+                        if (slideOver) ...[
+                          Positioned.fill(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () =>
+                                  setState(() => _slideOverOpen = false),
+                              child: ColoredBox(
+                                color: Colors.black.withValues(alpha: 0.18),
                               ),
                             ),
-                            VerticalDivider(
-                              width: 1,
-                              color: tokens.borderSubtle,
+                          ),
+                          PositionedDirectional(
+                            top: 0,
+                            bottom: 0,
+                            end: 0,
+                            width: math.min(
+                              UiPreferences.defaultMeetingPanelWidth + 48,
+                              constraints.maxWidth - 24,
                             ),
-                            SizedBox(
-                              width: 312,
-                              child: _buildMarginColumn(
-                                context,
-                                rows: rows,
-                                notes: notes,
-                                headsUpCount: headsUpCount,
+                            child: _SlideIn(
+                              key: const ValueKey('meeting-slide-over'),
+                              child: Material(
+                                elevation: 8,
+                                child: panel(docked: false),
                               ),
                             ),
-                          ],
-                        )
-                      : _buildTranscriptReader(context, rows, notes),
-              },
+                          ),
+                        ],
+                      ],
+                    ),
             ),
           ],
         );
@@ -1632,6 +1746,14 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     required bool wideMargin,
   }) {
     final tokens = AgpThemeTokens.of(context);
+    final panelShown = wideMargin ? _marginVisible : _slideOverOpen;
+    final counts = [
+      if (notesCount > 0) '$notesCount notes',
+      if (headsUpCount > 0) '$headsUpCount heads-up',
+    ].join(', ');
+    final label = panelShown
+        ? 'Hide Notes and Heads Up'
+        : 'Show Notes and Heads Up';
     return Padding(
       padding: EdgeInsets.fromLTRB(
         tokens.spaceLg,
@@ -1647,30 +1769,55 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
               child: _DetailTabBar(
                 selected: _activeTab,
                 onSelected: _selectTab,
-                tabs: [
+                tabs: const [
                   (MeetingDetailTab.summary, 'Summary', 0),
                   (MeetingDetailTab.transcript, 'Transcript', 0),
-                  (MeetingDetailTab.notes, 'Notes', notesCount),
-                  (MeetingDetailTab.headsUp, 'Heads Up', headsUpCount),
                 ],
               ),
             ),
           ),
-          if (wideMargin && _activeTab == MeetingDetailTab.transcript) ...[
-            const Spacer(),
-            IconButton(
-              tooltip: _marginVisible
-                  ? 'Hide notes beside transcript'
-                  : 'Show notes beside transcript',
-              isSelected: _marginVisible,
-              icon: const Icon(Icons.view_sidebar_outlined, size: 18),
-              selectedIcon: const Icon(Icons.view_sidebar, size: 18),
-              onPressed: () => setState(() => _marginVisible = !_marginVisible),
+          const Spacer(),
+          if (!panelShown || !wideMargin)
+            Tooltip(
+              message: counts.isEmpty ? label : '$label ($counts)',
+              child: Semantics(
+                button: true,
+                toggled: panelShown,
+                label: counts.isEmpty ? label : '$label, $counts',
+                onTap: () => _togglePanel(wideMargin),
+                excludeSemantics: true,
+                child: OutlinedButton.icon(
+                  key: const ValueKey('meeting-panel-toggle'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  onPressed: () => _togglePanel(wideMargin),
+                  icon: Icon(
+                    panelShown
+                        ? Icons.view_sidebar
+                        : Icons.view_sidebar_outlined,
+                    size: 16,
+                  ),
+                  label: Text(
+                    notesCount + headsUpCount == 0
+                        ? 'Notes · Heads Up'
+                        : 'Notes $notesCount · Heads Up $headsUpCount',
+                  ),
+                ),
+              ),
             ),
-          ],
         ],
       ),
     );
+  }
+
+  void _togglePanel(bool wideMargin) {
+    if (wideMargin) {
+      _setPanelOpen(!_marginVisible);
+    } else {
+      setState(() => _slideOverOpen = !_slideOverOpen);
+    }
   }
 
   Future<List<RecoveryEntry>> _loadSavedAudio(
@@ -2009,16 +2156,10 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                         onTapNotes: linkedNotes.isEmpty
                             ? null
                             : () {
-                                setState(() {
-                                  _focusedNoteId = linkedNotes.first.id;
-                                  if (_marginAvailable) {
-                                    _marginVisible = true;
-                                    _marginTab = _MarginTab.notes;
-                                  } else {
-                                    _tabChosen = true;
-                                    _activeTab = MeetingDetailTab.notes;
-                                  }
-                                });
+                                setState(
+                                  () => _focusedNoteId = linkedNotes.first.id,
+                                );
+                                _showPanel(_MarginTab.notes);
                               },
                       ),
                     );
@@ -2559,69 +2700,84 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     required List<SourceSnapshot> rows,
     required List<MeetingNote> notes,
     required int headsUpCount,
+    required bool docked,
   }) {
     final tokens = AgpThemeTokens.of(context);
+    final section = _marginTab == _MarginTab.notes
+        ? MeetingDetailTab.notes
+        : MeetingDetailTab.headsUp;
     return Material(
       color: tokens.sidebarSurface,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              tokens.spaceMd,
-              tokens.spaceSm,
-              tokens.spaceMd,
-              tokens.spaceSm,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: SegmentedButton<_MarginTab>(
-                    showSelectedIcon: false,
-                    style: ButtonStyle(
-                      visualDensity: VisualDensity.compact,
-                      padding: const WidgetStatePropertyAll(
-                        EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Semantics(
+        container: true,
+        label: 'Notes and Heads Up',
+        explicitChildNodes: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(
+                tokens.spaceSm + 2,
+                tokens.spaceSm,
+                tokens.spaceXs,
+                tokens.spaceSm,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: _DetailTabBar(
+                          selected: section,
+                          onSelected: (tab) => setState(
+                            () => _marginTab = tab == MeetingDetailTab.notes
+                                ? _MarginTab.notes
+                                : _MarginTab.headsUp,
+                          ),
+                          tabs: [
+                            (MeetingDetailTab.notes, 'Notes', notes.length),
+                            (
+                              MeetingDetailTab.headsUp,
+                              'Heads Up',
+                              headsUpCount,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    segments: [
-                      ButtonSegment<_MarginTab>(
-                        value: _MarginTab.notes,
-                        label: Text(
-                          notes.isEmpty ? 'Notes' : 'Notes (${notes.length})',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      ButtonSegment<_MarginTab>(
-                        value: _MarginTab.headsUp,
-                        label: Text(
-                          headsUpCount == 0
-                              ? 'Heads Up'
-                              : 'Heads Up ($headsUpCount)',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                    selected: {_marginTab},
-                    onSelectionChanged: (values) =>
-                        setState(() => _marginTab = values.first),
                   ),
-                ),
-              ],
+                  IconButton(
+                    key: const ValueKey('meeting-panel-close'),
+                    tooltip: docked
+                        ? 'Hide Notes and Heads Up'
+                        : 'Close Notes and Heads Up',
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 18,
+                    icon: Icon(
+                      docked ? Icons.keyboard_double_arrow_right : Icons.close,
+                    ),
+                    onPressed: () => docked
+                        ? _setPanelOpen(false)
+                        : setState(() => _slideOverOpen = false),
+                  ),
+                ],
+              ),
             ),
-          ),
-          Divider(height: 1, color: tokens.borderSubtle),
-          Expanded(
-            child: _marginTab == _MarginTab.notes
-                ? _buildNotesPane(
-                    context,
-                    rows: rows,
-                    notes: notes,
-                    inlineTab: false,
-                  )
-                : _buildHeadsUpPane(context, inlineTab: false),
-          ),
-        ],
+            Divider(height: 1, color: tokens.borderSubtle),
+            Expanded(
+              child: _marginTab == _MarginTab.notes
+                  ? _buildNotesPane(
+                      context,
+                      rows: rows,
+                      notes: notes,
+                      inlineTab: false,
+                    )
+                  : _buildHeadsUpPane(context, inlineTab: false),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -3967,3 +4123,109 @@ String _synthesisReason(String? code) => switch (code) {
   null => 'No details available.',
   _ => 'Synthesis stopped ($code).',
 };
+
+/// The edge between the main view and the side panel. Drag it to resize the
+/// panel; screen readers and the keyboard can nudge it too.
+class _PanelResizeHandle extends StatefulWidget {
+  const _PanelResizeHandle({
+    required this.width,
+    required this.onChanged,
+    required this.onCommitted,
+  });
+
+  final double width;
+  final ValueChanged<double> onChanged;
+  final ValueChanged<double> onCommitted;
+
+  @override
+  State<_PanelResizeHandle> createState() => _PanelResizeHandleState();
+}
+
+class _PanelResizeHandleState extends State<_PanelResizeHandle> {
+  static const double _step = 24;
+  bool _hovered = false;
+  double? _dragWidth;
+
+  double _clamp(double width) => width
+      .clamp(
+        UiPreferences.minMeetingPanelWidth,
+        UiPreferences.maxMeetingPanelWidth,
+      )
+      .toDouble();
+
+  void _nudge(double delta) => widget.onCommitted(_clamp(widget.width + delta));
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final active = _hovered || _dragWidth != null;
+    return Semantics(
+      label: 'Resize Notes and Heads Up panel',
+      value: '${widget.width.round()} pixels',
+      increasedValue: '${_clamp(widget.width + _step).round()} pixels',
+      decreasedValue: '${_clamp(widget.width - _step).round()} pixels',
+      onIncrease: () => _nudge(_step),
+      onDecrease: () => _nudge(-_step),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeColumn,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          key: const ValueKey('meeting-panel-resize'),
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: (_) =>
+              setState(() => _dragWidth = widget.width),
+          onHorizontalDragUpdate: (details) {
+            // The panel sits at the end edge, so dragging toward the start
+            // makes it wider.
+            final delta = rtl ? details.delta.dx : -details.delta.dx;
+            final next = _clamp((_dragWidth ?? widget.width) + delta);
+            setState(() => _dragWidth = next);
+            widget.onChanged(next);
+          },
+          onHorizontalDragEnd: (_) {
+            final width = _dragWidth ?? widget.width;
+            setState(() => _dragWidth = null);
+            widget.onCommitted(width);
+          },
+          onDoubleTap: () =>
+              widget.onCommitted(UiPreferences.defaultMeetingPanelWidth),
+          child: SizedBox(
+            width: 7,
+            child: Center(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                width: active ? 3 : 1,
+                color: active ? tokens.accent : tokens.borderSubtle,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Slides the narrow-layout panel in from the end edge.
+class _SlideIn extends StatelessWidget {
+  const _SlideIn({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 1, end: 0),
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, child) => FractionalTranslation(
+        translation: Offset(rtl ? -t : t, 0),
+        child: child,
+      ),
+      child: child,
+    );
+  }
+}

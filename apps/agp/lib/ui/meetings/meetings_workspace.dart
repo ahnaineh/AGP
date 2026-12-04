@@ -13,6 +13,7 @@ import '../../desktop_notes.dart';
 import '../../desktop_saved_recordings.dart';
 import '../../desktop_speech_dialog.dart';
 import '../../desktop_speech_run.dart';
+import '../preferences/ui_preferences_store.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'meeting_detail_workspace.dart';
 import 'meeting_facts.dart';
@@ -45,6 +46,7 @@ class MeetingsWorkspace extends StatefulWidget {
     this.highlightedSourceId,
     this.highlightedRevision,
     this.highlightNonce = 0,
+    this.uiPreferences,
   });
 
   final DesktopController controller;
@@ -73,6 +75,9 @@ class MeetingsWorkspace extends StatefulWidget {
   final String? highlightedSourceId;
   final int? highlightedRevision;
   final int highlightNonce;
+
+  /// Remembers the meeting page's Notes and Heads Up panel state.
+  final UiPreferencesStore? uiPreferences;
 
   @override
   State<MeetingsWorkspace> createState() => _MeetingsWorkspaceState();
@@ -436,6 +441,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
             highlightedSourceId: _highlightedSourceId,
             highlightedRevision: _highlightedRevision,
             highlightNonce: _highlightNonce,
+            uiPreferences: widget.uiPreferences,
           );
 
     if (showDetailOnly) {

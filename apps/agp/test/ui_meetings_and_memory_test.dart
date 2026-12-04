@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_controller.dart';
@@ -11,6 +12,7 @@ import 'package:agp/ui/meetings/meeting_detail_workspace.dart';
 import 'package:agp/ui/meetings/meeting_import_sheet.dart';
 import 'package:agp/ui/meetings/meetings_workspace.dart';
 import 'package:agp/ui/memory/memory_view.dart';
+import 'package:agp/ui/preferences/ui_preferences_store.dart';
 import 'package:agp/ui/theme/agp_palettes.dart';
 import 'package:agp/ui/theme/agp_theme_tokens.dart';
 import 'package:agp_agent/agp_agent.dart';
@@ -18,6 +20,8 @@ import 'package:agp_capture/agp_capture.dart';
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -58,6 +62,69 @@ Future<void> _setSize(WidgetTester tester, Size size) async {
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+/// Opens Summary and waits for its account read the way the other Summary
+/// tests do: the read runs on real I/O, so a bare pumpAndSettle never ends.
+Future<void> _openSummary(WidgetTester tester, {bool semantics = false}) async {
+  if (semantics) {
+    tester.semantics.tap(find.semantics.byLabel('Summary'));
+  } else {
+    await tester.tap(find.text('Summary'));
+  }
+  await tester.runAsync(() async {
+    await tester.pump();
+    await tester
+        .widget<FutureBuilder<(PageSnapshot?, List<MeetingSynthesisJob>)>>(
+          find.byWidgetPredicate(
+            (w) =>
+                w is FutureBuilder<(PageSnapshot?, List<MeetingSynthesisJob>)>,
+          ),
+        )
+        .future;
+  });
+  await tester.pumpAndSettle();
+}
+
+/// Loads the app fonts so screenshots show real text, not boxes.
+Future<void> _loadFonts(WidgetTester tester) => tester.runAsync(() async {
+  Future<ByteData> read(String path) async =>
+      ByteData.sublistView(File(path).readAsBytesSync());
+  final lato = FontLoader('Lato');
+  for (final weight in ['Regular', 'Semibold', 'Bold']) {
+    lato.addFont(read('assets/fonts/Lato-$weight.ttf'));
+  }
+  await lato.load();
+  // Material icons ship with the Flutter SDK, not the app.
+  final cache = File(Platform.resolvedExecutable).parent.parent.parent.parent;
+  final icons = File(
+    '${cache.path}/artifacts/material_fonts/MaterialIcons-Regular.otf',
+  );
+  if (icons.existsSync()) {
+    await (FontLoader('MaterialIcons')..addFont(read(icons.path))).load();
+  }
+  await (FontLoader(
+    'DejaVu Sans',
+  )..addFont(read('assets/fonts/DejaVuSans.ttf'))).load();
+  // Timestamps ask for a monospace font; use the system one when present.
+  const mono = '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf';
+  if (File(mono).existsSync()) {
+    await (FontLoader('monospace')..addFont(read(mono))).load();
+  }
+});
+
+/// Writes a PNG of [key] when AGP_MEETING_SCREENS names a directory.
+Future<void> _capture(WidgetTester tester, GlobalKey key, String name) async {
+  final dir = Platform.environment['AGP_MEETING_SCREENS'];
+  if (dir == null) return;
+  await tester.runAsync(() async {
+    final boundary =
+        key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final image = await boundary.toImage();
+    final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+    File('$dir/$name.png').writeAsBytesSync(bytes.buffer.asUint8List());
+    image.dispose();
+  });
 }
 
 Future<void> _waitFor(
@@ -268,14 +335,14 @@ void main() {
         expect(find.byType(CustomScrollView), findsOneWidget);
         expect(find.text('No summary yet'), findsNothing);
 
-        // At >= 1200 px the notes margin sits beside the transcript. Hiding
-        // and showing it keeps the Transcript tab.
+        // The Notes and Heads Up panel sits beside the transcript by default.
+        // Hiding and showing it keeps the Transcript tab.
         expect(find.text('Add a meeting note'), findsOneWidget);
-        await tester.tap(find.byTooltip('Hide notes beside transcript'));
+        await tester.tap(find.byTooltip('Hide Notes and Heads Up'));
         await tester.pumpAndSettle();
         expect(find.text('Add a meeting note'), findsNothing);
         expect(find.byType(CustomScrollView), findsOneWidget);
-        await tester.tap(find.byTooltip('Show notes beside transcript'));
+        await tester.tap(find.byKey(const ValueKey('meeting-panel-toggle')));
         await tester.pumpAndSettle();
         expect(find.text('Add a meeting note'), findsOneWidget);
         expect(find.byType(CustomScrollView), findsOneWidget);
@@ -314,7 +381,7 @@ void main() {
       },
     );
 
-    testWidgets('detail tabs can be switched by screen readers', (
+    testWidgets('detail and panel tabs can be switched by screen readers', (
       tester,
     ) async {
       await tester.runAsync(seedTwoMeetings);
@@ -324,14 +391,176 @@ void main() {
         _themedScaffold(MeetingsWorkspace(controller: controller)),
       );
       await tester.pumpAndSettle();
+      expect(find.text('Add a meeting note'), findsOneWidget);
+
+      tester.semantics.tap(
+        find.semantics.byLabel(RegExp(r'^Heads Up(, \d+)?$')),
+      );
+      await tester.pumpAndSettle();
       expect(find.text('Add a meeting note'), findsNothing);
 
-      tester.semantics.tap(find.semantics.byLabel(RegExp(r'^Notes')));
+      tester.semantics.tap(find.semantics.byLabel(RegExp(r'^Notes(, \d+)?$')));
       await tester.pumpAndSettle();
+      expect(find.text('Add a meeting note'), findsOneWidget);
+
+      await _openSummary(tester, semantics: true);
+      expect(find.byType(CustomScrollView), findsNothing);
+      // The panel stays beside Summary.
       expect(find.text('Add a meeting note'), findsOneWidget);
       semantics.dispose();
       await tester.pumpWidget(const SizedBox());
     });
+
+    testWidgets(
+      'Notes and Heads Up stay beside Summary and Transcript; hide and width are remembered',
+      (tester) async {
+        await tester.runAsync(seedTwoMeetings);
+        final aurora = controller.meetings.firstWhere(
+          (m) => m.id == 'meeting-aurora',
+        );
+        await tester.runAsync(() => controller.selectMeeting(aurora));
+        await _setSize(tester, const Size(1100, 800));
+        final prefs = UiPreferencesStore.inMemory();
+        addTearDown(prefs.dispose);
+        Widget detail(Key key) => _themedScaffold(
+          MeetingDetailWorkspace(
+            key: key,
+            controller: controller,
+            meeting: aurora,
+            uiPreferences: prefs,
+          ),
+        );
+        await tester.pumpWidget(detail(const ValueKey(1)));
+        await tester.pumpAndSettle();
+
+        final panel = find.byKey(const ValueKey('meeting-side-panel'));
+        // Only Summary and Transcript are main tabs; the panel holds the rest.
+        expect(panel, findsOneWidget);
+        expect(
+          find.descendant(of: panel, matching: find.text('Notes')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: panel, matching: find.text('Heads Up')),
+          findsOneWidget,
+        );
+        expect(tester.getSize(panel).width, 312);
+
+        await _openSummary(tester);
+        expect(panel, findsOneWidget);
+        await tester.tap(find.text('Transcript'));
+        await tester.pumpAndSettle();
+        expect(panel, findsOneWidget);
+
+        // Dragging the edge toward the transcript widens the panel.
+        await tester.drag(
+          find.byKey(const ValueKey('meeting-panel-resize')),
+          const Offset(-60, 0),
+        );
+        await tester.pumpAndSettle();
+        expect(prefs.preferences.meetingPanelWidth, greaterThan(340));
+        final widened = tester.getSize(panel).width;
+        expect(widened, prefs.preferences.meetingPanelWidth);
+
+        await tester.tap(find.byTooltip('Hide Notes and Heads Up'));
+        await tester.pumpAndSettle();
+        expect(panel, findsNothing);
+        expect(prefs.preferences.meetingPanelOpen, isFalse);
+
+        // A fresh page (another meeting, or after restart) keeps both choices.
+        await tester.pumpWidget(detail(const ValueKey(2)));
+        await tester.pumpAndSettle();
+        expect(panel, findsNothing);
+        await tester.tap(find.byKey(const ValueKey('meeting-panel-toggle')));
+        await tester.pumpAndSettle();
+        expect(panel, findsOneWidget);
+        expect(tester.getSize(panel).width, widened);
+        expect(prefs.preferences.meetingPanelOpen, isTrue);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'on a narrow page Notes and Heads Up slide over instead of becoming tabs',
+      (tester) async {
+        await tester.runAsync(seedTwoMeetings);
+        final aurora = controller.meetings.firstWhere(
+          (m) => m.id == 'meeting-aurora',
+        );
+        await tester.runAsync(() => controller.selectMeeting(aurora));
+        await _setSize(tester, const Size(560, 800));
+        await tester.pumpWidget(
+          _themedScaffold(
+            MeetingDetailWorkspace(controller: controller, meeting: aurora),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('meeting-side-panel')), findsNothing);
+        expect(find.text('Add a meeting note'), findsNothing);
+
+        await tester.tap(find.byKey(const ValueKey('meeting-panel-toggle')));
+        await tester.pumpAndSettle();
+        final over = find.byKey(const ValueKey('meeting-slide-over'));
+        expect(over, findsOneWidget);
+        expect(find.text('Add a meeting note'), findsOneWidget);
+        // The transcript stays underneath, still the main tab.
+        expect(find.byType(CustomScrollView), findsOneWidget);
+
+        await tester.tap(find.byTooltip('Close Notes and Heads Up'));
+        await tester.pumpAndSettle();
+        expect(over, findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    for (final (name, size) in const [
+      ('wide', Size(1360, 860)),
+      ('narrow', Size(560, 860)),
+    ]) {
+      testWidgets('Notes and Heads Up panel render ($name)', (tester) async {
+        await _loadFonts(tester);
+        await tester.runAsync(seedTwoMeetings);
+        final aurora = controller.meetings.firstWhere(
+          (m) => m.id == 'meeting-aurora',
+        );
+        await tester.runAsync(() => controller.selectMeeting(aurora));
+        await _setSize(tester, size);
+        final boundary = GlobalKey();
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: boundary,
+            child: _themedScaffold(
+              name == 'wide'
+                  ? MeetingsWorkspace(controller: controller)
+                  : MeetingDetailWorkspace(
+                      controller: controller,
+                      meeting: aurora,
+                    ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        if (name == 'wide') {
+          expect(
+            find.byKey(const ValueKey('meeting-side-panel')),
+            findsOneWidget,
+          );
+        } else {
+          await tester.tap(find.byKey(const ValueKey('meeting-panel-toggle')));
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey('meeting-slide-over')),
+            findsOneWidget,
+          );
+        }
+        expect(find.text('Add a meeting note'), findsOneWidget);
+        debugDisableShadows = false;
+        await tester.pump();
+        await _capture(tester, boundary, 'after-panel-light-$name');
+        debugDisableShadows = true;
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
 
     testWidgets(
       "switching meetings drops the previous meeting's highlight at once",

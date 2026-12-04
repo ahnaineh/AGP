@@ -502,6 +502,8 @@ void main() {
         chatWidth: AgpChatWidth.compact,
         sidebarCollapsed: true,
         sendWithEnter: false,
+        meetingPanelOpen: false,
+        meetingPanelWidth: 400,
         customAccentHex: '#C2410C',
       );
       final encoded = jsonEncode(original.toJson());
@@ -534,14 +536,27 @@ void main() {
           'chatWidth': 'gigantic',
           'sidebarCollapsed': 'yes',
           'sendWithEnter': 0,
+          'meetingPanelOpen': 'no',
+          'meetingPanelWidth': 9000,
           'customAccentHex': 'bad',
         }),
         equals(
           UiPreferences.validated(
             fontScale: UiPreferences.maxFontScale,
             contrast: UiPreferences.minContrast,
+            meetingPanelWidth: UiPreferences.maxMeetingPanelWidth,
           ),
         ),
+      );
+      // The meeting panel starts open at its default width.
+      expect(UiPreferences.defaults.meetingPanelOpen, isTrue);
+      expect(
+        UiPreferences.defaults.meetingPanelWidth,
+        UiPreferences.defaultMeetingPanelWidth,
+      );
+      expect(
+        UiPreferences.validated(meetingPanelWidth: 10).meetingPanelWidth,
+        UiPreferences.minMeetingPanelWidth,
       );
     });
   });
@@ -611,6 +626,8 @@ void main() {
           chatWidth: AgpChatWidth.compact,
           sidebarCollapsed: true,
           sendWithEnter: false,
+          meetingPanelOpen: false,
+          meetingPanelWidth: 360,
           customAccentHex: '#B85A3A',
         );
         store.dispose();
@@ -631,6 +648,8 @@ void main() {
         expect(reopened.preferences.sidebarCollapsed, isTrue);
         expect(reopened.preferences.sendWithEnter, isFalse);
         expect(reopened.preferences.customAccentHex, '#B85A3A');
+        expect(reopened.preferences.meetingPanelOpen, isFalse);
+        expect(reopened.preferences.meetingPanelWidth, 360);
 
         await reopened.reset();
         final afterReset = await UiPreferencesStore.open(dir);
