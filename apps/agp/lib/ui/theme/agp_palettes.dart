@@ -64,7 +64,7 @@ class AgpPalette {
 ///
 /// Anchored by [warmEditorial] (default) and [studioNeutral] right beside it.
 abstract final class AgpPalettes {
-  static const String defaultId = 'warm_editorial';
+  static const String defaultId = 'avocado';
 
   static const AgpPalette warmEditorial = AgpPalette(
     id: 'warm_editorial',
@@ -1000,9 +1000,16 @@ abstract final class AgpPalettes {
     ),
   );
 
-  /// All 11 curated palettes in display order. The four Duo palettes
-  /// (Avocado, Figs, Sea, Sunflower) follow the original seven.
-  static const List<AgpPalette> all = <AgpPalette>[
+  /// The four Duo palettes, shown first. Avocado is the default.
+  static const List<AgpPalette> duo = <AgpPalette>[
+    avocado,
+    figs,
+    sea,
+    sunflower,
+  ];
+
+  /// The seven earlier palettes, listed under "More themes".
+  static const List<AgpPalette> classic = <AgpPalette>[
     warmEditorial,
     studioNeutral,
     paperInk,
@@ -1010,11 +1017,10 @@ abstract final class AgpPalettes {
     forestSage,
     midnightSlate,
     obsidianRose,
-    avocado,
-    figs,
-    sea,
-    sunflower,
   ];
+
+  /// All 11 curated palettes in display order: Duo palettes first.
+  static const List<AgpPalette> all = <AgpPalette>[...duo, ...classic];
 
   static final Map<String, AgpPalette> _byId = <String, AgpPalette>{
     for (final palette in all) palette.id: palette,
@@ -1024,7 +1030,7 @@ abstract final class AgpPalettes {
   static List<String> get ids =>
       List<String>.unmodifiable(<String>[for (final p in all) p.id]);
 
-  static AgpPalette get defaultPalette => warmEditorial;
+  static AgpPalette get defaultPalette => avocado;
 
   /// Returns `true` when [id] matches one of the curated palettes.
   static bool isValidId(String? id) =>

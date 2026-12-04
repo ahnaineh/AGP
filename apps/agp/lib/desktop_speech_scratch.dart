@@ -144,7 +144,7 @@ Future<void> deleteSpeechScratch(
 
 void _logDeferred(FileSystemException error, StackTrace stack) {
   developer.log(
-    'Speech scratch cleanup did not finish. AGP will retry at startup.',
+    'Speech scratch cleanup did not finish. Duo will retry at startup.',
     name: 'agp.speech',
     error: error,
     stackTrace: stack,

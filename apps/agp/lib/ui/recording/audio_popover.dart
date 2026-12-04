@@ -550,7 +550,7 @@ class _AudioPopoverState extends State<AudioPopover> {
                                   ),
                                 ),
                                 Text(
-                                  'Start when AGP verifies a joined meeting',
+                                  'Start when I join a meeting',
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: tokens.textMuted,
                                   ),

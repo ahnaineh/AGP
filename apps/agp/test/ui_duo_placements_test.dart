@@ -92,9 +92,9 @@ void main() {
       await sizeDesk(tester);
       await tester.pumpWidget(chat());
       await tester.pumpAndSettle();
-      expect(find.text('Ask your meetings'), findsOneWidget);
+      expect(find.text("Hi, I'm Duo"), findsOneWidget);
       expect(_duo(DuoPose.waving), findsOneWidget);
-      expect(find.textContaining("Hi, I'm Duo."), findsOneWidget);
+      expect(find.textContaining('I listen to your meetings'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
 
@@ -174,7 +174,7 @@ void main() {
         setTurns([turn]);
         await tester.pumpWidget(chat());
         await tester.pump();
-        expect(find.textContaining('Preparing an answer'), findsOneWidget);
+        expect(find.textContaining('Searching your meetings'), findsOneWidget);
         expect(_duo(DuoPose.searching), findsOneWidget);
 
         turn

@@ -12,6 +12,9 @@ typedef CitationTapCallback = void Function(int citationIndex);
 /// Optional tooltip label resolver for a 0-based citation index.
 typedef CitationLabelBuilder = String? Function(int citationIndex);
 
+/// Builds a hover preview for a citation, or `null` for a plain tooltip.
+typedef CitationPreviewBuilder = Widget? Function(int citationIndex);
+
 /// Native Flutter rich Markdown renderer tailored for AGP's editorial chat
 /// experience.
 ///
@@ -27,6 +30,7 @@ class MarkdownBlockView extends StatelessWidget {
     this.citationCount,
     this.citationToken,
     this.citationLabel,
+    this.citationPreview,
     this.onLinkTap,
     this.selectable = true,
     this.baseStyle,
@@ -37,6 +41,7 @@ class MarkdownBlockView extends StatelessWidget {
   final int? citationCount;
   final String? citationToken;
   final CitationLabelBuilder? citationLabel;
+  final CitationPreviewBuilder? citationPreview;
   final ValueChanged<String>? onLinkTap;
   final bool selectable;
   final TextStyle? baseStyle;
@@ -248,6 +253,7 @@ class MarkdownBlockView extends StatelessWidget {
       citationCount: citationCount,
       citationToken: citationToken,
       citationLabel: citationLabel,
+      citationPreview: citationPreview,
       onLinkTap: onLinkTap,
     );
     final isPlainText = spans.every(
@@ -614,11 +620,15 @@ class _InlineCitationPill extends StatelessWidget {
     required this.number,
     required this.onTap,
     this.tooltip,
+    this.preview,
   });
 
   final int number;
   final VoidCallback onTap;
   final String? tooltip;
+
+  /// Shown on hover instead of the plain tooltip text.
+  final Widget? preview;
 
   @override
   Widget build(BuildContext context) {
@@ -654,13 +664,25 @@ class _InlineCitationPill extends StatelessWidget {
       ),
     );
 
+    final preview = this.preview;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: Tooltip(
-        excludeFromSemantics: true,
-        message: tooltip ?? 'Open source $number',
-        child: pill,
-      ),
+      child: preview == null
+          ? Tooltip(
+              excludeFromSemantics: true,
+              message: tooltip ?? 'Open source $number',
+              child: pill,
+            )
+          : Tooltip(
+              excludeFromSemantics: true,
+              waitDuration: const Duration(milliseconds: 250),
+              showDuration: const Duration(seconds: 30),
+              enableTapToDismiss: false,
+              padding: EdgeInsets.zero,
+              decoration: const BoxDecoration(),
+              richMessage: WidgetSpan(child: preview),
+              child: pill,
+            ),
     );
   }
 }
@@ -974,6 +996,7 @@ List<InlineSpan> _parseInlineSpans(
   required int? citationCount,
   required String? citationToken,
   required CitationLabelBuilder? citationLabel,
+  CitationPreviewBuilder? citationPreview,
   required ValueChanged<String>? onLinkTap,
 }) {
   final spans = <InlineSpan>[];
@@ -1022,6 +1045,7 @@ List<InlineSpan> _parseInlineSpans(
             citationCount: citationCount,
             citationToken: citationToken,
             citationLabel: citationLabel,
+            citationPreview: citationPreview,
             onLinkTap: onLinkTap,
           ),
         ),
@@ -1039,6 +1063,7 @@ List<InlineSpan> _parseInlineSpans(
             citationCount: citationCount,
             citationToken: citationToken,
             citationLabel: citationLabel,
+            citationPreview: citationPreview,
             onLinkTap: onLinkTap,
           ),
         ),
@@ -1056,6 +1081,7 @@ List<InlineSpan> _parseInlineSpans(
             citationCount: citationCount,
             citationToken: citationToken,
             citationLabel: citationLabel,
+            citationPreview: citationPreview,
             onLinkTap: onLinkTap,
           ),
         ),
@@ -1079,6 +1105,7 @@ List<InlineSpan> _parseInlineSpans(
                   citationCount: citationCount,
                   citationToken: citationToken,
                   citationLabel: citationLabel,
+                  citationPreview: citationPreview,
                   onLinkTap: onLinkTap,
                 ),
         ),
@@ -1132,6 +1159,7 @@ List<InlineSpan> _parseInlineSpans(
               child: _InlineCitationPill(
                 number: n,
                 tooltip: citationLabel?.call(n - 1),
+                preview: citationPreview?.call(n - 1),
                 onTap: () => onCitationTap(n - 1),
               ),
             ),

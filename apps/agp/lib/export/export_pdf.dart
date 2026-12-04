@@ -28,7 +28,7 @@ Future<Uint8List> renderPdf(
   final font = pw.Font.ttf(fontBytes);
   final pdf = pw.Document(
     title: exportText(document.title),
-    creator: 'AGP',
+    creator: 'Duo',
     deflate: zlib.encode,
   );
   if (fallback.isNotEmpty) {
