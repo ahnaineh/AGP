@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -71,6 +72,9 @@ class MemoryStore {
   final DateTime Function() _clock;
   final int _rebuildBatchSize;
   final bool _readOnly;
+  final _transactionZone = Object();
+  final _transactions = <Future<void>>{};
+  Future<void>? _closeFuture;
 
   /// The structured reason the archive could not be opened. Drift's isolate
   /// channel flattens errors raised while opening into text; this keeps the
@@ -112,7 +116,16 @@ class MemoryStore {
     )).value,
   );
 
-  Future<void> close() => _db.close();
+  Future<void> close() => _closeFuture ??= _close();
+
+  Future<void> _close() async {
+    // Closing Drift's background connection with a transaction still open
+    // can make its isolate attempt to roll back on an already-closed SQLite
+    // handle. Wait for admitted archive operations to commit or roll back.
+    await Future.wait(_transactions);
+    await _db.close();
+  }
+
   Future<int> get sequence async => (await _meta()).read<int>('sequence');
   Future<int> get policyVersion async =>
       (await _meta()).read<int>('policy_version');
@@ -143,7 +156,7 @@ class MemoryStore {
         ),
       );
     }
-    return _db.transaction(() async {
+    return _transaction(() async {
       await _sql('UPDATE store_meta SET sequence = sequence WHERE id = 1');
       return body();
     });
@@ -153,8 +166,22 @@ class MemoryStore {
   /// drift's transactions (they take the write lock), and it cannot be open
   /// while a writer is: the writer's exclusive lock refuses it. So its reads
   /// run statement by statement.
-  Future<T> _read<T>(Future<T> Function() body) =>
-      _readOnly ? body() : _db.transaction(body);
+  Future<T> _read<T>(Future<T> Function() body) => _transaction(body);
+
+  Future<T> _transaction<T>(Future<T> Function() body) async {
+    Future<T> run() => _readOnly ? body() : _db.transaction(body);
+    // Operations already inside a transaction may need nested work to finish.
+    if (_transactions.contains(Zone.current[_transactionZone])) return run();
+    if (_closeFuture != null) throw StateError('The archive is closing.');
+    final done = Completer<void>();
+    _transactions.add(done.future);
+    try {
+      return await runZoned(run, zoneValues: {_transactionZone: done.future});
+    } finally {
+      _transactions.remove(done.future);
+      done.complete();
+    }
+  }
 
   Future<int> _advance() async {
     await _sql('UPDATE store_meta SET sequence = sequence + 1 WHERE id = 1');

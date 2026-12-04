@@ -15,9 +15,15 @@ import '../../desktop_evidence.dart';
 import '../../desktop_meeting_picker.dart' show meetingDisplayTitle;
 import '../../desktop_notes.dart';
 import '../../desktop_notes_actions.dart';
+import '../../desktop_personal_memory.dart' show PersonalEvidence;
 import '../../desktop_personal_memory_dialog.dart'
     show showPersonalReplyEvidence;
 import '../../desktop_workspace.dart';
+import '../../export/desktop_export.dart';
+import '../../export/export_document.dart';
+import '../export/export_file.dart';
+import '../export/export_menu.dart';
+import '../export/report_card.dart';
 import '../preferences/ui_preferences.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'answer_blocks.dart';
@@ -100,6 +106,7 @@ class ChatViewState extends State<ChatView> {
   Set<String>? _readingRunIds;
   String? _scopedMeetingId;
   _InspectorSession? _inspector;
+  ({String runId, int index, Future<ExportDocument> document})? _reportPreview;
 
   DesktopController get c => widget.controller;
 
@@ -303,7 +310,7 @@ class ChatViewState extends State<ChatView> {
       context,
       controller: c,
       ref: ref,
-      citationNumber: activeIndex == null ? null : activeIndex + 1,
+      citationNumber: activeIndex == null ? null : turn.citationNumber(ref),
       onSaveNote: meetingText == null
           ? null
           : (targetRef) => _saveCitedNote(turn, meetingText, targetRef),
@@ -352,6 +359,7 @@ class ChatViewState extends State<ChatView> {
         controller: c,
         evidence: evidence,
         notes: notes,
+        citationNumber: turn.citationNumber,
       );
       if (!mounted) return;
       switch (selected) {
@@ -439,6 +447,17 @@ class ChatViewState extends State<ChatView> {
             ? bookmarks.reversed.toList()
             : visible.reversed.take(_visibleTurnCount).toList();
 
+        final preview = _reportPreview;
+        final reportTurn = preview == null
+            ? null
+            : allTurns.where((turn) => turn.runId == preview.runId).firstOrNull;
+        final openReport =
+            preview != null &&
+                reportTurn != null &&
+                preview.index < reportTurn.reports.length
+            ? reportTurn.reports[preview.index]
+            : null;
+
         return CallbackShortcuts(
           bindings: {
             if (_inspector != null)
@@ -456,22 +475,32 @@ class ChatViewState extends State<ChatView> {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: _buildStreamColumn(
-                      context,
-                      items: items,
-                      totalTurnCount: allTurns.length,
-                      bookmarkCount: bookmarks.length,
-                      desk: desk,
-                      prefs: prefs,
+                  if (openReport != null)
+                    Expanded(
+                      child: ReportPreview(
+                        title: openReport.draft.title,
+                        document: preview!.document,
+                        onClose: () => setState(() => _reportPreview = null),
+                      ),
+                    )
+                  else
+                    Expanded(
+                      child: _buildStreamColumn(
+                        context,
+                        items: items,
+                        totalTurnCount: allTurns.length,
+                        bookmarkCount: bookmarks.length,
+                        desk: desk,
+                        prefs: prefs,
+                      ),
                     ),
-                  ),
-                  if (desk && session != null)
+                  if (openReport == null && desk && session != null)
                     EvidenceInspectorPanel(
                       width: inspectorWidth,
                       entry: _visibleEvidence(session.entry),
                       sources: session.sources,
                       noteCitations: session.noteCitations,
+                      citationNumber: session.turn.citationNumber,
                       activeSourceIndex: session.activeIndex,
                       onClose: closeEvidence,
                       onSelectSource: (index) {
@@ -769,11 +798,12 @@ class ChatViewState extends State<ChatView> {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
     final savedAnswer = turn.answer;
-    final evidence = [
-      for (final value in savedAnswer?['evidence'] as List? ?? const [])
-        SourceRef.fromJson(value as Map<String, dynamic>),
-    ];
-    final notes = turn.noteCitations;
+    final citations = turn.citationView;
+    final evidence = citations.sources.whereType<SourceRef>().toList();
+    final notes = citations.sources.whereType<NoteCitation>().toList();
+    final inlineSourceCount = citations.token == null
+        ? evidence.length
+        : citations.sources.length;
 
     return Padding(
       padding: EdgeInsets.only(bottom: tokens.spaceXl + 4),
@@ -822,33 +852,80 @@ class ChatViewState extends State<ChatView> {
             children: [
               if (savedAnswer case final answer?) ...[
                 AnswerBlocksView(
-                  blocks: parseAnswerBlocks(answer['text'] as String),
+                  blocks: parseAnswerBlocks(citations.markdown!),
+                  citationToken: citations.token,
                   answerId: turn.runId,
-                  citationCount: evidence.isEmpty ? null : evidence.length,
-                  citationLabel: (index) => index < evidence.length
-                      ? (evidence[index].startUtf16 == null
-                            ? 'Full transcript ${index + 1}'
-                            : 'Excerpt ${index + 1}')
-                      : null,
-                  onCitationTap: evidence.isEmpty
+                  citationCount: inlineSourceCount,
+                  citationLabel: (index) =>
+                      switch (citations.sources.elementAtOrNull(index)) {
+                        SourceRef ref =>
+                          ref.startUtf16 == null
+                              ? 'Full transcript ${index + 1}'
+                              : 'Excerpt ${index + 1}',
+                        NoteCitation _ => 'Note ${index + 1}',
+                        PersonalEvidence _ => 'Personal memory ${index + 1}',
+                        _ => null,
+                      },
+                  onCitationTap: inlineSourceCount == 0
                       ? null
                       : (index) {
-                          if (index < 0 || index >= evidence.length) return;
+                          if (index < 0 || index >= citations.sources.length) {
+                            return;
+                          }
+                          final source = citations.sources[index];
                           unawaited(
-                            widget.onAct(
-                              () => _openVerifiedSource(
-                                turn: turn,
-                                ref: evidence[index],
-                                allSources: evidence,
-                                allNotes: notes,
-                                desk: desk,
-                                activeIndex: index,
-                              ),
-                            ),
+                            widget.onAct(() async {
+                              switch (source) {
+                                case SourceRef ref:
+                                  await _openVerifiedSource(
+                                    turn: turn,
+                                    ref: ref,
+                                    allSources: evidence,
+                                    allNotes: notes,
+                                    desk: desk,
+                                    activeIndex: evidence.indexOf(ref),
+                                  );
+                                case NoteCitation note:
+                                  await showSavedNoteEvidence(
+                                    context,
+                                    c.notes,
+                                    note,
+                                  );
+                                case PersonalEvidence item:
+                                  await showPersonalReplyEvidence(
+                                    context,
+                                    c.personalMemory,
+                                    [item],
+                                  );
+                              }
+                            }),
                           );
                         },
                   visualCanvasBuilder: widget.visualCanvasBuilder,
                 ),
+                for (final (index, report) in turn.reports.indexed) ...[
+                  SizedBox(height: tokens.spaceMd),
+                  ReportCard(
+                    key: ValueKey((turn.runId, index)),
+                    report: report,
+                    onDownload: (format) async {
+                      await downloadReport(
+                        context,
+                        title: report.draft.title,
+                        createdAt: report.createdAt,
+                        format: format,
+                        load: () => loadGeneratedReport(c, report),
+                      );
+                    },
+                    onPreview: () => setState(
+                      () => _reportPreview = (
+                        runId: turn.runId,
+                        index: index,
+                        document: loadGeneratedReport(c, report),
+                      ),
+                    ),
+                  ),
+                ],
                 if (turn.limitations.isNotEmpty) ...[
                   SizedBox(height: tokens.spaceSm),
                   for (final note in turn.limitations)
@@ -1086,10 +1163,18 @@ class ChatViewState extends State<ChatView> {
     required bool desk,
   }) {
     final tokens = AgpThemeTokens.of(context);
-    final text = answer?['text'] as String?;
+    final text = turn.meetingNoteText;
     final busy = c.providerBusy;
     final sourceCount = evidence.length + notes.length;
     final preferences = turn.personalEvidence;
+
+    Future<void> export(ExportFormat format) => downloadDocument(
+      context,
+      title: turn.question,
+      date: DateTime.now(),
+      format: format,
+      load: () => loadChatReport(c, [turn], answerOnly: true),
+    );
 
     return Wrap(
       spacing: 2,
@@ -1098,7 +1183,7 @@ class ChatViewState extends State<ChatView> {
       children: [
         IconButton(
           tooltip: text == null ? 'Copy question' : 'Copy answer',
-          icon: const Icon(Icons.content_copy_rounded, size: 17),
+          icon: const Icon(Icons.content_copy_rounded, size: 18),
           color: tokens.textMuted,
           visualDensity: VisualDensity.compact,
           onPressed: () => widget.onAct(
@@ -1118,6 +1203,33 @@ class ChatViewState extends State<ChatView> {
                 : () => widget.onAct(
                     () => c.setTurnBookmarked(turn.runId, !turn.bookmarked),
                   ),
+          ),
+        if (text != null)
+          ExportMenu(
+            builder: (context, menu, _) => IconButton(
+              tooltip: 'Export answer',
+              icon: const Icon(Icons.file_download_outlined, size: 18),
+              color: tokens.textMuted,
+              visualDensity: VisualDensity.compact,
+              onPressed: menu.isOpen ? menu.close : menu.open,
+            ),
+            items: [
+              ExportMenuItem(
+                icon: Icons.description_outlined,
+                label: 'Markdown',
+                onPressed: () => export(ExportFormat.markdown),
+              ),
+              ExportMenuItem(
+                icon: Icons.picture_as_pdf_outlined,
+                label: 'PDF',
+                onPressed: () => export(ExportFormat.pdf),
+              ),
+              ExportMenuItem(
+                icon: Icons.description_outlined,
+                label: 'Word',
+                onPressed: () => export(ExportFormat.docx),
+              ),
+            ],
           ),
         if (sourceCount > 0)
           TextButton.icon(
