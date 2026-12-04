@@ -149,6 +149,10 @@ class DesktopIntegrations extends ChangeNotifier {
   final _notices = <IntegrationProvider, String>{};
   Future<void>? _restoring;
   final _writingSlots = <String>{};
+
+  /// Rotated-token writes still in flight, by slot. Slot removal waits for
+  /// them so a late write cannot recreate a forgotten keyring item.
+  final _pendingWrites = <String, Future<void>>{};
   late final IntegrationOAuth _oauth;
   late final ProviderAdapters _adapters;
   late final ExtensionImporter _importer;
@@ -193,14 +197,20 @@ class DesktopIntegrations extends ChangeNotifier {
       final account = _journal.account(provider);
       if (account == null || !_connecting.add(provider)) continue;
       try {
+        final secret = await keyring.read(account.slot);
         final session = await ProviderSession.restore(
           transport: _transport,
           provider: provider,
           principal: account.principal,
-          secret: await keyring.read(account.slot),
+          secret: secret,
         );
         if (_closed) return;
         _attach(provider, session, account.slot);
+        // The startup refresh may have rotated the token. Keep the new one.
+        if (session.toSecret() != secret) {
+          await _rewrite(provider, session, account.slot);
+          if (_closed) return;
+        }
         _restoreGrants(provider, session);
         _reconnect.remove(provider);
       } on IntegrationFailure catch (error) {
@@ -232,13 +242,26 @@ class DesktopIntegrations extends ChangeNotifier {
     String slot,
   ) async {
     final secret = session.toSecret();
-    if (secret == null || _closed || !identical(_sessions[provider], session)) {
+    final keyring = this.keyring;
+    if (secret == null ||
+        keyring == null ||
+        _closed ||
+        !identical(_sessions[provider], session)) {
       return;
     }
+    final previous = _pendingWrites[slot] ?? Future<void>.value();
+    final write = previous.then((_) async {
+      try {
+        await keyring.write(slot, secret);
+      } on Exception {
+        // Reconnect at the next startup restores a working token.
+      }
+    });
+    _pendingWrites[slot] = write;
     try {
-      await keyring?.write(slot, secret);
-    } on Exception {
-      // Reconnect at the next startup restores a working token.
+      await write;
+    } finally {
+      if (identical(_pendingWrites[slot], write)) _pendingWrites.remove(slot);
     }
   }
 
@@ -292,6 +315,16 @@ class DesktopIntegrations extends ChangeNotifier {
     if (keyring == null || _closed) return;
     for (final slot in _journal.retiredSlots) {
       if (_writingSlots.contains(slot)) continue;
+      // Let a rotated-token write finish first, or it would recreate the
+      // item after removal and leave it with no cleanup reference.
+      for (
+        var pending = _pendingWrites[slot];
+        pending != null;
+        pending = _pendingWrites[slot]
+      ) {
+        await pending;
+      }
+      if (_closed) return;
       if (IntegrationProvider.values.any(
         (provider) => _journal.account(provider)?.slot == slot,
       )) {

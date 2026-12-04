@@ -526,9 +526,13 @@ class DesktopController extends ChangeNotifier {
       '${Platform.isLinux ? "Install or unlock a Secret Service keyring, such as GNOME Keyring or KWallet, " : "Check Windows Credential Manager, "}'
       'then connect again to remember it.';
 
-  /// Disconnecting is remembered: the connection stays off after restart.
+  /// Disconnecting is remembered: the connection stays off after restart,
+  /// and background synthesis enrolled on it is turned off.
   Future<void> disconnectConnection(String id) =>
       _changeProviderProfile(() async {
+        if (_savedSynthesisAuthorization?.route.connectionId == id) {
+          _clearBackgroundSynthesisAuthorization();
+        }
         _connectionCredentials.remove(id);
         _connectionRestoreErrors.remove(id);
         _connectionNotices.remove(id);
@@ -1164,6 +1168,12 @@ class DesktopController extends ChangeNotifier {
           return;
         }
         final id = saved.route.connectionId;
+        // A connection the user disconnected stays off: its key is not read.
+        if (!_connectionCredentials.containsKey(id) &&
+            !_providerProfiles.find(id).autoConnect) {
+          _syncBackgroundSynthesis();
+          return;
+        }
         try {
           final credential =
               _connectionCredentials[id] ??

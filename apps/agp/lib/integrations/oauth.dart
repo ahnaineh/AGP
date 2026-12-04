@@ -384,6 +384,18 @@ class ProviderSession {
     } on IntegrationFailure {
       // Attempt revocation with the last credentials available.
     }
+    if (!_calendar && _slackAccessTokens.isEmpty && _refresh != null) {
+      // A remembered rotating Slack session holds only its refresh token.
+      // Exchange it for an access token, which Slack can revoke.
+      try {
+        await exchange({
+          'grant_type': 'refresh_token',
+          'refresh_token': _refresh!,
+        });
+      } on IntegrationFailure {
+        // Without an access token nothing can be revoked remotely.
+      }
+    }
     final access = _access;
     final refresh = _refresh;
     final slackTokens = _slackAccessTokens.toList().reversed;
@@ -398,6 +410,8 @@ class ProviderSession {
       );
       return response.status == 200;
     }
+    // Never report a revocation that was not requested.
+    if (slackTokens.isEmpty) return false;
     var accepted = true;
     // Slack limits rotations to two active access tokens at a time.
     for (final token in slackTokens.take(2)) {

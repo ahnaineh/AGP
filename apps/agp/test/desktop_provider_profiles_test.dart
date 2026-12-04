@@ -14,7 +14,7 @@ class ControlledKeyring implements ProviderKeyring {
   final lockedSlots = <String>{};
   KeyringProblem? readProblem, writeProblem, removeProblem;
   int reads = 0;
-  Completer<void>? readGate;
+  Completer<void>? readGate, writeGate;
 
   @override
   Future<String> read(String id) async {
@@ -29,6 +29,7 @@ class ControlledKeyring implements ProviderKeyring {
 
   @override
   Future<void> write(String id, String key) async {
+    await writeGate?.future;
     if (writeProblem != null &&
         writeProblem != KeyringProblem.writeUnconfirmed) {
       throw ProviderKeyringException(writeProblem!);
@@ -278,6 +279,63 @@ void main() {
     await reopen();
     expect(desktop.backgroundSynthesisEnabled, isFalse);
   });
+
+  test('disconnecting turns off background synthesis after restart', () async {
+    await save(keyChange: ProfileKeyChange.remember, key: 'synthetic-bg-key');
+    final id = desktop.providerProfiles.single.id;
+    await desktop.authorizeConnection(id);
+    await desktop.assignProviderRole(ProviderRole.chat, (
+      connectionId: id,
+      model: 'offline-model',
+      upstream: null,
+    ));
+    consent();
+    await desktop.waitForBackgroundSynthesis();
+    await desktop.disconnectConnection(id);
+    expect(desktop.backgroundSynthesisEnabled, isFalse);
+
+    final reads = keyring.reads;
+    await reopen();
+    expect(keyring.reads, reads);
+    expect(desktop.connectionAuthorized(id), isFalse);
+    expect(desktop.backgroundSynthesisEnabled, isFalse);
+  });
+
+  test(
+    'synthesis restore does not read a key the user left disconnected',
+    () async {
+      await save(keyChange: ProfileKeyChange.remember, key: 'synthetic-bg-key');
+      final id = desktop.providerProfiles.single.id;
+      await desktop.authorizeConnection(id);
+      await desktop.assignProviderRole(ProviderRole.chat, (
+        connectionId: id,
+        model: 'offline-model',
+        upstream: null,
+      ));
+      consent();
+      await desktop.waitForBackgroundSynthesis();
+      await desktop.close();
+      // A connection that is enrolled but not set to reconnect, such as one
+      // saved before connections were remembered.
+      final file = File('${workspace.path}/provider-profiles-v1.json');
+      final data =
+          jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      for (final profile in data['profiles'] as List) {
+        (profile as Map)['connected'] = false;
+      }
+      await file.writeAsString(jsonEncode(data));
+
+      final reads = keyring.reads;
+      desktop = await DesktopController.open(
+        workspace,
+        providerKeyring: keyring,
+      );
+      expect(keyring.reads, reads);
+      expect(desktop.connectionAuthorized(id), isFalse);
+      expect(desktop.configuration, isNull);
+      expect(desktop.backgroundSynthesisWaiting, isTrue);
+    },
+  );
 
   test(
     'an auth failure uses only the selected profile without retrying',

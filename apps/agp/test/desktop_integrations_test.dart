@@ -78,6 +78,10 @@ class _Fixture {
   bool failSlackRevocation = false;
   bool expireCalendar = false;
   bool slackExpires = true;
+  bool slackRotates = false;
+  bool rejectSlackRefresh = false;
+  bool failSlackIdentify = false;
+  bool rotateCalendarRefresh = false;
   bool rejectRefresh = false;
   int refreshes = 0;
   Map<String, Object?> expectedCalendarWrite = const {
@@ -160,9 +164,17 @@ class _Fixture {
           expectSync(form['redirect_uri'], authorization['redirect_uri']);
           expectSync(form['client_id'], 'synthetic-app');
           expectSync(form.containsKey('client_secret'), isFalse);
+        } else if (!google) {
+          expectSync(form['refresh_token'], 'synthetic-slack-refresh');
+          refreshes++;
+          if (rejectSlackRefresh) {
+            return http.Response(jsonEncode({'error': 'invalid_grant'}), 400);
+          }
         } else {
-          expectSync(google, isTrue);
-          expectSync(form['refresh_token'], 'synthetic-calendar-refresh');
+          expectSync(
+            form['refresh_token'],
+            startsWith('synthetic-calendar-refresh'),
+          );
           refreshes++;
           if (rejectRefresh) {
             return http.Response(jsonEncode({'error': 'invalid_grant'}), 400);
@@ -176,12 +188,18 @@ class _Fixture {
               'token_type': 'user',
               'scope': 'channels:history,groups:history,chat:write',
               'expires_in': ?(slackExpires ? 3600 : null),
+              'refresh_token': ?(slackRotates
+                  ? 'synthetic-slack-refresh'
+                  : null),
             },
           });
         }
         return _json({
           'access_token': 'synthetic-calendar-token',
-          'refresh_token': 'synthetic-calendar-refresh',
+          'refresh_token':
+              rotateCalendarRefresh && form['grant_type'] == 'refresh_token'
+              ? 'synthetic-calendar-refresh-2'
+              : 'synthetic-calendar-refresh',
           'scope': 'openid email $_calendarScope',
           'expires_in':
               expireCalendar && form['grant_type'] == 'authorization_code'
@@ -198,6 +216,9 @@ class _Fixture {
           request.headers['authorization'],
           'Bearer synthetic-slack-token',
         );
+        if (failSlackIdentify) {
+          return _json({'ok': false, 'error': 'invalid_auth'});
+        }
         return _json({
           'ok': true,
           'team_id': 'T0123456789',
@@ -211,7 +232,10 @@ class _Fixture {
           'revoked': !failSlackRevocation,
         });
       case 'oauth2.googleapis.com/revoke':
-        expectSync(request.bodyFields['token'], 'synthetic-calendar-refresh');
+        expectSync(
+          request.bodyFields['token'],
+          startsWith('synthetic-calendar-refresh'),
+        );
         return http.Response('', 200);
       case 'www.googleapis.com/calendar/v3/calendars/primary/events':
         expectSync(
@@ -1243,6 +1267,74 @@ void main() {
       expect(host.connectedAccount(IntegrationProvider.slack), isNotNull);
       expect(host.allows(_slackRead), isTrue);
     });
+
+    test('a token rotated by the startup refresh is kept', () async {
+      await _connect(host, IntegrationProvider.calendar);
+      fixture.rotateCalendarRefresh = true;
+      await restart();
+      expect(host.connectedAccount(IntegrationProvider.calendar), isNotNull);
+      expect(
+        keyring.items.values.single,
+        contains('synthetic-calendar-refresh-2'),
+      );
+    });
+
+    test(
+      'a Slack refresh token is exchanged and revoked on disconnect',
+      () async {
+        fixture.slackRotates = true;
+        await _connect(host, IntegrationProvider.slack);
+        fixture.failSlackIdentify = true;
+        await restart();
+        expect(host.reconnectReason(IntegrationProvider.slack), isNotNull);
+        fixture.failSlackIdentify = false;
+        final revocations = fixture.requests
+            .where((r) => r.url.path == '/api/auth.revoke')
+            .length;
+        expect(await host.disconnect(IntegrationProvider.slack), isTrue);
+        expect(
+          fixture.requests.where((r) => r.url.path == '/api/auth.revoke'),
+          hasLength(revocations + 1),
+        );
+      },
+    );
+
+    test(
+      'a Slack refresh token that cannot be exchanged is not reported revoked',
+      () async {
+        fixture.slackRotates = true;
+        await _connect(host, IntegrationProvider.slack);
+        fixture.rejectSlackRefresh = true;
+        await restart();
+        expect(host.reconnectReason(IntegrationProvider.slack), isNotNull);
+        expect(await host.disconnect(IntegrationProvider.slack), isFalse);
+        expect(
+          fixture.requests.where((r) => r.url.path == '/api/auth.revoke'),
+          isEmpty,
+        );
+        await settle();
+        expect(keyring.items, isEmpty);
+      },
+    );
+
+    test(
+      'a rotated token written during disconnect is still removed',
+      () async {
+        fixture.expireCalendar = true;
+        fixture.rotateCalendarRefresh = true;
+        await _connect(host, IntegrationProvider.calendar);
+        host.grant(_calRead);
+        keyring.writeGate = Completer<void>();
+        // The expired token refreshes and rotates; its keyring write waits.
+        await _readCalendar(host);
+        await host.disconnect(IntegrationProvider.calendar);
+        await settle();
+        keyring.writeGate!.complete();
+        await settle();
+        await settle();
+        expect(keyring.items, isEmpty);
+      },
+    );
 
     test('without a usable keyring the connection lasts until close', () async {
       keyring.writeProblem = KeyringProblem.unavailable;
