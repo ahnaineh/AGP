@@ -777,6 +777,9 @@ class ChatViewState extends State<ChatView> {
     final citations = turn.citationView;
     final evidence = citations.sources.whereType<SourceRef>().toList();
     final notes = citations.sources.whereType<NoteCitation>().toList();
+    final inlineSourceCount = citations.token == null
+        ? evidence.length
+        : citations.sources.length;
 
     return Padding(
       padding: EdgeInsets.only(bottom: tokens.spaceXl + 4),
@@ -828,7 +831,7 @@ class ChatViewState extends State<ChatView> {
                   blocks: parseAnswerBlocks(citations.markdown!),
                   citationToken: citations.token,
                   answerId: turn.runId,
-                  citationCount: citations.sources.length,
+                  citationCount: inlineSourceCount,
                   citationLabel: (index) =>
                       switch (citations.sources.elementAtOrNull(index)) {
                         SourceRef ref =>
@@ -839,7 +842,7 @@ class ChatViewState extends State<ChatView> {
                         PersonalEvidence _ => 'Personal memory ${index + 1}',
                         _ => null,
                       },
-                  onCitationTap: citations.sources.isEmpty
+                  onCitationTap: inlineSourceCount == 0
                       ? null
                       : (index) {
                           if (index < 0 || index >= citations.sources.length) {

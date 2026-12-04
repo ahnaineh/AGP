@@ -103,85 +103,72 @@ class SavedTurn {
         SourceRef.fromJson(json as Map<String, dynamic>),
     ];
     final text = saved['text'] as String;
-    var token = _citationToken;
-    while (text.contains('\uE000$token:')) {
-      token = newId();
-    }
     final notes = noteCitations;
     final personal = personalEvidence;
+    _citationEnvelope = encodedAnswer;
+    if (!saved.containsKey('citationOrder') &&
+        !saved.containsKey('citationSpans')) {
+      // Pre-mapping answers were rendered verbatim by the original widget.
+      return _citationProjection = (
+        text: text,
+        markdown: text,
+        token: null,
+        sources: List<Object>.unmodifiable([...refs, ...notes, ...personal]),
+      );
+    }
+
     final sources = <Object>[];
-    final labels = <String, int>{};
     final order = saved['citationOrder'];
-    final legacy = !saved.containsKey('citationOrder');
-    final verifiedGroups = saved['verifiedCitationGroups'] == true;
     if (order is List<Object?>) {
       final groups = {
         'S': refs.iterator,
         'N': notes.iterator,
         'P': personal.iterator,
       };
-      for (final (index, value) in order.indexed) {
-        if (value is! String || value.isEmpty) continue;
-        final group = groups[value[0]];
-        if (group == null || !group.moveNext()) continue;
-        sources.add(group.current);
-        labels[value] = sources.length;
-        labels['${index + 1}'] = sources.length;
-      }
-    } else if (legacy) {
-      // Old envelopes paired numeric markers with stored transcript positions.
-      sources.addAll([...refs, ...notes, ...personal]);
-      for (final (index, _) in refs.indexed) {
-        labels['${index + 1}'] = index + 1;
+      for (final handle in order) {
+        if (handle is! String || handle.isEmpty) continue;
+        final group = groups[handle[0]];
+        if (group != null && group.moveNext()) sources.add(group.current);
       }
     }
-    final numbered = <int, int>{};
-    final eligible = labels.keys.toSet();
-    final prefixed = eligible.where((key) => int.tryParse(key) == null).toSet();
-    final plain = StringBuffer();
+    var token = _citationToken;
+    while (text.contains('\\uE000$token:')) {
+      token = newId();
+    }
     final display = StringBuffer();
     var offset = 0;
-    for (final match in proseCitationMarkers(text)) {
-      final before = text.substring(offset, match.start);
-      plain.write(before);
-      display.write(before);
-      final group = match[1]!;
-      // The previous mapped envelope issued only single numeric markers.
-      // Grouped numbers in it may have come straight from the model.
-      final allowed = !legacy && !verifiedGroups && int.tryParse(group) == null
-          ? prefixed
-          : eligible;
-      final numbers = citationHandles(group, allowed).map((handle) {
-        final index = labels[handle]!;
-        return legacy
-            ? index
-            : numbered.putIfAbsent(index, () => numbered.length + 1);
-      }).toSet();
-      if (numbers.isNotEmpty) {
-        final spaces = match[0]!.split('[').first;
-        plain.write('$spaces[${numbers.join(', ')}]');
-        display.write(spaces);
-        for (final number in numbers) {
-          display.write('\uE000$token:$number\uE001');
+    if (saved['citationSpans'] case final List<Object?> spans
+        when order is List<Object?> && order.length == sources.length) {
+      for (final span in spans) {
+        if (span
+            case {
+              'start': final int start,
+              'end': final int end,
+              'numbers': final List<Object?> numbers,
+            }
+            when start >= offset && end > start && end <= text.length) {
+          if (numbers.isEmpty ||
+              numbers.any((n) => n is! int || n < 1 || n > sources.length)) {
+            continue;
+          }
+          final buffer = text.substring(start, end);
+          final marker = buffer.trimLeft();
+          if (marker != '[${numbers.join(', ')}]') continue;
+          display
+            ..write(text.substring(offset, start))
+            ..write(buffer.substring(0, buffer.length - marker.length));
+          for (final number in numbers) {
+            display.write('\\uE000$token:$number\\uE001');
+          }
+          offset = end;
         }
       }
-      offset = match.end;
     }
-    final tail = text.substring(offset);
-    _citationEnvelope = encodedAnswer;
     return _citationProjection = (
-      text: (plain..write(tail)).toString(),
-      markdown: (display..write(tail)).toString(),
+      text: text,
+      markdown: (display..write(text.substring(offset))).toString(),
       token: token,
-      sources: List<Object>.unmodifiable(
-        legacy
-            ? sources
-            : [
-                ...numbered.keys.map((index) => sources[index - 1]),
-                for (final (index, ref) in sources.indexed)
-                  if (!numbered.containsKey(index + 1)) ref,
-              ],
-      ),
+      sources: List<Object>.unmodifiable(sources),
     );
   }
 
@@ -2063,7 +2050,14 @@ class DesktopController extends ChangeNotifier {
               'status': answerStatusName(answer.status),
               'evidence': answer.sources.map((e) => e.toJson()).toList(),
               'citationOrder': answer.citationOrder,
-              'verifiedCitationGroups': true,
+              'citationSpans': [
+                for (final span in answer.citationSpans)
+                  {
+                    'start': span.start,
+                    'end': span.end,
+                    'numbers': span.numbers,
+                  },
+              ],
               if (inheritedRefs.isNotEmpty)
                 'contextEvidence': [
                   for (final ref in inheritedRefs)

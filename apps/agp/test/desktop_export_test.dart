@@ -212,6 +212,7 @@ void main() {
     required String answer,
     required List<String> citations,
     bool correctFirst = false,
+    Map<String, Object> modelMetadata = const {},
     void Function(SavedTurn)? verifyTurn,
   }) async {
     final directory = await Directory.systemTemp.createTemp('agp-cite-export-');
@@ -261,6 +262,7 @@ void main() {
                   'answer': answer,
                   'status': 'answered',
                   'citations': citations,
+                  ...modelMetadata,
                 }),
               ),
             );
@@ -319,31 +321,85 @@ void main() {
   );
 
   test(
-    'saved answers preserve literal source with and without citation metadata',
+    'saved answers preserve literal source with and without an occurrence map',
     () {
       final turn = _turn(SourceRef(sourceId: 'pilot-source', revision: 1));
+      final text = '${literalAnswer}Budget [1], then the pilot [2].';
+      final budget = text.indexOf(' [1]', literalAnswer.length);
+      final pilot = text.indexOf(' [2]', literalAnswer.length);
       turn.encodedAnswer = jsonEncode({
         ...turn.answer!,
-        'text': '${literalAnswer}Budget [S2], then the pilot [1].',
+        'text': text,
         'evidence': [
-          SourceRef(sourceId: 'pilot-source', revision: 1).toJson(),
           SourceRef(sourceId: 'budget-source', revision: 1).toJson(),
+          SourceRef(sourceId: 'pilot-source', revision: 1).toJson(),
         ],
-        'citationOrder': ['S1', 'S2'],
+        'citationOrder': ['S2', 'S1'],
+        'citationSpans': [
+          {
+            'start': budget,
+            'end': budget + 4,
+            'numbers': [1],
+          },
+          {
+            'start': pilot,
+            'end': pilot + 4,
+            'numbers': [2],
+          },
+        ],
       });
+      expect(turn.meetingNoteText, text);
+      expect(turn.citationView.markdown, startsWith(literalAnswer));
       expect(
-        turn.meetingNoteText,
-        '${literalAnswer}Budget [1], then the pilot [2].',
+        turn.citationView.markdown,
+        contains('\\uE000${turn.citationView.token}:1\\uE001'),
       );
       turn.encodedAnswer = jsonEncode(
-        {...turn.answer!}..remove('citationOrder'),
+        {...turn.answer!}
+          ..remove('citationOrder')
+          ..remove('citationSpans'),
       );
-      expect(
-        turn.meetingNoteText,
-        '${literalAnswer}Budget, then the pilot [1].',
-      );
+      expect(turn.meetingNoteText, text);
+      expect(turn.citationView.markdown, text);
     },
   );
+
+  test('adjacent unchecked markers never expose a verified ordinal', () async {
+    await citedAnswer(
+      answer: 'The supplier cancelled [1][2]. Budget is flat [S2].',
+      citations: ['S2'],
+      verifyTurn: (turn) {
+        expect(
+          turn.answer!['text'],
+          'The supplier cancelled. Budget is flat [1].',
+        );
+        expect(turn.meetingNoteText, turn.answer!['text']);
+      },
+    );
+  });
+
+  test('an uncited new answer persists an empty occurrence map', () async {
+    await citedAnswer(
+      answer: 'Budget flat. Unchecked [1][2].',
+      citations: [],
+      modelMetadata: {
+        'citationOrder': ['S2'],
+        'citationSpans': [
+          {
+            'start': 20,
+            'end': 23,
+            'numbers': [1],
+          },
+        ],
+      },
+      verifyTurn: (turn) {
+        expect(turn.answer!['citationOrder'], isEmpty);
+        expect(turn.answer!['citationSpans'], isEmpty);
+        expect(turn.citationView.sources, isEmpty);
+        expect(turn.meetingNoteText, 'Budget flat. Unchecked.');
+      },
+    );
+  });
 
   test(
     'grouped numeric claims cannot borrow unrelated verified sources',
@@ -550,36 +606,47 @@ void main() {
         'citationOrder': ['S1', 'S2'],
       });
       final view = turn.citationView;
-      expect(view.text, 'The supplier cancelled. The budget was approved [1].');
-      expect(view.markdown!.split('.').first, 'The supplier cancelled');
-      expect((view.sources.first as SourceRef).sourceId, 'budget');
+      expect(view.text, turn.answer!['text']);
+      expect(view.markdown, view.text);
+      expect(view.token, isNotNull);
+      expect((view.sources.first as SourceRef).sourceId, 'tram');
     },
   );
 
-  test('stored numeric and tool handles retain their bound sources', () {
+  test('stored mappings link only issued occurrences in the same text', () {
+    const text = 'Unmapped [1]. Second [1], then first [2].';
     final turn = _turn(SourceRef(sourceId: 'first', revision: 1));
     turn.encodedAnswer = jsonEncode({
       ...turn.answer!,
-      'text': 'Second [S2], then first [1], then second [2].',
+      'text': text,
       'evidence': [
-        SourceRef(sourceId: 'first', revision: 1).toJson(),
         SourceRef(sourceId: 'second', revision: 1).toJson(),
+        SourceRef(sourceId: 'first', revision: 1).toJson(),
       ],
-      'citationOrder': ['S1', 'S2'],
+      'citationOrder': ['S2', 'S1'],
+      'citationSpans': [
+        {
+          'start': 20,
+          'end': 24,
+          'numbers': [1],
+        },
+        {
+          'start': 36,
+          'end': 40,
+          'numbers': [2],
+        },
+      ],
     });
+    final view = turn.citationView;
+    expect(view.text, text);
     expect(
-      turn.meetingNoteText,
-      'Second [1], then first [2], then second [1].',
+      view.markdown,
+      'Unmapped [1]. Second \\uE000${view.token}:1\\uE001, then first \\uE000${view.token}:2\\uE001.',
     );
-    expect(
-      turn.citationView.sources.whereType<SourceRef>().map(
-        (ref) => ref.sourceId,
-      ),
-      ['second', 'first'],
-    );
-    turn.encodedAnswer = jsonEncode({...turn.answer!}..remove('citationOrder'));
-    expect(turn.meetingNoteText, 'Second, then first [1], then second [2].');
-    expect(turn.citationView.sources, hasLength(2));
+    expect(view.sources.whereType<SourceRef>().map((ref) => ref.sourceId), [
+      'second',
+      'first',
+    ]);
   });
 
   test(

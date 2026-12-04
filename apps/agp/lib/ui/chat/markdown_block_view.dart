@@ -1063,11 +1063,24 @@ List<InlineSpan> _parseInlineSpans(
     } else if (match.group(7) case final strike?) {
       spans.add(
         TextSpan(
-          text: strike,
+          text: citationToken == null ? strike : null,
           style: TextStyle(
             decoration: TextDecoration.lineThrough,
             color: tokens.textMuted,
           ),
+          children: citationToken == null
+              ? null
+              : _parseInlineSpans(
+                  context,
+                  strike,
+                  tokens: tokens,
+                  baseStyle: baseStyle,
+                  onCitationTap: onCitationTap,
+                  citationCount: citationCount,
+                  citationToken: citationToken,
+                  citationLabel: citationLabel,
+                  onLinkTap: onLinkTap,
+                ),
         ),
       );
     } else if (match.group(8) case final linkLabel?) {

@@ -84,6 +84,9 @@ String answerStatusName(AnswerStatus s) => switch (s) {
   AnswerStatus.notFound => 'not_found',
 };
 
+/// An issued citation occurrence and its verified numbers in the answer text.
+typedef AnswerCitationSpan = ({int start, int end, List<int> numbers});
+
 class AssistantAnswer {
   AssistantAnswer(
     this.text, {
@@ -93,6 +96,7 @@ class AssistantAnswer {
     List<PersonalMemoryItem> personal = const [],
     List<String> limitations = const [],
     this.citationOrder = const [],
+    this.citationSpans = const [],
     this.presentation,
     this.reports = const [],
   }) : sources = List.unmodifiable(sources),
@@ -110,6 +114,7 @@ class AssistantAnswer {
 
   /// Tool handles in the order of the host-numbered inline citations.
   final List<String> citationOrder;
+  final List<AnswerCitationSpan> citationSpans;
 
   List<SourceRef> get publicationSources => [
     ...sources,
@@ -127,20 +132,29 @@ class AssistantAnswer {
 
     final byOriginalSource = sources.map(recheck).toList();
     final order = <String>[];
-    final numbers = <String, int>{};
+    final numbers = <int, int>{};
     var nextSource = 0;
     for (final (index, handle) in citationOrder.indexed) {
       if (handle.startsWith('S') && byOriginalSource[nextSource++] == null) {
         continue;
       }
       order.add(handle);
-      numbers['${index + 1}'] = order.length;
+      numbers[index + 1] = order.length;
     }
+    final (projected, spans) = _writeAnswerCitations(text, [
+      for (final span in citationSpans)
+        (
+          start: span.start,
+          end: span.end,
+          numbers: [for (final number in span.numbers) ?numbers[number]],
+        ),
+    ]);
     return AssistantAnswer(
-      citationOrder.isEmpty ? text : rewriteCitationMarkers(text, numbers),
+      projected,
       status: status,
       sources: byOriginalSource.whereType<SourceRef>().toList(),
       citationOrder: List.unmodifiable(order),
+      citationSpans: spans,
       reports: [
         for (final report in reports) report.withCheckedSources(checked),
       ],
@@ -169,6 +183,29 @@ class AssistantAnswer {
 
   /// Optional table, timeline or chart of cited evidence.
   final AnswerPresentation? presentation;
+}
+
+// At the archive fence the offsets come from the issued mapping.
+(String, List<AnswerCitationSpan>) _writeAnswerCitations(
+  String text,
+  List<AnswerCitationSpan> changes,
+) {
+  final output = StringBuffer();
+  final spans = <AnswerCitationSpan>[];
+  var offset = 0;
+  for (final change in changes) {
+    output.write(text.substring(offset, change.start));
+    if (change.numbers.isNotEmpty) {
+      final start = output.length;
+      output
+        ..write(text.substring(change.start, text.indexOf('[', change.start)))
+        ..write('[${change.numbers.join(', ')}]');
+      spans.add((start: start, end: output.length, numbers: change.numbers));
+    }
+    offset = change.end;
+  }
+  output.write(text.substring(offset));
+  return (output.toString(), List.unmodifiable(spans));
 }
 
 List<SourceRef> _checkedRefs(ReleaseReport report) => [
@@ -761,19 +798,30 @@ class AssistantAgent<C> {
     Object? presentation,
   }) async {
     final declared = handles.where(tools.shownHandles.contains).toSet();
-    final ordered =
-        {
-              for (final match in proseCitationMarkers(text))
-                ...citationHandles(match[1]!, declared),
-              ...declared,
-            }
-            .where(
-              (handle) =>
-                  tools.sources.containsKey(handle) ||
-                  tools.shownNotes.containsKey(handle) ||
-                  tools.personal.containsKey(handle),
-            )
-            .toList();
+    final eligible = declared
+        .where(
+          (handle) =>
+              tools.sources.containsKey(handle) ||
+              tools.shownNotes.containsKey(handle) ||
+              tools.personal.containsKey(handle),
+        )
+        .toSet();
+    final labels = <String, int>{};
+    int label(String handle) =>
+        labels.putIfAbsent(handle, () => labels.length + 1);
+    final (rewritten, spans) = _writeAnswerCitations(text, [
+      for (final match in proseCitationMarkers(text))
+        (
+          start: match.start,
+          end: match.end,
+          numbers: citationHandles(
+            match[1]!,
+            eligible,
+          ).map(label).toSet().toList(),
+        ),
+    ]);
+    eligible.forEach(label);
+    final ordered = labels.keys.toList();
     final refs = [for (final h in ordered) ?tools.sources[h]];
     final report = await run.release([
       ...refs,
@@ -791,14 +839,12 @@ class AssistantAgent<C> {
         'A cited passage could not be read from the archive and was left out.',
       ];
     }
-    final labels = {
-      for (final (index, handle) in ordered.indexed) handle: index + 1,
-    };
     return AssistantAnswer(
-      rewriteCitationMarkers(text, labels),
+      rewritten,
       status: status,
       sources: refs,
       citationOrder: List.unmodifiable(ordered),
+      citationSpans: spans,
       reports: [
         for (final (draft, date) in tools.reports)
           _checkReport(draft, date, tools, _checkedRefs(report)),
@@ -850,11 +896,7 @@ class AssistantAgent<C> {
           final resolved = citationHandles(group, eligible).map(cite).toSet()
             ..remove(unverified);
           if (resolved.isEmpty) {
-            return group
-                    .split(',')
-                    .any((item) => !isAsciiDigit(item.trim().codeUnitAt(0)))
-                ? unverified
-                : null;
+            return RegExp(r'[SNP][0-9]').hasMatch(group) ? unverified : null;
           }
           return '[${resolved.map((label) => label.substring(1, label.length - 1)).join(', ')}]';
         });

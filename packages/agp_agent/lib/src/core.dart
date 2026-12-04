@@ -190,17 +190,19 @@ final class NoteCitation {
 
 const _handle = r'[SNP]?[0-9]+';
 const _item = '$_handle(?:[ \\t]*[-–—][ \\t]*$_handle)?';
+const _group = '$_item(?:[ \\t]*,[ \\t]*$_item)*';
 final _citation = RegExp(
   r'[ \t]*\[[ \t]*('
-  '$_item(?:[ \\t]*,[ \\t]*$_item)*'
+  '$_group(?:[ \\t]*\\][ \\t]*\\[[ \\t]*$_group)*'
   r')[ \t]*\](?![\[(])',
 );
+final _groupSeparator = RegExp(r',|\][ \t]*\[');
 final _range = RegExp(r'^([SNP]?)([0-9]+)[ \t]*[-–—][ \t]*([SNP]?)([0-9]+)$');
 final _handleParts = RegExp(r'^([SNP]?)([0-9]+)$');
 
 /// Expands groups and ranges only across the supplied, verified labels.
 Iterable<String> citationHandles(String group, Set<String> eligible) sync* {
-  for (final value in group.split(',')) {
+  for (final value in group.split(_groupSeparator)) {
     final item = value.trim();
     if (eligible.contains(item)) {
       yield item;
@@ -311,17 +313,6 @@ String mapProseCitationMarkers(String text, String? Function(String) label) {
   }
   result.write(text.substring(position));
   return result.toString();
-}
-
-String rewriteCitationMarkers(String text, Map<String, int> labels) {
-  final eligible = labels.keys.toSet();
-  return mapProseCitationMarkers(text, (group) {
-    final numbers = citationHandles(
-      group,
-      eligible,
-    ).map((key) => labels[key]!).toSet();
-    return numbers.isEmpty ? null : '[${numbers.join(', ')}]';
-  });
 }
 
 bool isAsciiDigit(int c) => c >= 0x30 && c <= 0x39;

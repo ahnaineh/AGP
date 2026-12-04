@@ -69,6 +69,105 @@ void main() {
   }
 
   group('Composable answer blocks & MarkdownBlockView', () {
+    testWidgets('eight legacy answers keep the original link targets', (
+      tester,
+    ) async {
+      const examples = <(String, List<String>, List<String>)>[
+        ('Launch is Tuesday [1].', ['launch'], ['launch']),
+        (
+          'Budget is flat [S2]. Launch is Tuesday [S1].',
+          ['launch', 'budget'],
+          [],
+        ),
+        (
+          'Budget is flat [2]. Launch is Tuesday [1].',
+          ['launch', 'budget'],
+          ['budget', 'launch'],
+        ),
+        ('Launch is Tuesday.', ['launch'], []),
+        (
+          'The supplier cancelled [1, 2]. Budget is flat [S2]. Launch is Tuesday [S1].',
+          ['launch', 'budget'],
+          ['launch', 'budget'],
+        ),
+        (
+          'The values are `rows[0]` and `rows[1]`.\n\n```js\nconst first = readings[0];\n```',
+          [],
+          [],
+        ),
+        (
+          'Illustrative chart.\n\n```visual-canvas\n<div id="chart">[1]</div>\n```',
+          [],
+          [],
+        ),
+        (
+          'The contract is cancelled [1, 2]. The launch is Tuesday [S1].',
+          ['launch'],
+          [],
+        ),
+      ];
+      for (final (text, sources, expectedTargets) in examples) {
+        final turn = SavedTurn('legacy', 'What happened?')
+          ..status = RunStatus.succeeded
+          ..encodedAnswer = jsonEncode({
+            'version': 2,
+            'text': text,
+            'provider': 'fixture',
+            'model': 'fixture',
+            'modelCalls': 0,
+            'toolCalls': 0,
+            'sourceSequence': 0,
+            'evidence': [
+              for (final id in sources)
+                SourceRef(sourceId: id, revision: 1).toJson(),
+            ],
+          });
+        final view = turn.citationView;
+        final targets = <String>[];
+        await tester.pumpWidget(
+          wrapApp(
+            AnswerBlocksView(
+              blocks: parseAnswerBlocks(view.markdown!),
+              citationCount: view.sources.length,
+              citationToken: view.token,
+              onCitationTap: (index) =>
+                  targets.add((view.sources[index] as SourceRef).sourceId),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final links = find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics &&
+              (widget.properties.label?.startsWith('Citation ') ?? false),
+        );
+        for (var index = 0; index < links.evaluate().length; index++) {
+          await tester.tap(links.at(index));
+        }
+        expect(targets, expectedTargets, reason: text);
+      }
+    });
+
+    testWidgets('verified citations inside strikethrough render their label', (
+      tester,
+    ) async {
+      final taps = <int>[];
+      await tester.pumpWidget(
+        wrapApp(
+          MarkdownBlockView(
+            markdown: '~~Old claim \uE000issued-token:1\uE001~~.',
+            citationCount: 1,
+            citationToken: 'issued-token',
+            onCitationTap: taps.add,
+          ),
+        ),
+      );
+      final link = find.byTooltip('Open source 1');
+      expect(link, findsOneWidget);
+      await tester.tap(link);
+      expect(taps, [0]);
+    });
+
     testWidgets(
       'mapped citation pills ignore raw groups and accept verified tokens',
       (tester) async {
