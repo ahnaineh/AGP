@@ -458,6 +458,7 @@ void main() {
         0.25,
       );
       expect(find.text('No limit data from this provider.'), findsNWidgets(4));
+      expect(find.text('Codex'), findsNothing);
       expect(find.text('2.1 min audio used in this period'), findsOneWidget);
       expect(find.text('0.0 min audio used in this period'), findsOneWidget);
       expect(find.textContaining('Resets'), findsNothing);
@@ -473,6 +474,10 @@ void main() {
     tester,
   ) async {
     clock = today.subtract(const Duration(minutes: 5));
+    ledger.begin(LiveProvider.codex, 'agent-default', UsageFeature.chat)!(
+      true,
+      const ProviderUsage(inputTokens: 20),
+    );
     ledger.begin(LiveProvider.openai, 'gpt-6.1-terra', UsageFeature.chat)!(
       false,
       const ProviderUsage(
@@ -496,6 +501,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('gpt-6.1-terra · observed 5m ago'), findsOneWidget);
     expect(find.text('10 of 100 requests used'), findsOneWidget);
+    expect(find.text('Codex'), findsOneWidget);
   });
 
   testWidgets('hides unused buckets and marks zero-activity feature rows', (

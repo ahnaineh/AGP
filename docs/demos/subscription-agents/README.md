@@ -37,4 +37,3 @@ flutter test test/desktop_chatgpt_test.dart
 ```
 
 For an opt-in live run, launch that binary with `DUO_TEST_CONNECTION` set to `chatgpt`, `codex`, `claudeCode`, `antigravity`, or `pi`. Each live run uses the selected account’s quota. Set `DUO_TEST_INTERACTIVE=1` to operate the real composer. The room-booking question triggers citation verification. The interactive fixture accepts other questions while waiting.
-

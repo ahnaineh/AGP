@@ -17,4 +17,3 @@ add_custom_target(duo_agent_bridge ALL DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/${DU
 add_dependencies(${BINARY_NAME} duo_agent_bridge)
 install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/${DUO_BRIDGE}"
         DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)
-
