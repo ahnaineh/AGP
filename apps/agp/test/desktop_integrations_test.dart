@@ -81,6 +81,7 @@ class _Fixture {
   bool slackRotates = false;
   bool rejectSlackRefresh = false;
   bool failSlackIdentify = false;
+  bool failCalendarIdentify = false;
   bool rotateCalendarRefresh = false;
   bool rejectRefresh = false;
   int refreshes = 0;
@@ -207,6 +208,9 @@ class _Fixture {
               : 3600,
         });
       case 'openidconnect.googleapis.com/v1/userinfo':
+        if (failCalendarIdentify) {
+          return http.Response(jsonEncode({'error': 'unavailable'}), 503);
+        }
         return _json({
           'sub': 'synthetic-user-123',
           'email': 'alex@example.test',
@@ -1278,6 +1282,22 @@ void main() {
         contains('synthetic-calendar-refresh-2'),
       );
     });
+
+    test(
+      'a token rotated at startup is kept even if the account check fails',
+      () async {
+        await _connect(host, IntegrationProvider.calendar);
+        fixture.rotateCalendarRefresh = true;
+        fixture.failCalendarIdentify = true;
+        await restart();
+        expect(host.reconnectReason(IntegrationProvider.calendar), isNotNull);
+        await settle();
+        expect(
+          keyring.items.values.single,
+          contains('synthetic-calendar-refresh-2'),
+        );
+      },
+    );
 
     test(
       'a Slack refresh token is exchanged and revoked on disconnect',

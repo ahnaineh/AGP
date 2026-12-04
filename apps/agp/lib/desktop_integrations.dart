@@ -203,6 +203,7 @@ class DesktopIntegrations extends ChangeNotifier {
           provider: provider,
           principal: account.principal,
           secret: secret,
+          onRotated: (rotated) => _persist(account.slot, rotated),
         );
         if (_closed) return;
         _attach(provider, session, account.slot);
@@ -249,6 +250,14 @@ class DesktopIntegrations extends ChangeNotifier {
         !identical(_sessions[provider], session)) {
       return;
     }
+    await _persist(slot, secret);
+  }
+
+  /// Writes [secret] to [slot], queued behind earlier writes to that slot so
+  /// slot removal can drain them.
+  Future<void> _persist(String slot, String secret) async {
+    final keyring = this.keyring;
+    if (keyring == null || _closed) return;
     final previous = _pendingWrites[slot] ?? Future<void>.value();
     final write = previous.then((_) async {
       try {

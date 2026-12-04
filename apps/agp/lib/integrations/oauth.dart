@@ -176,6 +176,7 @@ class ProviderSession {
     required IntegrationProvider provider,
     required String principal,
     required String secret,
+    Future<void> Function(String secret)? onRotated,
   }) async {
     final session = ProviderSession.fromSecret(
       transport: transport,
@@ -189,6 +190,10 @@ class ProviderSession {
         'grant_type': 'refresh_token',
         'refresh_token': refresh,
       });
+      // Save a rotated token before anything else can fail: the provider
+      // may already have invalidated the old one.
+      final rotated = session.toSecret();
+      if (rotated != null && rotated != secret) await onRotated?.call(rotated);
     }
     await session.identify();
     if (session.principal != principal) {
