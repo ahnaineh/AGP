@@ -58,6 +58,7 @@ class HostTool {
     required this.call,
     this.mutatesHostState = false,
     this.promptGuidance,
+    this.describeAction,
   });
 
   final String name;
@@ -66,7 +67,38 @@ class HostTool {
   final Future<Object?> Function(Map<String, dynamic> input) call;
   final bool mutatesHostState;
   final String? promptGuidance;
+
+  /// Set for a tool that writes or sends on the user's behalf: describes the
+  /// call for [AssistantAgent.approveAction] before it runs. It may throw
+  /// [ArgumentError] for invalid input, which the model can correct.
+  final AgentAction Function(Map<String, dynamic> input)? describeAction;
 }
+
+/// A write or send the assistant is about to make, as the user reviews it.
+class AgentAction {
+  const AgentAction({
+    required this.tool,
+    required this.title,
+    this.details = const [],
+    this.meetingId,
+  });
+
+  /// The tool that makes it, for example `agp_note_add`.
+  final String tool;
+
+  /// What will happen, in a short sentence: "Add a note to a meeting".
+  final String title;
+
+  /// Labelled values the user reviews, in order.
+  final List<(String, String)> details;
+
+  /// The meeting it changes, when there is one; the host shows its title.
+  final String? meetingId;
+}
+
+/// Decides whether an [AgentAction] runs: after the user approves it, or at
+/// once when the user lets the assistant act without asking.
+typedef AgentActionGate = Future<bool> Function(AgentAction action);
 
 /// One earlier message of the conversation.
 class ChatTurn {
@@ -300,6 +332,8 @@ class AssistantAgent<C> {
     this.personalMemory,
     this.learnsPersonalMemory = false,
     this.hostTools = const [],
+    this.approveAction,
+    this.onActionFinished,
     this.readOnly = false,
     this.enableReports = false,
     DateTime Function()? clock,
@@ -333,6 +367,14 @@ class AssistantAgent<C> {
   /// model saves only on explicit request.
   final bool learnsPersonalMemory;
   final List<HostTool> hostTools;
+
+  /// Asked before every write or send: notes, explicit personal-memory saves
+  /// and forgets, and host tools with [HostTool.describeAction]. Null runs
+  /// them without asking. A declined action returns a tool result saying so.
+  final AgentActionGate? approveAction;
+
+  /// Called after an approved action ran, with the error when it failed.
+  final void Function(AgentAction action, Object? error)? onActionFinished;
   final bool readOnly;
   final bool enableReports;
   final DateTime Function() _clock;
@@ -469,6 +511,7 @@ class AssistantAgent<C> {
                 extraGuidance: singleRetrieval
                     ? const []
                     : [
+                        if (approveAction != null) actionApprovalGuidance,
                         for (final tool in activeHostTools.values)
                           if (tool.promptGuidance case final guidance?
                               when guidance.trim().isNotEmpty)

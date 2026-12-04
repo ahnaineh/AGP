@@ -4,6 +4,8 @@ library;
 
 export 'src/assistant.dart'
     show
+        AgentAction,
+        AgentActionGate,
         AnswerCitationSpan,
         AnswerStatus,
         answerStatusName,
