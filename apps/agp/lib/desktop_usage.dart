@@ -10,6 +10,8 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
+import 'workspace_resources.dart';
+
 part 'desktop_usage_pricing.dart';
 part 'desktop_usage_receipts.dart';
 
@@ -137,6 +139,8 @@ class DesktopUsage extends ChangeNotifier {
 
   Database _open() {
     final db = sqlite3.open(_path);
+    WorkspaceResources.opened(_path);
+    WorkspaceResources.watch(db, fileName);
     try {
       db.execute('''
         PRAGMA busy_timeout = 2000;
@@ -182,6 +186,7 @@ class DesktopUsage extends ChangeNotifier {
       return db;
     } catch (_) {
       db.close();
+      WorkspaceResources.closed(_path);
       rethrow;
     }
   }
@@ -412,6 +417,7 @@ class DesktopUsage extends ChangeNotifier {
       // Startup clears pending rows if closing could not write the ledger.
     } finally {
       db.close();
+      WorkspaceResources.closed(_path);
     }
   }
 
