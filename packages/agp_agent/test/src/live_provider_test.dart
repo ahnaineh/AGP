@@ -182,44 +182,40 @@ void main() {
     expect(requests, 1);
   });
 
-  test(
-    'an OpenRouter 404 with a generation ID keeps its reservation',
-    () async {
-      var requests = 0;
-      final client = MockClient((_) async {
-        requests++;
-        return http.Response(
-          '{"error":{"message":"No endpoints found that can handle the requested parameters."}}',
-          404,
-          headers: {'x-generation-id': 'gen-fixture'},
-        );
-      });
-      addTearDown(client.close);
-      final registration = LiveModelRegistration(
-        ai: ai,
-        provider: LiveProvider.openrouter,
-        credential: ProviderCredential(
-          LiveProvider.openrouter,
-          'offline-accounting-credential',
-        ),
-        journal: journal,
-        modelName: 'example/structured-accounting',
-        upstream: 'example-upstream',
-        client: client,
+  test('an OpenRouter 404 with a generation ID keeps its reservation', () async {
+    var requests = 0;
+    final client = MockClient((_) async {
+      requests++;
+      return http.Response(
+        '{"error":{"message":"No endpoints found that can handle the requested parameters."}}',
+        404,
+        headers: {'x-generation-id': 'gen-fixture'},
       );
-      await expectLater(
-        registration.generate(structured),
-        throwsA(isA<AgentFailure>()),
-      );
-      expect(requests, 1);
-      expect(registration.reservedDollars, greaterThan(0));
-      final rows = File('${dir.path}/journal')
-          .readAsLinesSync()
-          .map(jsonDecode)
-          .toList();
-      expect(rows.last['charge'], 'reserved_unknown');
-    },
-  );
+    });
+    addTearDown(client.close);
+    final registration = LiveModelRegistration(
+      ai: ai,
+      provider: LiveProvider.openrouter,
+      credential: ProviderCredential(
+        LiveProvider.openrouter,
+        'offline-accounting-credential',
+      ),
+      journal: journal,
+      modelName: 'example/structured-accounting',
+      upstream: 'example-upstream',
+      client: client,
+    );
+    await expectLater(
+      registration.generate(structured),
+      throwsA(isA<AgentFailure>()),
+    );
+    expect(requests, 1);
+    expect(registration.reservedDollars, greaterThan(0));
+    final rows = File(
+      '${dir.path}/journal',
+    ).readAsLinesSync().map(jsonDecode).toList();
+    expect(rows.last['charge'], 'reserved_unknown');
+  });
 
   test(
     'accounts once at dispatch even when the response is rejected',
