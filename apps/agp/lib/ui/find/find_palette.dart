@@ -268,6 +268,10 @@ class _FindPaletteState extends State<FindPalette> {
           if (after >= 0) _index = after;
         }
       });
+      // Rows were inserted above the selection; keep it on screen.
+      if (selected != null && _index > 0) {
+        _revealSelected(1, _results().length, retry: true);
+      }
     });
   }
 
