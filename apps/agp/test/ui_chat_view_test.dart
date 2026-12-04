@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:agp/desktop_answer_surface.dart';
 import 'package:agp/desktop_controller.dart';
@@ -18,6 +19,7 @@ import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -575,6 +577,116 @@ Followed by a summary line.
         await tester.pumpWidget(const SizedBox());
       },
     );
+
+    testWidgets('dictation can discard, append, or transcribe and send', (
+      tester,
+    ) async {
+      final screenshot = Platform.environment['AGP_DICTATION_PREVIEW'];
+      if (screenshot != null) {
+        await tester.runAsync(() async {
+          final lato = FontLoader('Lato');
+          for (final style in ['Regular', 'Semibold', 'Bold']) {
+            lato.addFont(rootBundle.load('assets/fonts/Lato-$style.ttf'));
+          }
+          await lato.load();
+          await (FontLoader('MaterialIcons')
+                ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf')))
+              .load();
+        });
+      }
+      c.configure(offlineProvider());
+      final draft = TextEditingController(text: 'Please');
+      final focus = FocusNode();
+      addTearDown(draft.dispose);
+      addTearDown(focus.dispose);
+      final sent = <String>[];
+      final kept = <bool>[];
+      var response = Completer<String?>();
+      final preview = GlobalKey();
+      await tester.pumpWidget(
+        wrapApp(
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: RepaintBoundary(
+              key: preview,
+              child: ChatComposer(
+                controller: c,
+                textController: draft,
+                focusNode: focus,
+                onSend: () => sent.add(draft.text),
+                onStop: () {},
+                onOpenConnections: () {},
+                onAct: (action) => action(),
+                transcribe:
+                    ({
+                      required finish,
+                      required cancelled,
+                      required onRecording,
+                      required onTranscribing,
+                    }) async {
+                      onRecording();
+                      final keep = await finish;
+                      kept.add(keep);
+                      if (!keep || cancelled()) return null;
+                      onTranscribing();
+                      return response.future;
+                    },
+              ),
+            ),
+          ),
+        ),
+      );
+      final mic = find.byTooltip('Transcribe microphone');
+      await tester.tap(mic);
+      await tester.pumpAndSettle();
+      expect(find.text('Recording microphone…'), findsOneWidget);
+      if (screenshot != null) {
+        final boundary =
+            preview.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        await tester.runAsync(() async {
+          final image = await boundary.toImage(pixelRatio: 2);
+          try {
+            final png = (await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            ))!;
+            await File(screenshot).writeAsBytes(png.buffer.asUint8List());
+          } finally {
+            image.dispose();
+          }
+        });
+      }
+      await tester.tap(find.text('Cancel dictation'));
+      await tester.pump();
+      expect(kept, [false]);
+      expect(draft.text, 'Please');
+      expect(sent, isEmpty);
+
+      await tester.tap(mic);
+      await tester.pump();
+      await tester.tap(find.text('Stop and transcribe'));
+      await tester.pump();
+      expect(find.text('Transcribing…'), findsOneWidget);
+      response.complete('summarize');
+      await tester.pump();
+      expect(draft.text, 'Please summarize');
+      expect(sent, isEmpty);
+
+      response = Completer<String?>();
+      draft.clear();
+      await tester.tap(mic);
+      await tester.pump();
+      final send = find.byKey(const ValueKey('composer-send-stop'));
+      await tester.tap(send);
+      await tester.pump();
+      expect(tester.widget<FilledButton>(send).onPressed, isNull);
+      expect(sent, isEmpty);
+      response.complete('What did we decide?');
+      await tester.pump();
+      expect(kept, [false, true, true]);
+      expect(sent, ['What did we decide?']);
+      await tester.pumpWidget(const SizedBox());
+    });
 
     testWidgets(
       'ChatComposer ignores Enter send shortcut while IME composition is active and sends once collapsed',

@@ -2072,11 +2072,10 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
-  bool canSend(String question) =>
-      !_closing &&
-      !providerBusy &&
-      question.trim().isNotEmpty &&
-      configuration != null;
+  bool get canStartAnswer =>
+      !_closing && !providerBusy && configuration != null;
+
+  bool canSend(String question) => canStartAnswer && question.trim().isNotEmpty;
 
   static List<String> _answerChunks(String encoded) {
     final scalars = encoded.runes.toList();

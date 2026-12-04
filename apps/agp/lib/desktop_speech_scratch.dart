@@ -4,7 +4,7 @@ import 'dart:math';
 
 import 'package:path/path.dart' as p;
 
-enum SpeechScratchKind { local, batch }
+enum SpeechScratchKind { local, batch, dictation }
 
 const speechScratchFolder = 'speech-scratch';
 const _marker = '.agp-speech-run';

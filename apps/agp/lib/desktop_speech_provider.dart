@@ -190,6 +190,7 @@ class SpeechCloud {
     File wav, {
     BeginProviderUsage? beginUsage,
     int? sampleRate,
+    void Function()? beforeDispatch,
   }) async {
     if (profile.provider != SpeechProvider.speechmatics &&
         profile.provider != SpeechProvider.deepgram) {
@@ -221,6 +222,7 @@ class SpeechCloud {
     }
 
     void begin() {
+      beforeDispatch?.call();
       complete = beginUsage?.call(
         provider,
         model,

@@ -1115,6 +1115,11 @@ class _DesktopShellState extends State<DesktopShell>
                                         onAct: act,
                                         onOpenConnections: _openConnections,
                                         capture: widget.capture,
+                                        composerActive:
+                                            !_settingsOpen &&
+                                            !_resetting &&
+                                            _exitAttempt == null &&
+                                            _destination == AgpDestination.chat,
                                         uiPreferences: prefs,
                                         onOpenMeetings: () =>
                                             _selectDestination(

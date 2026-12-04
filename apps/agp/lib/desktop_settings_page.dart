@@ -250,11 +250,17 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (widget.profiles == null)
-                  const Text(
-                    'Transcription requires a Linux recording workspace.',
-                  )
+                  const Text('Transcription requires a recording workspace.')
                 else ...[
                   ProviderRolePanel(c, ProviderRole.transcription),
+                  const Divider(height: 32),
+                  const Text(
+                    'Choose a separate model for the microphone in Chat. '
+                    'Cloud models receive the clip when you stop to transcribe '
+                    'or send. Local dictation uses the installed engine below.',
+                  ),
+                  const SizedBox(height: 8),
+                  ProviderRolePanel(c, ProviderRole.dictation),
                   const Divider(height: 32),
                   ListenableBuilder(
                     listenable: widget.profiles!,

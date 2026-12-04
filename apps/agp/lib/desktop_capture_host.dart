@@ -487,6 +487,89 @@ final class DesktopCaptureHost extends ChangeNotifier {
 
   Future<MediaLibrary>? _openingLibrary;
 
+  Completer<void>? _cancelDictationCapture;
+
+  /// Records only the microphone into a caller-owned speech scratch directory.
+  /// The workspace recording catalog and meeting lifecycle are never involved.
+  Future<({File wav, int frames, int sampleRate})?> recordDictation(
+    Directory scratch, {
+    required Future<bool> finish,
+    required bool Function() cancelled,
+    required VoidCallback onRecording,
+  }) => _whileIdle(() async {
+    final closing = _cancelDictationCapture = Completer<void>();
+    try {
+      await refresh();
+      if (cancelled() || closing.isCompleted) return null;
+      final microphones = targets.where(
+        (target) => target.kind == CaptureTargetKind.microphone,
+      );
+      final target =
+          selectedTargets
+              .where((target) => target.kind == CaptureTargetKind.microphone)
+              .firstOrNull ??
+          (microphones.length == 1 ? microphones.single : null);
+      if (target == null) {
+        throw DesktopCaptureFailure(
+          microphones.isEmpty
+              ? 'No microphone is available.'
+              : 'Select a microphone in the audio routes before dictating.',
+        );
+      }
+      final library = await MediaLibrary.open(libraryRoot: scratch);
+      try {
+        if (cancelled() || closing.isCompleted) return null;
+        final recording = await _capture.startRolling(
+          library: library,
+          target: target,
+          sessionId: 'dictation',
+          trackId: 'microphone',
+          format: PcmFormat(sampleRate: _rate, channels: target.channels),
+          segmentFrames: _rate * 120,
+          epochId: 'initial',
+          startFrame: 0,
+        );
+        final bool keep;
+        final CaptureResult result;
+        try {
+          if (!cancelled() && !closing.isCompleted) onRecording();
+          keep = await Future.any([
+            finish,
+            closing.future.then((_) => false),
+            recording.completed.then((_) => true),
+          ]).timeout(const Duration(minutes: 1), onTimeout: () => true);
+        } finally {
+          result = await recording.stop();
+        }
+        if (!keep || cancelled() || closing.isCompleted) return null;
+        if (result.issue case final issue?) {
+          throw DesktopCaptureFailure(_issueMessage(issue));
+        }
+        final entry = result.asset;
+        if (result.savedSegments != 1 ||
+            entry == null ||
+            !entry.isPlayable ||
+            entry.spec.gaps.isNotEmpty ||
+            entry.frames == null) {
+          throw const DesktopCaptureFailure(
+            'The microphone clip was empty or interrupted. Try again.',
+          );
+        }
+        return (
+          wav: File(p.join(scratch.path, entry.spec.relativePath)),
+          frames: entry.frames!,
+          sampleRate: _rate,
+        );
+      } finally {
+        await library.close();
+      }
+    } on CaptureException catch (error) {
+      throw DesktopCaptureFailure(_issueMessage(error.issue));
+    } finally {
+      _cancelDictationCapture = null;
+    }
+  });
+
   Future<List<RecoveryEntry>> savedAudio(String meetingId) async {
     if (_closing ||
         (_library == null &&
@@ -724,6 +807,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
     }
     _closing = true;
     _poll?.cancel();
+    _cancelDictationCapture?.complete();
     await _probe;
     await _localOperation;
     try {
