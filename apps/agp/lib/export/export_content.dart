@@ -91,8 +91,13 @@ ExportDocument chatReport(
       ExportParagraph(turn.question),
       const ExportHeading(2, 'Answer'),
     ],
-    if (turn.meetingNoteText case final text?)
-      ..._prose(text, answerOnly ? 2 : 3)
+    if (turn.citationView case (
+      markdown: final String text,
+      :final token,
+      text: _,
+      sources: _,
+    ))
+      ..._prose(text, answerOnly ? 2 : 3, answer: true, citationToken: token)
     else
       const ExportParagraph('No completed answer.'),
     if (turn.limitations.isNotEmpty) ...[
@@ -106,7 +111,47 @@ ExportDocument chatReport(
   ],
 ]);
 
-Iterable<ExportBlock> _prose(String text, int headingLevel) sync* {
+Iterable<ExportBlock> _prose(
+  String text,
+  int headingLevel, {
+  bool answer = false,
+  String? citationToken,
+}) sync* {
+  final prefix = '\uE000agp-export-${newId()}:';
+  final literals = <String>[];
+
+  String preserve(String code) {
+    final index = literals.length;
+    literals.add(code);
+    return '$prefix$index\uE001';
+  }
+
+  String clean(String value) {
+    if (!answer) return value;
+    var result = stripUnmappedCitationMarkers(value);
+    if (citationToken != null) {
+      final label = RegExp(
+        '\uE000${RegExp.escape(citationToken)}:'
+        r'([0-9]+)\uE001',
+      );
+      result = result.replaceAllMapped(
+        RegExp('(?:${label.pattern})+'),
+        (run) =>
+            '[${label.allMatches(run[0]!).map((match) => match[1]!).join(', ')}]',
+      );
+    }
+    return result.replaceAllMapped(
+      RegExp(
+        '${RegExp.escape(prefix)}'
+        r'([0-9]+)\uE001',
+      ),
+      (match) => literals[int.parse(match[1]!)],
+    );
+  }
+
+  String inline(md.Node node) =>
+      clean(_inline(node, preserveCode: answer ? preserve : null));
+
   final nodes = md.Document(
     extensionSet: md.ExtensionSet.gitHubFlavored,
     encodeHtml: false,
@@ -114,25 +159,25 @@ Iterable<ExportBlock> _prose(String text, int headingLevel) sync* {
   for (final node in nodes) {
     if (node is! md.Element) {
       if (node.textContent.trim().isNotEmpty) {
-        yield ExportParagraph(node.textContent);
+        yield ExportParagraph(clean(node.textContent));
       }
       continue;
     }
     switch (node.tag) {
       case 'h1' || 'h2' || 'h3' || 'h4' || 'h5' || 'h6':
         final level = headingLevel + int.parse(node.tag[1]) - 1;
-        yield ExportHeading(level.clamp(1, 6), _inline(node));
+        yield ExportHeading(level.clamp(1, 6), inline(node));
       case 'ul' || 'ol':
         yield ExportList(
-          node.children!.map(_inline).toList(),
+          node.children!.map(inline).toList(),
           numbered: node.tag == 'ol',
         );
       case 'blockquote':
-        yield ExportQuote(_inline(node));
+        yield ExportQuote(inline(node));
       case 'table':
         List<List<String>> rows(md.Node section) => [
           for (final row in (section as md.Element).children!)
-            (row as md.Element).children!.map(_inline).toList(),
+            (row as md.Element).children!.map(inline).toList(),
         ];
         yield ExportTable(
           rows(node.children!.first).single,
@@ -141,19 +186,26 @@ Iterable<ExportBlock> _prose(String text, int headingLevel) sync* {
       case 'hr':
         break;
       default:
-        yield ExportParagraph(_inline(node));
+        yield ExportParagraph(inline(node));
     }
   }
 }
 
-String _inline(md.Node node) {
+String _inline(md.Node node, {String Function(String)? preserveCode}) {
   if (node is! md.Element) return node.textContent;
+  if (preserveCode != null && (node.tag == 'pre' || node.tag == 'code')) {
+    return preserveCode(node.textContent);
+  }
+  if (preserveCode != null && node.tag == 'a') {
+    final label = '[${node.textContent}]';
+    if (stripUnmappedCitationMarkers(label).isEmpty) return label;
+  }
   if (node.tag == 'br') return '\n';
   if (node.tag == 'img') return node.attributes['alt'] ?? '';
   final text = StringBuffer();
   var previousWasBlock = false;
   for (final child in node.children ?? const <md.Node>[]) {
-    final contents = _inline(child);
+    final contents = _inline(child, preserveCode: preserveCode);
     if (contents.isEmpty) continue;
     final isBlock =
         child is md.Element &&

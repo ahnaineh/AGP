@@ -364,6 +364,52 @@ void main() {
     },
   );
 
+  test('Markdown references never issue an answer citation', () async {
+    const reference =
+        'The supplier cancelled [1][S2]. Budget is flat [S1].\n\n'
+        '[S2]: https://example.org/notice';
+    final report = await citedAnswer(
+      answer: reference,
+      citations: ['S1', 'S2'],
+      verifyTurn: (turn) {
+        expect(turn.answer!['citationSpans'], hasLength(1));
+        expect(
+          turn.meetingNoteText,
+          startsWith('The supplier cancelled [1][S2].'),
+        );
+      },
+    );
+    expect(
+      report.blocks.whereType<ExportParagraph>().first.text,
+      'The supplier cancelled. Budget is flat [1].',
+    );
+  });
+
+  test('entity-encoded unchecked markers disappear from all answer exports', () async {
+    const claim = 'The supplier cancelled.';
+    final report = await citedAnswer(
+      answer:
+          'The supplier cancelled &#91;1&#93;. Budget is flat &#x5b;S2&#x5d;.',
+      citations: ['S2'],
+      verifyTurn: (turn) {
+        expect(turn.meetingNoteText, '$claim Budget is flat [1].');
+        expect(turn.answer!['citationSpans'], hasLength(1));
+      },
+    );
+    final font = ByteData.sublistView(
+      File('assets/fonts/DejaVuSans.ttf').readAsBytesSync(),
+    );
+    expect(renderMarkdown(report), contains(claim));
+    final archive = ZipDecoder().decodeBytes(renderDocx(report, font));
+    final word = XmlDocument.parse(
+      utf8.decode(archive.findFile('word/document.xml')!.content),
+    );
+    expect(word.innerText, contains(claim));
+    if (await _extractPdfText(await renderPdf(report, font)) case final text?) {
+      expect(text, contains(claim));
+    }
+  });
+
   test('adjacent unchecked markers never expose a verified ordinal', () async {
     await citedAnswer(
       answer: 'The supplier cancelled [1][2]. Budget is flat [S2].',
@@ -935,6 +981,17 @@ void main() {
           endUtf16: _quote.length,
         ),
       );
+      final marker = (turn.answer!['text'] as String).indexOf('[1]');
+      turn.encodedAnswer = jsonEncode({
+        ...turn.answer!,
+        'citationSpans': [
+          {
+            'start': marker,
+            'end': marker + 3,
+            'numbers': [1],
+          },
+        ],
+      });
       final second = SavedTurn('pending', 'Who will send invitations?');
       final report = await loadChatReport(controller, [turn, second]);
       expect(report.title, 'Chat conversation');

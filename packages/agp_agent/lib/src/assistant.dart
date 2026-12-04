@@ -198,7 +198,7 @@ class AssistantAnswer {
     if (change.numbers.isNotEmpty) {
       final start = output.length;
       output
-        ..write(text.substring(change.start, text.indexOf('[', change.start)))
+        ..write(citationLeadingSpace(text.substring(change.start, change.end)))
         ..write('[${change.numbers.join(', ')}]');
       spans.add((start: start, end: output.length, numbers: change.numbers));
     }
@@ -815,7 +815,7 @@ class AssistantAgent<C> {
           start: match.start,
           end: match.end,
           numbers: citationHandles(
-            match[1]!,
+            match.group,
             eligible,
           ).map(label).toSet().toList(),
         ),

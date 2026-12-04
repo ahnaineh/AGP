@@ -124,7 +124,7 @@ final class ReportDraft {
     ];
     for (final text in texts) {
       for (final match in proseCitationMarkers(text)) {
-        yield* citationHandles(match[1]!, shown);
+        yield* citationHandles(match.group, shown);
       }
     }
     yield* sections
