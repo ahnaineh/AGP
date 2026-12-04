@@ -158,82 +158,100 @@ class _HeadsUpPopupStackState extends State<HeadsUpPopupStack> {
   @override
   Widget build(BuildContext context) {
     if (_queue.isEmpty) return const SizedBox.shrink();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Fewer cards in a short window, so the stack never reaches the
+        // recording controls below it.
+        final fit = constraints.maxHeight.isFinite
+            ? ((constraints.maxHeight - 40) / HeadsUpPopupCard.estimatedHeight)
+                  .floor()
+                  .clamp(1, widget.maxVisible)
+            : widget.maxVisible;
+        return _buildCards(context, fit);
+      },
+    );
+  }
+
+  Widget _buildCards(BuildContext context, int limit) {
     final tokens = AgpThemeTokens.of(context);
-    final visible = _queue.reversed.take(widget.maxVisible).toList();
+    final visible = _queue.reversed.take(limit).toList();
     final hidden = _queue.length - visible.length;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 380),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final popup in visible)
-            Padding(
-              padding: EdgeInsets.only(bottom: tokens.spaceSm),
-              child: HeadsUpPopupCard(
-                key: ValueKey(
-                  'heads-up-popup-${popup.item.id}-'
-                  '${popup.item.history.length}',
-                ),
-                change: popup,
-                autoHide: widget.autoHide,
-                onTimeout: () => _remove(popup.item),
-                onOpen: () {
-                  _remove(popup.item);
-                  widget.onOpen(popup.item);
-                },
-                onHide: () {
-                  _remove(popup.item);
-                  widget.onHide?.call(popup.item);
-                },
-                onDismiss: widget.onDismiss == null
-                    ? null
-                    : () {
-                        _remove(popup.item);
-                        widget.onDismiss!(popup.item);
-                      },
-                onCalendarDraft:
-                    widget.onCalendarDraft == null ||
-                        !headsUpCanCalendar(popup.item)
-                    ? null
-                    : () {
-                        _remove(popup.item);
-                        widget.onCalendarDraft!(popup.item);
-                      },
-              ),
-            ),
-          if (hidden > 0)
-            Align(
-              alignment: Alignment.centerRight,
-              child: Material(
-                color: tokens.surfaceElevated,
-                elevation: 2,
-                shape: StadiumBorder(
-                  side: BorderSide(color: tokens.borderSubtle),
-                ),
-                child: InkWell(
-                  customBorder: const StadiumBorder(),
-                  onTap: () {
-                    setState(_queue.clear);
-                    widget.onReviewAll?.call();
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final popup in visible)
+              Padding(
+                padding: EdgeInsets.only(bottom: tokens.spaceSm),
+                child: HeadsUpPopupCard(
+                  key: ValueKey(
+                    'heads-up-popup-${popup.item.id}-'
+                    '${popup.item.history.length}',
+                  ),
+                  change: popup,
+                  autoHide: widget.autoHide,
+                  onTimeout: () => _remove(popup.item),
+                  onOpen: () {
+                    _remove(popup.item);
+                    widget.onOpen(popup.item);
                   },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    child: Text(
-                      '+$hidden more · Review all',
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: tokens.accent,
-                        fontWeight: FontWeight.w700,
+                  onHide: () {
+                    _remove(popup.item);
+                    widget.onHide?.call(popup.item);
+                  },
+                  onDismiss: widget.onDismiss == null
+                      ? null
+                      : () {
+                          _remove(popup.item);
+                          widget.onDismiss!(popup.item);
+                        },
+                  onCalendarDraft:
+                      widget.onCalendarDraft == null ||
+                          !headsUpCanCalendar(popup.item)
+                      ? null
+                      : () {
+                          _remove(popup.item);
+                          widget.onCalendarDraft!(popup.item);
+                        },
+                ),
+              ),
+            if (hidden > 0)
+              Align(
+                alignment: Alignment.centerRight,
+                child: Material(
+                  color: tokens.surfaceElevated,
+                  elevation: 2,
+                  shape: StadiumBorder(
+                    side: BorderSide(color: tokens.borderSubtle),
+                  ),
+                  child: InkWell(
+                    customBorder: const StadiumBorder(),
+                    onTap: () {
+                      setState(_queue.clear);
+                      widget.onReviewAll?.call();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      child: Text(
+                        '+$hidden more · Review all',
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(
+                              color: tokens.accent,
+                              fontWeight: FontWeight.w700,
+                            ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -261,6 +279,9 @@ class HeadsUpPopupCard extends StatefulWidget {
   final Duration autoHide;
 
   static const Duration entrance = Duration(milliseconds: 260);
+
+  /// Rough height of one card with its gap, used to fit the stack.
+  static const double estimatedHeight = 168;
 
   @override
   State<HeadsUpPopupCard> createState() => _HeadsUpPopupCardState();

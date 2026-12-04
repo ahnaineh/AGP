@@ -823,7 +823,7 @@ void main() {
       expect(find.textContaining('Correction, book the venue'), findsOneWidget);
       await tap('Earlier versions');
       expect(
-        find.text('Agreement · Book the venue on December 1'),
+        find.text('Decision · Book the venue on December 1'),
         findsOneWidget,
       );
       expect(

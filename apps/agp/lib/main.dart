@@ -1164,6 +1164,8 @@ class _DesktopShellState extends State<DesktopShell>
                               top: 12,
                               right: 16,
                               left: 16,
+                              // Clear of the floating recording pill.
+                              bottom: 96,
                               child: Align(
                                 alignment: Alignment.topRight,
                                 child: _headsUpPopups(capture),
