@@ -267,14 +267,16 @@ class _QuoteCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 if (available)
-                  Text(
-                    '“$text”',
-                    maxLines: 4,
-                    overflow: TextOverflow.ellipsis,
-                    textDirection: quoteDirection(text),
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: tokens.textPrimary,
-                      height: 1.5,
+                  ..._quoteLines(text).map(
+                    (line) => Text(
+                      line,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textDirection: quoteDirection(line),
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: tokens.textPrimary,
+                        height: 1.5,
+                      ),
                     ),
                   )
                 else
@@ -301,6 +303,17 @@ class _QuoteCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Splits a quote into at most four lines, so each line can take its own
+/// reading direction in mixed Arabic and English transcripts.
+List<String> _quoteLines(String text) {
+  final lines = [
+    for (final line in text.split('\n'))
+      if (line.trim().isNotEmpty) line.trim(),
+  ];
+  if (lines.length <= 4) return lines;
+  return [...lines.take(3), '${lines[3]} …'];
 }
 
 /// Formats a transcript offset as `m:ss` or `h:mm:ss`.

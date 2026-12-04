@@ -94,7 +94,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text("Hi, I'm Duo"), findsOneWidget);
       expect(_duo(DuoPose.waving), findsOneWidget);
-      expect(find.textContaining("Hi, I'm Duo."), findsOneWidget);
+      expect(find.textContaining('I listen to your meetings'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
 

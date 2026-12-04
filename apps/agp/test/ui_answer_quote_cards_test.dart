@@ -81,10 +81,10 @@ void main() {
     }
     await tester.pumpAndSettle();
 
-    final arabicQuote = find.text('“$arabic”');
+    final arabicQuote = find.text(arabic);
     expect(arabicQuote, findsOneWidget);
     expect(tester.widget<Text>(arabicQuote).textDirection, TextDirection.rtl);
-    final englishQuote = find.text('“$english”');
+    final englishQuote = find.text(english);
     expect(englishQuote, findsOneWidget);
     expect(tester.widget<Text>(englishQuote).textDirection, TextDirection.ltr);
     expect(find.byIcon(Icons.verified_outlined), findsNWidgets(2));

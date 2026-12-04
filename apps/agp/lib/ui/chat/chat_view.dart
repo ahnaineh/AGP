@@ -1538,7 +1538,7 @@ class _EmptyChatWelcome extends StatelessWidget {
               SizedBox(height: tokens.spaceXs + 2),
               Text(
                 firstRun
-                    ? "Hi, I'm Duo. I listen to your meetings in Arabic and English, then answer with the exact words: who said it and when."
+                    ? 'I listen to your meetings in Arabic and English, then answer with the exact words: who said it and when.'
                     : "Ask me for a decision, a follow-up or what someone said. I'll show you where it was said.",
                 style: theme.textTheme.bodyLarge?.copyWith(
                   color: tokens.textSecondary,
