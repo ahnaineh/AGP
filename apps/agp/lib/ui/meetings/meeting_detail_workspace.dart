@@ -1321,6 +1321,9 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       _highlightedSourceId = best!.input.sourceId;
       _highlightedRevision = best.input.revision;
       _activeTab = MeetingDetailTab.transcript;
+      // On narrow windows the slide-over would cover the destination. The
+      // docked panel on wide windows is unaffected by this flag.
+      _slideOverOpen = false;
     });
     _scheduleScrollToHighlighted();
   }
