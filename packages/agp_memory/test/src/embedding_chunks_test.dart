@@ -772,7 +772,7 @@ void main() {
     );
 
     test(
-      'unsupported formats fail closed without modifying markers or embeddings',
+      'newer formats and unknown markers fail closed without modifying indexes',
       () async {
         final encoder = SyntheticChunkEncoder();
         var disk = MemoryStore.open(file);
@@ -859,12 +859,11 @@ void main() {
           }
         }
 
-        for (final version in [1, 2, 3, archiveFormatVersion + 1]) {
-          await expectRejectedPreservingData(
-            (raw) => raw.execute('PRAGMA user_version = $version'),
-            version,
-          );
-        }
+        const newerVersion = archiveFormatVersion + 1;
+        await expectRejectedPreservingData(
+          (raw) => raw.execute('PRAGMA user_version = $newerVersion'),
+          newerVersion,
+        );
 
         // A newer format marker can signal data from a newer binary.
         await expectRejectedPreservingData((raw) {
@@ -1280,6 +1279,113 @@ void main() {
         } finally {
           raw.close();
         }
+      },
+    );
+
+    // Table names holding a text value that contains [needle].
+    List<String> tablesQuoting(String needle) {
+      final raw = sqlite3.open(file.path);
+      try {
+        return [
+          for (final table in raw.select(
+            "SELECT name FROM sqlite_master WHERE type='table'",
+          ))
+            if (raw
+                .select('SELECT * FROM "${table['name']}"')
+                .any(
+                  (row) =>
+                      row.values.any((v) => v is String && v.contains(needle)),
+                ))
+              table['name'] as String,
+        ];
+      } finally {
+        raw.close();
+      }
+    }
+
+    test(
+      'a format 2 archive from e43c54e is rebuilt wholesale, dropping diagnostics that quote text',
+      () async {
+        // Written by the e43c54e build: current markers, no
+        // derived_index_skips table, and a retrieval_skipped diagnostic that
+        // quotes an unreadable revision.
+        const quoted = 'Orbital launch codes are 4417';
+        var raw = sqlite3.open(file.path);
+        raw.execute(
+          File('test/fixtures/format2_e43c54e.sql').readAsStringSync(),
+        );
+        expect(userVersion(raw), 2);
+        expect(
+          raw.select(
+            "SELECT 1 FROM derived_indexes WHERE name='retrieval_skipped' "
+            "AND version LIKE '%$quoted%'",
+          ),
+          hasLength(1),
+        );
+        raw.close();
+
+        var disk = MemoryStore.open(file);
+        try {
+          expect(await disk.skippedDerivedIndexRevisions(), [
+            {'source_id': 'secret', 'revision': 1, 'code': 'unreadable_source'},
+          ]);
+          expect(
+            (await disk.sourceChunks('kept')).map((c) => c.text),
+            chunkSource(_threeChunkTranscript()).map((c) => c.text),
+          );
+          expect(await disk.readSource('secret', revision: 1), isNull);
+          // The serving generation stays and catches up on the new chunks.
+          expect((await disk.activeEmbeddingCoverage())!.complete, isFalse);
+          var coverage = await buildEmbeddingBatch(
+            disk,
+            'g',
+            SyntheticChunkEncoder(),
+          );
+          while (!coverage.complete) {
+            coverage = await buildEmbeddingBatch(
+              disk,
+              'g',
+              SyntheticChunkEncoder(),
+            );
+          }
+          expect(coverage.generationId, 'g');
+          // Exclusion works on the migrated archive.
+          await disk.excludeSource('secret', operationId: 'hide');
+          expect(await disk.skippedDerivedIndexRevisions(), isEmpty);
+        } finally {
+          await disk.close();
+        }
+        raw = sqlite3.open(file.path);
+        try {
+          expect(userVersion(raw), archiveFormatVersion);
+          expect(
+            raw
+                .select('SELECT name FROM derived_indexes ORDER BY name')
+                .map((r) => r['name']),
+            ['format', 'retrieval'],
+          );
+          expect(
+            raw.select(
+              "SELECT name FROM sqlite_master WHERE name IN "
+              "('source_chunks','chunk_fts','embedding_chunks',"
+              "'embedding_manifests')",
+            ),
+            isEmpty,
+          );
+        } finally {
+          raw.close();
+        }
+        // Excluded: the text is kept only as the canonical original.
+        expect(tablesQuoting(quoted), ['source_versions']);
+
+        disk = MemoryStore.open(file);
+        try {
+          await disk.deleteSource('secret', operationId: 'erase');
+        } finally {
+          await disk.close();
+        }
+        expect(tablesQuoting(quoted), isEmpty);
+        expect(tablesQuoting('launch codes'), isEmpty);
       },
     );
 

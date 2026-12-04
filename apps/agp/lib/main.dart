@@ -83,7 +83,12 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
         uiPreferences: uiPreferences,
       ),
     );
-  } catch (_) {
+  } catch (error) {
+    final message = switch (error) {
+      MemoryException(code: 'unsupported_archive_format', :final message) =>
+        message,
+      _ => 'Close any other AGP window and reopen the app. If this continues, check disk space and permissions for your local workspace. Existing data was not reset.',
+    };
     runApp(
       MaterialApp(
         debugShowCheckedModeBanner: false,
@@ -107,9 +112,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
                         style: Theme.of(context).textTheme.headlineSmall,
                       ),
                       const SizedBox(height: 8),
-                      const SelectableText(
-                        'Close any other AGP window and reopen the app. If this continues, check disk space and permissions for your local workspace. Existing data was not reset.',
-                      ),
+                      SelectableText(message),
                     ],
                   ),
                 ),

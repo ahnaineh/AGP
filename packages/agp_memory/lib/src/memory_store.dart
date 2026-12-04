@@ -54,7 +54,7 @@ class MemoryStore {
   /// see [archiveExecutor] for how to create one. With [readOnly], the store
   /// takes no lock, the connection is `query_only`, and every mutating call
   /// fails with `archive_read_only`, as does opening an archive that needs
-  /// initialization or index maintenance.
+  /// initialization, an upgrade, or index maintenance.
   factory MemoryStore.withExecutor(
     QueryExecutor executor, {
     int rebuildBatchSize = 64,
@@ -176,9 +176,11 @@ class MemoryStore {
       ]);
 
   /// Checks derived-index markers after the opener has validated the header.
-  /// Missing markers or a stale format marker trigger repair. Unknown
-  /// versions fail closed.
-  Future<_DerivedIndexState> _inspectDerivedIndexState() async {
+  /// Older archives are rebuilt from the canonical sources, including their
+  /// historical retrieval markers. A newer format marker always fails closed.
+  Future<_DerivedIndexState> _inspectDerivedIndexState(
+    bool needsUpgrade,
+  ) async {
     final tables = await _rows(
       "SELECT 1 FROM sqlite_master WHERE type='table' AND name='derived_indexes'",
     );
@@ -192,17 +194,14 @@ class MemoryStore {
     final formatRaw = markers['format'];
     final retrieval = markers['retrieval'];
     final format = formatRaw == null ? null : int.tryParse(formatRaw);
+    if (format != null && format > archiveFormatVersion) {
+      throw newerArchiveFormat();
+    }
+    if (needsUpgrade) return _DerivedIndexState.rebuild;
     if (formatRaw != null && (format == null || format < 1)) {
       _fail(
         'unsupported_archive_format',
         'Unrecognized archive format marker: $formatRaw',
-      );
-    }
-    if (format != null && format > archiveFormatVersion) {
-      _fail(
-        'unsupported_archive_format',
-        'Archive format $format is newer than this build supports '
-            '($archiveFormatVersion)',
       );
     }
     if (retrieval != null && retrieval != derivedIndexVersion) {
@@ -265,8 +264,8 @@ class MemoryStore {
   /// both format markers and the header are published in one transaction.
   /// Any storage failure aborts before publication, keeping the previous
   /// indexes and markers, so the next open retries.
-  Future<void> _maintainDerivedIndexes() async {
-    final state = await _inspectDerivedIndexState();
+  Future<void> _maintainDerivedIndexes(bool needsUpgrade) async {
+    final state = await _inspectDerivedIndexState(needsUpgrade);
     final staleProfiles =
         state == _DerivedIndexState.upToDate &&
         await _hasUnreadableActiveOrStagingProfiles();
