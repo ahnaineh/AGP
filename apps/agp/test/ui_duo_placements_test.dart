@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:agp/desktop_controller.dart';
+import 'package:agp/export/export_document.dart';
 import 'package:agp/ui/chat/chat_view.dart';
 import 'package:agp/ui/duo/duo_loader.dart';
 import 'package:agp/ui/duo/duo_mark.dart';
 import 'package:agp/ui/duo/duo_reaction.dart';
+import 'package:agp/ui/export/report_card.dart';
 import 'package:agp/ui/meetings/meetings_workspace.dart';
 import 'package:agp/ui/memory/memory_view.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
@@ -226,6 +229,55 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Nothing saved yet'), findsOneWidget);
       expect(_duo(DuoPose.waving), findsOneWidget);
+    });
+  });
+
+  group('Report export', () {
+    testWidgets('the report preview loads with Duo, then shows the report', (
+      tester,
+    ) async {
+      final document = Completer<ExportDocument>();
+      await tester.pumpWidget(
+        app(
+          ReportPreview(
+            title: 'Pilot report',
+            document: document.future,
+            onClose: () {},
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(DuoLoader), findsOneWidget);
+      expect(
+        tester.widget<DuoLoader>(find.byType(DuoLoader)).semanticLabel,
+        'Loading the report',
+      );
+      document.complete(
+        ExportDocument('Pilot report', [const ExportParagraph('Ready.')]),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(DuoLoader), findsNothing);
+      expect(find.text('Ready.'), findsOneWidget);
+    });
+
+    testWidgets('a report that cannot be read shows Duo worried', (
+      tester,
+    ) async {
+      final document = Completer<ExportDocument>();
+      await tester.pumpWidget(
+        app(
+          ReportPreview(
+            title: 'Pilot report',
+            document: document.future,
+            onClose: () {},
+          ),
+        ),
+      );
+      document.completeError(StateError('gone'));
+      await tester.pumpAndSettle();
+      expect(find.text('Could not read the report.'), findsOneWidget);
+      expect(_duo(DuoPose.error), findsOneWidget);
     });
   });
 
