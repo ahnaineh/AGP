@@ -14,7 +14,7 @@ Reports and answers number verified sources by their first appearance in the tex
 | --- | --- | --- |
 | Meeting summary, decisions, action items and Heads Up | PDF or Word | Share and print the PDF or edit a copy in Word. |
 | Transcript with speaker labels and offsets | Markdown | Paste into a note app or use the text in other tools. |
-| Retained recording | WAV | Save the meeting as one file with its segments in order. Recorded gaps become silence. Gaps longer than 60 seconds become two seconds. The action is disabled when no audio is saved. |
+| Retained recording | WAV | Save the meeting as one file with concurrent routes mixed on a shared capture timeline. Recorded gaps become silence where no route has audio. Gaps longer than 60 seconds become two seconds. The action is disabled when no audio is saved. |
 | Individual assistant answer with citations | Markdown, PDF or Word | Take a cited answer into a note app, share it, or edit a copy. |
 | Visual answer | PNG, plus SVG for standalone SVG visuals | Share the rendered result as an image or save a scalable declarative graphic. |
 

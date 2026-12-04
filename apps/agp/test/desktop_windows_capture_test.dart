@@ -231,9 +231,13 @@ void main() {
   test('stream events roll over into bounded WAV segments', () async {
     final system = (await capture.discover()).targets.last;
     final taps = <(int, int)>[];
+    final timestamps = <Duration>[];
     final recording = await start(
       system,
-      onPcm: (frame, pcm, _) => taps.add((frame, pcm.length)),
+      onPcm: (frame, pcm, at) {
+        taps.add((frame, pcm.length));
+        timestamps.add(at);
+      },
     );
     final stream = runner.started.single;
     runner.pcm(stream, 3, 2);
@@ -247,7 +251,21 @@ void main() {
     expect(taps, [(0, 12), (3, 4), (4, 16), (8, 4)]);
     expect(runner.calls.last.method, 'stop');
 
+    await library.close();
+    library = await MediaLibrary.open(
+      libraryRoot: Directory(p.join(directory.path, 'media')),
+    );
     final catalog = await library.reconcileCatalog();
+    final firstSample =
+        timestamps.first -
+        pcmDuration(PcmFormat(sampleRate: 48000, channels: 2), 12);
+    final anchors = catalog.segments.map((entry) => entry.spec.anchors.single);
+    expect(anchors.map((anchor) => anchor.frame), [0, 4, 8]);
+    expect(anchors.map((anchor) => anchor.clockId).toSet(), hasLength(1));
+    expect(
+      anchors.map((anchor) => anchor.microseconds - firstSample.inMicroseconds),
+      [0, 83, 166],
+    );
     expect(
       catalog.segments.map(
         (entry) =>

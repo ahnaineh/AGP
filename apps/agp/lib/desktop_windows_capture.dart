@@ -230,6 +230,7 @@ final class _WindowsTrack implements CaptureRecording {
   final SegmentSpec _first;
   final CapturePcmTap? _onPcm;
   final Duration _silence;
+  late final _clock = CaptureEpochClock(_first);
   final _result = Completer<CaptureResult>();
   final _end = Completer<void>();
   Future<void> Function()? _stopNative;
@@ -361,6 +362,7 @@ final class _WindowsTrack implements CaptureRecording {
       }
       final count = min(min(pcm.length - start, limit - _written), 1024 * 1024);
       final chunk = Uint8List.sublistView(pcm, start, start + count);
+      _clock.observe(receivedAt, pcm.length - start);
       await serializeMedia(_library, () => _sink!.write(chunk));
       try {
         _onPcm?.call(
@@ -379,7 +381,11 @@ final class _WindowsTrack implements CaptureRecording {
   }
 
   Future<void> _publish() async {
-    final asset = await serializeMedia(_library, () => _sink!.finalize());
+    final sink = _sink!;
+    final asset = await serializeMedia(
+      _library,
+      () => sink.finalize(captureStart: _clock.startOf(sink.spec)),
+    );
     _lastAsset = asset;
     _savedFrames += asset.frames!;
     _savedSegments++;

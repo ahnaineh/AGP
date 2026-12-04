@@ -622,7 +622,9 @@ final class SegmentWriter {
     }
   });
 
-  Future<RecoveryEntry> finalize() => _library._run(() async {
+  Future<RecoveryEntry> finalize({
+    TimelineAnchor? captureStart,
+  }) => _library._run(() async {
     if (_done) throw StateError('Writer closed');
     try {
       final frames = _bytes ~/ spec.format.bytesPerFrame;
@@ -631,6 +633,23 @@ final class SegmentWriter {
           spec.gaps.any((g) => g.beforeFrame > spec.startFrame + frames)) {
         throw StateError('Empty segment or timeline beyond written frames');
       }
+      if (captureStart != null && captureStart.frame != spec.startFrame) {
+        throw ArgumentError.value(captureStart.frame, 'captureStart.frame');
+      }
+      final retained = captureStart == null
+          ? spec
+          : SegmentSpec(
+              sessionId: spec.sessionId,
+              trackId: spec.trackId,
+              epochId: spec.epochId,
+              segmentId: spec.segmentId,
+              relativePath: spec.relativePath,
+              format: spec.format,
+              startFrame: spec.startFrame,
+              maxFrames: spec.maxFrames,
+              anchors: [...spec.anchors, captureStart],
+              gaps: spec.gaps,
+            );
       await _handle.setPosition(0);
       await _handle.writeFrom(pcmWavHeader(spec.format, _bytes));
       await _handle.flush();
@@ -639,8 +658,8 @@ final class SegmentWriter {
       final checked = await _inspect(partial, spec);
       _library._boundary?.call(MediaBoundary.validated);
       await _library._db.customStatement(
-        "UPDATE assets SET state = 'sealed', frames = ?, digest = ? WHERE identity = ?",
-        [checked.$1, checked.$2, spec.identity],
+        "UPDATE assets SET state = 'sealed', frames = ?, digest = ?, metadata = ? WHERE identity = ?",
+        [checked.$1, checked.$2, jsonEncode(retained.toJson()), spec.identity],
       );
       _library._boundary?.call(MediaBoundary.sealed);
       final destination = await _library._file(spec.relativePath);
@@ -655,7 +674,7 @@ final class SegmentWriter {
       );
       _library._boundary?.call(MediaBoundary.ready);
       return RecoveryEntry(
-        spec,
+        retained,
         RecoveryState.ready,
         frames: checked.$1,
         sha256: checked.$2,

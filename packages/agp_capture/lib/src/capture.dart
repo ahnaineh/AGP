@@ -101,6 +101,33 @@ Duration pcmDuration(PcmFormat format, int bytes) => Duration(
       format.sampleRate,
 );
 
+/// Timestamps continuous PCM from the first observed sample of a track epoch.
+/// Later reads can be delayed by buffering or scheduling without shifting
+/// the timeline at each WAV boundary.
+final class CaptureEpochClock {
+  CaptureEpochClock(this._initial);
+
+  final SegmentSpec _initial;
+  Duration? _firstSample;
+
+  void observe(Duration lastSample, int bytes) {
+    _firstSample ??= lastSample - pcmDuration(_initial.format, bytes);
+  }
+
+  TimelineAnchor? startOf(SegmentSpec segment) {
+    final firstSample = _firstSample;
+    if (firstSample == null) return null;
+    final frames = segment.startFrame - _initial.startFrame;
+    return TimelineAnchor(
+      frame: segment.startFrame,
+      clockId: 'agp-capture-monotonic',
+      microseconds:
+          firstSample.inMicroseconds +
+          frames * Duration.microsecondsPerSecond ~/ _initial.format.sampleRate,
+    );
+  }
+}
+
 /// One running track.
 abstract interface class CaptureRecording {
   /// Frames accepted by the WAV writer in this epoch. The current segment

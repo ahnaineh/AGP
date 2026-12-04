@@ -437,6 +437,90 @@ void main() {
     expect(wav.getInt16(44 + (480 + 48000) * 2, Endian.little), 200);
   });
 
+  test('WAV mixes tracks at their shared capture timestamps', () async {
+    final format = PcmFormat(sampleRate: 48000, channels: 1);
+    Future<RecoveryEntry> clip(
+      String track,
+      String id,
+      int startFrame,
+      int time,
+      int frames,
+      int sample, {
+      String epoch = 'initial',
+    }) async {
+      final spec = SegmentSpec(
+        sessionId: meeting.id,
+        trackId: track,
+        epochId: epoch,
+        segmentId: id,
+        relativePath: '$id.wav',
+        format: format,
+        startFrame: startFrame,
+        maxFrames: frames,
+        anchors: [
+          TimelineAnchor(
+            frame: startFrame,
+            clockId: 'shared',
+            microseconds: time,
+          ),
+        ],
+      );
+      final data = ByteData(frames * format.bytesPerFrame);
+      for (var i = 0; i < frames; i++) {
+        data.setInt16(i * 2, sample, Endian.little);
+      }
+      await File(p.join(directory.path, spec.relativePath)).writeAsBytes([
+        ...pcmWavHeader(format, data.lengthInBytes),
+        ...data.buffer.asUint8List(),
+      ]);
+      return RecoveryEntry(spec, RecoveryState.ready, frames: frames);
+    }
+
+    final mic = await clip('microphone', 'm1', 0, 10000000, 480, 28000);
+    final micNext = await clip('microphone', 'm2', 480, 10010000, 480, 1000);
+    final system = await clip('playbackStream', 's1', 0, 10005000, 480, 32000);
+    final output = File(p.join(directory.path, 'mixed.wav'));
+    await writeMeetingWav(output, [
+      system,
+      micNext,
+      mic,
+    ], (entry) async => File(p.join(directory.path, entry.spec.relativePath)));
+    final wav = ByteData.sublistView(output.readAsBytesSync());
+    expect(wav.getUint32(40, Endian.little) ~/ 2, 960);
+    int sample(int frame) => wav.getInt16(44 + 2 * frame, Endian.little);
+    expect(
+      [
+        sample(239),
+        sample(240),
+        sample(479),
+        sample(480),
+        sample(719),
+        sample(720),
+      ],
+      [28000, 30000, 30000, 16500, 16500, 1000],
+    );
+
+    final resumed = await clip(
+      'microphone',
+      'm3',
+      960,
+      10030000,
+      480,
+      1500,
+      epoch: 'resume-000000000001',
+    );
+    await writeMeetingWav(output, [
+      resumed,
+      system,
+      micNext,
+      mic,
+    ], (entry) async => File(p.join(directory.path, entry.spec.relativePath)));
+    final afterPause = ByteData.sublistView(output.readAsBytesSync());
+    expect(afterPause.getUint32(40, Endian.little) ~/ 2, 1920);
+    expect(afterPause.getInt16(44 + 2 * 960, Endian.little), 0);
+    expect(afterPause.getInt16(44 + 2 * 1440, Endian.little), 1500);
+  });
+
   test('mixed WAV formats normalize the samples and a long gap becomes two seconds', () async {
     Future<RecoveryEntry> clip(
       PcmFormat format,
