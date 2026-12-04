@@ -407,7 +407,13 @@ class ProviderProfiles {
                       'Enter a session-only key.',
                     )
                   : await _keyring.read(slot));
-    return ProviderCredential(profile.provider, key);
+    return ProviderCredential(
+      profile.provider,
+      key,
+      usageScope: profile.provider == LiveProvider.openrouter
+          ? profile.id
+          : null,
+    );
   }
 
   void _checkRoute(

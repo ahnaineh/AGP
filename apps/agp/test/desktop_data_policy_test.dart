@@ -26,6 +26,7 @@ import 'package:agp/ui/meetings/meetings_workspace.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
 import 'package:agp/ui/settings/privacy_data_section.dart'
     show PrivacyDataSection, formatDataSize;
+import 'package:agp_agent/agp_agent.dart' show BeginProviderUsage;
 import 'package:agp_capture/agp_capture.dart' show captureClock;
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
@@ -106,8 +107,10 @@ class _RetrySpeechCloud extends SpeechCloud {
   Future<List<SpeechWord>> batch(
     SpeechProfile profile,
     String key,
-    File wav,
-  ) async {
+    File wav, {
+    BeginProviderUsage? beginUsage,
+    int? sampleRate,
+  }) async {
     if (failing) throw const SpeechFailure('Fixture transcription failed.');
     if (decode case final provider?) return provider(await wav.readAsBytes());
     return [

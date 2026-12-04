@@ -3,8 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:agp_agent/agp_agent.dart';
 import 'package:crypto/crypto.dart' show sha1;
 import 'package:http/http.dart' as http;
+
+import 'desktop_usage.dart';
 
 enum SpeechProvider {
   local('On this computer'),
@@ -184,8 +187,10 @@ class SpeechCloud {
   Future<List<SpeechWord>> batch(
     SpeechProfile profile,
     String key,
-    File wav,
-  ) async {
+    File wav, {
+    BeginProviderUsage? beginUsage,
+    int? sampleRate,
+  }) async {
     if (profile.provider != SpeechProvider.speechmatics &&
         profile.provider != SpeechProvider.deepgram) {
       throw const SpeechFailure(
@@ -198,87 +203,154 @@ class SpeechCloud {
         'The saved track exceeds the 1 GiB processing limit.',
       );
     }
-    if (profile.provider == SpeechProvider.deepgram) {
-      final request = _WavUpload(
-        _dgBatch.replace(queryParameters: _dgQuery(profile)),
-        wav,
-        size,
+    var bytesSent = 0;
+    final audio = wav.openRead().map((chunk) {
+      bytesSent += chunk.length;
+      return chunk;
+    });
+    final provider = _liveProvider(profile.provider);
+    final model = profile.model.contains(key) ? 'Unavailable' : profile.model;
+    CompleteProviderUsage? complete;
+    var usage = const ProviderUsage();
+    var succeeded = false;
+    var uploadRejected = false;
+    void observeUpload(int status, Map<String, dynamic>? data) {
+      uploadRejected =
+          status >= 400 && status < 500 && status != 408 && status != 499;
+      if (data != null) usage = ProviderUsage.fromResponse(provider, data);
+    }
+
+    void begin() {
+      complete = beginUsage?.call(
+        provider,
+        model,
+        UsageFeature.transcription,
+        audioUsdPerMinute: _rate(profile, live: false),
       );
-      final data = await _http(
+    }
+
+    try {
+      if (profile.provider == SpeechProvider.deepgram) {
+        final request = _WavUpload(
+          _dgBatch.replace(queryParameters: _dgQuery(profile)),
+          audio,
+          size,
+        );
+        begin();
+        final data = await _http(
+          request,
+          profile,
+          key,
+          timeout: const Duration(minutes: 15),
+          observe: observeUpload,
+        );
+        final alternatives =
+            (data['results']['channels'] as List).single['alternatives'];
+        final words = _deepgramWords(alternatives, requireDiarization: true);
+        succeeded = true;
+        return words;
+      }
+      final request = http.MultipartRequest('POST', _smBatch)
+        ..fields['config'] = jsonEncode({
+          'type': 'transcription',
+          'transcription_config': _smConfig(profile),
+        })
+        ..files.add(
+          http.MultipartFile('data_file', audio, size, filename: 'audio.wav'),
+        );
+      begin();
+      final created = await _http(
         request,
         profile,
         key,
         timeout: const Duration(minutes: 15),
+        observe: observeUpload,
       );
-      final alternatives =
-          (data['results']['channels'] as List).single['alternatives'];
-      return _deepgramWords(alternatives, requireDiarization: true);
-    }
-    final request = http.MultipartRequest('POST', _smBatch)
-      ..fields['config'] = jsonEncode({
-        'type': 'transcription',
-        'transcription_config': _smConfig(profile),
-      })
-      ..files.add(
-        await http.MultipartFile.fromPath(
-          'data_file',
-          wav.path,
-          filename: 'audio.wav',
-        ),
-      );
-    final created = await _http(
-      request,
-      profile,
-      key,
-      timeout: const Duration(minutes: 15),
-    );
-    final id = created['id'];
-    if (id is! String || !_isSpeechmaticsJobId(id)) {
-      throw const SpeechFailure('Speechmatics did not return a valid job ID.');
-    }
-    final job = _smBatch.replace(path: '${_smBatch.path}/$id');
-    final deadline = Stopwatch()..start();
-    var delay = 1;
-    while (deadline.elapsed < const Duration(hours: 2)) {
-      final state = await _http(http.Request('GET', job), profile, key);
-      switch (state['job']?['status']) {
-        case 'done':
-          final result = await _http(
-            http.Request(
-              'GET',
-              job.replace(
-                path: '${job.path}/transcript',
-                queryParameters: {'format': 'json-v2'},
-              ),
-            ),
-            profile,
-            key,
-            timeout: const Duration(minutes: 5),
-          );
-          return _speechmaticsWords(
-            result['results'],
-            requireDiarization: true,
-          );
-        case 'running':
-        case 'queued':
-          await Future<void>.delayed(Duration(seconds: delay));
-          delay = min(10, delay * 2);
-        default:
-          throw const SpeechFailure(
-            'Speechmatics could not process the job. Check your account and selected model/language.',
-          );
+      final id = created['id'];
+      if (id is! String || !_isSpeechmaticsJobId(id)) {
+        throw const SpeechFailure(
+          'Speechmatics did not return a valid job ID.',
+        );
       }
+      final job = _smBatch.replace(path: '${_smBatch.path}/$id');
+      final deadline = Stopwatch()..start();
+      var delay = 1;
+      while (deadline.elapsed < const Duration(hours: 2)) {
+        final state = await _http(
+          http.Request('GET', job),
+          profile,
+          key,
+          observe: (_, data) {
+            if (data == null) return;
+            final reported = ProviderUsage.fromResponse(provider, data);
+            if (reported.hasReportedUsage) usage = reported;
+          },
+        );
+        switch (state['job']?['status']) {
+          case 'done':
+            final result = await _http(
+              http.Request(
+                'GET',
+                job.replace(
+                  path: '${job.path}/transcript',
+                  queryParameters: {'format': 'json-v2'},
+                ),
+              ),
+              profile,
+              key,
+              timeout: const Duration(minutes: 5),
+            );
+            final words = _speechmaticsWords(
+              result['results'],
+              requireDiarization: true,
+            );
+            succeeded = true;
+            return words;
+          case 'running':
+          case 'queued':
+            await Future<void>.delayed(Duration(seconds: delay));
+            delay = min(10, delay * 2);
+          default:
+            throw const SpeechFailure(
+              'Speechmatics could not process the job. Check your account and selected model/language.',
+            );
+        }
+      }
+      throw const SpeechFailure(
+        'Speechmatics did not finish in time. Check the job in your Speechmatics account.',
+      );
+    } finally {
+      complete?.call(
+        succeeded,
+        !succeeded && !uploadRejected ? usage.withUnconfirmedCharge() : usage,
+        audioSeconds: sampleRate == null
+            ? null
+            : max(0, bytesSent - 44) / (sampleRate * 2),
+      );
     }
-    throw const SpeechFailure(
-      'Speechmatics did not finish in time. Check the job in your Speechmatics account.',
-    );
   }
+
+  LiveProvider _liveProvider(SpeechProvider provider) =>
+      provider == SpeechProvider.speechmatics
+      ? LiveProvider.speechmatics
+      : LiveProvider.deepgram;
+
+  double? _rate(SpeechProfile profile, {required bool live}) =>
+      speechUsdPerMinute(
+        _liveProvider(profile.provider),
+        profile.model,
+        live: live,
+        multilingual:
+            profile.language == SpeechOption.bilingual ||
+            profile.language == SpeechOption.multilingual,
+      );
 
   Future<Map<String, dynamic>> _http(
     http.BaseRequest request,
     SpeechProfile profile,
     String key, {
     Duration timeout = const Duration(seconds: 15),
+    void Function(int, Map<String, dynamic>?)? observe,
   }) async {
     final client = http.Client();
     request.followRedirects = false;
@@ -286,7 +358,16 @@ class SpeechCloud {
     try {
       return await (() async {
         final response = await client.send(request);
-        if (response.statusCode < 200 || response.statusCode >= 300) {
+        final status = response.statusCode;
+        if (status < 200 || status >= 300) {
+          observe?.call(status, null);
+          if (observe != null) {
+            try {
+              observe(status, await _readSpeechBody(response));
+            } catch (_) {
+              // Rejections can have a non-JSON body.
+            }
+          }
           throw switch (response.statusCode) {
             401 || 403 => SpeechFailure(
               '${profile.provider.label} rejected access. Check the transcription key, permissions and account.',
@@ -299,14 +380,9 @@ class SpeechCloud {
             ),
           };
         }
-        final bytes = <int>[];
-        await for (final chunk in response.stream) {
-          if (bytes.length + chunk.length > 64 * 1024 * 1024) {
-            throw const SpeechFailure('The provider response exceeded 64 MiB.');
-          }
-          bytes.addAll(chunk);
-        }
-        return jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+        final data = await _readSpeechBody(response);
+        observe?.call(status, data);
+        return data;
       })().timeout(timeout);
     } on SpeechFailure {
       rethrow;
@@ -323,12 +399,26 @@ class SpeechCloud {
     }
   }
 
+  Future<Map<String, dynamic>> _readSpeechBody(
+    http.StreamedResponse response,
+  ) async {
+    final bytes = <int>[];
+    await for (final chunk in response.stream) {
+      if (bytes.length + chunk.length > 64 * 1024 * 1024) {
+        throw const SpeechFailure('The provider response exceeded 64 MiB.');
+      }
+      bytes.addAll(chunk);
+    }
+    return jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+  }
+
   Future<SpeechSocket> connect(
     SpeechProfile profile,
     String key,
     int sampleRate,
-    SpeechUpdate onUpdate,
-  ) async {
+    SpeechUpdate onUpdate, {
+    BeginProviderUsage? beginUsage,
+  }) async {
     if (profile.provider != SpeechProvider.speechmatics &&
         profile.provider != SpeechProvider.deepgram) {
       throw const SpeechFailure(
@@ -338,18 +428,33 @@ class SpeechCloud {
     final sm = profile.provider == SpeechProvider.speechmatics;
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
     var transferred = false;
+    CompleteProviderUsage? complete;
     try {
       final uri = sm
           ? _smLive
           : _dgLive.replace(
               queryParameters: _dgQuery(profile, sampleRate: sampleRate),
             );
+      complete = beginUsage?.call(
+        _liveProvider(profile.provider),
+        profile.model.contains(key) ? 'Unavailable' : profile.model,
+        UsageFeature.transcription,
+        audioUsdPerMinute: _rate(profile, live: true),
+      );
       final (ws, transport) = await _upgrade(
         client,
         uri,
         _auth(profile.provider, key),
       ).timeout(const Duration(seconds: 10));
-      final socket = SpeechSocket._(ws, transport, sm, sampleRate, onUpdate);
+      final socket = SpeechSocket._(
+        ws,
+        transport,
+        sm,
+        sampleRate,
+        onUpdate,
+        complete,
+      );
+      complete = null;
       try {
         if (sm) {
           ws.add(
@@ -380,22 +485,23 @@ class SpeechCloud {
       );
     } finally {
       client.close(force: !transferred);
+      complete?.call(false, const ProviderUsage(), audioSeconds: 0);
     }
   }
 }
 
 class _WavUpload extends http.BaseRequest {
-  _WavUpload(Uri uri, this.wav, int size) : super('POST', uri) {
+  _WavUpload(Uri uri, this.audio, int size) : super('POST', uri) {
     contentLength = size;
     headers['Content-Type'] = 'audio/wav';
   }
 
-  final File wav;
+  final Stream<List<int>> audio;
 
   @override
   http.ByteStream finalize() {
     super.finalize();
-    return http.ByteStream(wav.openRead());
+    return http.ByteStream(audio);
   }
 }
 
@@ -449,6 +555,7 @@ class SpeechSocket {
     this._sm,
     this._sampleRate,
     this._onUpdate,
+    this._usage,
   ) {
     _ready.future.ignore();
     _done.future.ignore();
@@ -475,6 +582,10 @@ class SpeechSocket {
   final bool _sm;
   final int _sampleRate;
   final SpeechUpdate _onUpdate;
+  CompleteProviderUsage? _usage;
+  int _bytesSent = 0;
+  double? _lastFinalEnd;
+  ProviderUsage _observedUsage = const ProviderUsage();
   final _ready = Completer<void>(), _done = Completer<void>();
   bool _finishing = false, _metadata = false;
   int _chunks = 0, _ack = 0, _pendingBytes = 0, _sentFrames = 0;
@@ -501,7 +612,7 @@ class SpeechSocket {
           case 'AddTranscript':
           case 'AddPartialTranscript':
             final finalResult = data['message'] == 'AddTranscript';
-            _onUpdate(
+            _transcript(
               _speechmaticsWords(
                 data['results'],
                 requireDiarization: finalResult,
@@ -513,13 +624,14 @@ class SpeechSocket {
             if (!_finishing) throw const FormatException();
             _complete();
           case 'Error':
+            _recordUsage(data);
             _fail();
         }
       } else {
         switch (data['type']) {
           case 'Results':
             final finalResult = data['is_final'] == true;
-            _onUpdate(
+            _transcript(
               _deepgramWords(
                 data['channel']['alternatives'],
                 requireDiarization: finalResult,
@@ -534,17 +646,39 @@ class SpeechSocket {
             );
           case 'Metadata':
             _metadata = true;
+            _recordUsage(data);
             final duration = (data['duration'] as num?)?.toDouble();
             if (duration != null && duration.isFinite && duration >= 0) {
               _metadataDuration = duration;
             }
           case 'Error':
+            _recordUsage(data);
             _fail();
         }
       }
     } catch (_) {
       _fail();
     }
+  }
+
+  void _recordUsage(Map<String, dynamic> data) {
+    final usage = ProviderUsage.fromResponse(
+      _sm ? LiveProvider.speechmatics : LiveProvider.deepgram,
+      data,
+    );
+    if (usage.hasReportedUsage) _observedUsage = usage;
+  }
+
+  void _transcript(List<SpeechWord> words, bool finalResult, double? end) {
+    if (finalResult) {
+      final processed = end ?? (words.isEmpty ? null : words.last.end);
+      if (processed != null &&
+          processed.isFinite &&
+          processed > (_lastFinalEnd ?? 0)) {
+        _lastFinalEnd = processed;
+      }
+    }
+    _onUpdate(words, finalResult, end);
   }
 
   bool add(List<int> pcm) {
@@ -557,6 +691,7 @@ class SpeechSocket {
     }
     try {
       _ws.add(pcm);
+      _bytesSent += pcm.length;
       _chunks++;
       _sentFrames += pcm.length ~/ 2;
       if (_sm) {
@@ -592,6 +727,7 @@ class SpeechSocket {
   }
 
   void _complete() {
+    _finishUsage(true);
     if (!_done.isCompleted) _done.complete();
   }
 
@@ -604,7 +740,26 @@ class SpeechSocket {
     close();
   }
 
+  void _finishUsage(bool success) {
+    final finish = _usage;
+    _usage = null;
+    final sent = _bytesSent / (_sampleRate * 2);
+    final fallback = _lastFinalEnd;
+    finish?.call(
+      success,
+      ProviderUsage(
+        audioSeconds:
+            _observedUsage.audioSeconds ??
+            (success || fallback == null ? null : min(sent, fallback)),
+        cost: _observedUsage.cost,
+        unconfirmedCharge: !success && _bytesSent > 0,
+      ),
+      audioSeconds: sent,
+    );
+  }
+
   void close() {
+    _finishUsage(false);
     _ws.close().ignore();
     _transport.destroy();
   }

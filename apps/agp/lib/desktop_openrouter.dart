@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -8,6 +9,8 @@ import 'package:http/http.dart' as http;
 import 'desktop_provider_profiles.dart';
 import 'desktop_speech_provider.dart';
 
+typedef OpenRouterKeyLimit = ({double? limit, double? remaining});
+
 typedef RouterModel = ({String id, String name});
 typedef RouterUpstream = ({String slug, String name});
 
@@ -17,6 +20,18 @@ class OpenRouterCatalog {
 
   final ProviderCredential credential;
   final http.Client? client;
+
+  Future<OpenRouterKeyLimit> keyLimit() async {
+    final response = await _get('/api/v1/key');
+    final data = response['data'];
+    if (data is! Map) throw const FormatException('Missing key data');
+    double? amount(Object? value) =>
+        value is num && value.isFinite ? value.toDouble() : null;
+    return (
+      limit: amount(data['limit']),
+      remaining: amount(data['limit_remaining']),
+    );
+  }
 
   Future<List<RouterModel>> models(ProviderRole role) async {
     final speech = role == ProviderRole.transcription;
@@ -92,6 +107,8 @@ Future<List<SpeechWord>> transcribeOpenRouter(
   File wav, {
   http.Client? client,
   void Function()? beforeDispatch,
+  BeginProviderUsage? beginUsage,
+  double? audioSeconds,
 }) async {
   if (route.provider != LiveProvider.openrouter || route.upstream == null) {
     throw const SpeechFailure('Choose an OpenRouter transcription route.');
@@ -120,25 +137,79 @@ Future<List<SpeechWord>> transcribeOpenRouter(
           },
         });
   beforeDispatch?.call();
-  final data = await _routerJson(
-    request,
-    route.credential,
-    client: client,
-    timeout: const Duration(minutes: 5),
+  final complete = beginUsage?.call(
+    LiveProvider.openrouter,
+    route.credential.containsOpenRouterCredential(route.modelId)
+        ? 'Unavailable'
+        : route.modelId,
+    UsageFeature.transcription,
   );
+  var usage = const ProviderUsage();
+  var succeeded = false;
+  String? generationId;
+  var unconfirmed = false;
+  var successfulBody = false;
+  Future<ProviderUsage?> Function()? lateReceipt;
+  ProviderUsage recordedUsage({Future<ProviderUsage?> Function()? grace}) =>
+      generationId != null
+      ? usage.withOpenRouterReceipt(
+          route.credential,
+          generationId,
+          lookup: !succeeded || !successfulBody || usage.cost == null,
+          successfulBody: successfulBody,
+          transport: client,
+          lateReceipt: grace,
+        )
+      : unconfirmed || grace != null || (usage.cost != null && !successfulBody)
+      ? usage.withUnconfirmedCharge(grace, route.credential.usageScope)
+      : usage;
   try {
-    final rows = data['words'] as List? ?? const [];
-    if (data['text'] is! String ||
-        (rows.isEmpty && (data['text'] as String).trim().isNotEmpty)) {
-      throw const FormatException();
+    final data = await _routerJson(
+      request,
+      route.credential,
+      client: client,
+      timeout: const Duration(minutes: 5),
+      observeUsage: (data, id, status) {
+        successfulBody = status == 200 && data['error'] == null;
+        generationId = ProviderUsage.openRouterGenerationId(data) ?? id;
+        usage = ProviderUsage.fromResponse(LiveProvider.openrouter, data);
+      },
+      onLateReceipt: complete == null
+          ? null
+          : (receipt) {
+              lateReceipt = () async {
+                await receipt;
+                return recordedUsage();
+              };
+            },
+      onUnconfirmedUsage: (id) {
+        unconfirmed = true;
+        generationId ??= id;
+      },
+    );
+    try {
+      final rows = data['words'] as List? ?? const [];
+      if (data['text'] is! String ||
+          (rows.isEmpty && (data['text'] as String).trim().isNotEmpty)) {
+        throw const FormatException();
+      }
+      final words = [
+        for (final row in rows)
+          speechWord(row['start'], row['end'], row['word'], _speaker(row)),
+      ];
+      succeeded = true;
+      return words;
+    } catch (_) {
+      unconfirmed = true;
+      throw const SpeechFailure(
+        'OpenRouter returned invalid or missing timed speaker labels.',
+      );
     }
-    return [
-      for (final row in rows)
-        speechWord(row['start'], row['end'], row['word'], _speaker(row)),
-    ];
-  } catch (_) {
-    throw const SpeechFailure(
-      'OpenRouter returned invalid or missing timed speaker labels.',
+  } finally {
+    complete?.call(
+      succeeded,
+      recordedUsage(grace: lateReceipt),
+      audioSeconds: audioSeconds,
     );
   }
 }
@@ -157,36 +228,91 @@ Future<Map<String, dynamic>> _routerJson(
   ProviderCredential credential, {
   http.Client? client,
   Duration timeout = const Duration(seconds: 20),
+  void Function(Map<String, dynamic>, String?, int)? observeUsage,
+  void Function(String?)? onUnconfirmedUsage,
+  void Function(Future<void>)? onLateReceipt,
 }) async {
   credential.authorizeOpenRouter(request);
   final transport = client ?? http.Client();
+  int? status;
+  String? generationId;
+  Future<Map<String, dynamic>> receive() async {
+    final response = await transport.send(request);
+    status = response.statusCode;
+    generationId = ProviderUsage.openRouterGenerationHeader(
+      response.headers['x-generation-id'],
+    );
+    if (observeUsage != null && response.statusCode != 200) {
+      try {
+        observeUsage(
+          await _readRouterBody(response),
+          generationId,
+          response.statusCode,
+        );
+      } catch (_) {
+        // Some provider errors don't contain a JSON body.
+      }
+    }
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw const SpeechFailure(
+        'OpenRouter rejected access. Check the connection key and permissions.',
+      );
+    }
+    if (response.statusCode != 200) {
+      throw SpeechFailure(
+        'OpenRouter returned HTTP ${response.statusCode}. Check the model, upstream and account.',
+      );
+    }
+    final data = await _readRouterBody(response);
+    observeUsage?.call(data, generationId, response.statusCode);
+    return data;
+  }
+
+  final receipt = receive();
+  var pollingForReceipt = false;
   try {
-    return await (() async {
-      final response = await transport.send(request);
-      if (response.statusCode == 401 || response.statusCode == 403) {
-        throw const SpeechFailure(
-          'OpenRouter rejected access. Check the connection key and permissions.',
-        );
-      }
-      if (response.statusCode != 200) {
-        throw SpeechFailure(
-          'OpenRouter returned HTTP ${response.statusCode}. Check the model, upstream and account.',
-        );
-      }
-      final body = BytesBuilder();
-      await for (final bytes in response.stream) {
-        if (body.length + bytes.length > 16 * 1024 * 1024) {
-          throw const SpeechFailure('OpenRouter returned more than 16 MiB.');
+    return await receipt.timeout(timeout);
+  } on TimeoutException {
+    if (onLateReceipt != null) {
+      pollingForReceipt = true;
+      onLateReceipt(() async {
+        try {
+          await receipt.timeout(const Duration(seconds: 30));
+        } catch (_) {
+          // An error body may still have supplied useful accounting metadata.
+          onUnconfirmedUsage?.call(generationId);
+        } finally {
+          if (client == null) transport.close();
         }
-        body.add(bytes);
-      }
-      return jsonDecode(utf8.decode(body.takeBytes())) as Map<String, dynamic>;
-    })().timeout(timeout);
+      }());
+    }
+    onUnconfirmedUsage?.call(generationId);
+    throw const SpeechFailure('Could not read the OpenRouter response.');
   } on SpeechFailure {
+    if (generationId != null ||
+        status == 408 ||
+        status == 499 ||
+        (status ?? 0) >= 500) {
+      onUnconfirmedUsage?.call(generationId);
+    }
     rethrow;
   } catch (_) {
+    onUnconfirmedUsage?.call(generationId);
     throw const SpeechFailure('Could not read the OpenRouter response.');
   } finally {
-    if (client == null) transport.close();
+    if (client == null && !pollingForReceipt) transport.close();
   }
+}
+
+Future<Map<String, dynamic>> _readRouterBody(
+  http.StreamedResponse response,
+) async {
+  final body = BytesBuilder();
+  await for (final bytes in response.stream) {
+    if (body.length + bytes.length > 16 * 1024 * 1024) {
+      throw const SpeechFailure('OpenRouter returned more than 16 MiB.');
+    }
+    body.add(bytes);
+  }
+  return jsonDecode(utf8.decode(body.takeBytes())) as Map<String, dynamic>;
 }

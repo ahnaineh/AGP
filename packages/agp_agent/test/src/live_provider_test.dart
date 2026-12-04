@@ -51,6 +51,23 @@ const finalText =
     '{"text":"The launch is Friday.","evidence":[{"id":"source-1","revision":1}]}';
 
 void main() {
+  test('one generation lookup reports Retry-After to the scheduler', () async {
+    final client = MockClient(
+      (_) async => http.Response('{}', 429, headers: {'retry-after': '1'}),
+    );
+    addTearDown(client.close);
+    final credential = ProviderCredential(
+      LiveProvider.openrouter,
+      'fixture-key-for-accounting',
+    );
+    final result = await credential.lookupOpenRouterGeneration(
+      'gen-retry',
+      transport: client,
+    );
+    expect(result.usage, isNull);
+    expect(result.missing, isFalse);
+    expect(result.retryAfter, const Duration(seconds: 1));
+  });
   late Directory dir;
   late RequestJournal journal;
   late Genkit ai;
@@ -78,6 +95,104 @@ void main() {
         : 'gemini-3.8-flash',
     client: client,
     limits: limits,
+  );
+
+  test(
+    'accounts once at dispatch even when the response is rejected',
+    () async {
+      final observed = <(LiveProvider, String, UsageFeature, bool, int?)>[];
+      var success = true;
+      final client = MockClient(
+        (_) async => http.Response(
+          jsonEncode(
+            openai([message('done')], status: success ? 'completed' : 'failed'),
+          ),
+          200,
+        ),
+      );
+      addTearDown(client.close);
+      final registration = LiveModelRegistration(
+        ai: ai,
+        provider: LiveProvider.openai,
+        credential: ProviderCredential(LiveProvider.openai, 'fixture-secret'),
+        journal: journal,
+        modelName: 'gpt-6.1-terra',
+        client: client,
+        beginUsage: (provider, model, feature, {audioUsdPerMinute}) =>
+            (ok, usage, {audioSeconds}) =>
+                observed.add((provider, model, feature, ok, usage.inputTokens)),
+      );
+      final request = ModelRequest(
+        messages: [
+          Message(
+            role: Role.user,
+            content: [TextPart(text: 'Fixture request')],
+          ),
+        ],
+      );
+      await registration.generate(request);
+      success = false;
+      await expectLater(
+        registration.generate(request, feature: UsageFeature.translation),
+        throwsA(isA<AgentFailure>()),
+      );
+      expect(observed, [
+        (LiveProvider.openai, 'gpt-6.1-terra', UsageFeature.chat, true, 20),
+        (
+          LiveProvider.openai,
+          'gpt-6.1-terra',
+          UsageFeature.translation,
+          false,
+          20,
+        ),
+      ]);
+    },
+  );
+
+  test(
+    'an OpenRouter choice error with an inline zero and no ID stays approximate',
+    () async {
+      ProviderUsage? recorded;
+      final client = MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'model': 'offline/model',
+            'choices': [
+              {
+                'index': 0,
+                'finish_reason': 'error',
+                'error': {'code': 502, 'message': 'Upstream failed'},
+                'message': {'role': 'assistant', 'content': ''},
+              },
+            ],
+            'usage': {'prompt_tokens': 12, 'completion_tokens': 0, 'cost': 0},
+          }),
+          200,
+        ),
+      );
+      addTearDown(client.close);
+      final registration = LiveModelRegistration(
+        ai: ai,
+        provider: LiveProvider.openrouter,
+        credential: ProviderCredential(
+          LiveProvider.openrouter,
+          'sk-or-v1-offline-choice-error',
+        ),
+        journal: journal,
+        modelName: 'offline/model',
+        upstream: 'offline',
+        client: client,
+        beginUsage: (_, _, _, {audioUsdPerMinute}) =>
+            (_, usage, {audioSeconds}) => recorded = usage,
+      );
+      await expectLater(
+        registration.generate(ModelRequest(messages: [])),
+        throwsA(isA<AgentFailure>()),
+      );
+      expect(recorded?.cost, 0);
+      expect(recorded?.generation, isNull);
+      expect(recorded?.unconfirmedCharge, isTrue);
+    },
   );
 
   test('short OpenRouter keys fail configuration before admission', () {
@@ -567,6 +682,49 @@ void main() {
       expect(registration.reservedDollars, greaterThan(0));
     },
   );
+  for (final stopped in [true, false]) {
+    test(
+      'local inference retains known zero cost after ${stopped ? 'Stop' : 'timeout'}',
+      () async {
+        final client = _AbortingClient(sendBody: true);
+        final cancel = CancellationController();
+        ProviderUsage? recorded;
+        final registration = LiveModelRegistration(
+          ai: ai,
+          provider: LiveProvider.local,
+          credential: ProviderCredential(LiveProvider.local, ''),
+          journal: journal,
+          modelName: 'llama3.2',
+          client: client,
+          limits: ProviderLimits(
+            timeout: Duration(milliseconds: stopped ? 10000 : 100),
+          ),
+          beginUsage: (_, _, _, {audioUsdPerMinute}) =>
+              (_, usage, {audioSeconds}) => recorded = usage,
+        );
+        final result = expectLater(
+          registration.generate(
+            ModelRequest(messages: []),
+            cancel: cancel.token,
+          ),
+          throwsA(
+            isA<AgentFailure>().having(
+              (error) => error.code,
+              'code',
+              stopped ? 'cancelled' : 'provider_timeout',
+            ),
+          ),
+        );
+        await client.bodySent.future;
+        if (stopped) cancel.cancel();
+        await result;
+        expect(recorded, isNotNull);
+        expect(recorded!.unconfirmedCharge, isFalse);
+        expect(recorded!.reconciliation, isNull);
+      },
+    );
+  }
+
   test(
     'truncated body retains unknown usage even with complete JSON',
     () async {
@@ -975,9 +1133,17 @@ void main() {
 }
 
 class _AbortingClient extends http.BaseClient {
+  _AbortingClient({this.sendBody = false});
+
+  final bool sendBody;
+  final bodySent = Completer<void>();
   final aborted = Completer<void>();
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (sendBody) {
+      expect(await request.finalize().toBytes(), isNotEmpty);
+      bodySent.complete();
+    }
     await (request as http.Abortable).abortTrigger;
     aborted.complete();
     throw http.RequestAbortedException();
