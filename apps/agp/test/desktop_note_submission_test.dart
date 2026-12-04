@@ -7,6 +7,7 @@ import 'package:agp/desktop_note_suggestions.dart';
 import 'package:agp/desktop_note_wording.dart';
 import 'package:agp/desktop_notes.dart';
 import 'package:agp/main.dart';
+import 'package:agp_agent/agp_agent.dart' show LiveProvider;
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -44,7 +45,7 @@ http.Response _reply(
   List<Object?> interpretations = const [],
 }) => http.Response(
   jsonEncode({
-    'model': 'gpt-6.1-terra',
+    'model': _model(false),
     'status': 'completed',
     'output': [
       message(
@@ -65,6 +66,18 @@ Meeting _meeting() => Meeting(
   startedAt: DateTime.utc(2032),
   timezone: 'UTC',
 );
+
+// Live proofs call OpenAI Terra. Offline runs check that the request uses the
+// connected route's model.
+SessionProvider _provider(bool live) => live
+    ? SessionProvider(
+        LiveProvider.openai,
+        'gpt-6.1-terra',
+        'OFFLINE-ONLY-SECRET',
+      )
+    : offlineProvider();
+
+String _model(bool live) => _provider(live).modelId;
 
 void main() {
   test('lexical fence rejects changed owner, uncertainty, negation, date and content', () {
@@ -111,7 +124,7 @@ void main() {
             'agp-submission-test-',
           );
           desktop = await DesktopController.open(workspace);
-          desktop.configure(offlineProvider());
+          desktop.configure(_provider(live));
           await desktop.importTranscript(
             meeting: _meeting(),
             sourceId: 'synthetic-note-context',
@@ -170,7 +183,7 @@ void main() {
             desktop.notes.list(_meetingId).any((note) => note.text == original),
             isTrue,
           );
-          expect(body['model'], 'gpt-6.1-terra');
+          expect(body['model'], _model(live));
           expect(body['reasoning'], {'effort': 'low'});
           expect(body['store'], false);
           final record = <String, Object?>{

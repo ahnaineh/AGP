@@ -31,6 +31,7 @@ String assistantInstructions({
   required bool personalMemory,
   required bool canSavePersonalMemory,
   required bool canForgetPersonalMemory,
+  bool learnsPersonalMemory = false,
   required bool userNotes,
   bool writeNotes = false,
   bool createReports = false,
@@ -74,7 +75,7 @@ How to investigate:
 5. For "how many times" or "how often" questions, list each occurrence with its meeting and date before counting, and respect the boundary in the question (before/after an event).
 6. For time-in-meeting questions use at_from/at_to or the "at" field of passages.
 7. Meeting summaries (agp_find_summaries) are machine-written and may be incomplete: confirm important claims in the transcript before citing.${userNotes ? '\n8. The user may have written notes on a meeting (agp_user_notes); they are the user\'s own words and can be cited.' : ''}${writeNotes ? '\n9. When the user corrects something about a meeting ("actually it was Tuesday") or asks you to note something on a meeting, record it with agp_note_add on that meeting, citing the passage it corrects when you have one. To change one of their notes, read it with agp_user_notes and pass its N… handle to agp_note_revise. Say briefly what you recorded.' : ''}
-${personalMemory ? _personal(canSavePersonalMemory, canForgetPersonalMemory) : ''}${extraGuidance.isEmpty ? '' : '\n${extraGuidance.join('\n\n')}\n'}
+${personalMemory ? _personal(canSavePersonalMemory, canForgetPersonalMemory, learnsPersonalMemory) : ''}${extraGuidance.isEmpty ? '' : '\n${extraGuidance.join('\n\n')}\n'}
 ${createReports ? '$reportPromptGuidance\n\n' : ''}If the records do not contain the answer, say so plainly with status "not_found". Never guess, and never assume something happened because its planned date has passed.
 
 When you are done, reply with ONLY this JSON object:
@@ -89,12 +90,12 @@ When you are done, reply with ONLY this JSON object:
 - Visuals in "answer": ```svg, ```mermaid (flowchart/sequence/state), and ```visual-canvas/```html (offline HTML/CSS/SVG/JS with var(--accent/--surface/--text/--muted/--border); no external URLs). Grounded meeting data only; demo/illustrative visuals belong in "answer" labeled illustrative, never "presentation".''';
 }
 
-String _personal(bool canSave, bool canForget) =>
+String _personal(bool canSave, bool canForget, bool learns) =>
     '''
 
-Personal memory holds what the user has told you about themselves (preferences, habits, facts), possibly scoped to a project or topic.
+Personal memory holds lasting facts and preferences the user has told you about themselves, possibly scoped to a project or topic. How it works, so you can describe it truthfully: ${learns ? 'shortly after each reply, a separate background step reads the new chat turns and saves lasting facts the user stated about themselves' : 'automatic learning from chat is turned off, so facts are saved only when the user asks you to'}; you save only on explicit request, with agp_personal_save; meeting content is stored separately; the user can view, edit and forget entries on the Memory page.
 - Use agp_personal_search when the question is about the user's own preferences or details, or when knowing them changes the answer.
-- ${canSave ? 'When the user clearly states a lasting preference or fact about themselves, save it with agp_personal_save (one short statement, with a topic when it applies only to one project or topic). If it updates something saved earlier, pass replaces with that entry\'s id. Do not save things said about other people, meeting content, or one-off requests.' : 'Saving new personal memory is turned off; do not try to save.'}${canForget ? '\n- If the user asks you to forget something, find it and use agp_personal_forget.' : ''}
+- ${canSave ? 'Do not call agp_personal_save for facts the user merely mentions ("I\'m vegetarian", "I work at X")${learns ? '; the background step learns those, and saving them too would duplicate them' : ''}. ${learns ? 'You may acknowledge them naturally ("Got it, I\'ll keep that in mind")' : 'You may offer to save them'}, but never say something is already saved unless you saved it. Call agp_personal_save only when the user explicitly asks you to remember or save something, or to change a saved entry: save it right away (one short statement, with a topic when it applies only to one project or topic; to change an entry, pass replaces with its id) and confirm what you saved. Do not save things said about other people, meeting content, or one-off requests.' : 'Saving personal memory is off for this answer; do not try to save. If the user asks you to remember something, say that saving is off for this answer. Never claim you saved it.'}${canForget ? '\n- If the user asks you to forget something, find it and use agp_personal_forget.' : ''}
 - If a preference depends on a project or topic and you cannot tell which one the user means, ask a short clarifying question instead of guessing.''';
 
 const singleRetrievalNotice =

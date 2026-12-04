@@ -298,6 +298,7 @@ class AssistantAgent<C> {
     this.onUserNotesShown,
     this.notesWriter,
     this.personalMemory,
+    this.learnsPersonalMemory = false,
     this.hostTools = const [],
     this.readOnly = false,
     this.enableReports = false,
@@ -327,6 +328,10 @@ class AssistantAgent<C> {
   final void Function(List<UserNote> notes)? onUserNotesShown;
   final MeetingNotesWriter? notesWriter;
   final PersonalMemoryStore? personalMemory;
+
+  /// Whether a background step learns lasting facts from this chat, so the
+  /// model saves only on explicit request.
+  final bool learnsPersonalMemory;
   final List<HostTool> hostTools;
   final bool readOnly;
   final bool enableReports;
@@ -454,6 +459,7 @@ class AssistantAgent<C> {
                 personalMemory: personalMemory != null,
                 canSavePersonalMemory: names.contains('agp_personal_save'),
                 canForgetPersonalMemory: names.contains('agp_personal_forget'),
+                learnsPersonalMemory: learnsPersonalMemory,
                 userNotes: userNotes != null,
                 writeNotes: names.contains('agp_note_add'),
                 activeRecording: activeRecording,

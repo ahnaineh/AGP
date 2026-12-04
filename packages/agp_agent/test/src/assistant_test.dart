@@ -132,6 +132,7 @@ void main() {
     ModelResponse Function(ModelRequest) fn, {
     int context = 60000,
     PersonalMemoryStore? personal,
+    bool learns = false,
     UserNotesReader? notes,
     MeetingNotesWriter? writer,
     SemanticScores? semantic,
@@ -142,6 +143,7 @@ void main() {
     maxContextCharacters: context,
     clock: () => DateTime.utc(2026, 11, 30, 9),
     personalMemory: personal,
+    learnsPersonalMemory: learns,
     userNotes: notes,
     notesWriter: writer,
     semanticScores: semantic,
@@ -689,6 +691,134 @@ void main() {
     expect(offered, contains('agp_personal_search'));
     expect(offered, isNot(contains('agp_personal_save')));
   });
+
+  Future<String> systemPrompt({
+    required bool canSave,
+    bool learns = true,
+  }) async {
+    late String system;
+    await ask(
+      agent(
+        (r) {
+          system = r.messages.first.text;
+          return answer('Okay.');
+        },
+        personal: _Personal(canSave: canSave),
+        learns: learns,
+      ),
+    );
+    return system;
+  }
+
+  test(
+    'with background learning the agent saves only on explicit request',
+    () async {
+      final system = await systemPrompt(canSave: true);
+      expect(
+        system,
+        contains('a separate background step reads the new chat turns'),
+      );
+      expect(system, contains('meeting content is stored separately'));
+      expect(
+        system,
+        contains('view, edit and forget entries on the Memory page'),
+      );
+      expect(
+        system,
+        contains(
+          'Do not call agp_personal_save for facts the user merely mentions',
+        ),
+      );
+      expect(system, contains('saving them too would duplicate them'));
+      expect(system, contains('"Got it, I\'ll keep that in mind"'));
+      expect(
+        system,
+        contains('never say something is already saved unless you saved it'),
+      );
+      expect(
+        system,
+        contains('only when the user explicitly asks you to remember or save'),
+      );
+      expect(
+        system,
+        contains(
+          'Do not save things said about other people, meeting content, or '
+          'one-off requests.',
+        ),
+      );
+      expect(system, isNot(contains('saving is off')));
+    },
+  );
+
+  test('without background learning the prompt says so truthfully', () async {
+    final system = await systemPrompt(canSave: true, learns: false);
+    expect(system, contains('automatic learning from chat is turned off'));
+    expect(system, isNot(contains('background step reads')));
+    expect(system, isNot(contains('keep that in mind')));
+    expect(
+      system,
+      contains('only when the user explicitly asks you to remember or save'),
+    );
+  });
+
+  test('with saving off the prompt forbids claiming a save', () async {
+    final system = await systemPrompt(canSave: false);
+    expect(
+      system,
+      contains('a separate background step reads the new chat turns'),
+    );
+    expect(system, contains('Saving personal memory is off for this answer'));
+    expect(system, contains('say that saving is off for this answer'));
+    expect(system, contains('Never claim you saved it.'));
+    expect(system, isNot(contains('merely mentions')));
+  });
+
+  test(
+    'a mentioned fact is left to the learner; an explicit request is saved',
+    () async {
+      final personal = _Personal();
+      AssistantAgent<dynamic> following() => agent(
+        (r) {
+          final system = r.messages.first.text;
+          final question = r.messages
+              .lastWhere((m) => m.role == Role.user)
+              .text;
+          final outputs = toolOutputs(r);
+          final explicit = question.toLowerCase().contains('remember');
+          // Follow the prompt: save only what the user explicitly asks for.
+          final mayRememberMentions = !system.contains('merely mentions');
+          if (outputs.isEmpty && (explicit || mayRememberMentions)) {
+            return toolCall('agp_personal_save', {
+              'statement': 'Is vegetarian',
+            });
+          }
+          return answer(
+            outputs.isEmpty
+                ? 'Got it, I\'ll keep that in mind.'
+                : 'Saved: you are vegetarian.',
+          );
+        },
+        personal: personal,
+        learns: true,
+      );
+
+      final mentioned = await ask(
+        following(),
+        question: "I'm vegetarian. Any lunch ideas?",
+      );
+      expect(mentioned.failure, isNull);
+      expect(mentioned.saved, isEmpty);
+      expect(personal.items, isEmpty);
+
+      final requested = await ask(
+        following(),
+        question: 'Please remember that I am vegetarian.',
+      );
+      expect(requested.failure, isNull);
+      expect(requested.saved.single.statement, 'Is vegetarian');
+      expect(personal.items.single.statement, 'Is vegetarian');
+    },
+  );
 
   test('user notes are readable and citable', () async {
     final outcome = await ask(

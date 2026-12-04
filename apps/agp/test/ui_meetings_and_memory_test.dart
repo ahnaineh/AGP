@@ -668,7 +668,7 @@ void main() {
     );
 
     testWidgets(
-      'inline notes margin saves locally first, supports edit/delete, and preserves session-only Terra consent',
+      'inline notes margin saves locally first, supports edit/delete, and preserves session-only note suggestion consent',
       (tester) async {
         await tester.runAsync(seedTwoMeetings);
         await tester.runAsync(
@@ -698,10 +698,13 @@ void main() {
           'asr/meeting-aurora/microphone/initial/batch/mono/1-0',
         );
 
-        // Review wording opens session-only Terra consent dialog
+        // Review wording opens session-only note suggestion consent dialog
         await tester.tap(find.text('Review wording…'));
         await tester.pumpAndSettle();
-        expect(find.text('Allow Terra for this session'), findsOneWidget);
+        expect(
+          find.text('Allow note suggestions for this session'),
+          findsOneWidget,
+        );
         expect(
           tester
               .widget<FilledButton>(
@@ -1495,7 +1498,20 @@ void main() {
         expect(find.text('Prefer afternoon standups.'), findsOneWidget);
 
         // Session toggle disabled when disconnected
-        final toggleFinder = find.byType(SwitchListTile);
+        final toggleFinder = find.widgetWithText(
+          SwitchListTile,
+          'Share personal memory this session',
+        );
+        // Learning from chat is a separate, persistent switch, on by default.
+        final learnFinder = find.widgetWithText(
+          SwitchListTile,
+          'Learn from chat automatically',
+        );
+        expect(tester.widget<SwitchListTile>(learnFinder).value, isTrue);
+        expect(
+          find.text('Connect a memory or chat model to learn from chat.'),
+          findsOneWidget,
+        );
         expect(tester.widget<SwitchListTile>(toggleFinder).onChanged, isNull);
         expect(tester.widget<SwitchListTile>(toggleFinder).value, isFalse);
 

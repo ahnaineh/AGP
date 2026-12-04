@@ -5,7 +5,9 @@ import 'dart:ui' as ui;
 
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_notes.dart';
+import 'package:agp/desktop_provider_profiles.dart';
 import 'package:agp/main.dart';
+import 'package:agp_agent/agp_agent.dart' show LiveProvider;
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -17,6 +19,7 @@ import 'package:http/testing.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'desktop_integration_test.dart' show message, offlineProvider;
+import 'desktop_provider_profiles_test.dart' show ControlledKeyring;
 
 const _meetingId = 'synthetic-valve';
 const _raw = 'Sam check Fri??';
@@ -29,7 +32,7 @@ class _RealHttp extends HttpOverrides {}
 
 http.Response _reply([String wording = _wording]) => http.Response(
   jsonEncode({
-    'model': 'gpt-6.1-terra',
+    'model': _model(false),
     'status': 'completed',
     'output': [
       message(
@@ -76,6 +79,18 @@ Future<void> _timed(
   ),
 );
 
+// Live proofs call OpenAI Terra. Offline runs check that the request uses the
+// connected route's model.
+SessionProvider _provider(bool live) => live
+    ? SessionProvider(
+        LiveProvider.openai,
+        'gpt-6.1-terra',
+        'OFFLINE-ONLY-SECRET',
+      )
+    : offlineProvider();
+
+String _model(bool live) => _provider(live).modelId;
+
 void main() {
   final liveProof = Platform.environment['AGP_NOTE_SUGGESTION_LIVE_PROOF'];
   for (final live in [false, true]) {
@@ -108,7 +123,7 @@ void main() {
         await tester.runAsync(() async {
           workspace = await Directory.systemTemp.createTemp('agp-note-review-');
           desktop = await DesktopController.open(workspace);
-          desktop.configure(offlineProvider());
+          desktop.configure(_provider(live));
           await desktop.importTranscript(
             meeting: _meeting(),
             sourceId: 'selected-segment',
@@ -149,7 +164,7 @@ void main() {
         await openReview();
         final suggest = find.widgetWithText(FilledButton, 'Suggest wording');
         expect(tester.widget<FilledButton>(suggest).onPressed, isNull);
-        await tester.tap(find.text('Allow Terra for this session'));
+        await tester.tap(find.text('Allow note suggestions for this session'));
         await tester.pumpAndSettle();
         final requests = <Map<String, Object?>>[];
 
@@ -168,7 +183,7 @@ void main() {
               expect(payload['nearby_transcript'], [
                 {'id': 0, 'text': _context},
               ]);
-              expect(body['model'], 'gpt-6.1-terra');
+              expect(body['model'], _model(live));
               expect(body['reasoning'], {'effort': 'low'});
               expect(body['store'], false);
               expect(desktop.notes.readNote(original.link)?.text, _raw);
@@ -465,6 +480,147 @@ void main() {
       await result;
       expect(notes.readNote(link)?.revision, original.revision);
       expect(notes.readNote(link)?.text, _raw);
+    },
+  );
+
+  test('suggestions use a non-OpenAI route and its model', () async {
+    final workspace = await Directory.systemTemp.createTemp('agp-note-route-');
+    final desktop = await DesktopController.open(workspace);
+    addTearDown(() async {
+      await desktop.close();
+      await workspace.delete(recursive: true);
+    });
+    final service = desktop.noteSuggestions;
+    expect(service.available, isFalse);
+    expect(
+      () => service.consent(true),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          'Connect a provider to enable note suggestions.',
+        ),
+      ),
+    );
+    desktop.configure(
+      SessionProvider(
+        LiveProvider.openrouter,
+        'offline/note-fixture',
+        'sk-or-v1-agp-offline-note-suggestion',
+        upstream: 'offline',
+      ),
+    );
+    expect(service.available, isTrue);
+    expect(service.destination, contains('OpenRouter'));
+    await _timed(desktop, 'microphone');
+    final notes = desktop.notes;
+    notes.startCapture(_meetingId, _meeting().startedAt);
+    notes.addUser(
+      _meetingId,
+      'note',
+      _raw,
+      anchor: const RecordingNoteAnchor('first', 'microphone', 96000, 48000),
+    );
+    notes.finishEpoch(_meetingId, 'first', {'microphone': 144000});
+    final requests = <Map<String, dynamic>>[];
+    final client = MockClient((request) async {
+      expect(
+        request.url.toString(),
+        'https://openrouter.ai/api/v1/chat/completions',
+      );
+      requests.add(jsonDecode(request.body) as Map<String, dynamic>);
+      final suggestion = jsonEncode({
+        'wording': _wording,
+        'context': [0],
+        'interpretations': <Object?>[],
+      });
+      return http.Response(
+        jsonEncode({
+          'model': 'offline/note-fixture',
+          'choices': [
+            {
+              'finish_reason': 'stop',
+              'message': {
+                'role': 'assistant',
+                'content': '```json\n$suggestion\n```',
+              },
+            },
+          ],
+        }),
+        200,
+      );
+    });
+    addTearDown(client.close);
+    service.consent(true);
+    final proposal = await service.request((
+      meetingId: _meetingId,
+      noteId: 'note',
+    ), client: client);
+    expect(requests.single['model'], 'offline/note-fixture');
+    expect(requests.single['max_tokens'], 512);
+    expect(proposal!.wording, _wording);
+    expect(proposal.context.single.text, _context);
+  });
+
+  test(
+    'the note suggestion model is its own setting, kept across restarts',
+    () async {
+      final workspace = await Directory.systemTemp.createTemp(
+        'agp-note-model-',
+      );
+      final keyring = ControlledKeyring();
+      var desktop = await DesktopController.open(
+        workspace,
+        providerKeyring: keyring,
+      );
+      addTearDown(() async {
+        await desktop.close();
+        await workspace.delete(recursive: true);
+      });
+      desktop.configure(offlineProvider());
+      // Unset, it follows the memory model, which follows chat.
+      expect(
+        desktop.providerForRole(ProviderRole.noteSuggestions),
+        same(desktop.providerForRole(ProviderRole.memory)),
+      );
+      await desktop.saveProviderProfile(
+        name: 'Notes',
+        provider: LiveProvider.openrouter,
+        model: '',
+        keyChange: ProfileKeyChange.remember,
+        key: 'sk-or-v1-agp-offline-note-model',
+        authorizeForSession: true,
+      );
+      final route = (
+        connectionId: desktop.providerProfiles.single.id,
+        model: 'offline/note-model',
+        upstream: 'offline',
+      );
+      desktop.noteSuggestions.consent(true);
+      await desktop.assignProviderRole(ProviderRole.noteSuggestions, route);
+      // A different destination needs fresh consent.
+      expect(desktop.noteSuggestions.enabled, isFalse);
+      expect(
+        desktop.noteSuggestions.destination,
+        contains('offline/note-model'),
+      );
+      expect(
+        desktop.providerForRole(ProviderRole.memory)?.modelId,
+        'explicit-model-id',
+      );
+
+      await desktop.close();
+      desktop = await DesktopController.open(
+        workspace,
+        providerKeyring: keyring,
+      );
+      expect(desktop.providerRoute(ProviderRole.noteSuggestions), route);
+      await desktop.authorizeConnection(route.connectionId);
+      expect(
+        desktop.providerForRole(ProviderRole.noteSuggestions)?.modelId,
+        'offline/note-model',
+      );
+      expect(desktop.noteSuggestions.available, isTrue);
     },
   );
 }

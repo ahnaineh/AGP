@@ -31,6 +31,7 @@ const _featureNames = {
   UsageFeature.summaries: 'Summaries & notes',
   UsageFeature.translation: 'Query translation',
   UsageFeature.transcription: 'Transcription',
+  UsageFeature.personalMemory: 'Personal memory learning',
 };
 
 typedef UsageKey = ({String label, ProviderCredential credential});

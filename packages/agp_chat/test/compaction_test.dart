@@ -126,6 +126,44 @@ void main() {
     await loaded.ensureCurrent();
   });
 
+  test('compaction keeps the original stored turns readable', () async {
+    for (var i = 1; i <= 3; i++) {
+      await start(i);
+      await answer(i);
+    }
+    await start(4);
+    final compacted = await assemble(4, (_) async => 'Quartz names it.');
+    expect(compacted.continuation, isNotNull);
+    expect(
+      compacted.history.map((turn) => turn.request.text),
+      isNot(contains('Keep the name Quartz for the unresolved launch.')),
+    );
+    final events = await chat.replay(branchId: 'branch');
+    expect(
+      [
+        for (final event in events)
+          if (event.data case UserSubmitted(:final text)) text,
+      ],
+      [
+        'Keep the name Quartz for the unresolved launch.',
+        'Turn 2',
+        'Turn 3',
+        'Turn 4',
+      ],
+    );
+    expect(
+      [
+        for (final event in events)
+          if (event.data case TextAppended(
+            :final runId,
+            :final text,
+          ) when runId == 'r1')
+            text,
+      ],
+      ['Answer 1'],
+    );
+  });
+
   test('resuming a covered failed turn retires the stale summary', () async {
     await start(1);
     await chat.finish(

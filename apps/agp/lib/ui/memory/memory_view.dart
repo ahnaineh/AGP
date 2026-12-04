@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../desktop_controller.dart';
 import '../../desktop_notes_dialog.dart';
 import '../../desktop_personal_memory.dart';
+import '../../desktop_personal_memory_dialog.dart'
+    show PersonalMemoryLearningTile;
 import '../theme/agp_theme_tokens.dart';
 
 /// Top-level Personal Memory workspace promoted out of Settings.
@@ -507,6 +509,15 @@ class _MemoryViewState extends State<MemoryView> {
               onChanged: canToggle ? c.setPersonalMemoryEnabled : null,
             ),
           ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              tokens.spaceMd,
+              0,
+              tokens.spaceMd,
+              tokens.spaceXs,
+            ),
+            child: PersonalMemoryLearningTile(c),
+          ),
           Divider(height: 1, color: tokens.borderSubtle),
           DecoratedBox(
             decoration: BoxDecoration(
@@ -533,8 +544,9 @@ class _MemoryViewState extends State<MemoryView> {
                         Text(
                           'Local-first by default. Entries stay on this device. '
                           'When session sharing is on, the assistant can look up '
-                          'relevant preferences and send them to your chat provider, '
-                          'and save lasting preferences you state in chat.',
+                          'relevant preferences and send them to your chat provider. '
+                          'Lasting facts you state in chat are learned in the '
+                          'background after each reply, unless you turn that off.',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: tokens.textSecondary,
                           ),
