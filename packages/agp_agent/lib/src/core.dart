@@ -1,4 +1,5 @@
 import 'package:genkit/genkit.dart';
+import 'package:markdown/markdown.dart' as md;
 
 /// Where a model runs. Synthetic means a scripted test model.
 enum ModelLocality { sameMachine, remote, synthetic }
@@ -151,32 +152,269 @@ final class NoteCitation {
     required this.meetingId,
     required this.noteId,
     required this.revision,
+    this.endUtf16,
   }) : author = 'user';
 
   factory NoteCitation.fromJson(Map<String, dynamic> json) {
     final meetingId = json['meeting_id'], noteId = json['note_id'];
     final revision = json['note_revision'], author = json['author'];
+    final end = json['end_utf16'];
     if (meetingId is! String ||
         noteId is! String ||
         revision is! String ||
-        author != 'user') {
+        author != 'user' ||
+        (end != null && (end is! int || end < 0))) {
       throw const FormatException('Invalid note citation');
     }
     return NoteCitation(
       meetingId: meetingId,
       noteId: noteId,
       revision: revision,
+      endUtf16: end as int?,
     );
   }
 
   final String meetingId, noteId, revision, author;
+
+  /// End of the prefix delivered by the note tool. Older citations lack a span.
+  final int? endUtf16;
 
   Map<String, Object?> toJson() => {
     'meeting_id': meetingId,
     'note_id': noteId,
     'note_revision': revision,
     'author': author,
+    'end_utf16': ?endUtf16,
   };
+}
+
+const _handle = r'[SNP]?[0-9]+';
+const _item = '$_handle(?:[ \\t]*[-–—][ \\t]*$_handle)?';
+const _group = '$_item(?:[ \\t]*,[ \\t]*$_item)*';
+const _citationPattern =
+    r'[ \t]*\[[ \t]*('
+    '$_group(?:[ \\t]*\\][ \\t]*\\[[ \\t]*$_group)*'
+    r')[ \t]*\]';
+final _citation = RegExp(
+  '$_citationPattern'
+  r'(?![\[(])',
+);
+final _literalCitation = RegExp(_citationPattern);
+final _groupSeparator = RegExp(r',|\][ \t]*\[');
+final _range = RegExp(r'^([SNP]?)([0-9]+)[ \t]*[-–—][ \t]*([SNP]?)([0-9]+)$');
+final _handleParts = RegExp(r'^([SNP]?)([0-9]+)$');
+
+/// Expands groups and ranges only across the supplied, verified labels.
+Iterable<String> citationHandles(String group, Set<String> eligible) sync* {
+  for (final value in group.split(_groupSeparator)) {
+    final item = value.trim();
+    if (eligible.contains(item)) {
+      yield item;
+      continue;
+    }
+    final range = _range.firstMatch(item);
+    if (range == null) continue;
+    final first = int.tryParse(range[2]!);
+    final last = int.tryParse(range[4]!);
+    if (first == null || last == null) continue;
+    final left = range[1]!;
+    final right = range[3]!;
+    if (left.isNotEmpty && right.isNotEmpty && left != right) continue;
+    final prefix = left.isEmpty ? right : left;
+    final order = first.compareTo(last);
+    final matches = <(String, int)>[];
+    for (final handle in eligible) {
+      final parts = _handleParts.firstMatch(handle);
+      if (parts == null || parts[1] != prefix) continue;
+      final number = int.tryParse(parts[2]!);
+      if (number != null &&
+          (order <= 0
+              ? number >= first && number <= last
+              : number <= first && number >= last)) {
+        matches.add((handle, number));
+      }
+    }
+    matches.sort(
+      (a, b) => order <= 0 ? a.$2.compareTo(b.$2) : b.$2.compareTo(a.$2),
+    );
+    yield* matches.map((match) => match.$1);
+  }
+}
+
+final _htmlEntity = RegExp(
+  r'&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);',
+);
+final _entityDecoder = md.Document(
+  inlineSyntaxes: [md.DecodeHtmlSyntax()],
+  withDefaultInlineSyntaxes: false,
+  encodeHtml: false,
+);
+final _citationEntityValue = RegExp(r'^[a-zA-Z0-9\[\], \t–—-]+$');
+
+(String, List<int>) _decodeCitationText(String text, {bool proseOnly = false}) {
+  final decoded = StringBuffer();
+  final offsets = <int>[];
+  var position = 0;
+  for (final match in _htmlEntity.allMatches(text)) {
+    decoded.write(text.substring(position, match.start));
+    for (; position < match.start; position++) {
+      offsets.add(position);
+    }
+    final entity = match[0]!;
+    final decodedEntity = _entityDecoder
+        .parseInline(entity)
+        .map((node) => node.textContent)
+        .join();
+    // Decoding delimiters such as backticks before parsing could turn
+    // escaped text into Markdown syntax and alter the scope of a code span.
+    final value = proseOnly && !_citationEntityValue.hasMatch(decodedEntity)
+        ? entity
+        : decodedEntity;
+    decoded.write(value);
+    if (value == entity) {
+      for (; position < match.end; position++) {
+        offsets.add(position);
+      }
+    } else {
+      offsets.addAll(List.filled(value.length, match.start));
+      position = match.end;
+    }
+  }
+  decoded.write(text.substring(position));
+  for (; position <= text.length; position++) {
+    offsets.add(position);
+  }
+  return (decoded.toString(), offsets);
+}
+
+/// Removes citation-shaped text after Markdown has been flattened.
+String stripUnmappedCitationMarkers(String text) =>
+    _decodeCitationText(text).$1.replaceAll(_literalCitation, '');
+
+final class _CitationSyntax extends md.InlineSyntax {
+  _CitationSyntax(String prefix)
+    : super(
+        '${RegExp.escape(prefix)}'
+        r'([0-9]+):[0-9]+\uE001',
+        startCharacter: 0xe000,
+      );
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    parser.addNode(
+      md.Element.empty('agp-citation')..attributes['group'] = match[1]!,
+    );
+    return true;
+  }
+}
+
+typedef ProseCitationMarker = ({int start, int end, String group});
+
+/// Matches prose citation groups with offsets into the original Markdown.
+Iterable<ProseCitationMarker> proseCitationMarkers(String text) sync* {
+  final (decoded, offsets) = _decodeCitationText(text, proseOnly: true);
+  final candidates = _citation.allMatches(decoded).where((match) {
+    final open = decoded.indexOf('[', match.start);
+    var precedingEscapes = 0;
+    for (var i = open - 1; i >= 0 && decoded.codeUnitAt(i) == 0x5c; i--) {
+      precedingEscapes++;
+    }
+    return precedingEscapes.isEven;
+  }).toList();
+  if (candidates.isEmpty) return;
+
+  final original = md.Document(
+    extensionSet: md.ExtensionSet.gitHubFlavored,
+    encodeHtml: false,
+  )..parse(decoded);
+  var nonce = 0;
+  String prefix() => '\uE000agp$nonce:';
+  while (decoded.contains(prefix())) {
+    nonce++;
+  }
+
+  // Preserve each bracket pair so CommonMark can still identify links and
+  // consume their destinations. Resolve tagged reference labels using the
+  // definitions parsed from the untagged document.
+  final marked = StringBuffer();
+  final labels = <String, String>{};
+  final lengths = <int>[];
+  final brackets = RegExp(r'\[([^\[\]]+)\]');
+  var position = 0;
+  for (final (index, candidate) in candidates.indexed) {
+    var length = 0;
+    for (final group in brackets.allMatches(candidate[0]!)) {
+      final start = candidate.start + group.start;
+      final tag = '${prefix()}$index:${length++}\uE001';
+      labels[tag] = group[1]!;
+      marked
+        ..write(decoded.substring(position, start + 1))
+        ..write(tag)
+        ..write(']');
+      position = candidate.start + group.end;
+    }
+    lengths.add(length);
+  }
+  marked.write(decoded.substring(position));
+
+  md.Node? resolveReference(String label, [String? _]) {
+    final untagged = (labels[label] ?? label).trim().toLowerCase().replaceAll(
+      RegExp(r'\s+'),
+      ' ',
+    );
+    return original.linkReferences.containsKey(untagged)
+        ? md.Element.empty('a')
+        : null;
+  }
+
+  final document = md.Document(
+    extensionSet: md.ExtensionSet.gitHubFlavored,
+    inlineSyntaxes: [_CitationSyntax(prefix())],
+    linkResolver: resolveReference,
+    imageLinkResolver: resolveReference,
+    encodeHtml: false,
+  );
+  final seen = List.filled(candidates.length, 0);
+  void collect(md.Node node) {
+    if (node is! md.Element) return;
+    if (node.tag == 'agp-citation') {
+      seen[int.parse(node.attributes['group']!)]++;
+    } else if (!const {'a', 'img', 'code', 'pre'}.contains(node.tag)) {
+      node.children?.forEach(collect);
+    }
+  }
+
+  document.parse(marked.toString()).forEach(collect);
+  for (final (index, match) in candidates.indexed) {
+    if (seen[index] == lengths[index]) {
+      yield (
+        start: offsets[match.start],
+        end: offsets[match.end],
+        group: match[1]!,
+      );
+    }
+  }
+}
+
+/// The source whitespace preceding a marker.
+String citationLeadingSpace(String value) =>
+    RegExp(r'^[ \t]*').stringMatch(value)!;
+
+/// Replaces only prose markers and copies literal Markdown verbatim.
+String mapProseCitationMarkers(String text, String? Function(String) label) {
+  final result = StringBuffer();
+  var position = 0;
+  for (final match in proseCitationMarkers(text)) {
+    result.write(text.substring(position, match.start));
+    if (label(match.group) case final replacement?) {
+      result
+        ..write(citationLeadingSpace(text.substring(match.start, match.end)))
+        ..write(replacement);
+    }
+    position = match.end;
+  }
+  result.write(text.substring(position));
+  return result.toString();
 }
 
 bool isAsciiDigit(int c) => c >= 0x30 && c <= 0x39;

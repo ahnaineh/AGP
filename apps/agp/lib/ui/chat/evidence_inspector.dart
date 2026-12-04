@@ -189,6 +189,7 @@ class EvidenceInspectorPanel extends StatefulWidget {
     this.sources = const [],
     this.noteCitations = const [],
     this.activeSourceIndex,
+    this.citationNumber,
     this.onSelectSource,
     this.onSelectNoteCitation,
     this.onOpenInMeeting,
@@ -200,6 +201,7 @@ class EvidenceInspectorPanel extends StatefulWidget {
   final List<SourceRef> sources;
   final List<NoteCitation> noteCitations;
   final int? activeSourceIndex;
+  final int? Function(Object)? citationNumber;
   final ValueChanged<int>? onSelectSource;
   final ValueChanged<NoteCitation>? onSelectNoteCitation;
   final OpenEvidenceMeetingCallback? onOpenInMeeting;
@@ -332,10 +334,11 @@ class _EvidenceInspectorPanelState extends State<EvidenceInspectorPanel> {
                     children: [
                       for (var i = 0; i < widget.sources.length; i++)
                         _SourceIndexChip(
-                          label: '${i + 1}',
+                          label:
+                              '${widget.citationNumber?.call(widget.sources[i]) ?? i + 1}',
                           tooltip: widget.sources[i].startUtf16 == null
-                              ? 'Full transcript ${i + 1}'
-                              : 'Excerpt ${i + 1}',
+                              ? 'Full transcript ${widget.citationNumber?.call(widget.sources[i]) ?? i + 1}'
+                              : 'Excerpt ${widget.citationNumber?.call(widget.sources[i]) ?? i + 1}',
                           selected: widget.activeSourceIndex == i,
                           onTap: widget.onSelectSource == null
                               ? null
@@ -343,9 +346,11 @@ class _EvidenceInspectorPanelState extends State<EvidenceInspectorPanel> {
                         ),
                       for (var i = 0; i < widget.noteCitations.length; i++)
                         _SourceIndexChip(
-                          label: widget.noteCitations.length == 1
+                          label:
+                              widget.noteCitations.length == 1 &&
+                                  widget.citationNumber == null
                               ? 'Note'
-                              : 'Note ${i + 1}',
+                              : 'Note ${widget.citationNumber?.call(widget.noteCitations[i]) ?? i + 1}',
                           tooltip: 'Open cited user note',
                           selected: false,
                           icon: Icons.notes_outlined,

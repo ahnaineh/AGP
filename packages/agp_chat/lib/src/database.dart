@@ -7,7 +7,7 @@ final class ChatDatabase extends GeneratedDatabase {
   ChatDatabase(super.executor);
   static const applicationId = 0x41475043; // AGPC
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
   @override
@@ -32,6 +32,7 @@ final class ChatDatabase extends GeneratedDatabase {
       await _addContextSchema();
       await _addCompactionSchema();
       await _addContextPrivacy();
+      await _addReports();
       final random = Random.secure();
       final storeId = List.generate(
         16,
@@ -43,6 +44,10 @@ final class ChatDatabase extends GeneratedDatabase {
     onUpgrade: (_, from, to) async {
       // A foreign file is reported as such, not as an old AGP version.
       await _checkIdentity();
+      if (from == 4 && to == 5) {
+        await transaction(_addReports);
+        return;
+      }
       throw StateError('No chat schema migration exists from $from to $to');
     },
     beforeOpen: (_) async {
@@ -60,6 +65,13 @@ final class ChatDatabase extends GeneratedDatabase {
       throw StateError('This is not an AGP chat database');
     }
   }
+
+  Future<void> _addReports() => customStatement('''
+CREATE TABLE chat_reports (
+  run_id TEXT PRIMARY KEY REFERENCES runs(id),
+  payload TEXT NOT NULL
+)
+''');
 
   Future<void> _addContextPrivacy() => customStatement(
     'ALTER TABLE runs ADD COLUMN withhold_context INTEGER NOT NULL DEFAULT 0 CHECK(withhold_context IN (0,1))',

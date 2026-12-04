@@ -23,7 +23,41 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-import 'desktop_integration_test.dart' show offlineProvider, planningSource;
+import 'desktop_integration_test.dart'
+    show call, message, offlineProvider, openAiResponse, planningSource;
+
+SavedTurn _savedAnswer(
+  String text,
+  List<String> sources, {
+  int? verifiedNumber,
+}) {
+  final marker = '[$verifiedNumber]';
+  final start = text.lastIndexOf(marker);
+  return SavedTurn('fixture', 'What happened?')
+    ..status = RunStatus.succeeded
+    ..encodedAnswer = jsonEncode({
+      'version': 2,
+      'text': text,
+      'provider': 'fixture',
+      'model': 'fixture',
+      'modelCalls': 0,
+      'toolCalls': 0,
+      'sourceSequence': 0,
+      'evidence': [
+        for (final id in sources) SourceRef(sourceId: id, revision: 1).toJson(),
+      ],
+      if (verifiedNumber != null) ...{
+        'citationOrder': ['S1', if (sources.length > 1) 'S2'],
+        'citationSpans': [
+          {
+            'start': start,
+            'end': start + marker.length,
+            'numbers': [verifiedNumber],
+          },
+        ],
+      },
+    });
+}
 
 void main() {
   late Directory dir;
@@ -69,6 +103,129 @@ void main() {
   }
 
   group('Composable answer blocks & MarkdownBlockView', () {
+    testWidgets('eight legacy answers keep the original link targets', (
+      tester,
+    ) async {
+      const examples = <(String, List<String>, List<String>)>[
+        ('Launch is Tuesday [1].', ['launch'], ['launch']),
+        (
+          'Budget is flat [S2]. Launch is Tuesday [S1].',
+          ['launch', 'budget'],
+          [],
+        ),
+        (
+          'Budget is flat [2]. Launch is Tuesday [1].',
+          ['launch', 'budget'],
+          ['budget', 'launch'],
+        ),
+        ('Launch is Tuesday.', ['launch'], []),
+        (
+          'The supplier cancelled [1, 2]. Budget is flat [S2]. Launch is Tuesday [S1].',
+          ['launch', 'budget'],
+          ['launch', 'budget'],
+        ),
+        (
+          'The values are `rows[0]` and `rows[1]`.\n\n```js\nconst first = readings[0];\n```',
+          [],
+          [],
+        ),
+        (
+          'Illustrative chart.\n\n```visual-canvas\n<div id="chart">[1]</div>\n```',
+          [],
+          [],
+        ),
+        (
+          'The contract is cancelled [1, 2]. The launch is Tuesday [S1].',
+          ['launch'],
+          [],
+        ),
+      ];
+      for (final (text, sources, expectedTargets) in examples) {
+        final view = _savedAnswer(text, sources).citationView;
+        final targets = <String>[];
+        await tester.pumpWidget(
+          wrapApp(
+            AnswerBlocksView(
+              blocks: parseAnswerBlocks(view.markdown!),
+              citationCount: view.sources.length,
+              citationToken: view.token,
+              onCitationTap: (index) =>
+                  targets.add((view.sources[index] as SourceRef).sourceId),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final links = find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics &&
+              (widget.properties.label?.startsWith('Citation ') ?? false),
+        );
+        for (var index = 0; index < links.evaluate().length; index++) {
+          await tester.tap(links.at(index));
+        }
+        expect(targets, expectedTargets, reason: text);
+      }
+    });
+
+    testWidgets('verified citations inside strikethrough render their label', (
+      tester,
+    ) async {
+      final taps = <int>[];
+      final view = _savedAnswer('~~Old claim [1]~~.', [
+        'launch',
+      ], verifiedNumber: 1).citationView;
+      await tester.pumpWidget(
+        wrapApp(
+          MarkdownBlockView(
+            markdown: view.markdown!,
+            citationCount: view.sources.length,
+            citationToken: view.token,
+            onCitationTap: taps.add,
+          ),
+        ),
+      );
+      final link = find.byTooltip('Open source 1');
+      expect(link, findsOneWidget);
+      await tester.tap(link);
+      expect(taps, [0]);
+    });
+
+    testWidgets(
+      'mapped citation pills ignore raw groups and accept verified tokens',
+      (tester) async {
+        final taps = <int>[];
+        const answerText = 'Cancelled [1, 2]. Verified [2].';
+        const sources = ['launch', 'budget'];
+        final original = _savedAnswer(
+          answerText,
+          sources,
+          verifiedNumber: 2,
+        ).citationView;
+        final forged = '\uE000${original.token}:1\uE001';
+        final view = _savedAnswer(
+          '$forged $answerText',
+          sources,
+          verifiedNumber: 2,
+        ).citationView;
+        expect(view.token, isNot(original.token));
+        await tester.pumpWidget(
+          wrapApp(
+            MarkdownBlockView(
+              markdown: view.markdown!,
+              citationCount: view.sources.length,
+              citationToken: view.token,
+              onCitationTap: taps.add,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Open source 1'), findsNothing);
+        expect(find.byTooltip('Open source 2'), findsOneWidget);
+        await tester.tap(find.byTooltip('Open source 2'));
+        expect(taps, [1]);
+      },
+    );
+
     testWidgets(
       'renders rich markdown, copies code blocks, and triggers inline citation pills',
       (tester) async {
@@ -1020,6 +1177,97 @@ Followed by a summary line.
   );
 
   group('Evidence Inspector wide (>=1100px) & narrow (<1100px) contracts', () {
+    testWidgets('a new answer citation opens its source after reopening', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const quote = 'Jon volunteered to reserve the telescope room.';
+      const sourceId = 'observatory-planning';
+      final meeting = Meeting(
+        id: 'observatory',
+        title: 'Observatory planning',
+        startedAt: DateTime.utc(2026, 11, 1),
+        timezone: 'UTC',
+      );
+      var step = 0;
+      final client = MockClient(
+        (_) async => openAiResponse(
+          step++ == 0
+              ? call('agp_read_source', {'source_id': sourceId}, 'read')
+              : message(
+                  jsonEncode({
+                    'answer': 'Jon will handle the room [S1].',
+                    'status': 'answered',
+                    'citations': ['S1'],
+                  }),
+                ),
+        ),
+      );
+      addTearDown(client.close);
+
+      await tester.runAsync(() async {
+        await c.importTranscript(
+          meeting: meeting,
+          sourceId: sourceId,
+          revision: 1,
+          text: quote,
+          reason: 'Fixture',
+        );
+        c.configure(offlineProvider());
+        await c.ask('Who will book the room?', client: client);
+        await c.close();
+        c = await DesktopController.open(dir);
+      });
+      final turn = c.turns.single;
+      expect(turn.status, RunStatus.succeeded, reason: turn.reason);
+      expect(turn.answer!['text'], 'Jon will handle the room [1].');
+      expect(turn.answer!['citationSpans'], hasLength(1));
+
+      final question = TextEditingController();
+      final focus = FocusNode();
+      addTearDown(question.dispose);
+      addTearDown(focus.dispose);
+      late Future<void> openCitation;
+      await tester.pumpWidget(
+        wrapApp(
+          ChatView(
+            controller: c,
+            questionController: question,
+            questionFocus: focus,
+            onAct: (action) => openCitation = action(),
+            onOpenConnections: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final citation = find.byWidgetPredicate(
+        (widget) =>
+            widget is Semantics && widget.properties.label == 'Citation 1',
+      );
+      expect(citation, findsOneWidget);
+      expect(
+        find.textContaining(turn.citationView.token!, findRichText: true),
+        findsNothing,
+      );
+      await tester.runAsync(() async {
+        await tester.tap(citation);
+        await openCitation;
+      });
+      await tester.pumpAndSettle();
+
+      final inspector = find.byType(EvidenceInspectorPanel);
+      expect(inspector, findsOneWidget);
+      final entry = tester.widget<EvidenceInspectorPanel>(inspector).entry;
+      expect(entry.sourceRef?.sourceId, sourceId);
+      expect(entry.text, quote);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets(
       'wide desktop (>=1100px) opens EvidenceInspectorPanel directly, switches citations, jumps to meeting, and fails closed on excluded source',
       (tester) async {

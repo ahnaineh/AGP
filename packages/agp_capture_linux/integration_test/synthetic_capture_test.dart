@@ -82,6 +82,11 @@ void main() {
       expect(mono.issue, isNull);
       expect(mono.end, CaptureEnd.stopped);
       expect(mono.asset!.frames, inInclusiveRange(4800, 479999));
+      final micAnchor = mono.asset!.spec.anchors.single;
+      final playbackAnchor = stereo.asset!.spec.anchors.single;
+      expect(micAnchor.clockId, playbackAnchor.clockId);
+      expect(micAnchor.frame, 0);
+      expect(playbackAnchor.frame, 0);
 
       final monoPcm = await fixture.readPcm(library, mono.asset!);
       final stereoPcm = await fixture.readPcm(library, stereo.asset!);
