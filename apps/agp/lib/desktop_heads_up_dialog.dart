@@ -156,155 +156,162 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
         ),
         content: SizedBox(
           width: 640,
-          child: ListView(
+          // Built eagerly (one meeting's items) so Open can scroll to any
+          // item, including ones below the first screen.
+          child: SingleChildScrollView(
             controller: _scroll,
-            shrinkWrap: true,
-            children: [
-              if (widget.meetingId == null && meetings.isNotEmpty)
-                Padding(
-                  padding: EdgeInsets.only(bottom: tokens.spaceMd),
-                  child: InputDecorator(
-                    decoration: const InputDecoration(
-                      labelText: 'Recording',
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        isExpanded: true,
-                        value: meeting,
-                        onChanged: (value) => setState(() => _selected = value),
-                        items: [
-                          for (final id in meetings)
-                            DropdownMenuItem(
-                              value: id,
-                              child: Text(_recordingLabel(id)),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              if (widget.meetingId != null)
-                if (detector.issue case final issue?)
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (widget.meetingId == null && meetings.isNotEmpty)
                   Padding(
                     padding: EdgeInsets.only(bottom: tokens.spaceMd),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: tokens.warningSoft,
-                        borderRadius: BorderRadius.circular(tokens.radiusMd),
-                        border: Border.all(
-                          color: tokens.warning.withValues(alpha: 0.35),
-                        ),
+                    child: InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'Recording',
+                        contentPadding: EdgeInsets.symmetric(horizontal: 12),
                       ),
-                      child: Padding(
-                        padding: EdgeInsets.all(tokens.spaceSm + 2),
-                        child: Text(
-                          issue,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: tokens.warning,
-                          ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          isExpanded: true,
+                          value: meeting,
+                          onChanged: (value) =>
+                              setState(() => _selected = value),
+                          items: [
+                            for (final id in meetings)
+                              DropdownMenuItem(
+                                value: id,
+                                child: Text(_recordingLabel(id)),
+                              ),
+                          ],
                         ),
                       ),
                     ),
                   ),
-              Padding(
-                padding: EdgeInsets.only(bottom: tokens.spaceSm),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: HeadsUpToolbar(
-                        grouping: _grouping,
-                        onGrouping: (value) =>
-                            setState(() => _grouping = value),
-                        newCount: newCount,
-                        onMarkAllSeen: () => _change(
-                          () => detector.markSeen(
-                            listed.where((item) => !item.dismissed),
+                if (widget.meetingId != null)
+                  if (detector.issue case final issue?)
+                    Padding(
+                      padding: EdgeInsets.only(bottom: tokens.spaceMd),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: tokens.warningSoft,
+                          borderRadius: BorderRadius.circular(tokens.radiusMd),
+                          border: Border.all(
+                            color: tokens.warning.withValues(alpha: 0.35),
                           ),
                         ),
-                      ),
-                    ),
-                    Tooltip(
-                      message: zone.isEmpty
-                          ? 'Set your time zone so meeting dates can become '
-                                'calendar events'
-                          : 'Your time zone: $zone',
-                      child: TextButton.icon(
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          foregroundColor: zone.isEmpty
-                              ? tokens.warning
-                              : tokens.textSecondary,
-                        ),
-                        onPressed: () => _editTimeZone(zone),
-                        icon: const Icon(Icons.public, size: 15),
-                        label: Text(
-                          zone.isEmpty ? 'Your time zone' : zone,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (listed.isEmpty)
-                Padding(
-                  padding: EdgeInsets.symmetric(vertical: tokens.spaceSm),
-                  child: HeadsUpEmptyState(live: widget.meetingId != null),
-                ),
-              ...headsUpListChildren(
-                context: context,
-                items: listed,
-                grouping: _grouping,
-                card: (item) {
-                  final draft = drafts[item.id]!;
-                  final focused = item.id == widget.focusItemId;
-                  return HeadsUpItemCard(
-                    key: focused ? _focusKey : ValueKey(item.id),
-                    item: item,
-                    status: statusOf(item),
-                    draft: draft,
-                    focused: focused,
-                    initiallyExpanded: draft.event != null,
-                    calendarReceipt: _calendarReceipts[item.id],
-                    onSeen: () => _change(() => detector.markSeen([item])),
-                    onEditTitle: () => _edit(item),
-                    onToggleDismiss: () =>
-                        _change(() => detector.dismiss(item, !item.dismissed)),
-                    onCalendarDraft: () {
-                      _change(() => detector.markSeen([item]));
-                      _calendar(item, draft);
-                    },
-                    onOpenReceiptUrl: (url) async {
-                      try {
-                        await widget.integrations!.openUrl(url);
-                      } catch (_) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Could not open the event.'),
+                        child: Padding(
+                          padding: EdgeInsets.all(tokens.spaceSm + 2),
+                          child: Text(
+                            issue,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: tokens.warning,
                             ),
-                          );
-                        }
-                      }
-                    },
-                  );
-                },
-              ),
-              if (items.any((item) => item.dismissed))
-                CheckboxListTile(
-                  value: _dismissed,
-                  onChanged: (value) => setState(() => _dismissed = value!),
-                  title: Text(
-                    'Show dismissed',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: tokens.textPrimary,
+                          ),
+                        ),
+                      ),
                     ),
+                Padding(
+                  padding: EdgeInsets.only(bottom: tokens.spaceSm),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: HeadsUpToolbar(
+                          grouping: _grouping,
+                          onGrouping: (value) =>
+                              setState(() => _grouping = value),
+                          newCount: newCount,
+                          onMarkAllSeen: () => _change(
+                            () => detector.markSeen(
+                              listed.where((item) => !item.dismissed),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Tooltip(
+                        message: zone.isEmpty
+                            ? 'Set your time zone so meeting dates can become '
+                                  'calendar events'
+                            : 'Your time zone: $zone',
+                        child: TextButton.icon(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            foregroundColor: zone.isEmpty
+                                ? tokens.warning
+                                : tokens.textSecondary,
+                          ),
+                          onPressed: () => _editTimeZone(zone),
+                          icon: const Icon(Icons.public, size: 15),
+                          label: Text(
+                            zone.isEmpty ? 'Your time zone' : zone,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
                 ),
-            ],
+                if (listed.isEmpty)
+                  Padding(
+                    padding: EdgeInsets.symmetric(vertical: tokens.spaceSm),
+                    child: HeadsUpEmptyState(live: widget.meetingId != null),
+                  ),
+                ...headsUpListChildren(
+                  context: context,
+                  items: listed,
+                  grouping: _grouping,
+                  card: (item) {
+                    final draft = drafts[item.id]!;
+                    final focused = item.id == widget.focusItemId;
+                    return HeadsUpItemCard(
+                      key: focused ? _focusKey : ValueKey(item.id),
+                      item: item,
+                      status: statusOf(item),
+                      draft: draft,
+                      focused: focused,
+                      initiallyExpanded: draft.event != null,
+                      calendarReceipt: _calendarReceipts[item.id],
+                      onSeen: () => _change(() => detector.markSeen([item])),
+                      onEditTitle: () => _edit(item),
+                      onToggleDismiss: () => _change(
+                        () => detector.dismiss(item, !item.dismissed),
+                      ),
+                      onCalendarDraft: () {
+                        _change(() => detector.markSeen([item]));
+                        _calendar(item, draft);
+                      },
+                      onOpenReceiptUrl: (url) async {
+                        try {
+                          await widget.integrations!.openUrl(url);
+                        } catch (_) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Could not open the event.'),
+                              ),
+                            );
+                          }
+                        }
+                      },
+                    );
+                  },
+                ),
+                if (items.any((item) => item.dismissed))
+                  CheckboxListTile(
+                    value: _dismissed,
+                    onChanged: (value) => setState(() => _dismissed = value!),
+                    title: Text(
+                      'Show dismissed',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                  ),
+              ],
+            ),
           ),
         ),
         actions: [

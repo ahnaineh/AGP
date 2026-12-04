@@ -403,4 +403,109 @@ void main() {
       );
     },
   );
+  testWidgets('Open from a pop-up scrolls to an item far down the list', (
+    tester,
+  ) async {
+    // Thirty actions: the last one starts well below the dialog's first
+    // screen and its cache extent.
+    const count = 30;
+    FinalizedSpeechTurn turn(int i) => (
+      meetingId: 'capture-1780000000000000-a',
+      track: 'microphone',
+      epoch: 'initial',
+      connection: 1,
+      speaker: 'Speaker 1',
+      startMs: i * 1000,
+      endMs: i * 1000 + 900,
+      text: 'I will finish task number $i today.',
+    );
+    final detector = DesktopHeadsUp(
+      workspace,
+      connection: () => chat,
+      client: MockClient((request) async {
+        final wire = jsonDecode(request.body) as Map;
+        final input = jsonDecode(
+          (wire['input'] as List).last['content'] as String,
+        ) as Map;
+        final turns = input['turns'] as List;
+        final updates = [
+          for (final id in input['new_turns'] as List)
+            if (turns.singleWhere((row) => row['id'] == id) case final row)
+              {
+                'kind': 'action',
+                'title':
+                    'Task ${RegExp(r'\d+').firstMatch(row['text'] as String)![0]}',
+                'item': null,
+                'sources': [
+                  {'turn': id, 'quote': row['text']},
+                ],
+              },
+        ];
+        return http.Response(
+          jsonEncode({
+            'model': 'gpt-6.1-terra',
+            'status': 'completed',
+            'output': [
+              {
+                'type': 'message',
+                'role': 'assistant',
+                'status': 'completed',
+                'content': [
+                  {
+                    'type': 'output_text',
+                    'text': jsonEncode({'items': updates}),
+                  },
+                ],
+              },
+            ],
+          }),
+          200,
+        );
+      }),
+    );
+    addTearDown(detector.dispose);
+    await tester.runAsync(() async {
+      detector.setEnabled(true);
+      for (var i = 0; i < count; i++) {
+        detector.acceptFinalizedTurns([turn(i)]);
+        await detector.drain();
+      }
+    });
+    final meeting = turn(0).meetingId;
+    final items = detector.items(meeting);
+    expect(items, hasLength(count));
+    // Grouped by kind, all actions keep the detector's order: the last one
+    // is at the bottom of the list.
+    final target = items.last;
+    await tester.binding.setSurfaceSize(const Size(900, 560));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showHeadsUp(
+                context,
+                detector,
+                meetingId: meeting,
+                focusItemId: target.id,
+              ),
+              child: const Text('Open review'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open review'));
+    await tester.pumpAndSettle();
+    final title = find.text(target.history.last.title);
+    expect(title, findsOneWidget);
+    final box = tester.getRect(title);
+    expect(
+      box.top >= 0 && box.bottom <= 560,
+      isTrue,
+      reason: 'the focused item is scrolled into view, at $box',
+    );
+    expect(title.hitTestable(), findsOneWidget);
+  });
 }

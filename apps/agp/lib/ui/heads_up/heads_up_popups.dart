@@ -184,13 +184,15 @@ class _HeadsUpPopupStackState extends State<HeadsUpPopupStack> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final popup in visible)
+              // Keyed on the outer wrapper so a card keeps its state (and
+              // its auto-hide timer) when cards above it come and go.
               Padding(
+                key: ValueKey(
+                  'heads-up-popup-${popup.item.id}-'
+                  '${popup.item.history.length}',
+                ),
                 padding: EdgeInsets.only(bottom: tokens.spaceSm),
                 child: HeadsUpPopupCard(
-                  key: ValueKey(
-                    'heads-up-popup-${popup.item.id}-'
-                    '${popup.item.history.length}',
-                  ),
                   change: popup,
                   autoHide: widget.autoHide,
                   onTimeout: () => _remove(popup.item),

@@ -316,6 +316,28 @@ void main() {
     expect(_popups(), findsNothing);
   });
 
+  testWidgets('a card keeps its 8 s timer when newer cards stack above it', (
+    tester,
+  ) async {
+    final source = _Source();
+    await tester.pumpWidget(_app(_stack(source)));
+    source.set([_simple('a', HeadsUpKind.action, 'Send the agenda')]);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5));
+    // A newer card lands on top and pushes the first one down a slot.
+    source.set([
+      ...source.items,
+      _simple('b', HeadsUpKind.conflict, 'Venue date needs confirmation'),
+    ]);
+    await tester.pump();
+    expect(_popups(), findsNWidgets(2));
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.text('Send the agenda'), findsNothing);
+    expect(find.text('Venue date needs confirmation'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    expect(_popups(), findsNothing);
+  });
+
   testWidgets('Open, Dismiss and Calendar draft act on the item', (
     tester,
   ) async {
