@@ -92,7 +92,7 @@ void main() {
       await sizeDesk(tester);
       await tester.pumpWidget(chat());
       await tester.pumpAndSettle();
-      expect(find.text('Ask your meetings'), findsOneWidget);
+      expect(find.text("Hi, I'm Duo"), findsOneWidget);
       expect(_duo(DuoPose.waving), findsOneWidget);
       expect(find.textContaining("Hi, I'm Duo."), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
