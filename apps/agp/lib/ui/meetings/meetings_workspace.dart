@@ -238,13 +238,14 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
   }
 
   Future<void> _selectMeeting(Meeting meeting) => _act(() async {
-    setState(() => _narrowListFor = null);
-    await c.selectMeeting(meeting);
-    if (!mounted) return;
+    // Drop the previous meeting's highlight before the switch is announced,
+    // so it never decides the new meeting's opening tab.
     setState(() {
+      _narrowListFor = null;
       _highlightedSourceId = null;
       _highlightedRevision = null;
     });
+    await c.selectMeeting(meeting);
   });
 
   Future<void> _jumpToSearchHit(SourceSnapshot hit) => _act(() async {
@@ -253,6 +254,10 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
       for (final capture in c.notes.captures) capture.id: capture,
     }).where((m) => m.id == source.meetingId).firstOrNull;
     if (targetMeeting != null && c.selectedMeeting?.id != targetMeeting.id) {
+      setState(() {
+        _highlightedSourceId = null;
+        _highlightedRevision = null;
+      });
       await c.selectMeeting(targetMeeting);
     }
     await c.inspectCitation(

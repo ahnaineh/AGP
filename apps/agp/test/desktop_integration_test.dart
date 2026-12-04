@@ -179,7 +179,9 @@ void main() {
     expect(find.textContaining('Speaker 1'), findsOneWidget);
     expect(find.text('4.0–7.2 s'), findsOneWidget);
     // Open the menu in real async so its dialog's database work runs there.
-    await tester.runAsync(() => tester.tap(find.byTooltip('Transcript segment actions')));
+    await tester.runAsync(
+      () => tester.tap(find.byTooltip('Transcript segment actions')),
+    );
     await tester.pumpAndSettle();
     await tester.runAsync(() => tester.tap(find.text('Edit text')));
     await tester.pumpAndSettle();
@@ -220,7 +222,9 @@ void main() {
     expect(c.selectedSource!.input.endMs, source.endMs);
     expect(find.text('We will meet on Tuesday.'), findsOneWidget);
     // Open the menu in real async so its dialog's database work runs there.
-    await tester.runAsync(() => tester.tap(find.byTooltip('Transcript segment actions')));
+    await tester.runAsync(
+      () => tester.tap(find.byTooltip('Transcript segment actions')),
+    );
     await tester.pumpAndSettle();
     await tester.runAsync(() => tester.tap(find.text('Delete text')));
     await tester.pumpAndSettle();

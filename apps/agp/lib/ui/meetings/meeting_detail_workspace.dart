@@ -3140,6 +3140,7 @@ class _DetailTabBar extends StatelessWidget {
                   selected: tab == selected,
                   button: true,
                   label: count > 0 ? '$label, $count' : label,
+                  onTap: () => onSelected(tab),
                   excludeSemantics: true,
                   child: Material(
                     color: tab == selected

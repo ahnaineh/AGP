@@ -314,6 +314,63 @@ void main() {
       },
     );
 
+    testWidgets('detail tabs can be switched by screen readers', (
+      tester,
+    ) async {
+      await tester.runAsync(seedTwoMeetings);
+      await _setSize(tester, const Size(1280, 900));
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _themedScaffold(MeetingsWorkspace(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Add a meeting note'), findsNothing);
+
+      tester.semantics.tap(find.semantics.byLabel(RegExp(r'^Notes')));
+      await tester.pumpAndSettle();
+      expect(find.text('Add a meeting note'), findsOneWidget);
+      semantics.dispose();
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets(
+      "switching meetings drops the previous meeting's highlight at once",
+      (tester) async {
+        await tester.runAsync(seedTwoMeetings);
+        await _setSize(tester, const Size(1280, 900));
+        await tester.pumpWidget(
+          _themedScaffold(
+            MeetingsWorkspace(
+              controller: controller,
+              highlightedSourceId:
+                  'asr/meeting-hiring/microphone/initial/batch/mono/1-0',
+              highlightedRevision: 1,
+              highlightNonce: 1,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        MeetingDetailWorkspace detail() =>
+            tester.widget(find.byType(MeetingDetailWorkspace));
+        expect(detail().highlightedSourceId, isNotNull);
+
+        // The first frame after the tap, before the switch finishes, must
+        // not hand the old highlight to the next meeting.
+        await tester.tap(find.text('Project Aurora Kickoff'));
+        await tester.pump();
+        expect(detail().highlightedSourceId, isNull);
+        await _waitFor(
+          tester,
+          () =>
+              controller.selectedMeeting?.id == 'meeting-aurora' &&
+              controller.selectedSource?.input.meetingId == 'meeting-aurora',
+        );
+        await tester.pumpAndSettle();
+        expect(detail().highlightedSourceId, isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
     testWidgets('quick filters combine with title search and can be cleared', (
       tester,
     ) async {
