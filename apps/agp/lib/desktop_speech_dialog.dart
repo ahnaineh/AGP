@@ -342,8 +342,10 @@ class _SpeechBatch extends StatefulWidget {
 
 class _SpeechBatchState extends State<_SpeechBatch> {
   late var _recordings = _loadRecordings();
+  // Starts after the current frame: reading recordings pauses capture
+  // configuration, which notifies listeners that must not rebuild mid-build.
   Future<List<SavedCapture>> _loadRecordings() =>
-      widget.recordings.recordings().then(
+      Future.microtask(widget.recordings.recordings).then(
         (items) => items
             .where(
               (item) => widget.captureId == null || item.id == widget.captureId,

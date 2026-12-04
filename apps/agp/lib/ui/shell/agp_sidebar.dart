@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../desktop_capture.dart';
 import '../../desktop_capture_host.dart';
 import '../duo/duo_mark.dart';
+import '../find/find_palette.dart' show findShortcutLabel;
 import '../recording/audio_popover.dart';
 import '../theme/agp_theme_tokens.dart';
 
@@ -91,7 +92,8 @@ class AgpSidebar extends StatefulWidget {
   final ValueChanged<String>? onOpenMeeting;
   final VoidCallback? onImportText;
 
-  /// Opens the Ask composer with focus (same as Ctrl+K). Hidden when null.
+  /// Opens the find palette (same as Ctrl+K, or ⌘K on macOS). Hidden when
+  /// null.
   final VoidCallback? onAskOrFind;
 
   /// Optional desktop capture host. When both [capture] and [captureController]
@@ -325,7 +327,7 @@ class _AgpSidebarState extends State<AgpSidebar> {
                   if (widget.onAskOrFind != null)
                     ExcludeFocus(
                       child: IconButton(
-                        tooltip: 'Ask or find (Ctrl+K)',
+                        tooltip: _askOrFindLabel(context),
                         onPressed: widget.onAskOrFind,
                         visualDensity: VisualDensity.compact,
                         icon: Icon(
@@ -616,6 +618,9 @@ class _AgpSidebarState extends State<AgpSidebar> {
     );
   }
 
+  static String _askOrFindLabel(BuildContext context) =>
+      'Ask or find (${findShortcutLabel(Theme.of(context).platform)})';
+
   Widget _buildAskOrFind(
     BuildContext context,
     AgpThemeTokens tokens, {
@@ -624,7 +629,7 @@ class _AgpSidebarState extends State<AgpSidebar> {
     final theme = Theme.of(context);
     final child = Semantics(
       button: true,
-      label: 'Ask or find (Ctrl+K)',
+      label: _askOrFindLabel(context),
       onTap: widget.onAskOrFind,
       excludeSemantics: true,
       child: Material(
@@ -678,7 +683,8 @@ class _AgpSidebarState extends State<AgpSidebar> {
                             border: Border.all(color: tokens.borderSubtle),
                           ),
                           child: Text(
-                            'Ctrl K',
+                            findShortcutLabel(theme.platform)
+                                .replaceAll('+', ' '),
                             style: theme.textTheme.labelSmall?.copyWith(
                               color: tokens.textSecondary,
                               fontWeight: FontWeight.w600,
@@ -695,7 +701,7 @@ class _AgpSidebarState extends State<AgpSidebar> {
     return FocusTraversalOrder(
       order: const NumericFocusOrder(61.0),
       child: collapsed
-          ? Tooltip(message: 'Ask or find (Ctrl+K)', child: child)
+          ? Tooltip(message: _askOrFindLabel(context), child: child)
           : child,
     );
   }

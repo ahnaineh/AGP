@@ -23,20 +23,31 @@ final class DesktopMeetingRecordsButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TextButton.icon(
-    onPressed: () => Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => DesktopMeetingRecordsPage(
-          controller: DesktopMeetingRecordsController(
-            workspace: workspace,
-            inspectMedia: inspectMedia,
-          ),
-        ),
-      ),
+    onPressed: () => openMeetingRecords(
+      context,
+      workspace: workspace,
+      inspectMedia: inspectMedia,
     ),
     icon: const Icon(Icons.video_library_outlined),
     label: const Text('Meeting records'),
   );
 }
+
+/// Opens the Meeting records organizer as a full page.
+Future<void> openMeetingRecords(
+  BuildContext context, {
+  required Directory workspace,
+  required InspectMeetingMedia inspectMedia,
+}) => Navigator.of(context).push<void>(
+  MaterialPageRoute(
+    builder: (_) => DesktopMeetingRecordsPage(
+      controller: DesktopMeetingRecordsController(
+        workspace: workspace,
+        inspectMedia: inspectMedia,
+      ),
+    ),
+  ),
+);
 
 final class DesktopMeetingRecordsPage extends StatefulWidget {
   const DesktopMeetingRecordsPage({super.key, required this.controller});

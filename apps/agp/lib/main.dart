@@ -11,9 +11,11 @@ import 'package:path_provider/path_provider.dart';
 import 'desktop_capture_host.dart';
 import 'desktop_controller.dart';
 import 'desktop_data_reset.dart';
+import 'desktop_find.dart';
 import 'desktop_heads_up.dart';
 import 'desktop_heads_up_dialog.dart';
 import 'desktop_live_caption.dart';
+import 'desktop_meeting_records.dart' show openMeetingRecords;
 import 'desktop_meeting_picker.dart' show meetingDisplayTitle;
 import 'desktop_note_suggestion_dialog.dart';
 import 'desktop_notes.dart';
@@ -21,11 +23,13 @@ import 'desktop_notes_dialog.dart';
 import 'desktop_retention.dart';
 import 'desktop_saved_recordings.dart';
 import 'desktop_settings_page.dart';
+import 'desktop_speech_dialog.dart' show showSpeechBatch;
 import 'desktop_speech_profiles.dart';
 import 'desktop_speech_provider.dart' show SpeechCloud;
 import 'desktop_speech_run.dart';
 import 'export/export_staging.dart';
 import 'ui/chat/chat_view.dart';
+import 'ui/find/find_palette.dart';
 import 'ui/heads_up/heads_up_popups.dart';
 import 'ui/heads_up/heads_up_style.dart';
 import 'ui/meetings/meeting_import_sheet.dart';
@@ -638,20 +642,45 @@ class _DesktopShellState extends State<DesktopShell>
     });
   }
 
-  void _askOrFind() {
+  /// Opens Chat with [question] in the composer, ready to send.
+  void _askInChat(String question) {
+    _questionController.value = TextEditingValue(
+      text: question,
+      selection: TextSelection.collapsed(offset: question.length),
+    );
     _selectDestination(AgpDestination.chat);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _questionFocus.requestFocus();
+      if (!mounted) return;
+      _chatKey.currentState?.showComposer();
+      _questionFocus.requestFocus();
+    });
+  }
+
+  void _newChat() {
+    _selectDestination(AgpDestination.chat);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _chatKey.currentState?.startNewChat();
+      _questionFocus.requestFocus();
+    });
+  }
+
+  void _openChatTurn(String runId) {
+    _selectDestination(AgpDestination.chat);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _chatKey.currentState?.revealTurn(runId);
     });
   }
 
   /// Starts recording from the empty Meetings page, the same way the
   /// sidebar Record button does.
-  void _recordMeeting() {
+  void _recordMeeting() => _startRecordingFromFind();
+
+  void _startRecordingFromFind() {
     final controls = widget.capture?.controls;
     if (controls == null) return;
     if (controls.canStart) {
-      unawaited(controls.startManual());
+      unawaited(act(controls.startManual));
     } else {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         const SnackBar(
@@ -661,6 +690,84 @@ class _DesktopShellState extends State<DesktopShell>
         ),
       );
     }
+  }
+
+  List<SavedTurn> get _chatTurns {
+    final timelineTurns = c.timeline.whereType<SavedTurn>().toList();
+    return timelineTurns.length > c.turns.length ? timelineTurns : c.turns;
+  }
+
+  /// Ctrl+K (⌘K on macOS): searches meetings, transcripts, chats and actions.
+  Future<void> _openFind() async {
+    if (_exitAttempt != null || _resetting) return;
+    final capture = widget.capture;
+    final controls = capture?.controls;
+    final speech = _speech;
+    final recordings = _recordings;
+    final meetings = _libraryMeetings;
+    await showFindPalette(
+      context,
+      FindSources(
+        actions: findActionItems(
+          platform: Theme.of(context).platform,
+          newChat: _newChat,
+          openChat: () => _selectDestination(AgpDestination.chat),
+          openMeetings: () => _selectDestination(AgpDestination.meetings),
+          openMemory: () => _selectDestination(AgpDestination.memory),
+          openSettings: _openSettings,
+          openConnections: _openConnections,
+          showBookmarks: () => _openBookmarkFromSidebar(''),
+          startRecording: controls == null || controls.canStop
+              ? null
+              : _startRecordingFromFind,
+          stopRecording: controls != null && controls.canStop
+              ? () => act(controls.stop)
+              : null,
+          importText: c.busy ? null : _import,
+          meetingRecords: capture == null
+              ? null
+              : () => openMeetingRecords(
+                  context,
+                  workspace: c.directory,
+                  inspectMedia: capture.inspectMedia,
+                ),
+          transcribe: capture == null || speech == null || recordings == null
+              ? null
+              : () => showSpeechBatch(
+                  context,
+                  speech,
+                  recordings,
+                  onSettings: _openConnections,
+                ),
+          canTranscribe: !c.busy && (capture?.canConfigure ?? false),
+          headsUp: () => _openHeadsUp(null),
+        ),
+        meetings: findMeetingItems(
+          context,
+          meetings,
+          onOpen: _openMeetingFromSidebar,
+        ),
+        chats: findChatItems(_chatTurns, onOpen: _openChatTurn),
+        transcripts: (query) async {
+          final hits = await c.memory.findSources(query, limit: 24);
+          if (!mounted) return const [];
+          return findTranscriptItems(
+            context,
+            hits,
+            _libraryMeetings,
+            query,
+            onOpen: _openMeetingFromChat,
+          );
+        },
+        ask: (query) => FindItem(
+          group: FindGroup.ask,
+          title: 'Ask Duo “$query”',
+          subtitle: 'Opens Ask with this question ready to send',
+          icon: Icons.auto_awesome_outlined,
+          onSelected: () => _askInChat(query),
+        ),
+      ),
+    );
   }
 
   void _openSettings() {
@@ -1028,8 +1135,17 @@ class _DesktopShellState extends State<DesktopShell>
                   _selectDestination(AgpDestination.memory),
               const SingleActivator(LogicalKeyboardKey.comma, control: true):
                   _openSettings,
-              const SingleActivator(LogicalKeyboardKey.keyK, control: true):
-                  _askOrFind,
+              const SingleActivator(
+                LogicalKeyboardKey.keyK,
+                control: true,
+              ): () =>
+                  unawaited(_openFind()),
+              if (Theme.of(context).platform == TargetPlatform.macOS)
+                const SingleActivator(
+                  LogicalKeyboardKey.keyK,
+                  meta: true,
+                ): () =>
+                    unawaited(_openFind()),
               if (chatEvidenceOpen)
                 const SingleActivator(LogicalKeyboardKey.escape): () =>
                     _chatKey.currentState?.closeEvidence(),
@@ -1065,7 +1181,7 @@ class _DesktopShellState extends State<DesktopShell>
                       onOpenMeeting: (id) =>
                           unawaited(_openMeetingFromSidebar(id)),
                       onImportText: c.busy ? null : _import,
-                      onAskOrFind: _askOrFind,
+                      onAskOrFind: () => unawaited(_openFind()),
                       capture: widget.capture,
                       themeMode: prefs.themeMode,
                       onThemeModeChanged: (mode) =>

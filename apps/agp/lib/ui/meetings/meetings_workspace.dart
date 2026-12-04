@@ -16,8 +16,10 @@ import '../../desktop_speech_run.dart';
 import '../preferences/ui_preferences_store.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'meeting_detail_workspace.dart';
+import '../find/find_palette.dart';
 import 'meeting_facts.dart';
 import 'meeting_import_sheet.dart';
+import 'meeting_overflow_menu.dart';
 import '../duo/duo_loader.dart';
 import '../duo/duo_mark.dart';
 
@@ -713,33 +715,8 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
       foregroundColor: tokens.textSecondary,
       padding: const EdgeInsets.symmetric(horizontal: 8),
     );
+    final menuActions = libraryMenuActions(context);
     final actions = <Widget>[
-      if (widget.capture case final capture?) ...[
-        TextButtonTheme(
-          data: TextButtonThemeData(style: compactButton),
-          child: DesktopMeetingRecordsButton(
-            workspace: c.directory,
-            inspectMedia: capture.inspectMedia,
-          ),
-        ),
-        if (widget.recordings != null && widget.speech != null)
-          ListenableBuilder(
-            listenable: Listenable.merge([capture, capture.controls]),
-            builder: (context, _) => TextButton.icon(
-              style: compactButton,
-              onPressed: c.busy || !capture.canConfigure
-                  ? null
-                  : () => showSpeechBatch(
-                      context,
-                      widget.speech!,
-                      widget.recordings!,
-                      onSettings: widget.onOpenConnections,
-                    ),
-              icon: const Icon(Icons.subtitles_outlined, size: 16),
-              label: const Text('Transcribe'),
-            ),
-          ),
-      ],
       if (widget.headsUp case final headsUp? when meetings.isEmpty)
         TextButton.icon(
           style: compactButton,
@@ -758,6 +735,12 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
           onPressed: c.busy ? null : _handleImport,
           icon: const Icon(Icons.upload_file_outlined, size: 16),
           label: const Text('Import text'),
+        ),
+      if (menuActions.isNotEmpty)
+        MeetingOverflowMenu(
+          key: const ValueKey('library-overflow-menu'),
+          tooltip: 'More meeting actions',
+          actions: () => libraryMenuActions(context),
         ),
     ];
 
@@ -993,16 +976,39 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     );
   }
 
-  String _excerptSnippet(String content, String query) {
-    final cleaned = content.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (query.isEmpty) return cleaned;
-    final idx = cleaned.toLowerCase().indexOf(query.toLowerCase());
-    if (idx < 0 || cleaned.length <= 160) return cleaned;
-    final start = (idx - 48).clamp(0, cleaned.length);
-    final end = (idx + query.length + 96).clamp(0, cleaned.length);
-    final prefix = start > 0 ? '…' : '';
-    final suffix = end < cleaned.length ? '…' : '';
-    return '$prefix${cleaned.substring(start, end)}$suffix';
+  String _excerptSnippet(String content, String query) =>
+      findExcerpt(content, query);
+
+  /// Library-wide actions kept out of the toolbar: Meeting records and
+  /// Transcribe a saved recording.
+  List<MeetingMenuAction> libraryMenuActions(BuildContext context) {
+    final capture = widget.capture;
+    if (capture == null) return const [];
+    final speech = widget.speech;
+    final recordings = widget.recordings;
+    return [
+      MeetingMenuAction(
+        label: 'Meeting records',
+        icon: Icons.video_library_outlined,
+        onSelected: () => openMeetingRecords(
+          context,
+          workspace: c.directory,
+          inspectMedia: capture.inspectMedia,
+        ),
+      ),
+      if (speech != null && recordings != null)
+        MeetingMenuAction(
+          label: 'Transcribe a saved recording',
+          icon: Icons.subtitles_outlined,
+          enabled: !c.busy && capture.canConfigure,
+          onSelected: () => showSpeechBatch(
+            context,
+            speech,
+            recordings,
+            onSettings: widget.onOpenConnections,
+          ),
+        ),
+    ];
   }
 
   Widget _buildEmptyLibrary(BuildContext context) {

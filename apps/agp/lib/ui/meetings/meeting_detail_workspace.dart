@@ -15,6 +15,7 @@ import '../../desktop_heads_up.dart';
 import '../../desktop_heads_up_calendar.dart';
 import '../../desktop_integration_review.dart';
 import '../../desktop_integrations.dart';
+import '../../desktop_meeting_records.dart';
 import '../../desktop_meeting_picker.dart';
 import '../../desktop_note_suggestion_dialog.dart';
 import '../../desktop_notes.dart';
@@ -33,6 +34,7 @@ import '../preferences/ui_preferences_store.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'meeting_facts.dart';
 import 'meeting_import_sheet.dart';
+import 'meeting_overflow_menu.dart';
 import '../duo/duo_loader.dart';
 import '../duo/duo_mark.dart';
 import '../heads_up/heads_up_card.dart';
@@ -1037,6 +1039,33 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     _ => trackId,
   };
 
+  /// Less frequent actions for this meeting, shown in the "⋯" menu.
+  List<MeetingMenuAction> meetingMenuActions() {
+    final capture = widget.capture;
+    return [
+      if (widget.speech != null && widget.recordings != null)
+        MeetingMenuAction(
+          label: 'Transcribe this recording',
+          icon: Icons.subtitles_outlined,
+          enabled:
+              !(widget.speech?.busy ?? false) &&
+              widget.recordingStatus != null &&
+              capture?.activeMeetingId == null,
+          onSelected: _openTranscription,
+        ),
+      if (capture != null)
+        MeetingMenuAction(
+          label: 'Meeting records',
+          icon: Icons.video_library_outlined,
+          onSelected: () => openMeetingRecords(
+            context,
+            workspace: c.directory,
+            inspectMedia: capture.inspectMedia,
+          ),
+        ),
+    ];
+  }
+
   void _openTranscription() {
     final speech = widget.speech;
     final recordings = widget.recordings;
@@ -1711,7 +1740,9 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
             c.deletingMeeting ||
             c.changingProvider ||
             widget.capture?.canConfigure == false;
+        final actions = meetingMenuActions();
         return PopupMenuButton<String>(
+          key: const ValueKey('meeting-overflow-menu'),
           tooltip: 'More actions',
           icon: const Icon(Icons.more_horiz, size: 20),
           style: IconButton.styleFrom(
@@ -1719,9 +1750,34 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
             side: BorderSide(color: tokens.borderSubtle),
           ),
           onSelected: (value) {
-            if (value == 'delete') _handleDeleteMeeting();
+            if (value == 'delete') {
+              _handleDeleteMeeting();
+              return;
+            }
+            final index = int.tryParse(value.replaceFirst('action-', ''));
+            if (index != null && index < actions.length) {
+              actions[index].onSelected();
+            }
           },
           itemBuilder: (_) => [
+            for (final (i, action) in actions.indexed)
+              PopupMenuItem(
+                value: 'action-$i',
+                enabled: action.enabled,
+                child: Row(
+                  children: [
+                    Icon(action.icon, size: 18),
+                    SizedBox(width: tokens.spaceSm),
+                    Flexible(
+                      child: Text(
+                        action.label,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (actions.isNotEmpty) const PopupMenuDivider(),
             PopupMenuItem(
               value: 'delete',
               enabled: !disabled,
@@ -1989,7 +2045,10 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                             ),
                             label: Text(openAudioLabel),
                           ),
-                          if (widget.speech != null &&
+                          // A first transcription lives in the "⋯" menu;
+                          // a needed retry stays visible here.
+                          if (needsRetry &&
+                              widget.speech != null &&
                               widget.recordings != null)
                             FilledButton.tonalIcon(
                               onPressed: busy ? null : _openTranscription,
@@ -1997,11 +2056,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                                 Icons.subtitles_outlined,
                                 size: 16,
                               ),
-                              label: Text(
-                                needsRetry
-                                    ? 'Retry transcription'
-                                    : 'Transcribe',
-                              ),
+                              label: const Text('Retry transcription'),
                             ),
                         ],
                       );
