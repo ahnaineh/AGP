@@ -194,6 +194,46 @@ void main() {
     expect(store.forgotDuringTurn('r2'), isTrue);
   });
 
+  test('failed turns wait for a retry by run ID, newest kept', () {
+    store.applyLearned(
+      branchId: 'branch',
+      expectedCursor: null,
+      throughSequence: 40,
+      changes: const [],
+      addRetries: {
+        for (var i = 0; i < DesktopPersonalMemory.maxLearnerRetries + 2; i++)
+          'r$i': i + 1,
+      },
+    );
+    final retries = store.learnerRetries('branch');
+    expect(retries, hasLength(DesktopPersonalMemory.maxLearnerRetries));
+    expect(retries.containsKey('r0'), isFalse);
+    expect(retries['r33'], 34);
+    // A pass that saw other retries cannot apply.
+    expect(
+      () => store.applyLearned(
+        branchId: 'branch',
+        expectedCursor: 40,
+        expectedRetries: const {},
+        throughSequence: null,
+        changes: const [],
+      ),
+      throwsStateError,
+    );
+    store.applyLearned(
+      branchId: 'branch',
+      expectedCursor: 40,
+      expectedRetries: retries,
+      throughSequence: null,
+      changes: const [],
+      removeRetries: {'r33'},
+    );
+    expect(store.learnerRetries('branch').containsKey('r33'), isFalse);
+    expect(store.learnerCursor('branch'), 40);
+    store.skipLearning('branch', 41, runId: 'r32');
+    expect(store.learnerRetries('branch').containsKey('r32'), isFalse);
+  });
+
   test('a version 1 database is upgraded in place', () async {
     store.close();
     final path = '${dir.path}/v1.sqlite';

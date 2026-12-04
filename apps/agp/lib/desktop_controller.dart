@@ -2193,6 +2193,7 @@ class DesktopController extends ChangeNotifier {
       personalMemoryLearner.exchangeCompleted(
         branch,
         sequence,
+        runId: runId,
         client: client ?? defaultAskClient,
       );
     } on Object {
@@ -2210,6 +2211,13 @@ class DesktopController extends ChangeNotifier {
         connection: () => providerForRole(ProviderRole.memory),
         consented: () => _personalMemoryEnabled,
         readTurns: _learnerTurns,
+        chatIdle: () async {
+          while (busy && !_closing) {
+            final answer = _active;
+            if (answer == null) break;
+            await answer.future;
+          }
+        },
         newId: newId,
         beginUsage: usage.begin,
       )..addListener(() {
@@ -2217,7 +2225,7 @@ class DesktopController extends ChangeNotifier {
       });
 
   /// Raw stored turns after [after], read from the chat journal rather than
-  /// the compacted context. Stops before the first turn still running.
+  /// the compacted context, with whether each one is finished.
   Future<List<LearnerTurn>> _learnerTurns(String branchId, int after) async {
     final byRun =
         <
@@ -2265,7 +2273,6 @@ class DesktopController extends ChangeNotifier {
       ..sort((a, b) => a.value.sequence.compareTo(b.value.sequence));
     final result = <LearnerTurn>[];
     for (final MapEntry(key: runId, value: turn) in ordered) {
-      if (!turn.status.isTerminal) break;
       String? reply;
       try {
         final decoded = jsonDecode(turn.reply.toString());
@@ -2279,6 +2286,7 @@ class DesktopController extends ChangeNotifier {
         user: turn.user,
         assistant: reply,
         succeeded: turn.status == RunStatus.succeeded,
+        terminal: turn.status.isTerminal,
       ));
     }
     return result;

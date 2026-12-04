@@ -135,6 +135,12 @@ class DesktopPersonalMemory {
         branch_id TEXT PRIMARY KEY NOT NULL,
         through_sequence INTEGER NOT NULL
       );
+      CREATE TABLE learner_retries (
+        branch_id TEXT NOT NULL,
+        run_id TEXT NOT NULL,
+        sequence INTEGER NOT NULL,
+        PRIMARY KEY (branch_id, run_id)
+      );
       PRAGMA user_version = $_version;
     ''');
   }
@@ -340,8 +346,29 @@ class DesktopPersonalMemory {
 
   /// Marks turns through [sequence] as read without learning from them, for
   /// exchanges made while learning was off.
-  void skipLearning(String branchId, int sequence) =>
-      _transaction(() => _setCursor(branchId, sequence));
+  /// [runId], when given, is also dropped from the turns awaiting a retry.
+  void skipLearning(String branchId, int sequence, {String? runId}) =>
+      _transaction(() {
+        _setCursor(branchId, sequence);
+        if (runId != null) {
+          _db.execute(
+            'DELETE FROM learner_retries WHERE branch_id = ? AND run_id = ?',
+            [branchId, runId],
+          );
+        }
+      });
+
+  /// Turns the cursor passed while they had not succeeded, by run ID, with
+  /// their submission sequence. They are learned if a retry succeeds.
+  Map<String, int> learnerRetries(String branchId) => {
+    for (final row in _db.select(
+      'SELECT run_id, sequence FROM learner_retries WHERE branch_id = ?',
+      [branchId],
+    ))
+      row['run_id'] as String: row['sequence'] as int,
+  };
+
+  static const maxLearnerRetries = 32;
 
   /// Entries the assistant itself saved during [runIds] (still present).
   List<PersonalMemoryEntry> assistantSaves(Iterable<String> runIds) {
@@ -357,17 +384,25 @@ class DesktopPersonalMemory {
     [runId],
   ).isNotEmpty;
 
-  /// Applies background learning and moves the cursor in one transaction.
-  /// Fails with [StateError] if another pass moved the cursor first.
-  /// Duplicates of current entries and replacements of entries that no longer
-  /// exist are skipped rather than stored twice or failing the batch.
+  /// Applies background learning, moves the cursor and updates the turns
+  /// awaiting a retry, in one transaction. Fails with [StateError] if another
+  /// pass changed the cursor or retries first. Duplicates of current entries
+  /// and replacements of entries that no longer exist are skipped rather
+  /// than stored twice or failing the batch.
   List<PersonalMemoryEntry> applyLearned({
     required String branchId,
     required int? expectedCursor,
-    required int throughSequence,
+    Map<String, int>? expectedRetries,
+    required int? throughSequence,
     required List<LearnedChange> changes,
+    Map<String, int> addRetries = const {},
+    Set<String> removeRetries = const {},
   }) => _transaction(() {
-    if (learnerCursor(branchId) != expectedCursor) {
+    final retries = learnerRetries(branchId);
+    if (learnerCursor(branchId) != expectedCursor ||
+        (expectedRetries != null &&
+            (retries.length != expectedRetries.length ||
+                retries.keys.any((id) => !expectedRetries.containsKey(id))))) {
       throw StateError('Personal memory learning moved on.');
     }
     final saved = <PersonalMemoryEntry>[];
@@ -383,7 +418,27 @@ class DesktopPersonalMemory {
       );
       if (before == null) saved.add(result.saved);
     }
-    _setCursor(branchId, throughSequence);
+    if (throughSequence != null) _setCursor(branchId, throughSequence);
+    for (final runId in removeRetries) {
+      _db.execute(
+        'DELETE FROM learner_retries WHERE branch_id = ? AND run_id = ?',
+        [branchId, runId],
+      );
+    }
+    for (final MapEntry(key: runId, value: sequence) in addRetries.entries) {
+      _db.execute('INSERT OR REPLACE INTO learner_retries VALUES (?, ?, ?)', [
+        branchId,
+        runId,
+        sequence,
+      ]);
+    }
+    // Keep only the newest failed turns waiting for a retry.
+    _db.execute(
+      'DELETE FROM learner_retries WHERE branch_id = ? AND run_id NOT IN ('
+      'SELECT run_id FROM learner_retries WHERE branch_id = ? '
+      'ORDER BY sequence DESC LIMIT $maxLearnerRetries)',
+      [branchId, branchId],
+    );
     return saved;
   });
 

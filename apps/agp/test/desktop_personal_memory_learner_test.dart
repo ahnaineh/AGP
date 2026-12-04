@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -220,6 +221,106 @@ void main() {
       });
     },
   );
+
+  test('a turn that failed and then succeeded on retry is learned', () async {
+    desktop.setPersonalMemoryEnabled(true);
+    final failing = MockClient((request) async {
+      expect(_isLearner(request), isFalse);
+      return http.Response('unavailable', 503);
+    });
+    addTearDown(failing.close);
+    await ask("I'm vegetarian. What should I cook?", failing);
+    final runId = desktop.turns.single.runId;
+    expect(desktop.turns.single.status, RunStatus.failed);
+
+    final learnerTurns = <List<String>>[];
+    final retry = MockClient((request) async {
+      if (_isLearner(request)) {
+        learnerTurns.add([
+          for (final turn in _learnerInput(request)['turns'] as List)
+            turn['user'] as String,
+        ]);
+        return _changes([
+          {'action': 'add', 'turn': 0, 'statement': 'Is vegetarian'},
+        ]);
+      }
+      return _answer('Try a chickpea curry.');
+    });
+    addTearDown(retry.close);
+    await desktop.retry(runId, client: retry);
+    await desktop.personalMemoryLearner.idle();
+
+    expect(desktop.turns.single.status, RunStatus.succeeded);
+    expect(learnerTurns, [
+      ["I'm vegetarian. What should I cook?"],
+    ]);
+    final entry = desktop.personalMemory.entries().single;
+    expect(entry.statement, 'Is vegetarian');
+    expect(entry.sourceRunId, runId);
+
+    // Learned once: a later exchange does not send the retried turn again.
+    await ask('Thanks!', retry);
+    expect(learnerTurns.last, ['Thanks!']);
+    expect(desktop.personalMemory.entries(), hasLength(1));
+  });
+
+  test('a learner replacement never fails the answer in progress', () async {
+    desktop.setPersonalMemoryEnabled(true);
+    final tea = desktop.personalMemory.save(statement: 'Prefers tea');
+    final learnerReply = Completer<void>();
+    var learnerCalls = 0;
+    var chatCalls = 0;
+    final client = MockClient((request) async {
+      if (_isLearner(request)) {
+        if (++learnerCalls == 1) {
+          await learnerReply.future;
+          return _changes([
+            {
+              'action': 'replace',
+              'id': tea.id,
+              'turn': 0,
+              'statement': 'Prefers coffee',
+            },
+          ]);
+        }
+        return _changes([]);
+      }
+      switch (++chatCalls) {
+        case 1:
+          return _answer('Coffee it is.');
+        case 2:
+          // The second answer reads the tea entry...
+          return openAiResponse(
+            call('agp_personal_search', {'query': 'prefers tea'}, 'search'),
+          );
+        case 3:
+          // ...the learner's pass for the first exchange finishes meanwhile...
+          learnerReply.complete();
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          // ...and the user's explicit request is then saved.
+          return openAiResponse(
+            call('agp_personal_save', {
+              'statement': 'Works at Example Labs',
+            }, 'save'),
+          );
+        default:
+          return _answer('Saved: you work at Example Labs.');
+      }
+    });
+    addTearDown(client.close);
+
+    // The learner request for this exchange is still in flight afterwards.
+    await desktop.ask('These days I prefer coffee over tea.', client: client);
+    await ask('Please remember that I work at Example Labs.', client);
+
+    expect(desktop.turns.last.status, RunStatus.succeeded);
+    final current = {
+      for (final e in desktop.personalMemory.entries())
+        if (e.current) e.statement,
+    };
+    expect(current, {'Prefers coffee', 'Works at Example Labs'});
+    expect(desktop.personalMemory.entry(tea.id)!.current, isFalse);
+  });
 
   test('invalid decisions are rejected', () {
     expect(

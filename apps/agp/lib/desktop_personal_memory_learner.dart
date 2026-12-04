@@ -19,6 +19,9 @@ typedef LearnerTurn = ({
   String user,
   String? assistant,
   bool succeeded,
+
+  /// False while the turn is still being answered (or retried).
+  bool terminal,
 });
 
 /// Some providers wrap JSON in a Markdown code fence despite instructions.
@@ -44,6 +47,7 @@ final class PersonalMemoryLearner extends ChangeNotifier {
     required this.connection,
     required this.consented,
     required this.readTurns,
+    required this.chatIdle,
     required this.newId,
     this.beginUsage,
     this.timeout = const Duration(seconds: 90),
@@ -58,10 +62,13 @@ final class PersonalMemoryLearner extends ChangeNotifier {
   /// The same consent that lets the assistant share personal memory.
   final bool Function() consented;
 
-  /// Terminal turns after a sequence, oldest first, stopping before the first
-  /// turn that is still running.
+  /// Stored turns after a sequence, oldest first.
   final Future<List<LearnerTurn>> Function(String branchId, int afterSequence)
   readTurns;
+
+  /// Completes when no chat answer is in progress. Learning applies its
+  /// changes only then, so it never changes memory under a running answer.
+  final Future<void> Function() chatIdle;
   final String Function() newId;
   final BeginProviderUsage? beginUsage;
   final Duration timeout;
@@ -138,11 +145,16 @@ final class PersonalMemoryLearner extends ChangeNotifier {
 
   /// Called after each chat exchange ends. [sequence] is the exchange's
   /// submission sequence in [branchId].
-  void exchangeCompleted(String branchId, int sequence, {http.Client? client}) {
+  void exchangeCompleted(
+    String branchId,
+    int sequence, {
+    String? runId,
+    http.Client? client,
+  }) {
     if (_closed) return;
     if (!active) {
       // Exchanges made while learning is off are never learned from later.
-      store.skipLearning(branchId, sequence);
+      store.skipLearning(branchId, sequence, runId: runId);
       return;
     }
     if (store.learnerCursor(branchId) == null) {
@@ -209,22 +221,62 @@ final class PersonalMemoryLearner extends ChangeNotifier {
     CancellationToken cancel,
     http.Client? client,
   ) async {
-    final cursor = store.learnerCursor(branchId);
-    final turns = await readTurns(branchId, cursor ?? 0);
-    if (turns.isEmpty) return 0;
-    final batch = turns.take(maxTurns).toList();
-    final through = batch.last.sequence;
+    final cursor = store.learnerCursor(branchId) ?? 0;
+    // Turns the cursor passed before they succeeded are tracked by run ID,
+    // so a successful retry is still learned.
+    final retries = store.learnerRetries(branchId);
+    final from = retries.values.fold(
+      cursor,
+      (low, s) => s - 1 < low ? s - 1 : low,
+    );
+    final turns = await readTurns(branchId, from < 0 ? 0 : from);
+    final batch = <LearnerTurn>[];
+    final addRetries = <String, int>{};
+    final removeRetries = <String>{
+      // Deleted turns no longer appear.
+      for (final runId in retries.keys)
+        if (!turns.any((turn) => turn.runId == runId)) runId,
+    };
+    int? through;
+    for (final turn in turns) {
+      if (batch.length == maxTurns) break;
+      if (retries.containsKey(turn.runId)) {
+        if (turn.succeeded) {
+          batch.add(turn);
+          removeRetries.add(turn.runId);
+        }
+      } else if (turn.sequence > cursor) {
+        if (!turn.terminal) break;
+        batch.add(turn);
+        through = turn.sequence;
+        if (!turn.succeeded) addRetries[turn.runId] = turn.sequence;
+      }
+    }
     final learnable = [
       for (final turn in batch)
         if (turn.succeeded && turn.user.trim().isNotEmpty) turn,
     ];
-    if (learnable.isEmpty) {
-      store.applyLearned(
+    final expectedCursor = store.learnerCursor(branchId);
+    Future<List<PersonalMemoryEntry>> apply(List<LearnedChange> changes) async {
+      await chatIdle();
+      // No await from here on: nothing can start an answer before this
+      // transaction commits.
+      if (cancel.isCancelled || !active) {
+        throw const AgentFailure('cancelled');
+      }
+      return store.applyLearned(
         branchId: branchId,
-        expectedCursor: cursor,
+        expectedCursor: expectedCursor,
+        expectedRetries: retries,
         throughSequence: through,
-        changes: const [],
+        changes: changes,
+        addRetries: addRetries,
+        removeRetries: removeRetries,
       );
+    }
+
+    if (learnable.isEmpty) {
+      if (through != null || removeRetries.isNotEmpty) await apply(const []);
       return 0;
     }
     final runIds = [for (final turn in learnable) turn.runId];
@@ -322,17 +374,7 @@ final class PersonalMemoryLearner extends ChangeNotifier {
         turns: [for (final turn in learnable) turn.runId],
         existingIds: existing.keys.toSet(),
       );
-      if (cancel.isCancelled || !active) {
-        throw const AgentFailure('cancelled');
-      }
-      return store
-          .applyLearned(
-            branchId: branchId,
-            expectedCursor: cursor,
-            throughSequence: through,
-            changes: changes,
-          )
-          .length;
+      return (await apply(changes)).length;
     } finally {
       journal.close();
       await ai.shutdown();
