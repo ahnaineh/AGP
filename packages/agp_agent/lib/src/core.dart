@@ -187,13 +187,110 @@ final class NoteCitation {
   };
 }
 
-final inlineCitationMarker = RegExp(r'[ \t]*\[([SNP]?[0-9]+)\](?!\()');
+final _citation = RegExp(r'[ \t]*\[([SNP]?[0-9]+)\](?!\()');
+final _fenceLine = RegExp(
+  r'^[ \t]*(?:>[ \t]*)*(?:(?:[-+*]|[0-9]+[.)])[ \t]+)?(`{3,}|~{3,})([^\r\n]*)',
+  multiLine: true,
+);
+final _codeDelimiter = RegExp(r'`+');
+final _paragraphBreak = RegExp(r'\r?\n[ \t]*\r?\n');
+
+bool _escaped(String text, int index) {
+  var backslashes = 0;
+  while (index > 0 && text.codeUnitAt(--index) == 0x5c) {
+    backslashes++;
+  }
+  return backslashes.isOdd;
+}
+
+/// Matches citation markers in prose, using offsets into the original Markdown.
+Iterable<Match> proseCitationMarkers(String text) sync* {
+  final literal = _literalMarkdown(text).iterator;
+  var hasLiteral = literal.moveNext();
+  for (final match in _citation.allMatches(text)) {
+    while (hasLiteral && literal.current.$2 <= match.start) {
+      hasLiteral = literal.moveNext();
+    }
+    if ((!hasLiteral || match.end <= literal.current.$1) &&
+        !_escaped(text, match.start)) {
+      yield match;
+    }
+  }
+}
+
+Iterable<(int, int)> _literalMarkdown(String text) sync* {
+  var proseStart = 0;
+  Match? opener;
+  for (final line in _fenceLine.allMatches(text)) {
+    final marker = line[1]!;
+    if (opener == null) {
+      yield* _inlineCode(text, proseStart, line.start);
+      opener = line;
+      continue;
+    }
+    final opening = opener[1]!;
+    if (marker[0] == opening[0] &&
+        marker.length >= opening.length &&
+        line[2]!.trim().isEmpty) {
+      yield (opener.start, line.end);
+      opener = null;
+      proseStart = line.end;
+    }
+  }
+  if (opener == null) {
+    yield* _inlineCode(text, proseStart, text.length);
+  } else {
+    yield (opener.start, text.length);
+  }
+}
+
+Iterable<(int, int)> _inlineCode(String text, int start, int end) sync* {
+  final prose = text.substring(start, end);
+  final stops = _paragraphBreak.allMatches(prose).iterator;
+  var hasStop = stops.moveNext();
+  final runs = _codeDelimiter.allMatches(prose).toList();
+  final closing = List<int?>.filled(runs.length, null);
+  final nextRunOfLength = <int, int>{};
+  for (var i = runs.length - 1; i >= 0; i--) {
+    final length = runs[i].end - runs[i].start;
+    closing[i] = nextRunOfLength[length];
+    nextRunOfLength[length] = i;
+  }
+  for (var i = 0; i < runs.length; i++) {
+    final run = runs[i];
+    if (_escaped(prose, run.start)) continue;
+    while (hasStop && stops.current.end <= run.start) {
+      hasStop = stops.moveNext();
+    }
+    final close = closing[i];
+    if (close != null &&
+        (!hasStop || runs[close].start < stops.current.start)) {
+      yield (start + run.start, start + runs[close].end);
+      i = close;
+    }
+  }
+}
+
+/// Replaces only prose markers and copies literal Markdown verbatim.
+String mapProseCitationMarkers(String text, String? Function(String) label) {
+  final result = StringBuffer();
+  var position = 0;
+  for (final match in proseCitationMarkers(text)) {
+    result.write(text.substring(position, match.start));
+    if (label(match[1]!) case final replacement?) {
+      result.write(match[0]!.split('[').first);
+      result.write(replacement);
+    }
+    position = match.end;
+  }
+  result.write(text.substring(position));
+  return result.toString();
+}
 
 String rewriteCitationMarkers(String text, int? Function(String) number) =>
-    text.replaceAllMapped(inlineCitationMarker, (match) {
-      final label = number(match[1]!);
-      if (label == null) return '';
-      return '${match[0]!.split('[').first}[$label]';
+    mapProseCitationMarkers(text, (marker) {
+      final label = number(marker);
+      return label == null ? null : '[$label]';
     });
 
 bool isAsciiDigit(int c) => c >= 0x30 && c <= 0x39;

@@ -212,6 +212,7 @@ void main() {
     required String answer,
     required List<String> citations,
     bool correctFirst = false,
+    void Function(SavedTurn)? verifyTurn,
   }) async {
     final directory = await Directory.systemTemp.createTemp('agp-cite-export-');
     addTearDown(() => directory.delete(recursive: true));
@@ -271,17 +272,75 @@ void main() {
       RunStatus.succeeded,
       reason: controller.turns.single.reason,
     );
+    verifyTurn?.call(controller.turns.single);
     final report = await loadChatReport(
       controller,
       controller.turns,
       answerOnly: true,
     );
-    expect(
-      report.blocks.whereType<ExportParagraph>().first.text,
-      controller.turns.single.meetingNoteText,
-    );
+    if (verifyTurn == null) {
+      expect(
+        report.blocks.whereType<ExportParagraph>().first.text,
+        controller.turns.single.meetingNoteText,
+      );
+    }
     return report;
   }
+
+  const literalAnswer =
+      'Use `items[0]` and `` [S1] and `tick` ``.\n\n'
+      '````dart\nconst first = values[0];\n```\nconst tag = "[S1]";\n````\n\n'
+      '~~~mermaid\ngraph TD\nA[1] --> B[2]\n~~~\n\n'
+      '```svg\n<svg><text>[1]</text></svg>\n```\n\n';
+  const verifiedProse = 'Budget [S2], then the pilot [S1], unchecked [92].';
+
+  test(
+    'new answers rewrite prose citations and preserve code and visual source',
+    () async {
+      final report = await citedAnswer(
+        answer: '$literalAnswer$verifiedProse',
+        citations: ['S1', 'S2'],
+        verifyTurn: (turn) {
+          expect(
+            turn.answer!['text'],
+            '${literalAnswer}Budget [1], then the pilot [2], unchecked.',
+          );
+          expect(turn.meetingNoteText, turn.answer!['text']);
+        },
+      );
+      expect(
+        report.blocks.whereType<ExportFootnote>().first.quote,
+        'The budget was approved.',
+      );
+      final rendered = renderMarkdown(report);
+      expect(rendered, contains(r'values\[0\]'));
+      expect(rendered, contains(r'A\[1\]'));
+    },
+  );
+
+  test(
+    'saved answers preserve literal source with and without citation metadata',
+    () {
+      final turn = _turn(SourceRef(sourceId: 'pilot-source', revision: 1));
+      turn.encodedAnswer = jsonEncode({
+        ...turn.answer!,
+        'text': '${literalAnswer}Budget [S2], then the pilot [1].',
+        'evidence': [
+          SourceRef(sourceId: 'pilot-source', revision: 1).toJson(),
+          SourceRef(sourceId: 'budget-source', revision: 1).toJson(),
+        ],
+        'citationOrder': ['S1', 'S2'],
+      });
+      expect(
+        turn.meetingNoteText,
+        '${literalAnswer}Budget [1], then the pilot [2].',
+      );
+      turn.encodedAnswer = jsonEncode(
+        {...turn.answer!}..remove('citationOrder'),
+      );
+      expect(turn.meetingNoteText, '${literalAnswer}Budget, then the pilot.');
+    },
+  );
 
   test('an unchecked claim cannot inherit the budget citation', () async {
     final report = await citedAnswer(

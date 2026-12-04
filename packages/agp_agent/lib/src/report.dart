@@ -123,7 +123,10 @@ final class ReportDraft {
       ],
     ];
     for (final text in texts) {
-      yield* reportCitationPattern.allMatches(text).map((m) => m[1]!);
+      for (final match in proseCitationMarkers(text)) {
+        final handle = match[1]!;
+        if (!isAsciiDigit(handle.codeUnitAt(0))) yield handle;
+      }
     }
     yield* sections
         .expand((section) => section.blocks)

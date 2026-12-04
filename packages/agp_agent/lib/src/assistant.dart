@@ -765,7 +765,7 @@ class AssistantAgent<C> {
     final declared = handles.where(tools.shownHandles.contains).toSet();
     final ordered =
         {
-              for (final match in inlineCitationMarker.allMatches(text))
+              for (final match in proseCitationMarkers(text))
                 if (declared.contains(match[1])) match[1]!,
               ...declared,
             }
@@ -849,11 +849,10 @@ class AssistantAgent<C> {
 
     final content = draft.mapText(
       (value) {
-        final clean = value.replaceAllMapped(inlineCitationMarker, (match) {
-          final handle = match[1]!;
-          if (isAsciiDigit(handle.codeUnitAt(0))) return '';
-          return '${match[0]!.split('[').first}${cite(handle)}';
-        });
+        final clean = mapProseCitationMarkers(
+          value,
+          (handle) => isAsciiDigit(handle.codeUnitAt(0)) ? null : cite(handle),
+        );
         return clean.trim().isEmpty ? unverified : clean;
       },
       (quote) => tools.shownQuote(quote.source)?.contains(quote.value) == true
