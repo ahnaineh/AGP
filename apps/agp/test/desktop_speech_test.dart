@@ -487,6 +487,55 @@ void main() {
     );
   });
 
+  test('Deepgram 401 and 429 uploads record failures without spend', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final cloud = SpeechCloud(
+      deepgramBatch: Uri.http('127.0.0.1:${server.port}', '/listen'),
+    );
+    var requests = 0;
+    server.listen((request) async {
+      await request.drain<void>();
+      request.response.statusCode = [401, 429][requests++];
+      await request.response.close();
+    });
+    final wav = await File('${root.path}/upload.wav')
+        .writeAsBytes(Uint8List(44 + rate * 2 * 60));
+    final direct = profiles.profile(SpeechProvider.deepgram);
+    final selected = (
+      provider: direct.provider,
+      model: direct.model,
+      language: SpeechOption.english,
+      python: '',
+      whisper: '',
+      diarizer: '',
+    );
+    for (var i = 0; i < 2; i++) {
+      await expectLater(
+        cloud.batch(
+          selected,
+          'fixture-key',
+          wav,
+          sampleRate: rate,
+          beginUsage: usage.begin,
+        ),
+        throwsA(isA<SpeechFailure>()),
+      );
+    }
+    final total = usage
+        .report(
+          from: DateTime.now().subtract(const Duration(hours: 1)),
+          through: DateTime.now(),
+        )
+        .total;
+    expect(requests, 2);
+    expect(total.requests, 2);
+    expect(total.failures, 2);
+    expect(total.knownSpend, 0);
+    expect(total.audioSeconds, 0);
+    expect(total.tokens, 0);
+  });
+
   test('Speechmatics polls jobs only for valid returned IDs', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
@@ -889,7 +938,7 @@ Path(sys.argv[7]).write_text(json.dumps([
     expect(totals.failures, 1);
     expect(
       totals.audioSeconds,
-      closeTo(28 + fixture.audioBytes / (rate * 2), 0.001),
+      closeTo(28 + fixture.audioBytes / (rate * 2) - .1, 0.001),
     );
     await checkRestart(batch: true);
   });

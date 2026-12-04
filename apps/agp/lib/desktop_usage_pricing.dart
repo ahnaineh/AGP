@@ -43,12 +43,16 @@ _Cost _calculateCost(
   LiveProvider provider,
   String model,
   ProviderUsage usage, {
+  required bool billable,
   required bool validCache,
   required DateTime occurredAt,
   double? audioSeconds,
   double? audioUsdPerMinute,
 }) {
   const noTypes = <double?>[null, null, null, null];
+  if (!billable) {
+    return (total: 0, savings: null, estimated: false, types: noTypes);
+  }
   if (usage.cost case final cost?) {
     return (
       total: cost,

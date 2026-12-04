@@ -6,12 +6,18 @@ class _UsageLimits extends StatefulWidget {
     required this.keys,
     required this.loadLimit,
     required this.ledger,
+    required this.report,
+    required this.now,
+    required this.visible,
   });
 
   final LiveProvider? provider;
   final List<UsageKey> keys;
   final Future<OpenRouterKeyLimit> Function(ProviderCredential) loadLimit;
   final DesktopUsage ledger;
+  final UsageReport? report;
+  final DateTime now;
+  final bool visible;
 
   @override
   State<_UsageLimits> createState() => _UsageLimitsState();
@@ -74,10 +80,12 @@ class _UsageLimitsState extends State<_UsageLimits> {
         for (final key in widget.keys)
           FutureBuilder<OpenRouterKeyLimit>(
             key: ObjectKey(key.credential),
-            future: _limits.putIfAbsent(
-              key.credential,
-              () => widget.loadLimit(key.credential),
-            ),
+            future: !widget.visible
+                ? _limits[key.credential]
+                : _limits.putIfAbsent(
+                    key.credential,
+                    () => widget.loadLimit(key.credential),
+                  ),
             builder: (context, snapshot) {
               if (snapshot.connectionState != ConnectionState.done) {
                 return const Text('Loading key limit…');
@@ -118,13 +126,38 @@ class _UsageLimitsState extends State<_UsageLimits> {
               unit: label,
             ),
       ];
-      if (meters.isNotEmpty) return meters;
+      if (meters.isNotEmpty) {
+        return [
+          _muted('${sample.model} · observed ${_observedAgo(sample.at)}'),
+          ...meters,
+        ];
+      }
+    }
+    if (provider.speechOnly) {
+      final usage = widget.report?.providers[provider];
+      return [
+        _muted(
+          widget.report == null
+              ? 'Loading audio minutes…'
+              : '${_audio(usage?.audioSeconds ?? 0)} used in this period',
+        ),
+      ];
     }
     return [_unavailable()];
   }
 
-  Widget _unavailable() => Text(
-    'No limit data from this provider.',
+  String _observedAgo(DateTime at) {
+    final ago = widget.now.difference(at);
+    if (ago.inDays > 0) return '${ago.inDays}d ago';
+    if (ago.inHours > 0) return '${ago.inHours}h ago';
+    if (ago.inMinutes > 0) return '${ago.inMinutes}m ago';
+    return 'just now';
+  }
+
+  Widget _unavailable() => _muted('No limit data from this provider.');
+
+  Widget _muted(String label) => Text(
+    label,
     style: Theme.of(context).textTheme.bodySmall
         ?.copyWith(color: AgpThemeTokens.of(context).textMuted),
   );

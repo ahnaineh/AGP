@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:agp_agent/agp_agent.dart';
 import 'package:flutter/foundation.dart';
@@ -10,12 +11,12 @@ part 'desktop_usage_pricing.dart';
 class UsageTotals {
   int requests = 0, failures = 0, unknownCosts = 0, estimatedCosts = 0;
   int typedCosts = 0;
-  int tokenReports = 0, input = 0, cacheRead = 0, cacheWrite = 0, output = 0;
+  int tokenReports = 0, inputReports = 0, outputReports = 0;
+  int tokens = 0, input = 0, cacheRead = 0, cacheWrite = 0, output = 0;
   double audioSeconds = 0, knownSpend = 0, unallocatedSpend = 0;
   double? cacheSavings;
   final typeCosts = List<double>.filled(4, 0);
 
-  int get tokens => input + output;
   int get uncachedInput => input - cacheRead - cacheWrite;
   double? get cost =>
       requests > 0 && unknownCosts == requests ? null : knownSpend;
@@ -27,6 +28,9 @@ class UsageTotals {
     estimatedCosts += row['estimated_costs'] as int;
     typedCosts += row['typed_costs'] as int;
     tokenReports += row['token_reports'] as int;
+    inputReports += row['input_reports'] as int;
+    outputReports += row['output_reports'] as int;
+    tokens += row['tokens'] as int;
     input += row['input'] as int;
     cacheRead += row['cache_read'] as int;
     cacheWrite += row['cache_write'] as int;
@@ -65,7 +69,9 @@ class DesktopUsage extends ChangeNotifier {
   bool _closed = false;
   bool writeFailed = false;
   bool _notificationPending = false;
-  int _generation = 0;
+  int _generation = 0, _revision = 0;
+  int get revision => _revision;
+  int get resetRevision => _generation;
   final _limits =
       <
         LiveProvider,
@@ -82,6 +88,7 @@ class DesktopUsage extends ChangeNotifier {
     try {
       db.execute('''
         PRAGMA busy_timeout = 2000;
+        PRAGMA journal_mode = WAL;
         PRAGMA secure_delete = ON;
         CREATE TABLE IF NOT EXISTS provider_usage (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -94,7 +101,9 @@ class DesktopUsage extends ChangeNotifier {
           cache_read_tokens INTEGER,
           cache_write_tokens INTEGER,
           output_tokens INTEGER,
+          total_tokens INTEGER,
           audio_seconds REAL,
+          reported_audio INTEGER,
           cost REAL,
           estimated INTEGER NOT NULL DEFAULT 0,
           cache_savings REAL,
@@ -106,6 +115,15 @@ class DesktopUsage extends ChangeNotifier {
         CREATE INDEX IF NOT EXISTS provider_usage_time
           ON provider_usage(occurred_ms);
       ''');
+      final columns = db
+          .select('PRAGMA table_info(provider_usage)')
+          .map((row) => row['name'])
+          .toSet();
+      for (final name in ['total_tokens', 'reported_audio']) {
+        if (!columns.contains(name)) {
+          db.execute('ALTER TABLE provider_usage ADD COLUMN $name INTEGER');
+        }
+      }
       return db;
     } catch (_) {
       db.close();
@@ -114,6 +132,7 @@ class DesktopUsage extends ChangeNotifier {
   }
 
   void _changed() {
+    _revision++;
     if (_notificationPending) return;
     _notificationPending = true;
     // Settings can attach or detach listeners while an async request ends.
@@ -151,7 +170,10 @@ class DesktopUsage extends ChangeNotifier {
       if (usage.rateLimits case final limits?) {
         _limits[provider] = (model: model, at: _now(), values: limits);
       }
-      final sent = audioSeconds ?? usage.audioSeconds;
+      final billable = success || usage.hasReportedUsage;
+      final sent = success
+          ? audioSeconds ?? usage.audioSeconds
+          : usage.audioSeconds;
       final read = usage.cacheReadTokens;
       final write = usage.cacheWriteTokens;
       final input = usage.inputTokens;
@@ -162,6 +184,7 @@ class DesktopUsage extends ChangeNotifier {
         model,
         usage,
         occurredAt: occurredAt,
+        billable: billable,
         validCache: validCache,
         audioSeconds: sent,
         audioUsdPerMinute: audioUsdPerMinute,
@@ -171,7 +194,7 @@ class DesktopUsage extends ChangeNotifier {
           '''
           UPDATE provider_usage SET
             success = ?, input_tokens = ?, cache_read_tokens = ?,
-            cache_write_tokens = ?, output_tokens = ?, audio_seconds = ?,
+            cache_write_tokens = ?, output_tokens = ?, total_tokens = ?, audio_seconds = ?, reported_audio = ?,
             cost = ?, estimated = ?, cache_savings = ?, input_cost = ?,
             read_cost = ?, write_cost = ?, output_cost = ?
           WHERE id = ?
@@ -182,7 +205,9 @@ class DesktopUsage extends ChangeNotifier {
             validCache ? read : null,
             validCache ? write : null,
             usage.outputTokens,
+            usage.totalTokens,
             sent,
+            usage.audioSeconds == null ? 0 : 1,
             cost.total,
             cost.estimated ? 1 : 0,
             cost.savings,
@@ -197,62 +222,27 @@ class DesktopUsage extends ChangeNotifier {
     };
   }
 
+  // Synchronous snapshots remain useful to the ledger's offline callers.
   UsageReport report({
     required DateTime from,
     required DateTime through,
     LiveProvider? provider,
+  }) => _readUsage(_db, from: from, through: through, provider: provider);
+
+  Future<UsageReport> reportAsync({
+    required DateTime from,
+    required DateTime through,
+    LiveProvider? provider,
   }) {
-    final result = UsageReport();
-    final rows = _db.select(
-      '''
-      SELECT date(occurred_ms / 1000.0, 'unixepoch', 'localtime') AS day,
-        provider, model, feature, count(*) AS requests,
-        sum(1 - success) AS failures,
-        count(*) - count(cost) AS unknown_costs,
-        sum(estimated) AS estimated_costs,
-        count(input_cost) AS typed_costs,
-        sum(input_tokens IS NOT NULL OR output_tokens IS NOT NULL) AS token_reports,
-        coalesce(sum(input_tokens), 0) AS input,
-        coalesce(sum(cache_read_tokens), 0) AS cache_read,
-        coalesce(sum(cache_write_tokens), 0) AS cache_write,
-        coalesce(sum(output_tokens), 0) AS output,
-        coalesce(sum(audio_seconds), 0) AS audio_seconds,
-        coalesce(sum(cost), 0) AS cost,
-        coalesce(sum(CASE WHEN input_cost IS NULL THEN cost END), 0) AS unallocated,
-        sum(cache_savings) AS cache_savings,
-        coalesce(sum(input_cost), 0) AS type_0,
-        coalesce(sum(read_cost), 0) AS type_1,
-        coalesce(sum(write_cost), 0) AS type_2,
-        coalesce(sum(output_cost), 0) AS type_3
-      FROM provider_usage
-      WHERE occurred_ms BETWEEN ? AND ? ${provider == null ? '' : 'AND provider = ?'}
-      GROUP BY day, provider, model, feature
-      ORDER BY day, provider, model, feature
-    ''',
-      [
-        from.millisecondsSinceEpoch,
-        through.millisecondsSinceEpoch,
-        if (provider != null) provider.name,
-      ],
-    );
-    for (final row in rows) {
-      final id = LiveProvider.values.byName(row['provider'] as String);
-      final feature = UsageFeature.values.byName(row['feature'] as String);
-      final model = row['model'] as String;
-      final day = row['day'] as String;
-      result.total._add(row);
-      result.providers.putIfAbsent(id, UsageTotals.new)._add(row);
-      result.models.putIfAbsent((id, model), UsageTotals.new)._add(row);
-      result.features.putIfAbsent(feature, UsageTotals.new)._add(row);
-      result.days.putIfAbsent(day, UsageTotals.new)._add(row);
-      result.providerDays.putIfAbsent((id, day), UsageTotals.new)._add(row);
-    }
-    return result;
+    // Initialize or migrate the file once on the writer connection.
+    _db;
+    return _readUsageAsync(_path, from, through, provider);
   }
 
   /// Data reset entry point. In-flight completions cannot recreate deleted rows.
   void clear() {
     _db.execute('DELETE FROM provider_usage');
+    _db.execute('PRAGMA wal_checkpoint(TRUNCATE);');
     _generation++;
     _limits.clear();
     writeFailed = false;
@@ -265,4 +255,83 @@ class DesktopUsage extends ChangeNotifier {
     _database?.close();
     super.dispose();
   }
+}
+
+Future<UsageReport> _readUsageAsync(
+  String path,
+  DateTime from,
+  DateTime through,
+  LiveProvider? provider,
+) => Isolate.run(() {
+  final reader = sqlite3.open(path, mode: OpenMode.readOnly);
+  try {
+    reader.execute('PRAGMA busy_timeout = 2000;');
+    return _readUsage(reader, from: from, through: through, provider: provider);
+  } finally {
+    reader.close();
+  }
+});
+
+UsageReport _readUsage(
+  Database db, {
+  required DateTime from,
+  required DateTime through,
+  LiveProvider? provider,
+}) {
+  final result = UsageReport();
+  final rows = db.select(
+    '''
+      WITH metered AS (
+        SELECT *,
+          CASE WHEN success = 1 OR reported_audio = 1 THEN audio_seconds END AS billable_audio,
+          success = 0 AND reported_audio IS NULL AND coalesce(audio_seconds, 0) > 0
+            AND estimated = 1 AND input_cost IS NULL AS legacy_audio_estimate
+        FROM provider_usage
+        WHERE occurred_ms BETWEEN ? AND ? ${provider == null ? '' : 'AND provider = ?'}
+      )
+      SELECT date(occurred_ms / 1000.0, 'unixepoch', 'localtime') AS day,
+        provider, model, feature, count(*) AS requests,
+        sum(1 - success) AS failures,
+        count(*) - count(cost) AS unknown_costs,
+        sum(CASE WHEN legacy_audio_estimate THEN 0 ELSE estimated END) AS estimated_costs,
+        count(input_cost) AS typed_costs,
+        sum(total_tokens IS NOT NULL OR input_tokens IS NOT NULL OR output_tokens IS NOT NULL) AS token_reports,
+        count(input_tokens) AS input_reports,
+        count(output_tokens) AS output_reports,
+        coalesce(sum(coalesce(total_tokens, coalesce(input_tokens, 0) + coalesce(output_tokens, 0))), 0) AS tokens,
+        coalesce(sum(input_tokens), 0) AS input,
+        coalesce(sum(cache_read_tokens), 0) AS cache_read,
+        coalesce(sum(cache_write_tokens), 0) AS cache_write,
+        coalesce(sum(output_tokens), 0) AS output,
+        coalesce(sum(billable_audio), 0) AS audio_seconds,
+        coalesce(sum(CASE WHEN NOT legacy_audio_estimate THEN cost END), 0) AS cost,
+        coalesce(sum(CASE WHEN input_cost IS NULL AND NOT legacy_audio_estimate THEN cost END), 0) AS unallocated,
+        sum(cache_savings) AS cache_savings,
+        coalesce(sum(input_cost), 0) AS type_0,
+        coalesce(sum(read_cost), 0) AS type_1,
+        coalesce(sum(write_cost), 0) AS type_2,
+        coalesce(sum(output_cost), 0) AS type_3
+      FROM metered
+      GROUP BY day, provider, model, feature
+      ORDER BY day, provider, model, feature
+    ''',
+    [
+      from.millisecondsSinceEpoch,
+      through.millisecondsSinceEpoch,
+      if (provider != null) provider.name,
+    ],
+  );
+  for (final row in rows) {
+    final id = LiveProvider.values.byName(row['provider'] as String);
+    final feature = UsageFeature.values.byName(row['feature'] as String);
+    final model = row['model'] as String;
+    final day = row['day'] as String;
+    result.total._add(row);
+    result.providers.putIfAbsent(id, UsageTotals.new)._add(row);
+    result.models.putIfAbsent((id, model), UsageTotals.new)._add(row);
+    result.features.putIfAbsent(feature, UsageTotals.new)._add(row);
+    result.days.putIfAbsent(day, UsageTotals.new)._add(row);
+    result.providerDays.putIfAbsent((id, day), UsageTotals.new)._add(row);
+  }
+  return result;
 }

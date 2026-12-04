@@ -224,9 +224,9 @@ class SpeechCloud {
           key,
           timeout: const Duration(minutes: 15),
         );
+        usage = ProviderUsage.fromResponse(provider, data);
         final alternatives =
             (data['results']['channels'] as List).single['alternatives'];
-        usage = ProviderUsage.fromResponse(provider, data);
         final words = _deepgramWords(alternatives, requireDiarization: true);
         succeeded = true;
         return words;
@@ -259,6 +259,7 @@ class SpeechCloud {
         final state = await _http(http.Request('GET', job), profile, key);
         switch (state['job']?['status']) {
           case 'done':
+            usage = ProviderUsage.fromResponse(provider, state);
             final result = await _http(
               http.Request(
                 'GET',
@@ -271,7 +272,6 @@ class SpeechCloud {
               key,
               timeout: const Duration(minutes: 5),
             );
-            usage = ProviderUsage.fromResponse(provider, state);
             final words = _speechmaticsWords(
               result['results'],
               requireDiarization: true,

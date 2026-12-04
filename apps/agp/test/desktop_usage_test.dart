@@ -28,6 +28,66 @@ void main() {
     provider: provider,
   );
 
+  test('legacy failed uploads omit unsupported estimates and keep reported charges', () {
+    ledger.report(from: now, through: now);
+    final db = sqlite3.open(p.join(workspace.path, DesktopUsage.fileName));
+    try {
+      for (final (provider, cost, estimated) in [
+        ('deepgram', .0043, 1),
+        ('openrouter', .032, 0),
+      ]) {
+        db.execute(
+          '''
+          INSERT INTO provider_usage
+            (occurred_ms, provider, model, feature, success, audio_seconds, cost, estimated)
+          VALUES (?, ?, 'fixture', 'transcription', 0, 60, ?, ?)
+        ''',
+          [now.millisecondsSinceEpoch, provider, cost, estimated],
+        );
+      }
+    } finally {
+      db.close();
+    }
+    ledger.begin(
+      LiveProvider.deepgram,
+      'confirmed',
+      UsageFeature.transcription,
+      audioUsdPerMinute: .0043,
+    )!(false, const ProviderUsage(audioSeconds: 15), audioSeconds: 60);
+    final total = report().total;
+    expect(total.failures, 3);
+    expect(total.audioSeconds, 15);
+    expect(total.knownSpend, closeTo(.032 + .0043 / 4, 1e-10));
+    expect(total.estimatedCosts, 1);
+  });
+
+  test('async report retains total-only billing on failed responses', () async {
+    final old = ledger.report(from: now, through: now);
+    expect(old.total.requests, 0);
+    ledger.begin(
+      LiveProvider.openrouter,
+      'model/total-only',
+      UsageFeature.chat,
+    )!(
+      false,
+      ProviderUsage.fromResponse(LiveProvider.openrouter, {
+        'usage': {'total_tokens': 1234, 'cost': 0.0312},
+      }),
+    );
+    ledger.begin(LiveProvider.openrouter, 'model/rejected', UsageFeature.chat)!(
+      false,
+      const ProviderUsage(),
+      audioSeconds: 60,
+    );
+    final total = (await ledger.reportAsync(from: now, through: now)).total;
+    expect(total.tokens, 1234);
+    expect(total.inputReports, 0);
+    expect(total.outputReports, 0);
+    expect(total.failures, 2);
+    expect(total.audioSeconds, 0);
+    expect(total.knownSpend, .0312);
+  });
+
   test(
     'aggregates the selected window by provider, model, feature and day',
     () {
@@ -154,7 +214,9 @@ void main() {
               'cache_read_tokens',
               'cache_write_tokens',
               'output_tokens',
+              'total_tokens',
               'audio_seconds',
+              'reported_audio',
               'cost',
               'estimated',
               'cache_savings',

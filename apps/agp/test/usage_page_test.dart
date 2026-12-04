@@ -16,6 +16,30 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+class _ProbeUsage extends DesktopUsage {
+  _ProbeUsage(super.workspace, {super.now});
+
+  int queries = 0;
+
+  @override
+  UsageReport report({
+    required DateTime from,
+    required DateTime through,
+    LiveProvider? provider,
+  }) {
+    queries++;
+    return super.report(from: from, through: through, provider: provider);
+  }
+
+  @override
+  Future<UsageReport> reportAsync({
+    required DateTime from,
+    required DateTime through,
+    LiveProvider? provider,
+  }) async => report(from: from, through: through, provider: provider);
+}
 
 void main() {
   late Directory workspace;
@@ -26,7 +50,7 @@ void main() {
   setUp(() {
     workspace = Directory.systemTemp.createTempSync();
     clock = today;
-    ledger = DesktopUsage(workspace, now: () => clock);
+    ledger = _ProbeUsage(workspace, now: () => clock);
   });
 
   tearDown(() {
@@ -88,6 +112,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Usage').first);
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 700)),
+    );
     await tester.pumpAndSettle();
     expect(find.text('All providers'), findsOneWidget);
     expect(find.text('No provider activity in this range.'), findsOneWidget);
@@ -188,15 +216,46 @@ void main() {
             .value,
         0.25,
       );
-      expect(find.text('No limit data from this provider.'), findsNWidgets(6));
+      expect(find.text('No limit data from this provider.'), findsNWidgets(4));
+      expect(find.text('2.1 min audio used in this period'), findsOneWidget);
+      expect(find.text('0.0 min audio used in this period'), findsOneWidget);
       expect(find.textContaining('Resets'), findsNothing);
       await tester.tap(find.text('Refresh'));
       await tester.pumpAndSettle();
-      expect(find.text('No limit data from this provider.'), findsNWidgets(7));
+      expect(find.text('No limit data from this provider.'), findsNWidgets(5));
       expect(find.byType(LinearProgressIndicator), findsNothing);
       expect(requests, 2);
     },
   );
+
+  testWidgets('Limits names the model and age of a saved observation', (
+    tester,
+  ) async {
+    clock = today.subtract(const Duration(minutes: 5));
+    ledger.begin(LiveProvider.openai, 'gpt-6.1-terra', UsageFeature.chat)!(
+      false,
+      const ProviderUsage(
+        rateLimits: (
+          requests: 100,
+          requestsRemaining: 90,
+          tokens: null,
+          tokensRemaining: null,
+        ),
+      ),
+    );
+    await tester.pumpWidget(
+      app(
+        SettingsScroll(
+          child: UsagePage(ledger: ledger, now: () => today),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Limits'));
+    await tester.pumpAndSettle();
+    expect(find.text('gpt-6.1-terra · observed 5m ago'), findsOneWidget);
+    expect(find.text('10 of 100 requests used'), findsOneWidget);
+  });
 
   testWidgets('hides unused buckets and marks zero-activity feature rows', (
     tester,
@@ -309,6 +368,7 @@ void main() {
           ),
         ),
       );
+      await tester.pumpAndSettle();
       expect(find.text(r'$0.34'), findsAtLeastNWidgets(1));
       expect(find.text(r'$12.40'), findsAtLeastNWidgets(1));
       expect(find.text(r'$0.0049'), findsAtLeastNWidgets(1));
@@ -438,6 +498,7 @@ void main() {
           ),
         ),
       );
+      await tester.pumpAndSettle();
       expect(find.text(r'≈$0.34'), findsAtLeastNWidgets(1));
       for (final tile in ['232K', '15.4K', '188K', '28.7K']) {
         expect(find.text(tile), findsOneWidget);
@@ -478,6 +539,7 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
     expect(
       tester.widget<DataTable>(find.byType(DataTable)).rows,
       hasLength(10),
@@ -493,6 +555,189 @@ void main() {
     );
     expect(showAll, findsNothing);
   });
+
+  testWidgets('shows reported totals, tiny costs, and allocated shares', (
+    tester,
+  ) async {
+    final providers = [
+      LiveProvider.openrouter,
+      LiveProvider.openai,
+      LiveProvider.anthropic,
+      LiveProvider.gemini,
+    ];
+    for (final (index, provider) in providers.indexed) {
+      ledger.begin(provider, 'fixture-$index', UsageFeature.chat)!(
+        true,
+        ProviderUsage(totalTokens: 1500, cost: index == 3 ? .00003 : .02),
+      );
+    }
+    ledger.begin(LiveProvider.deepgram, 'nova-3', UsageFeature.transcription)!(
+      false,
+      const ProviderUsage(),
+      audioSeconds: 60,
+    );
+    await tester.pumpWidget(
+      app(
+        SettingsScroll(
+          child: UsagePage(ledger: ledger, now: () => today),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final rows = find.byType(DataTable);
+    expect(
+      find.descendant(of: rows, matching: find.text('34%')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: rows, matching: find.text('33%')),
+      findsNWidgets(2),
+    );
+    expect(
+      find.descendant(of: rows, matching: find.text('<1%')),
+      findsOneWidget,
+    );
+    expect(find.text(r'<$0.0001'), findsAtLeastNWidgets(2));
+    await tester.tap(find.byTooltip('Filter by provider'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gemini').last);
+    await tester.pumpAndSettle();
+    final chart = tester.widget<BarChart>(find.byType(BarChart)).data;
+    final bar = chart.barGroups.last;
+    final tooltip = chart.barTouchData.touchTooltipData
+        .getTooltipItem(bar, bar.x, bar.barRods.single, 0)!
+        .text;
+    expect(tooltip, contains(r'Total  <$0.0001'));
+    expect(
+      find.descendant(
+        of: find.byType(BarChart),
+        matching: find.text(r'<$0.0001'),
+      ),
+      findsWidgets,
+    );
+    await tester.tap(find.byTooltip('Filter by provider'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All providers').last);
+    await tester.pumpAndSettle();
+    expect(find.text('1 failed request'), findsOneWidget);
+    await tester.tap(find.text('Tokens'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Text &&
+            widget.data == '6,000' &&
+            (widget.style?.fontSize ?? 0) >= 25,
+      ),
+      findsOneWidget,
+    );
+    for (final label in ['Cached input', 'Uncached input', 'Output']) {
+      final tile = find
+          .ancestor(of: find.text(label).first, matching: find.byType(Column))
+          .first;
+      expect(
+        find.descendant(of: tile, matching: find.text('—')),
+        findsOneWidget,
+      );
+    }
+  });
+
+  testWidgets('Usage reuses reports and never queries while hidden', (
+    tester,
+  ) async {
+    final probe = _ProbeUsage(workspace);
+    final unrelated = ChangeNotifier();
+    addTearDown(probe.dispose);
+    addTearDown(unrelated.dispose);
+    var visible = true;
+    Widget tree() => app(
+      ListenableBuilder(
+        listenable: unrelated,
+        builder: (context, _) => TickerMode(
+          enabled: visible,
+          child: SettingsScroll(
+            child: UsagePage(ledger: probe, now: () => today),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(tree());
+    await tester.pumpAndSettle();
+    expect(probe.queries, 1);
+    unrelated.notifyListeners();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tokens'));
+    await tester.pumpAndSettle();
+    expect(
+      probe.queries,
+      1,
+      reason: 'the same period and provider reuse the report',
+    );
+
+    visible = false;
+    unrelated.notifyListeners();
+    await tester.pumpAndSettle();
+    probe.clear();
+    unrelated.notifyListeners();
+    await tester.pumpAndSettle();
+    expect(probe.queries, 1, reason: 'no hidden queries');
+
+    visible = true;
+    unrelated.notifyListeners();
+    await tester.pumpAndSettle();
+    expect(probe.queries, 2, reason: 'reload the changed ledger when visible');
+  });
+
+  if (Platform.environment['AGP_USAGE_BENCHMARK'] != null) {
+    testWidgets('measures warmed Usage rebuilds with 100000 entries in 30 days', (
+      tester,
+    ) async {
+      ledger.dispose();
+      ledger = DesktopUsage(workspace);
+      ledger.report(from: today, through: today);
+      final db = sqlite3.open('${workspace.path}/${DesktopUsage.fileName}');
+      db.execute(
+        '''
+        WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<100000)
+        INSERT INTO provider_usage
+          (occurred_ms, provider, model, feature, success, input_tokens, output_tokens, cost)
+        SELECT ? - (n % 30) * 86400000 - (n % 1000) * 1000,
+          'openai', 'gpt-6.1-terra', 'chat', 1, 2000, 100, .002 FROM seq
+      ''',
+        [today.millisecondsSinceEpoch],
+      );
+      db.close();
+      final rebuild = ValueNotifier(0);
+      addTearDown(rebuild.dispose);
+      await tester.pumpWidget(
+        app(
+          ValueListenableBuilder<int>(
+            valueListenable: rebuild,
+            builder: (context, _, _) => SettingsScroll(
+              child: UsagePage(ledger: ledger, now: () => today),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 800)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('100,000 requests · API estimate'), findsOneWidget);
+      final samples = <int>[];
+      for (var i = 0; i < 7; i++) {
+        rebuild.value++;
+        final clock = Stopwatch()..start();
+        await tester.pump();
+        samples.add(clock.elapsedMicroseconds);
+      }
+      samples.sort();
+      stdout.writeln(
+        'Usage rebuild median: ${samples[3] / 1000} ms (7 samples, 100000 rows)',
+      );
+    });
+  }
 
   final screenPath = Platform.environment['AGP_USAGE_SCREEN_DIR'];
   if (screenPath != null) {

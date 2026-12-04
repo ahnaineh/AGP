@@ -631,26 +631,25 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
           else
             TickerMode(
               enabled: _selected == section,
-              child: Navigator(
-                key: _stacks[section],
-                observers: [_observers[section]!],
-                onGenerateRoute: (_) => MaterialPageRoute<void>(
-                  builder: (_) => SettingsScroll(
-                    alignment: section == _Section.usage
-                        ? Alignment.topCenter
-                        : Alignment.topLeft,
-                    maxWidth: section == _Section.usage
-                        ? UsagePage.maxWidth
-                        : section == _Section.appearance
-                        ? 820
-                        : 670,
-                    child: ListenableBuilder(
-                      listenable: widget.controller,
-                      builder: (context, _) => _panel(context, section),
+              child: section == _Section.usage
+                  ? SettingsScroll(
+                      alignment: Alignment.topCenter,
+                      maxWidth: UsagePage.maxWidth,
+                      child: _panel(context, section),
+                    )
+                  : Navigator(
+                      key: _stacks[section],
+                      observers: [_observers[section]!],
+                      onGenerateRoute: (_) => MaterialPageRoute<void>(
+                        builder: (_) => SettingsScroll(
+                          maxWidth: section == _Section.appearance ? 820 : 670,
+                          child: ListenableBuilder(
+                            listenable: widget.controller,
+                            builder: (context, _) => _panel(context, section),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ),
             ),
       ],
     );

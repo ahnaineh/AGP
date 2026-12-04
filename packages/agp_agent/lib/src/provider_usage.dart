@@ -9,6 +9,7 @@ class ProviderUsage {
     this.cacheReadTokens,
     this.cacheWriteTokens,
     this.outputTokens,
+    this.totalTokens,
     this.cost,
     this.cacheSavings,
     this.audioSeconds,
@@ -17,8 +18,19 @@ class ProviderUsage {
 
   /// Total input, including cache reads and writes.
   final int? inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens;
+  final int? totalTokens;
   final double? cost, cacheSavings, audioSeconds;
   final ProviderRateLimits? rateLimits;
+
+  /// Transport counters alone do not establish billed usage.
+  bool get hasReportedUsage =>
+      cost != null ||
+      (audioSeconds ?? 0) > 0 ||
+      (totalTokens ?? 0) > 0 ||
+      (inputTokens ?? 0) > 0 ||
+      (outputTokens ?? 0) > 0 ||
+      (cacheReadTokens ?? 0) > 0 ||
+      (cacheWriteTokens ?? 0) > 0;
 
   factory ProviderUsage.fromResponse(
     LiveProvider provider,
@@ -75,6 +87,11 @@ class ProviderUsage {
     final job = response['job'];
     return ProviderUsage(
       inputTokens: input,
+      totalTokens: count(
+        usage[provider == LiveProvider.gemini
+            ? 'totalTokenCount'
+            : 'total_tokens'],
+      ),
       cacheReadTokens: read,
       cacheWriteTokens: write,
       outputTokens: visibleOutput == null && thoughts == null

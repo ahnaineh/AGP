@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:agp_agent/agp_agent.dart';
@@ -57,12 +58,26 @@ class UsagePage extends StatefulWidget {
   State<UsagePage> createState() => _UsagePageState();
 }
 
+typedef _ReportKey = ({
+  int revision,
+  int range,
+  LiveProvider? provider,
+  int minute,
+});
+typedef _ReportWindow = ({UsageReport report, DateTime start, DateTime end});
+
 class _UsagePageState extends State<UsagePage> {
   _UsageTab _tab = _UsageTab.cost;
   LiveProvider? _provider;
   int _range = 30;
   bool _byDay = false;
   bool _showAll = false;
+
+  bool _visible = false, _reading = false, _loadFailed = false;
+  int? _resetRevision;
+  _ReportKey? _shownKey;
+  _ReportWindow? _window;
+  final _reports = <_ReportKey, _ReportWindow>{};
 
   bool get _cost => _tab == _UsageTab.cost;
   AgpThemeTokens get _tokens => AgpThemeTokens.of(context);
@@ -71,51 +86,171 @@ class _UsagePageState extends State<UsagePage> {
   double get _sectionGap => _tokens.spaceXl + _tokens.spaceSm;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.ledger,
-    builder: (context, _) {
-      final end = widget.now().toLocal();
-      final start = end.subtract(Duration(days: _range));
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (_visible != visible) {
+      _visible = visible;
+      if (visible) {
+        widget.ledger.addListener(_ledgerChanged);
+        _load();
+      } else {
+        widget.ledger.removeListener(_ledgerChanged);
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(UsagePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ledger != widget.ledger) {
+      if (_visible) {
+        oldWidget.ledger.removeListener(_ledgerChanged);
+        widget.ledger.addListener(_ledgerChanged);
+      }
+      _resetRevision = null;
+      _reports.clear();
+      _shownKey = null;
+      _window = null;
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_visible) widget.ledger.removeListener(_ledgerChanged);
+    super.dispose();
+  }
+
+  void _ledgerChanged() => setState(_load);
+
+  _ReportKey _key(DateTime end) => (
+    revision: widget.ledger.revision,
+    range: _range,
+    provider: _provider,
+    minute: end.millisecondsSinceEpoch ~/ Duration.millisecondsPerMinute,
+  );
+
+  void _load() {
+    if (!_visible) return;
+    final ledger = widget.ledger;
+    if (_resetRevision != ledger.resetRevision) {
+      _resetRevision = ledger.resetRevision;
+      _window = null;
+      _shownKey = null;
+    }
+    final end = widget.now().toLocal();
+    final key = _key(end);
+    if (_shownKey == key && !_loadFailed) return;
+    _reports.removeWhere(
+      (cached, _) =>
+          cached.revision != key.revision || cached.minute != key.minute,
+    );
+    if (_reports[key] case final cached?) {
+      _window = cached;
+      _shownKey = key;
+      _loadFailed = false;
+      return;
+    }
+    if (_reading) return;
+
+    final start = end.subtract(Duration(days: key.range));
+    _reading = true;
+    _loadFailed = false;
+    Future<void> read() async {
       UsageReport? report;
       try {
-        report = widget.ledger.report(
+        report = await ledger.reportAsync(
           from: start,
           through: end,
-          provider: _provider,
+          provider: key.provider,
         );
       } catch (_) {
-        // Keep settings usable when the workspace is inaccessible.
+        // The settings page stays usable if the workspace cannot be read.
       }
-      return Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: UsagePage.maxWidth),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: _sectionGap,
-            children: [
-              _header(),
-              if (widget.ledger.writeFailed)
-                const Text(
-                  'Some recent requests could not be saved to usage history.',
+      if (!mounted) return;
+      _reading = false;
+      if (!_visible) return;
+      setState(() {
+        if (ledger == widget.ledger && ledger.revision == key.revision) {
+          if (report != null) {
+            _reports[key] = (report: report, start: start, end: end);
+          }
+          if (key == _key(widget.now())) {
+            _loadFailed = report == null;
+            if (report != null) {
+              _shownKey = key;
+              _window = _reports[key];
+            }
+            return;
+          }
+        }
+        _load();
+      });
+    }
+
+    unawaited(read());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final end = _window?.end ?? widget.now().toLocal();
+    final start = _window?.start ?? end.subtract(Duration(days: _range));
+    final matching =
+        _shownKey?.provider == _provider && _shownKey?.range == _range;
+    final report = _loadFailed && !matching
+        ? UsageReport()
+        : _window?.report ?? UsageReport();
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: UsagePage.maxWidth),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _header(),
+            SizedBox(
+              height: 2,
+              child: _reading
+                  ? const LinearProgressIndicator(minHeight: 2)
+                  : null,
+            ),
+            SizedBox(height: _sectionGap - 2),
+            if (widget.ledger.writeFailed)
+              const Text(
+                'Some recent requests could not be saved to usage history.',
+              ),
+            if (_loadFailed) const Text('Usage history is unavailable.'),
+            if (_tab == _UsageTab.limits)
+              _UsageLimits(
+                provider: _provider,
+                keys: widget.routerKeys,
+                loadLimit: widget.loadLimit,
+                ledger: widget.ledger,
+                report: matching ? report : null,
+                now: widget.now(),
+                visible: _visible,
+              )
+            else
+              ExcludeSemantics(
+                excluding: _reading && !matching,
+                child: IgnorePointer(
+                  ignoring: _reading && !matching,
+                  child: Opacity(
+                    opacity: _reading && !matching ? 0 : 1,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: _sectionGap,
+                      children: _reportSections(report, start, end),
+                    ),
+                  ),
                 ),
-              if (report == null)
-                const Text('Usage history is unavailable.')
-              else if (_tab == _UsageTab.limits)
-                _UsageLimits(
-                  provider: _provider,
-                  keys: widget.routerKeys,
-                  loadLimit: widget.loadLimit,
-                  ledger: widget.ledger,
-                )
-              else
-                ..._reportSections(report, start, end),
-            ],
-          ),
+              ),
+          ],
         ),
-      );
-    },
-  );
+      ),
+    );
+  }
 
   Widget _header() => Wrap(
     spacing: _tokens.spaceSm,
@@ -135,6 +270,7 @@ class _UsagePageState extends State<UsagePage> {
                   ? null
                   : LiveProvider.values.byName(name);
               _showAll = false;
+              _load();
             }),
             itemBuilder: (_) => [
               const PopupMenuItem(value: '', child: Text('All providers')),
@@ -154,6 +290,7 @@ class _UsagePageState extends State<UsagePage> {
             onSelected: (range) => setState(() {
               _range = range;
               _showAll = false;
+              _load();
             }),
             itemBuilder: (_) => [
               for (final range in [1, 7, 30, 90])
@@ -207,6 +344,7 @@ class _UsagePageState extends State<UsagePage> {
     DateTime end,
   ) {
     final total = report.total;
+    final featureShares = _shares(report.features.values);
     return [
       _overview(report, start, end),
       _section(
@@ -216,11 +354,22 @@ class _UsagePageState extends State<UsagePage> {
           runSpacing: _tokens.spaceSm,
           children: [
             _stat('Processed tokens', Text(_compact(total.tokens))),
-            _stat('Cached input', Text(_compact(total.cacheRead))),
-            _stat('Uncached input', Text(_compact(total.uncachedInput))),
+            _stat(
+              'Cached input',
+              Text(total.inputReports > 0 ? _compact(total.cacheRead) : _dash),
+            ),
+            _stat(
+              'Uncached input',
+              Text(
+                total.inputReports > 0 ? _compact(total.uncachedInput) : _dash,
+              ),
+            ),
             if (total.cacheWrite > 0)
               _stat('Cache writes', Text(_compact(total.cacheWrite))),
-            _stat('Output', Text(_compact(total.output))),
+            _stat(
+              'Output',
+              Text(total.outputReports > 0 ? _compact(total.output) : _dash),
+            ),
             _stat(
               'Cache savings',
               _CostValue(total.cacheSavings, estimated: total.typedCosts > 0),
@@ -240,7 +389,7 @@ class _UsagePageState extends State<UsagePage> {
               _usageRow(
                 entry.value,
                 report.features[entry.key] ?? UsageTotals(),
-                total,
+                featureShares[report.features[entry.key]],
                 speech: entry.key == UsageFeature.transcription,
               ),
             if (_provider == null || _provider == LiveProvider.local)
@@ -280,6 +429,7 @@ class _UsagePageState extends State<UsagePage> {
     final total = report.total;
     final providers = report.providers.entries.toList()
       ..sort((a, b) => _compare(a.value, b.value));
+    final shares = _shares(providers.map((entry) => entry.value));
     final summary = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -293,9 +443,14 @@ class _UsagePageState extends State<UsagePage> {
         else
           Text(_tokenTotal(total), style: _text.displaySmall),
         Text(
-          '${_count(total.requests)} requests${_cost ? ' · API estimate' : ''}',
+          '${_count(total.requests - total.failures)} requests${_cost ? ' · API estimate' : ''}',
           style: _muted,
         ),
+        if (total.failures > 0)
+          Text(
+            '${_count(total.failures)} failed request${total.failures == 1 ? '' : 's'}',
+            style: _muted,
+          ),
         if (_cost && total.unknownCosts > 0)
           Text(
             '${_count(total.unknownCosts)} with unavailable costs',
@@ -308,7 +463,7 @@ class _UsagePageState extends State<UsagePage> {
           _usageRow(
             _providerNames[entry.key]!,
             entry.value,
-            total,
+            shares[entry.value],
             color: _providerColor(_tokens.brightness, entry.key),
             speech:
                 entry.key.speechOnly ||
@@ -374,17 +529,47 @@ class _UsagePageState extends State<UsagePage> {
   int _compare(UsageTotals a, UsageTotals b) =>
       (_amount(b) ?? -1).compareTo(_amount(a) ?? -1);
 
-  String _share(UsageTotals value, UsageTotals total) {
-    final amount = _amount(value);
-    final whole = _amount(total);
-    if (amount == null || value.requests == 0) return _dash;
-    return _percent(whole == null || whole == 0 ? 0 : amount / whole);
+  Map<UsageTotals, String> _shares(Iterable<UsageTotals> rows) {
+    final amounts = <UsageTotals, double>{
+      for (final row in rows) row: ?_amount(row),
+    };
+    final sum = amounts.values.fold(0.0, (total, amount) => total + amount);
+    final rankings = [
+      for (final (index, entry) in amounts.entries.indexed)
+        (
+          row: entry.key,
+          index: index,
+          exact: sum == 0 ? 0.0 : entry.value / sum * 100,
+        ),
+    ];
+    final points = {
+      for (final entry in rankings) entry.row: entry.exact.floor(),
+    };
+    rankings.sort((a, b) {
+      final order = (b.exact - b.exact.floor()).compareTo(
+        a.exact - a.exact.floor(),
+      );
+      return order != 0 ? order : a.index.compareTo(b.index);
+    });
+    if (sum > 0) {
+      final remaining =
+          100 - points.values.fold<int>(0, (total, point) => total + point);
+      for (final entry in rankings.take(remaining)) {
+        points.update(entry.row, (value) => value + 1);
+      }
+    }
+    return {
+      for (final entry in rankings)
+        entry.row:
+            '${_cost && entry.row.estimatedCosts > 0 ? '≈' : ''}'
+            '${entry.exact > 0 && points[entry.row] == 0 ? '<1' : points[entry.row]}%',
+    };
   }
 
   Widget _usageRow(
     String title,
     UsageTotals value,
-    UsageTotals total, {
+    String? share, {
     Color? color,
     bool speech = false,
   }) {
@@ -405,7 +590,7 @@ class _UsagePageState extends State<UsagePage> {
           : _cost
           ? _CostValue(value.cost, estimated: value.estimatedCosts > 0)
           : Text(_tokenTotal(value)),
-      share: value.requests == 0 ? null : _share(value, total),
+      share: value.requests == 0 ? null : share ?? _dash,
     );
   }
 
@@ -420,6 +605,7 @@ class _UsagePageState extends State<UsagePage> {
               .toList();
     if (rows.isEmpty) return const Text('No activity to break down.');
     final shown = _showAll ? rows : rows.take(10);
+    final shares = _shares(rows.map((row) => row.$3));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -479,7 +665,7 @@ class _UsagePageState extends State<UsagePage> {
                             estimated: value.estimatedCosts > 0,
                           ),
                         ),
-                        DataCell(Text(_share(value, report.total))),
+                        DataCell(Text(shares[value] ?? _dash)),
                         DataCell(Text(_usageLabel(provider, value))),
                       ],
                     ),
@@ -564,7 +750,7 @@ class _UsageRow extends StatelessWidget {
             value,
             if (share case final percentage?)
               SizedBox(
-                width: 42,
+                width: 50,
                 child: Text(
                   percentage,
                   textAlign: TextAlign.right,
@@ -639,6 +825,7 @@ String _money(double? amount, {bool estimated = false, bool precise = false}) {
   final prefix = estimated ? '≈' : '';
   if (amount == 0) return '$prefix\$0';
   final absolute = amount.abs();
+  if (amount > 0 && absolute < .0001) return '$prefix<\$0.0001';
   final decimals = absolute < 1 && (precise || absolute < .01) ? 4 : 2;
   return '$prefix${amount < 0 ? '−' : ''}\$${absolute.toStringAsFixed(decimals)}';
 }
