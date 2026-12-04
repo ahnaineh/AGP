@@ -801,7 +801,7 @@ class ChatViewState extends State<ChatView> {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const DuoMark(size: 22, pose: DuoPose.error),
+                            const DuoMark(size: 28, pose: DuoPose.error),
                             SizedBox(width: tokens.spaceSm),
                             Expanded(
                               child: Text(
@@ -1437,7 +1437,7 @@ class _TurnTerminalNotice extends StatelessWidget {
           if (isFailed)
             const DuoMark(
               key: ValueKey('duo-error'),
-              size: 28,
+              size: 36,
               pose: DuoPose.error,
             )
           else
@@ -1749,6 +1749,7 @@ class _LiveTurnStatus extends StatefulWidget {
 class _LiveTurnStatusState extends State<_LiveTurnStatus> {
   Timer? _timer;
   int _step = 0;
+  final Stopwatch _elapsed = Stopwatch()..start();
 
   @override
   void didChangeDependencies() {
@@ -1777,7 +1778,16 @@ class _LiveTurnStatusState extends State<_LiveTurnStatus> {
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
-    final label = widget.cancelling ? 'Cancelling' : 'Preparing an answer';
+    final seconds = _elapsed.elapsed.inSeconds;
+    final label = widget.cancelling
+        ? 'Cancelling'
+        : _timer == null
+        ? 'Preparing an answer'
+        : seconds < 3
+        ? 'Searching your meetings'
+        : seconds < 12
+        ? 'Checking the exact words'
+        : 'Still working · ${seconds}s';
     final suffix = _timer == null ? '…' : '.' * (_step + 1);
 
     return Semantics(
@@ -1787,7 +1797,7 @@ class _LiveTurnStatusState extends State<_LiveTurnStatus> {
       child: Align(
         alignment: Alignment.centerLeft,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+          padding: const EdgeInsets.fromLTRB(6, 4, 14, 4),
           decoration: BoxDecoration(
             color: tokens.surfaceSubtle,
             borderRadius: BorderRadius.circular(tokens.radiusXl),
@@ -1798,10 +1808,10 @@ class _LiveTurnStatusState extends State<_LiveTurnStatus> {
             children: [
               DuoMark(
                 key: const ValueKey('duo-searching'),
-                size: 24,
+                size: 32,
                 pose: widget.cancelling ? DuoPose.idle : DuoPose.searching,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Text(
                 '$label$suffix',
                 style: theme.textTheme.bodySmall?.copyWith(
@@ -1876,7 +1886,7 @@ class DuoNotFoundNote extends StatelessWidget {
     final tokens = AgpThemeTokens.of(context);
     return Row(
       children: [
-        const DuoMark(size: 36, pose: DuoPose.notFound),
+        const DuoMark(size: 44, pose: DuoPose.notFound),
         SizedBox(width: tokens.spaceSm),
         Flexible(
           child: Text(

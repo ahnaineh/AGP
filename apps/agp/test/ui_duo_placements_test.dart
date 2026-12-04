@@ -174,7 +174,7 @@ void main() {
         setTurns([turn]);
         await tester.pumpWidget(chat());
         await tester.pump();
-        expect(find.textContaining('Preparing an answer'), findsOneWidget);
+        expect(find.textContaining('Searching your meetings'), findsOneWidget);
         expect(_duo(DuoPose.searching), findsOneWidget);
 
         turn

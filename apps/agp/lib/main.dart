@@ -124,7 +124,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
     final message = switch (error) {
       MemoryException(code: 'unsupported_archive_format', :final message) =>
         message,
-      _ => 'Close any other AGP window and reopen the app. If this continues, check disk space, workspace permissions and the system keyring. A confirmed reset resumes when the workspace opens.',
+      _ => 'Close any other Duo window and reopen the app. If this continues, check disk space, workspace permissions and the system keyring. A confirmed reset resumes when the workspace opens.',
     };
     runApp(
       MaterialApp(

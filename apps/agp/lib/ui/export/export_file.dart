@@ -347,7 +347,7 @@ String _fileStem(String title, int maxBytes) {
         r'^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)',
         caseSensitive: false,
       ).hasMatch(short)) {
-    return 'AGP report';
+    return 'Duo report';
   }
   return short;
 }

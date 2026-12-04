@@ -13,7 +13,7 @@ class UiPreferencesTool {
   static const String toolName = 'agp_ui_preferences';
 
   static const String toolDescription =
-      'Inspect, update, or reset the user\'s local AGP desktop UI preferences '
+      'Inspect, update, or reset the user\'s local Duo desktop UI preferences '
       '(theme_mode, light/dark theme palette, density, font_scale, contrast, '
       'chat_width, sidebar_collapsed, send_with_enter, custom_accent_hex). '
       'Use only when the user asks to view or customize the app interface.';
