@@ -86,7 +86,7 @@ List<HostTool> integrationAgentTools(
         e.start,
         e.end,
         e.timezone,
-        [...e.attendees]..sort(),
+        e.attendees,
       ],
       SlackMessageAction m => [m.target, m.text],
     };
@@ -138,10 +138,12 @@ List<HostTool> integrationAgentTools(
           final String zone when zone.trim().isNotEmpty => zone.trim(),
           _ => timeZone(),
         },
+        // Sorted so the operation ID and the stored fingerprint agree
+        // when the model repeats a call with attendees in another order.
         attendees: [
           for (final a in (input['attendees'] as List?) ?? const [])
             '$a'.trim(),
-        ],
+        ]..sort(),
       );
     } on IntegrationFailure catch (e) {
       throw ArgumentError(e.message);

@@ -136,12 +136,19 @@ class AgentActionCard extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(height: 2),
-                              SelectableText(
-                                value.length > 1500
-                                    ? '${value.substring(0, 1500)}…'
-                                    : value,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: tokens.textPrimary,
+                              // The whole value stays reviewable: long
+                              // messages scroll instead of being cut off.
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxHeight: 240,
+                                ),
+                                child: SingleChildScrollView(
+                                  child: SelectableText(
+                                    value,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: tokens.textPrimary,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],

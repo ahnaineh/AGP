@@ -433,6 +433,12 @@ void main() {
         'title': 'Sync',
       });
       expect(fake.sent[2].$1, fake.sent[3].$1);
+      // The dispatched payload is canonical too, so its durable fingerprint
+      // matches the operation ID instead of rejecting the repeat.
+      expect(
+        jsonEncode(fake.sent[2].$2.toJson()),
+        jsonEncode(fake.sent[3].$2.toJson()),
+      );
       expect(fake.sent[2].$1, isNot(fake.sent[0].$1));
     });
 
@@ -659,5 +665,32 @@ void main() {
     actions.finishedFor('r1')(actions.forRun('r1').single.action, null);
     await tester.pump();
     expect(find.textContaining('Done: Post a Slack message'), findsOneWidget);
+  });
+
+  testWidgets('the approval card shows a long message in full', (tester) async {
+    final dir = Directory.systemTemp.createTempSync('agp-card-long-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final actions = DesktopAgentActions(dir);
+    addTearDown(actions.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UiPreferences.defaults.themeDataFor(Brightness.light),
+        home: Scaffold(
+          body: AgentActionsForTurn(actions: actions, runId: 'r1'),
+        ),
+      ),
+    );
+    final message = '${'a' * 3990}END';
+    unawaited(
+      actions.gateFor('r1')(
+        AgentAction(
+          tool: 'slack_post_message',
+          title: 'Post a Slack message',
+          details: [('Message', message)],
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text(message), findsOneWidget);
   });
 }
