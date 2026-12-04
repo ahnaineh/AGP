@@ -652,6 +652,14 @@ class DesktopController extends ChangeNotifier {
   String? get backgroundSynthesisError => _backgroundSynthesisError;
   List<Meeting> meetings = [];
   List<SourceSnapshot> sources = [];
+
+  /// The meeting whose transcript is in [sources]. Null while a newly
+  /// selected meeting's sources load, so views can show loading, not empty.
+  String? sourcesMeetingId;
+
+  /// Whether the meeting in [sourcesMeetingId] already has a meeting
+  /// account (summary), read together with its sources.
+  bool sourcesMeetingHasAccount = false;
   List<SavedTurn> turns = [];
   List<Object> timeline = [];
   DesktopNotes? _notes;
@@ -1515,6 +1523,7 @@ class DesktopController extends ChangeNotifier {
       if (selectedMeeting?.id == id) {
         selectedMeeting = null;
         sources = [];
+        sourcesMeetingId = null;
       }
       if (selectedSource?.input.meetingId == id) selectedSource = null;
       _backgroundSynthesisRevision++;
@@ -1526,7 +1535,7 @@ class DesktopController extends ChangeNotifier {
       await cleanUp?.call();
     } catch (_) {
       if (!_deletedMeetings.contains(id)) rethrow;
-      meetingDeletionError = 'The meeting is hidden. Some local files still need cleanup. AGP retries on restart.';
+      meetingDeletionError = 'The meeting is hidden. Some local files still need cleanup. Duo retries on restart.';
     } finally {
       _meetingDeletion = null;
       operation.complete();
@@ -1539,15 +1548,19 @@ class DesktopController extends ChangeNotifier {
   }
 
   void reportMeetingCleanupPending() {
-    meetingDeletionError = 'A deleted meeting still has local files pending cleanup. AGP retries on restart.';
+    meetingDeletionError = 'A deleted meeting still has local files pending cleanup. Duo retries on restart.';
     if (!_closing) notifyListeners();
   }
 
   Future<void> selectMeeting(Meeting meeting) async {
     if (_deletedMeetings.contains(meeting.id)) return;
+    final switching = selectedMeeting?.id != meeting.id;
     selectedMeeting = meeting;
     selectedSource = null;
     sources = [];
+    sourcesMeetingId = null;
+    // Show the newly chosen meeting (loading) at once, not the previous one.
+    if (switching) notifyListeners();
     final all = <SourceSnapshot>[];
     while (true) {
       final page = await memory.listSources(
@@ -1557,8 +1570,17 @@ class DesktopController extends ChangeNotifier {
       all.addAll(page);
       if (page.length < 100) break;
     }
+    var hasAccount = false;
+    try {
+      hasAccount =
+          await memory.readPage(SynthesisWorker.accountId(meeting.id)) != null;
+    } catch (_) {
+      // Only chooses the opening tab; the Summary tab reports read errors.
+    }
     if (selectedMeeting?.id != meeting.id) return;
     sources = all;
+    sourcesMeetingId = meeting.id;
+    sourcesMeetingHasAccount = hasAccount;
     selectedSource = sources.firstOrNull;
     notifyListeners();
   }

@@ -179,6 +179,179 @@ void main() {
 
   group('MeetingsWorkspace', () {
     testWidgets(
+      'switching meetings shows the chosen meeting loading, never an empty transcript',
+      (tester) async {
+        await tester.runAsync(seedTwoMeetings);
+        final aurora = controller.meetings.firstWhere(
+          (m) => m.id == 'meeting-aurora',
+        );
+
+        // The controller announces the new meeting before its sources load,
+        // and says which meeting the loaded sources belong to.
+        await tester.runAsync(() async {
+          final seen = <(String?, String?, int)>[];
+          void listen() => seen.add((
+            controller.selectedMeeting?.id,
+            controller.sourcesMeetingId,
+            controller.sources.length,
+          ));
+          controller.addListener(listen);
+          await controller.selectMeeting(aurora);
+          controller.removeListener(listen);
+          expect(seen.first, ('meeting-aurora', null, 0));
+          expect(seen.last, ('meeting-aurora', 'meeting-aurora', 2));
+          await controller.selectMeeting(
+            controller.meetings.firstWhere((m) => m.id == 'meeting-hiring'),
+          );
+        });
+
+        await _setSize(tester, const Size(1280, 900));
+        await tester.pumpWidget(
+          _themedScaffold(MeetingsWorkspace(controller: controller)),
+        );
+        await tester.pump();
+        expect(
+          find.text('Let us open two backend engineering roles next week.'),
+          findsOneWidget,
+        );
+
+        // The moment after choosing Aurora, before its sources arrive: the
+        // state selectMeeting announces first.
+        controller
+          ..selectedMeeting = aurora
+          ..selectedSource = null
+          ..sources = []
+          ..sourcesMeetingId = null;
+        await tester.pumpWidget(
+          _themedScaffold(
+            MeetingsWorkspace(
+              key: const ValueKey('loading'),
+              controller: controller,
+            ),
+          ),
+        );
+        await tester.pump();
+        // The header names the chosen meeting, not the previous one.
+        expect(find.text('Project Aurora Kickoff'), findsNWidgets(2));
+        expect(find.text('Q4 Hiring Sync'), findsOneWidget);
+        expect(find.text('No transcript segments yet'), findsNothing);
+        expect(find.bySemanticsLabel('Loading transcript'), findsOneWidget);
+
+        await tester.runAsync(() => controller.selectMeeting(aurora));
+        await tester.pump();
+        expect(
+          find.text('We approved the Project Aurora budget for Q1.'),
+          findsOneWidget,
+        );
+        expect(find.text('No transcript segments yet'), findsNothing);
+        expect(find.bySemanticsLabel('Loading transcript'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'opens Summary when the meeting has an account, else Transcript; the notes margin never changes the tab',
+      (tester) async {
+        await tester.runAsync(seedTwoMeetings);
+        final aurora = controller.meetings.firstWhere(
+          (m) => m.id == 'meeting-aurora',
+        );
+        await tester.runAsync(() => controller.selectMeeting(aurora));
+        expect(controller.sourcesMeetingHasAccount, isFalse);
+        await _setSize(tester, const Size(1280, 900));
+        await tester.pumpWidget(
+          _themedScaffold(
+            MeetingDetailWorkspace(controller: controller, meeting: aurora),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(CustomScrollView), findsOneWidget);
+        expect(find.text('No summary yet'), findsNothing);
+
+        // At >= 1200 px the notes margin sits beside the transcript. Hiding
+        // and showing it keeps the Transcript tab.
+        expect(find.text('Add a meeting note'), findsOneWidget);
+        await tester.tap(find.byTooltip('Hide notes beside transcript'));
+        await tester.pumpAndSettle();
+        expect(find.text('Add a meeting note'), findsNothing);
+        expect(find.byType(CustomScrollView), findsOneWidget);
+        await tester.tap(find.byTooltip('Show notes beside transcript'));
+        await tester.pumpAndSettle();
+        expect(find.text('Add a meeting note'), findsOneWidget);
+        expect(find.byType(CustomScrollView), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+
+        // A meeting whose read found an account opens on Summary.
+        controller.sourcesMeetingHasAccount = true;
+        await tester.runAsync(() async {
+          await tester.pumpWidget(
+            _themedScaffold(
+              MeetingDetailWorkspace(
+                key: const ValueKey('with-account'),
+                controller: controller,
+                meeting: aurora,
+              ),
+            ),
+          );
+          await tester
+              .widget<
+                FutureBuilder<(PageSnapshot?, List<MeetingSynthesisJob>)>
+              >(
+                find.byWidgetPredicate(
+                  (w) =>
+                      w
+                          is FutureBuilder<
+                            (PageSnapshot?, List<MeetingSynthesisJob>)
+                          >,
+                ),
+              )
+              .future;
+        });
+        await tester.pumpAndSettle();
+        expect(find.byType(CustomScrollView), findsNothing);
+        expect(find.text('No summary yet'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets('quick filters combine with title search and can be cleared', (
+      tester,
+    ) async {
+      await tester.runAsync(seedTwoMeetings);
+      await _setSize(tester, const Size(1280, 900));
+      await tester.pumpWidget(
+        _themedScaffold(MeetingsWorkspace(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+
+      // Both seeded meetings were imported; none needs attention.
+      await tester.tap(find.text('Imported').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Project Aurora Kickoff'), findsOneWidget);
+      await tester.tap(find.text('Needs attention'));
+      await tester.pumpAndSettle();
+      expect(find.text('No meetings match this filter.'), findsOneWidget);
+      await tester.tap(find.text('Clear filters'));
+      await tester.pumpAndSettle();
+      expect(find.text('Project Aurora Kickoff'), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Search meeting titles'),
+        'aurora',
+      );
+      await tester.tap(find.text('Recorded'));
+      await tester.pumpAndSettle();
+      expect(find.text('No matching meeting titles.'), findsOneWidget);
+      await tester.tap(find.text('All'));
+      await tester.pumpAndSettle();
+      expect(find.text('Project Aurora Kickoff'), findsOneWidget);
+      // The selected meeting's row and header both show its title; the
+      // search hides the other row.
+      expect(find.text('Q4 Hiring Sync'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets(
       'Windows library omits obsolete capture notice and offers transcript import',
       (tester) async {
         await _setSize(tester, const Size(1024, 720));
@@ -187,7 +360,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Meetings library'), findsOneWidget);
+        expect(
+          find.text('Find exact words across transcripts'),
+          findsOneWidget,
+        );
         expect(find.textContaining('not available on Windows'), findsNothing);
         expect(find.text('Record'), findsNothing);
         expect(find.text('Import text'), findsOneWidget);
@@ -196,11 +372,11 @@ void main() {
     );
 
     testWidgets(
-      'responsive MeetingPicker uses AlertDialog on narrow (<850) and inline list on wide (>=850)',
+      'narrow (<760) shows the list full width, then the detail with a back button; wide (>=760) shows both',
       (tester) async {
         await tester.runAsync(seedTwoMeetings);
 
-        // Narrow viewport (< 850px): selector opens AlertDialog with ListTiles
+        // Narrow viewport: the open meeting shows with a way back to the list.
         await _setSize(tester, const Size(390, 740));
         await tester.pumpWidget(
           _themedScaffold(MeetingsWorkspace(controller: controller)),
@@ -208,20 +384,20 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(AlertDialog), findsNothing);
+        expect(find.text('Q4 Hiring Sync'), findsOneWidget);
         expect(
           find.widgetWithText(TextField, 'Search meeting titles'),
           findsNothing,
         );
 
-        await tester.tap(find.text('Q4 Hiring Sync').first);
+        await tester.tap(find.text('All meetings'));
         await tester.pumpAndSettle();
-
-        expect(find.byType(AlertDialog), findsOneWidget);
         final narrowSearch = find.widgetWithText(
           TextField,
           'Search meeting titles',
         );
         expect(narrowSearch, findsOneWidget);
+        expect(find.text('All meetings'), findsNothing);
         await tester.enterText(narrowSearch, 'no-such-meeting');
         await tester.pumpAndSettle();
         expect(find.text('No matching meeting titles.'), findsOneWidget);
@@ -229,12 +405,7 @@ void main() {
         await tester.enterText(narrowSearch, 'Aurora');
         await tester.pumpAndSettle();
         await tester.runAsync(
-          () => tester.tap(
-            find.descendant(
-              of: find.byType(AlertDialog),
-              matching: find.widgetWithText(ListTile, 'Project Aurora Kickoff'),
-            ),
-          ),
+          () => tester.tap(find.text('Project Aurora Kickoff')),
         );
         await _waitFor(
           tester,
@@ -243,12 +414,14 @@ void main() {
               controller.selectedSource?.input.meetingId == 'meeting-aurora',
         );
         await tester.pumpAndSettle();
-        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.text('All meetings'), findsOneWidget);
+        expect(narrowSearch, findsNothing);
 
-        // Wide viewport (>= 850px): inline master list with no AlertDialog
+        // Wide viewport: list and detail side by side, no dialog.
         await _setSize(tester, const Size(1280, 900));
         await tester.pumpAndSettle();
         expect(find.byType(AlertDialog), findsNothing);
+        expect(find.text('All meetings'), findsNothing);
         expect(
           find.widgetWithText(TextField, 'Search meeting titles'),
           findsOneWidget,
@@ -331,17 +504,19 @@ void main() {
         expect(find.text('Speaker 1'), findsOneWidget);
         expect(find.text('4.0–7.2 s'), findsOneWidget);
 
-        // Only the active turn shows inline Edit text / Delete text buttons
-        // (second turn stays clean behind its overflow menu).
-        expect(find.text('Edit text'), findsOneWidget);
-        expect(find.text('Delete text'), findsOneWidget);
+        // Edit text / Delete text sit in each segment's menu, not inline.
+        expect(find.text('Edit text'), findsNothing);
+        expect(find.text('Delete text'), findsNothing);
+        expect(find.byTooltip('Transcript segment actions'), findsNWidgets(2));
 
-        // Ask in Chat callback
-        await tester.tap(find.text('Ask in Chat'));
+        // Ask about this meeting callback
+        await tester.tap(find.text('Ask about this meeting'));
         await tester.pump();
         expect(scopedMeetingId, 'meeting-aurora');
 
         // Edit text flow
+        await tester.tap(find.byTooltip('Transcript segment actions').first);
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
         expect(find.text('Edit transcript text'), findsOneWidget);
@@ -366,12 +541,18 @@ void main() {
         );
 
         // Delete text flow
+        await tester.tap(find.byTooltip('Transcript segment actions').first);
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Delete text'));
         await tester.pumpAndSettle();
         await tester.tap(find.widgetWithText(FilledButton, 'Delete text'));
         await _waitFor(tester, () => controller.sources.length == 1);
         await tester.pumpAndSettle();
 
+        // Delete meeting lives in the More actions menu.
+        expect(find.text('Delete meeting'), findsNothing);
+        await tester.tap(find.byTooltip('More actions'));
+        await tester.pumpAndSettle();
         // The dialog continuation performs real database I/O.
         await tester.runAsync(() => tester.tap(find.text('Delete meeting')));
         await tester.pumpAndSettle();
@@ -403,8 +584,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Open Meeting account inline tab (offline)
-        await tester.tap(find.text('Meeting account'));
+        // Open the Summary tab (offline)
+        await tester.tap(find.text('Summary'));
         await tester.runAsync(() async {
           await tester.pump();
           final fb = tester
@@ -425,28 +606,31 @@ void main() {
 
         expect(find.byType(AlertDialog), findsNothing);
         expect(
-          find.text('Connect a provider to synthesize this meeting.'),
+          find.text('Connect a provider to build a summary.'),
           findsOneWidget,
         );
         expect(
           tester
               .widget<FilledButton>(
-                find.widgetWithText(FilledButton, 'Synthesize once'),
+                find.widgetWithText(FilledButton, 'Build summary'),
               )
               .onPressed,
           isNull,
         );
         expect(
           tester
-              .widget<FilledButton>(
-                find.widgetWithText(FilledButton, 'Run next window step'),
+              .widget<TextButton>(
+                find.widgetWithText(TextButton, 'Add next part'),
               )
               .onPressed,
           isNull,
         );
+        // The empty summary is compact: Duo, one line, no inner card.
+        expect(find.text('No summary yet'), findsOneWidget);
+        expect(find.text('Close'), findsNothing);
 
-        // Close returns to Transcript tab
-        await tester.tap(find.text('Close'));
+        // The Transcript tab returns to the transcript
+        await tester.tap(find.text('Transcript'));
         await tester.pumpAndSettle();
         expect(find.byType(CustomScrollView), findsOneWidget);
 
@@ -497,7 +681,7 @@ void main() {
           await controller.synthesizeMeeting('meeting-aurora', client: client);
         });
 
-        await tester.tap(find.text('Meeting account'));
+        await tester.tap(find.text('Summary'));
         await tester.runAsync(() async {
           await tester.pump();
           final fb = tester
@@ -516,11 +700,22 @@ void main() {
         });
         await tester.pumpAndSettle();
 
-        expect(find.textContaining('can incur charges'), findsOneWidget);
+        // The cost note moved into the info tooltip beside Build summary.
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is Tooltip && (w.message ?? '').contains('can incur charges'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Provider charges may apply.'),
+          findsOneWidget,
+        );
         expect(
           tester
               .widget<FilledButton>(
-                find.widgetWithText(FilledButton, 'Synthesize once'),
+                find.widgetWithText(FilledButton, 'Build summary'),
               )
               .onPressed,
           isNotNull,
@@ -682,6 +877,8 @@ void main() {
           _themedScaffold(MeetingsWorkspace(controller: controller)),
         );
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Notes'));
+        await tester.pumpAndSettle();
 
         await tester.enterText(
           find.widgetWithText(TextField, 'Add a meeting note'),
@@ -832,7 +1029,7 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          await tester.tap(find.text('Meeting heads-up'));
+          await tester.tap(find.text('Heads Up').first);
           await tester.pumpAndSettle();
           // Each open Heads Up item carries Duo raising its flag.
           expect(
@@ -927,7 +1124,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Meeting heads-up'));
+        await tester.tap(find.text('Heads Up').first);
         await tester.pumpAndSettle();
 
         expect(find.text('Send the agenda'), findsOneWidget);

@@ -1011,7 +1011,7 @@ void main() {
     await tester.tap(find.text('Meetings'));
     await tester.pumpAndSettle();
     Future<void> openDialog() async {
-      await tester.tap(find.text('Meeting account'));
+      await tester.tap(find.text('Summary'));
       await tester.runAsync(() async {
         await tester.pump();
         final builder = tester
@@ -1031,26 +1031,25 @@ void main() {
     }
 
     await openDialog();
-    expect(
-      find.text('Connect a provider to synthesize this meeting.'),
-      findsOneWidget,
-    );
-    final button = find.widgetWithText(FilledButton, 'Synthesize once');
-    final windowButton = find.widgetWithText(
-      FilledButton,
-      'Run next window step',
-    );
+    expect(find.text('Connect a provider to build a summary.'), findsOneWidget);
+    final button = find.widgetWithText(FilledButton, 'Build summary');
+    final windowButton = find.widgetWithText(TextButton, 'Add next part');
     expect(tester.widget<FilledButton>(button).onPressed, isNull);
-    expect(tester.widget<FilledButton>(windowButton).onPressed, isNull);
-    await tester.tap(find.text('Close'));
+    expect(tester.widget<TextButton>(windowButton).onPressed, isNull);
+    await tester.tap(find.text('Transcript'));
     await tester.pumpAndSettle();
     configure();
     await tester.pumpAndSettle();
     await openDialog();
     expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
-    expect(tester.widget<FilledButton>(windowButton).onPressed, isNotNull);
-    expect(find.textContaining('can incur charges'), findsOneWidget);
-    await tester.tap(find.text('Close'));
+    expect(tester.widget<TextButton>(windowButton).onPressed, isNotNull);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is Tooltip && (w.message ?? '').contains('can incur charges'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Transcript'));
     await tester.pumpAndSettle();
     expect(
       directory.listSync().where((file) => file.path.endsWith('.jsonl')),

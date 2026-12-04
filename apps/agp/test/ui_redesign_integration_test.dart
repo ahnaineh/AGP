@@ -162,7 +162,10 @@ void main() {
 
         // Meetings destination
         await tapNav('Meetings');
-        expect(find.text('Meetings library'), findsOneWidget);
+        expect(
+          find.text('Find exact words across transcripts'),
+          findsOneWidget,
+        );
         expect(find.text('Import text'), findsOneWidget);
         expect(find.byType(AlertDialog), findsNothing);
 

@@ -143,7 +143,7 @@ void main() {
         );
         await tester.tap(find.text('Meetings'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Meeting notes'));
+        await tester.tap(find.text('Notes'));
         await tester.pumpAndSettle();
         await tester.enterText(
           find.widgetWithText(TextField, 'Add a meeting note'),

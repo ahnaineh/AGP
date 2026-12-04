@@ -178,6 +178,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Speaker 1'), findsOneWidget);
     expect(find.text('4.0–7.2 s'), findsOneWidget);
+    // Open the menu in real async so its dialog's database work runs there.
+    await tester.runAsync(() => tester.tap(find.byTooltip('Transcript segment actions')));
+    await tester.pumpAndSettle();
     await tester.runAsync(() => tester.tap(find.text('Edit text')));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -216,6 +219,9 @@ void main() {
     expect(c.selectedSource!.input.startMs, source.startMs);
     expect(c.selectedSource!.input.endMs, source.endMs);
     expect(find.text('We will meet on Tuesday.'), findsOneWidget);
+    // Open the menu in real async so its dialog's database work runs there.
+    await tester.runAsync(() => tester.tap(find.byTooltip('Transcript segment actions')));
+    await tester.pumpAndSettle();
     await tester.runAsync(() => tester.tap(find.text('Delete text')));
     await tester.pumpAndSettle();
     await commit(
@@ -226,6 +232,9 @@ void main() {
       await expectLater(readSavedExcerpt(c.memory, ref), throwsStateError);
       expect(c.notes.list(meeting.id), hasLength(1));
     });
+    // Open the menu in real async so its dialog's database work runs there.
+    await tester.runAsync(() => tester.tap(find.byTooltip('More actions')));
+    await tester.pumpAndSettle();
     await tester.runAsync(() => tester.tap(find.text('Delete meeting')));
     await tester.pumpAndSettle();
     await commit(
@@ -1466,7 +1475,7 @@ void main() {
     expect(c.meetings.single.title, 'UI synthetic import');
     expect(c.selectedSource!.input.content == text, isTrue);
     expect(find.text('Import transcript text'), findsNothing);
-    expect(find.text('Meetings library'), findsOneWidget);
+    expect(find.text('Find exact words across transcripts'), findsOneWidget);
     expect(find.text('UI synthetic import'), findsWidgets);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
@@ -1872,16 +1881,17 @@ void main() {
         'Ask a question or follow up',
       );
       expect(composer, findsOneWidget);
-      expect(find.text('Meetings library'), findsNothing);
+      expect(find.text('Find exact words across transcripts'), findsNothing);
       expect(find.text('Import text'), findsOneWidget);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      expect(find.text('Meetings library'), findsOneWidget);
+      expect(find.text('Find exact words across transcripts'), findsOneWidget);
       expect(composer, findsNothing);
-      await tester.tap(find.text(c.meetings.single.title).first);
+      // Narrow: the open meeting shows with a way back to the list.
+      await tester.tap(find.text('All meetings'));
       await tester.pumpAndSettle();
       final titleSearch = find.widgetWithText(
         TextField,
@@ -1892,13 +1902,10 @@ void main() {
       expect(find.text('No matching meeting titles.'), findsOneWidget);
       await tester.enterText(titleSearch, c.meetings.single.title);
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.widgetWithText(ListTile, c.meetings.single.title),
-        ),
-      );
-      await tester.pumpAndSettle();
+      await tester.tap(find.text(c.meetings.single.title).last);
+      // The transcript shows Duo loading until SQLite replies, so pump
+      // instead of settling.
+      await tester.pump();
       // SQLite runs on a real isolate. Let its reply pass through the widget
       // clock before navigating away and closing the workspace.
       for (var i = 0; i < 100 && c.selectedSource == null; i++) {
@@ -1928,7 +1935,7 @@ void main() {
       tester.view.physicalSize = const Size(1280, 900);
       await tester.pumpAndSettle();
       expect(find.text('Who owns the room booking?'), findsOneWidget);
-      expect(find.text('Meetings library'), findsNothing);
+      expect(find.text('Find exact words across transcripts'), findsNothing);
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);

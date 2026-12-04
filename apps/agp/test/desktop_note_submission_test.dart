@@ -156,7 +156,7 @@ void main() {
         expect(tester.widget<SwitchListTile>(automatic).value, isTrue);
         await tester.tap(find.text('Meetings'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Meeting notes'));
+        await tester.tap(find.text('Notes'));
         await tester.pumpAndSettle();
 
         final records = <Map<String, Object?>>[];
