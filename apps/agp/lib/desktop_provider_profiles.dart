@@ -106,6 +106,7 @@ enum ProviderRole {
   chat('Chat'),
   memory('Memory synthesis'),
   transcription('Transcription'),
+  dictation('Composer dictation'),
   compaction('Chat compaction'),
   headsUp('Heads-up'),
   noteSuggestions('Note suggestions');
@@ -113,9 +114,10 @@ enum ProviderRole {
   const ProviderRole(this.label);
   final String label;
 
-  bool get inheritsChat => this != chat && this != transcription;
+  bool get isSpeech => this == transcription || this == dictation;
+  bool get inheritsChat => this != chat && !isSpeech;
 
-  bool supports(LiveProvider provider) => this == transcription
+  bool supports(LiveProvider provider) => isSpeech
       ? provider == LiveProvider.openrouter || provider.speechOnly
       : !provider.speechOnly;
 }
@@ -129,9 +131,9 @@ enum ModelCapability {
   final String label;
 
   bool supports(ProviderRole role) => switch (this) {
-    chat => role != ProviderRole.transcription,
-    text => role != ProviderRole.chat && role != ProviderRole.transcription,
-    speech => role == ProviderRole.transcription,
+    chat => !role.isSpeech,
+    text => role != ProviderRole.chat && !role.isSpeech,
+    speech => role.isSpeech,
   };
 }
 
@@ -546,7 +548,7 @@ class ProviderProfiles {
           (
             id: route.model,
             upstream: route.upstream,
-            capability: role == ProviderRole.transcription
+            capability: role.isSpeech
                 ? ModelCapability.speech
                 : ModelCapability.chat,
           ),

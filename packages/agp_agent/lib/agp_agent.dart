@@ -4,6 +4,8 @@ library;
 
 export 'src/assistant.dart'
     show
+        AgentAction,
+        AgentActionGate,
         AnswerCitationSpan,
         AnswerStatus,
         answerStatusName,
@@ -12,11 +14,13 @@ export 'src/assistant.dart'
         AssistantOutcome,
         ChatTurn,
         HostTool,
+        HostToolException,
         ParsedAnswer,
         parseFinalAnswer,
         PersonalMemoryItem,
         PersonalMemoryStore,
         SemanticScores,
+        UncertainActionResult,
         UserNotesReader;
 
 export 'src/core.dart';

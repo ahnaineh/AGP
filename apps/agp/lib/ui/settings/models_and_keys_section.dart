@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../desktop_controller.dart';
 import '../../desktop_provider_dialog.dart';
 import '../../desktop_provider_profiles.dart';
+import 'agent_tools_settings.dart';
 import 'settings_kit.dart';
 
 /// Settings → AI models: saved connections, then which model does each job.
@@ -13,6 +14,10 @@ class AiModelsSettingsSection extends StatelessWidget {
 
   static const ValueKey<String> useForGroupKey = ValueKey<String>(
     'ai-models-use-for',
+  );
+
+  static const ValueKey<String> agentActionsGroupKey = ValueKey<String>(
+    'ai-models-agent-actions',
   );
 
   @override
@@ -55,6 +60,11 @@ class AiModelsSettingsSection extends StatelessWidget {
             info: 'Checks speaker turns for Heads Up while you record.',
           ),
         ],
+      ),
+      const SettingsGroupTitle('Actions in Chat'),
+      SettingsGroup(
+        key: agentActionsGroupKey,
+        children: [AgentActionsSetting(actions: controller.agentActions)],
       ),
     ],
   );

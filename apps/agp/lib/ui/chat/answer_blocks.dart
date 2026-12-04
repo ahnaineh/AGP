@@ -337,6 +337,7 @@ class AnswerBlocksView extends StatelessWidget {
     this.citationCount,
     this.citationToken,
     this.citationLabel,
+    this.citationPreview,
     this.onLinkTap,
     this.sourceLabel,
     this.onOpenSource,
@@ -354,6 +355,7 @@ class AnswerBlocksView extends StatelessWidget {
   final int? citationCount;
   final String? citationToken;
   final CitationLabelBuilder? citationLabel;
+  final CitationPreviewBuilder? citationPreview;
   final ValueChanged<String>? onLinkTap;
   final String Function(AnswerPresentationRow)? sourceLabel;
   final ValueChanged<AnswerPresentationRow>? onOpenSource;
@@ -381,6 +383,7 @@ class AnswerBlocksView extends StatelessWidget {
           citationCount: citationCount,
           citationToken: citationToken,
           citationLabel: citationLabel,
+          citationPreview: citationPreview,
           onLinkTap: onLinkTap,
           selectable: false,
         ),

@@ -142,6 +142,39 @@ void main() {
     onPcm: onPcm,
   );
 
+  test(
+    'composer dictation captures only the microphone outside the archive',
+    () async {
+      final host = await DesktopCaptureHost.open(directory, capture: capture);
+      addTearDown(host.close);
+      final scratch = await directory.createTemp('dictation-');
+      final started = Completer<void>();
+      final finish = Completer<bool>();
+      final levels = <double>[];
+      final clip = host.recordDictation(
+        scratch,
+        finish: finish.future,
+        cancelled: () => false,
+        onRecording: started.complete,
+        onLevel: levels.add,
+      );
+      await started.future;
+      expect(host.activeMeetingId, isNull);
+      expect(host.canConfigure, isFalse);
+      final start = runner.calls.singleWhere((call) => call.method == 'start');
+      expect((start.arguments as Map)['kind'], 'microphone');
+      runner.pcm(runner.started.single, 4800, 1, 64);
+      finish.complete(true);
+      final saved = (await clip)!;
+      expect(levels, [closeTo(0.502, 0.002), 0.0]);
+      expect(saved.frames, 4800);
+      expect(await saved.wav.exists(), isTrue);
+      expect(await library.savedSegments('dictation'), isEmpty);
+      expect(host.canConfigure, isTrue);
+      await host.close();
+    },
+  );
+
   test('discovery maps default endpoints and audio sessions', () async {
     final discovery = await capture.discover();
     expect(discovery.audioProbeAvailable, isTrue);

@@ -1,12 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:agp/desktop_agent_actions.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_settings_form.dart';
 import 'package:agp/desktop_settings_page.dart';
 import 'package:agp/ui/chat/chat_view.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
 import 'package:agp/ui/preferences/ui_preferences_store.dart';
+import 'package:agp/ui/settings/agent_tools_settings.dart';
 import 'package:agp/ui/settings/appearance_settings_section.dart';
 import 'package:agp/ui/settings/models_and_keys_section.dart';
 import 'package:agp/ui/settings/settings_overlay.dart';
@@ -301,6 +303,16 @@ void main() {
       expect(find.text('Themes'), findsOneWidget);
       expect(find.text('Interface'), findsOneWidget);
 
+      // Duo palettes show first; the rest sit under More themes.
+      for (final palette in AgpPalettes.classic) {
+        expect(
+          find.byKey(AppearanceSettingsSection.themeCardKey(palette.id)),
+          findsNothing,
+        );
+      }
+      await tester.tap(find.text('More themes (7)'));
+      await tester.pumpAndSettle();
+
       // All 11 curated palettes are shown in a 3-column desktop grid.
       for (final palette in AgpPalettes.all) {
         expect(
@@ -347,7 +359,7 @@ void main() {
       await tester.tap(midnightDarkOrb);
       await tester.pumpAndSettle();
       expect(preferences.preferences.darkThemeId, 'midnight_slate');
-      expect(preferences.preferences.lightThemeId, 'warm_editorial');
+      expect(preferences.preferences.lightThemeId, 'avocado');
 
       // Click Light orb independently (Studio Neutral) without changing Dark theme.
       final studioLightOrb = find.byKey(
@@ -478,10 +490,7 @@ void main() {
       expect(preferences.preferences.customAccentHex, isNull);
 
       // Companion tip + Reset defaults.
-      expect(
-        find.textContaining('ask AGP in Chat to switch themes'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('ask Duo to switch themes'), findsOneWidget);
       final resetBtn = find.byKey(AppearanceSettingsSection.resetButtonKey);
       await tester.ensureVisible(resetBtn);
       await tester.tap(resetBtn);
@@ -653,11 +662,35 @@ void main() {
       expect(find.text(label), findsOneWidget, reason: label);
     }
 
+    // The Ask me / Auto-accept approval setting from Chat lives here too.
+    expect(
+      find.byKey(AiModelsSettingsSection.agentActionsGroupKey),
+      findsOneWidget,
+    );
+    expect(find.text('Agent actions'), findsOneWidget);
+    expect(controller.agentActions.mode, AgentActionMode.ask);
+    await tester.ensureVisible(find.byKey(AgentActionsSetting.selectorKey));
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(AgentActionsSetting.selectorKey),
+        matching: find.text('Auto-accept'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(controller.agentActions.mode, AgentActionMode.auto);
+    expect(
+      find.text('Duo acts without asking and shows a receipt.'),
+      findsOneWidget,
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+
     // Old Transcription section and the Live Heads Up toggle.
     await open('Recording & transcription');
     expect(find.text('Live Heads Up'), findsOneWidget);
     expect(
-      find.text('Transcription requires a Linux recording workspace.'),
+      find.text('Transcription requires a recording workspace.'),
       findsOneWidget,
     );
 
@@ -680,6 +713,7 @@ void main() {
 
     await open('Integrations');
     expect(find.text('Connected apps'), findsOneWidget);
+    expect(find.text('MCP servers'), findsOneWidget);
 
     await open('Advanced');
     expect(find.text('Workspace details'), findsOneWidget);

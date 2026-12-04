@@ -12,12 +12,15 @@ import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import 'agent_integration_tools.dart';
+import 'desktop_agent_actions.dart';
 import 'desktop_data_reset.dart';
 import 'workspace_store_paths.dart' show requireUnlinkedWorkspaceStores;
 import 'desktop_embeddings.dart';
 import 'desktop_integrations.dart';
 import 'desktop_note_suggestions.dart';
 import 'desktop_notes.dart';
+import 'desktop_mcp.dart';
 import 'desktop_notes_timeline.dart';
 import 'desktop_personal_memory.dart';
 import 'desktop_personal_memory_learner.dart';
@@ -327,6 +330,7 @@ class DesktopController extends ChangeNotifier {
     this.personalMemory,
     this.integrations,
     this._uiPreferences,
+    this.mcp,
   );
   final Directory directory;
   late final usage = DesktopUsage(directory);
@@ -334,6 +338,12 @@ class DesktopController extends ChangeNotifier {
   /// Clears provider history in this workspace.
   void clearUsageHistory() => usage.clear();
   final DesktopIntegrations integrations;
+
+  /// The MCP servers the user added; their tools are offered in chat.
+  final DesktopMcp mcp;
+
+  /// The "Agent actions" setting and the actions chat turns asked for.
+  late final agentActions = DesktopAgentActions(directory);
   UiPreferencesStore? _uiPreferences;
   UiPreferencesStore? get uiPreferences => _uiPreferences;
 
@@ -773,6 +783,7 @@ class DesktopController extends ChangeNotifier {
     ProviderKeyring providerKeyring = const DesktopProviderKeyring(),
     DesktopIntegrations? integrations,
     UiPreferencesStore? uiPreferences,
+    McpConnector? mcpConnector,
   }) async {
     final reset = DesktopDataReset(directory);
     await reset.requireRealWorkspace();
@@ -788,7 +799,7 @@ class DesktopController extends ChangeNotifier {
     if (await FileSystemEntity.type(lockPath, followLinks: false) ==
         FileSystemEntityType.link) {
       throw const UnsafeWorkspacePath(
-        'AGP cannot open a workspace with a symbolic-link lock file.',
+        'Duo cannot open a workspace with a symbolic-link lock file.',
       );
     }
     final lock = await File(lockPath).open(mode: FileMode.append);
@@ -801,7 +812,7 @@ class DesktopController extends ChangeNotifier {
     } catch (_) {
       await lock.close();
       WorkspaceResources.closed(lockPath);
-      throw StateError('AGP is already open for this support directory.');
+      throw StateError('Duo is already open for this support directory.');
     }
     late final DesktopPersonalMemory personalMemory;
     try {
@@ -857,6 +868,7 @@ class DesktopController extends ChangeNotifier {
       personalMemory,
       integrations ?? DesktopIntegrations(directory, keyring: providerKeyring),
       uiPreferences,
+      DesktopMcp(directory, keyring: providerKeyring, connector: mcpConnector),
     );
     try {
       final step = WorkspaceResources.step;
@@ -917,6 +929,8 @@ class DesktopController extends ChangeNotifier {
       // Remembered integrations refresh in the background; a refusal shows
       // Reconnect in Settings instead of blocking startup.
       unawaited(controller.integrations.restore());
+      // Servers the user added start in the background.
+      await step('open: mcp servers', controller.mcp.load);
       return controller;
     } catch (_) {
       await controller.close();
@@ -1151,7 +1165,7 @@ class DesktopController extends ChangeNotifier {
   Future<void> _changeProviderProfile(Future<void> Function() operation) async {
     if (_closing || busy || changingProvider) {
       throw const ProviderProfileException(
-        'Wait for current AGP work to finish.',
+        'Wait for current Duo work to finish.',
       );
     }
     final change = _profileChange = Completer<void>();
@@ -1429,12 +1443,12 @@ class DesktopController extends ChangeNotifier {
   /// A capture writes several finalized windows. Wait for any in-flight
   /// synthesis before saving, then wake it once for the whole batch.
   Future<void> withFinalizedSourceBatch(Future<void> Function() save) async {
-    if (_closing) throw StateError('AGP is closing.');
+    if (_closing) throw StateError('Duo is closing.');
     _sourceBatches++;
     try {
       // The drain exits after its current step while a source batch is waiting.
       await _backgroundDrain;
-      if (_closing) throw StateError('AGP is closing.');
+      if (_closing) throw StateError('Duo is closing.');
       await save();
     } finally {
       if (--_sourceBatches == 0) {
@@ -1512,7 +1526,7 @@ class DesktopController extends ChangeNotifier {
       await cleanUp?.call();
     } catch (_) {
       if (!_deletedMeetings.contains(id)) rethrow;
-      meetingDeletionError = 'The meeting is hidden. Some local files still need cleanup. AGP retries on restart.';
+      meetingDeletionError = 'The meeting is hidden. Some local files still need cleanup. Duo retries on restart.';
     } finally {
       _meetingDeletion = null;
       operation.complete();
@@ -1525,7 +1539,7 @@ class DesktopController extends ChangeNotifier {
   }
 
   void reportMeetingCleanupPending() {
-    meetingDeletionError = 'A deleted meeting still has local files pending cleanup. AGP retries on restart.';
+    meetingDeletionError = 'A deleted meeting still has local files pending cleanup. Duo retries on restart.';
     if (!_closing) notifyListeners();
   }
 
@@ -1793,7 +1807,7 @@ class DesktopController extends ChangeNotifier {
 
   Future<void> _changeEmbeddings(Future<void> Function() operation) async {
     if (_closing || providerBusy) {
-      throw StateError('Wait for current AGP work to finish.');
+      throw StateError('Wait for current Duo work to finish.');
     }
     busy = true;
     _active = Completer<void>();
@@ -2058,11 +2072,10 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
-  bool canSend(String question) =>
-      !_closing &&
-      !providerBusy &&
-      question.trim().isNotEmpty &&
-      configuration != null;
+  bool get canStartAnswer =>
+      !_closing && !providerBusy && configuration != null;
+
+  bool canSend(String question) => canStartAnswer && question.trim().isNotEmpty;
 
   static List<String> _answerChunks(String encoded) {
     final scalars = encoded.runes.toList();
@@ -2402,7 +2415,15 @@ class DesktopController extends ChangeNotifier {
             hostTools: [
               if (_uiPreferences case final prefs?)
                 UiPreferencesTool(prefs).toHostTool(),
+              ...integrationAgentTools(
+                DesktopIntegrationsForAgent(integrations),
+                runId: id,
+              ),
+              ...mcp.agentTools(),
             ],
+            approveAction: agentActions.gateFor(id),
+            asksBeforeActions: agentActions.mode == AgentActionMode.ask,
+            onActionFinished: agentActions.finishedFor(id),
             readOnly: retryRunId != null,
             enableReports: true,
           ).answer(
@@ -2748,6 +2769,7 @@ class DesktopController extends ChangeNotifier {
   void cancel() {
     _cancellation?.cancel();
     final id = _activeRunId;
+    if (id != null) agentActions.cancelRun(id);
     if (id != null && _cancelWrite == null) {
       // Record the request as soon as the store is writable. If publication
       // holds the transaction, its SQLite commit filter sees the token first.
@@ -2764,6 +2786,7 @@ class DesktopController extends ChangeNotifier {
     integrations.dispose();
     _stopBackgroundSynthesis();
     cancel();
+    agentActions.dispose();
     await step('close: note suggestions', () => _noteSuggestions?.close());
     await step('close: personal memory learner', () => _learner?.close());
     final saving = _sourceBatches == 0
@@ -2799,6 +2822,8 @@ class DesktopController extends ChangeNotifier {
       }
     }
 
+    // Ends every MCP server process this workspace started.
+    await release('mcp servers', mcp.close);
     await release('embeddings', embeddings.close);
     await release('usage ledger', usage.dispose);
     await release('notes', () => _notes?.close());

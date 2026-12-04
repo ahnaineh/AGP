@@ -669,7 +669,8 @@ class ProviderRoleRow extends StatelessWidget {
     final parent = role == ProviderRole.noteSuggestions ? 'memory' : 'chat';
     final fallback = switch (role) {
       ProviderRole.chat => 'No chat model',
-      ProviderRole.transcription => 'Local speech engine',
+      ProviderRole.transcription ||
+      ProviderRole.dictation => 'Local speech engine',
       ProviderRole.noteSuggestions => 'Same as memory',
       _ => 'Same as chat',
     };

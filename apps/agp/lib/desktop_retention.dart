@@ -379,7 +379,7 @@ final class DesktopRetention extends ChangeNotifier {
         blockedStore = failure;
         error = failure.message;
       } else if (reportFailure && blockedStore == null) {
-        error = 'Some workspace cleanup is pending. AGP will retry.';
+        error = 'Some workspace cleanup is pending. Duo will retry.';
       }
       rethrow;
     } finally {

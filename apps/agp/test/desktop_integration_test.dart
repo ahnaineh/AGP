@@ -2,11 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:agp/desktop_agent_actions.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_evidence.dart';
 import 'package:agp/desktop_provider_profiles.dart';
 import 'package:agp/main.dart';
-import 'package:agp/desktop_settings_page.dart';
+import 'package:agp/ui/settings/settings_overlay.dart';
 import 'package:agp/transcript_limits.dart';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_chat/agp_chat.dart';
@@ -61,6 +62,8 @@ void main() {
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('agp-desktop-test-');
     c = await DesktopController.open(dir);
+    // These tests let the assistant write without the approval card.
+    await c.agentActions.setMode(AgentActionMode.auto);
   });
   tearDown(() async {
     await c.close();
@@ -359,7 +362,7 @@ void main() {
         ..status = RunStatus.cancelled;
       c.turns.add(newTurn);
       c.timeline.add(newTurn);
-      await tester.tap(find.text('Chat'));
+      await tester.tap(find.text('Ask'));
       await tester.pumpAndSettle();
       expect(list().controller!.offset, closeTo(offset, 0.01));
       await tester.tap(find.text('Latest'));
@@ -1533,7 +1536,10 @@ void main() {
     expect(c.readyRoutes(ProviderRole.chat).map((route) => route.model), [
       'offline-openai',
     ]);
-    await tester.tap(outsideSettings('Chat'));
+    // Settings is a modal over the whole window: close it to reach Ask.
+    await tester.tap(find.byKey(SettingsOverlayHost.closeButtonKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ask'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Choose a model'));
     await tester.pumpAndSettle();
@@ -1550,6 +1556,9 @@ void main() {
     expect(c.turns, isEmpty);
     expect(c.backgroundSynthesisEnabled, isFalse);
     await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    // Settings reopens where it was scrolled; bring the button into view.
+    await tester.ensureVisible(find.text('Disconnect'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Disconnect'));
     await tester.pumpAndSettle();
@@ -1841,6 +1850,8 @@ void main() {
       await tester.pumpAndSettle();
       await tap('AI models');
       expect(find.text('Draft office'), findsOneWidget);
+      await tester.tap(find.byKey(SettingsOverlayHost.closeButtonKey));
+      await tester.pumpAndSettle();
       await tap('Meetings');
       await tap('Settings');
       expect(find.text('Draft office'), findsOneWidget);
@@ -1848,10 +1859,9 @@ void main() {
       expect(find.text('Office'), findsOneWidget);
       expect(c.providerProfiles.single.modelId, 'saved-model');
       expect(c.configuration, isNull);
-      final chat = outsideSettings('Chat');
-      await tester.ensureVisible(chat);
-      await tester.tap(chat);
+      await tester.tap(find.byKey(SettingsOverlayHost.closeButtonKey));
       await tester.pumpAndSettle();
+      await tap('Ask');
       expect(find.text('Ask a question or follow up'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -1922,7 +1932,7 @@ void main() {
             .first,
       );
       expect(transcript, findsWidgets);
-      await tester.tap(find.text('Chat'));
+      await tester.tap(find.text('Ask'));
       await tester.pumpAndSettle();
       await tester.enterText(composer, 'Who owns the room booking?');
 
@@ -1969,11 +1979,3 @@ void main() {
     },
   );
 }
-
-/// "Chat" is also a role under Settings → AI models; this finds the app's own.
-Finder outsideSettings(String label) => find.byElementPredicate(
-  (element) =>
-      element.widget is Text &&
-      (element.widget as Text).data == label &&
-      element.findAncestorWidgetOfExactType<DesktopSettingsPage>() == null,
-);

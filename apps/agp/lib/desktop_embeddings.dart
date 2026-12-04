@@ -356,7 +356,7 @@ final class DesktopEmbeddings {
       await _refreshCoverage();
       await refreshDownloads();
     } on Object {
-      _message = 'Could not read local index coverage. Reopen AGP and retry.';
+      _message = 'Could not read local index coverage. Reopen Duo and retry.';
     }
     _watchArchive();
     wake();

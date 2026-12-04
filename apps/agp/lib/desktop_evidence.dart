@@ -467,7 +467,7 @@ Future<Object?> showReplySources(
                         padding: EdgeInsets.all(tokens.spaceXl),
                         child: const Center(
                           child: DuoLoader(
-                            size: 40,
+                            size: 56,
                             semanticLabel: 'Loading sources',
                           ),
                         ),

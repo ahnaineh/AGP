@@ -22,6 +22,7 @@ import 'ui/settings/privacy_data_section.dart';
 import 'ui/settings/settings_kit.dart';
 import 'ui/settings/usage_page.dart';
 import 'ui/theme/agp_theme_tokens.dart';
+import 'ui/settings/agent_tools_settings.dart';
 
 enum _Section {
   appearance('Appearance', Icons.palette_outlined),
@@ -149,10 +150,12 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
         children: [
           const SettingsPageHeader(
             title: 'Integrations',
-            subtitle: 'Calendars and messaging apps Duo can read or write.',
+            subtitle: 'Calendars, messaging apps and MCP plugins Duo can use.',
           ),
           const SizedBox(height: 16),
           DesktopIntegrationSettings(c.integrations),
+          const SizedBox(height: 16),
+          McpServersSection(mcp: c.mcp),
         ],
       ),
       _Section.advanced => _advanced(context),
@@ -206,6 +209,14 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
                 label: 'Transcription model',
                 info: 'Uses the local speech engine unless you pick a cloud model.',
               ),
+              ProviderRoleRow(
+                c,
+                ProviderRole.dictation,
+                label: 'Dictation model',
+                info:
+                    'For the microphone in Chat. Cloud models get the clip '
+                    'when you stop or send.',
+              ),
             ],
           ),
           const SizedBox(height: 10),
@@ -218,7 +229,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
             children: [
               SettingsRow(
                 label: 'Speech engine',
-                helper: 'Transcription requires a Linux recording workspace.',
+                helper: 'Transcription requires a recording workspace.',
               ),
             ],
           ),

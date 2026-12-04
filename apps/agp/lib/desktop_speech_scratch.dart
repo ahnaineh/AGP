@@ -4,7 +4,7 @@ import 'dart:math';
 
 import 'package:path/path.dart' as p;
 
-enum SpeechScratchKind { local, batch }
+enum SpeechScratchKind { local, batch, dictation }
 
 const speechScratchFolder = 'speech-scratch';
 const _marker = '.agp-speech-run';
@@ -144,7 +144,7 @@ Future<void> deleteSpeechScratch(
 
 void _logDeferred(FileSystemException error, StackTrace stack) {
   developer.log(
-    'Speech scratch cleanup did not finish. AGP will retry at startup.',
+    'Speech scratch cleanup did not finish. Duo will retry at startup.',
     name: 'agp.speech',
     error: error,
     stackTrace: stack,

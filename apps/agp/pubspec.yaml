@@ -42,6 +42,7 @@ dependencies:
   bidi: ^2.0.13
   markdown: ^7.3.1
   xml: ^7.1.0
+  mcp_dart: 2.4.3
 dev_dependencies:
   file_selector_platform_interface: ^2.7.0
   file_selector_windows: ^0.9.3+6
@@ -55,6 +56,7 @@ flutter:
     - assets/fonts/Lato-LICENSE.txt
     - assets/fonts/DejaVuSans-LICENSE.txt
     - assets/fonts/DejaVuSans.ttf
+    - assets/fonts/NotoSansArabic-LICENSE.txt
   fonts:
     - family: Lato
       fonts:
@@ -62,6 +64,11 @@ flutter:
         - asset: assets/fonts/Lato-Semibold.ttf
           weight: 600
         - asset: assets/fonts/Lato-Bold.ttf
+          weight: 700
+    - family: Noto Sans Arabic
+      fonts:
+        - asset: assets/fonts/NotoSansArabic-Regular.ttf
+        - asset: assets/fonts/NotoSansArabic-Bold.ttf
           weight: 700
 hooks:
   user_defines:

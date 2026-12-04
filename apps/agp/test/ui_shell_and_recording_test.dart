@@ -8,6 +8,7 @@ import 'package:agp/ui/duo/duo_mark.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
 import 'package:agp/ui/recording/audio_popover.dart';
 import 'package:agp/ui/recording/floating_recording_pill.dart';
+import 'package:agp/ui/motion/destination_fade.dart';
 import 'package:agp/ui/shell/agp_shell_header.dart';
 import 'package:agp/ui/shell/agp_sidebar.dart';
 import 'package:flutter/material.dart';
@@ -380,7 +381,7 @@ void main() {
         expect(find.text('Record'), findsOneWidget);
         expect(find.byType(AudioPopover), findsNothing);
 
-        await tester.tap(find.text('Record'));
+        await tester.tap(find.byTooltip('Recording options'));
         await tester.pumpAndSettle();
         expect(find.byType(AudioPopover), findsOneWidget);
         expect(find.text('Start recording'), findsOneWidget);
@@ -391,7 +392,7 @@ void main() {
         expect(find.byType(AudioPopover), findsNothing);
 
         // Reopen and dismiss via Escape key.
-        await tester.tap(find.text('Record'));
+        await tester.tap(find.byTooltip('Recording options'));
         await tester.pumpAndSettle();
         expect(find.byType(AudioPopover), findsOneWidget);
 
@@ -400,7 +401,7 @@ void main() {
         expect(find.byType(AudioPopover), findsNothing);
 
         // Reopen and dismiss via Close icon button.
-        await tester.tap(find.text('Record'));
+        await tester.tap(find.byTooltip('Recording options'));
         await tester.pumpAndSettle();
         expect(find.byType(AudioPopover), findsOneWidget);
 
@@ -409,6 +410,114 @@ void main() {
         expect(find.byType(AudioPopover), findsNothing);
       },
     );
+    testWidgets(
+      'Record starts in one click when routes are ready, else opens options',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        for (final ready in const [true, false]) {
+          var starts = 0;
+          final controller = (await tester.runAsync(
+            () => openController(routesReady: ready, onStart: () => starts++),
+          ))!;
+          await tester.pumpWidget(
+            wrapViewport(
+              AgpShellLayout(
+                sidebar: AgpSidebar(
+                  key: ValueKey(ready),
+                  selected: AgpDestination.chat,
+                  onSelectDestination: (_) {},
+                  captureController: controller,
+                ),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.text('Record'));
+          await tester.pump();
+          await tester.pump();
+          if (ready) {
+            expect(starts, 1);
+            expect(find.byType(AudioPopover), findsNothing);
+            expect(find.text('Recording'), findsOneWidget);
+            await tester.runAsync(controller.stop);
+          } else {
+            expect(starts, 0);
+            expect(find.byType(AudioPopover), findsOneWidget);
+          }
+          await tester.pumpWidget(const SizedBox());
+          controller.dispose();
+        }
+      },
+    );
+  });
+
+  group('Sidebar accessibility and page fade', () {
+    testWidgets('Record and Ask or find can be activated by screen readers', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final semantics = tester.ensureSemantics();
+      var starts = 0;
+      var asks = 0;
+      final controller = (await tester.runAsync(
+        () => openController(onStart: () => starts++),
+      ))!;
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        wrapViewport(
+          AgpShellLayout(
+            sidebar: AgpSidebar(
+              selected: AgpDestination.chat,
+              onSelectDestination: (_) {},
+              captureController: controller,
+              onAskOrFind: () => asks++,
+            ),
+            child: const SizedBox.expand(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      tester.semantics.tap(find.semantics.byLabel('Ask or find (Ctrl+K)'));
+      expect(asks, 1);
+      tester.semantics.tap(find.semantics.byLabel('Record'));
+      await tester.pump();
+      await tester.pump();
+      expect(starts, 1);
+      await tester.runAsync(controller.stop);
+      semantics.dispose();
+    });
+
+    testWidgets('page state survives the destination fade', (tester) async {
+      Widget page(Object destination) => MaterialApp(
+        home: Scaffold(
+          body: DestinationFade(
+            destination: destination,
+            child: const _Counter(),
+          ),
+        ),
+      );
+      await tester.pumpWidget(page('a'));
+      await tester.tap(find.text('Count 0'));
+      await tester.pump();
+      expect(find.text('Count 1'), findsOneWidget);
+
+      await tester.pumpWidget(page('b'));
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tap(find.text('Count 1'));
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.text('Count 2'), findsOneWidget);
+    });
   });
 
   group('AgpShellHeader', () {
@@ -972,4 +1081,21 @@ void main() {
     );
     expect(formatRecordingDuration(const Duration(seconds: -5)), '00:00');
   });
+}
+
+class _Counter extends StatefulWidget {
+  const _Counter();
+
+  @override
+  State<_Counter> createState() => _CounterState();
+}
+
+class _CounterState extends State<_Counter> {
+  int _count = 0;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: () => setState(() => _count++),
+    child: Text('Count $_count'),
+  );
 }

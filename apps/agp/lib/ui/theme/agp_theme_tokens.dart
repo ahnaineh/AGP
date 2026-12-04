@@ -929,7 +929,7 @@ ThemeData buildAgpThemeData({
     focusColor: resolvedTokens.accent.withValues(alpha: 0.22),
     highlightColor: resolvedTokens.surfaceHover.withValues(alpha: 0.6),
     splashFactory: NoSplash.splashFactory,
-    textTheme: textTheme,
+    textTheme: textTheme.apply(fontFamilyFallback: const ['Noto Sans Arabic']),
     iconTheme: IconThemeData(color: resolvedTokens.textSecondary, size: 19),
     appBarTheme: AppBarThemeData(
       backgroundColor: resolvedTokens.canvas,

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:agp/ui/settings/settings_overlay.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_note_suggestions.dart';
 import 'package:agp/desktop_note_wording.dart';
@@ -158,6 +159,9 @@ void main() {
         await tester.tap(automatic);
         await tester.pumpAndSettle();
         expect(tester.widget<Switch>(automatic).value, isTrue);
+        // Settings is a modal over the whole window; close it to navigate.
+        await tester.tap(find.byKey(SettingsOverlayHost.closeButtonKey));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Meetings'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Meeting notes'));

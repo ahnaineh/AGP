@@ -5,7 +5,9 @@ import 'package:agp_memory/agp_memory.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' show OpenMode, sqlite3;
 
+import 'desktop_agent_actions.dart';
 import 'desktop_heads_up.dart';
+import 'desktop_mcp.dart';
 import 'integrations/journal.dart';
 import 'desktop_notes.dart';
 import 'desktop_provider_profiles.dart';
@@ -99,7 +101,7 @@ final class DesktopDataReset {
   Future<void> requireRealWorkspace() async {
     if (await _lstat(workspace.path) == FileSystemEntityType.link) {
       throw const UnsafeWorkspacePath(
-        'AGP cannot open or erase a workspace folder that is a symbolic link.',
+        'Duo cannot open or erase a workspace folder that is a symbolic link.',
       );
     }
   }
@@ -192,7 +194,10 @@ final class DesktopDataReset {
       }
     }
     final integrationCredentials = action.clearsIntegrationTokens
-        ? IntegrationJournal.credentialSlots(workspace)
+        ? {
+            ...IntegrationJournal.credentialSlots(workspace),
+            ...mcpSecretSlots(workspace),
+          }
         : const <String>{};
     final deferred = <String>{};
     if (offline) {
@@ -213,7 +218,7 @@ final class DesktopDataReset {
               db.select('PRAGMA user_version').single['user_version'] as int;
           if (name == 'memory.sqlite' && version > archiveFormatVersion) {
             throw StateError(
-              'The meeting archive requires a newer AGP version.',
+              'The meeting archive requires a newer Duo version.',
             );
           }
           final tables = {
@@ -540,7 +545,10 @@ final class DesktopDataReset {
           (name.startsWith('note-suggestion-') ||
                   name.startsWith('personal-learning-')) &&
               name.endsWith('.jsonl'),
-    DataReset.integrations => _db(name, 'integrations-v1.sqlite3'),
+    DataReset.integrations =>
+      _db(name, 'integrations-v1.sqlite3') ||
+          name == DesktopMcp.fileName ||
+          name == '${DesktopMcp.fileName}.tmp',
     DataReset.settings =>
       const {
             'ui-preferences.json',
@@ -552,6 +560,7 @@ final class DesktopDataReset {
             'retention.json',
             'capture-routes-v1.json',
             'capture-preferences',
+            DesktopAgentActions.fileName,
             ..._settingsConsents,
           }.any((file) => name == file || name == '$file.tmp') ||
           name.startsWith('catalog-') ||

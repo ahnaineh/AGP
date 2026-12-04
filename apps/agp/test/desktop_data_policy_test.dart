@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:agp/desktop_agent_actions.dart';
 import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_data_reset.dart';
@@ -110,7 +111,9 @@ class _RetrySpeechCloud extends SpeechCloud {
     File wav, {
     BeginProviderUsage? beginUsage,
     int? sampleRate,
+    void Function()? beforeDispatch,
   }) async {
+    beforeDispatch?.call();
     if (failing) throw const SpeechFailure('Fixture transcription failed.');
     if (decode case final provider?) return provider(await wav.readAsBytes());
     return [
@@ -179,6 +182,8 @@ void main() {
   setUp(() async {
     workspace = await Directory.systemTemp.createTemp('agp-data-policy-');
     controller = await DesktopController.open(workspace);
+    // These tests let the assistant write without the approval card.
+    await controller.agentActions.setMode(AgentActionMode.auto);
   });
   tearDown(() async {
     await controller.close();
@@ -2827,7 +2832,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.textContaining(
-        "chat.sqlite is stored outside AGP's folder through a link.",
+        "chat.sqlite is stored outside Duo's folder through a link.",
       ),
       findsOneWidget,
     );

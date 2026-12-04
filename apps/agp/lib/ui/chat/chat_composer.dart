@@ -1,10 +1,16 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../desktop_capture.dart' show DesktopCaptureFailure;
 import '../../desktop_controller.dart';
+import '../../desktop_dictation.dart';
 import '../../desktop_meeting_picker.dart';
 import '../../desktop_provider_profiles.dart';
+import '../../desktop_speech_provider.dart' show SpeechFailure;
 import '../theme/agp_theme_tokens.dart';
 
 /// Refined elevated desktop chat composer with model selector, optional
@@ -24,6 +30,8 @@ class ChatComposer extends StatefulWidget {
     this.meetings = const [],
     this.scopedMeeting,
     this.onScopeMeetingChanged,
+    this.transcribe,
+    this.active = true,
   });
 
   final DesktopController controller;
@@ -33,6 +41,8 @@ class ChatComposer extends StatefulWidget {
   final VoidCallback onStop;
   final VoidCallback onOpenConnections;
   final Future<void> Function(Future<void> Function()) onAct;
+  final DictationTranscriber? transcribe;
+  final bool active;
 
   /// Matches `UiPreferences.sendWithEnter`:
   /// - `true`: Enter sends, Shift+Enter inserts a newline.
@@ -53,7 +63,115 @@ class ChatComposer extends StatefulWidget {
 }
 
 class _ChatComposerState extends State<ChatComposer> {
+  static const _draftLimit = 4000;
+  static const _waveformCapacity = 160;
+  final _waveform = ValueNotifier<List<double>>(const []);
   bool _focused = false;
+  _Dictation? _dictation;
+  String? _dictationError;
+
+  bool get _canSend =>
+      widget.active &&
+      switch (_dictation) {
+        null => widget.controller.canSend(widget.textController.text),
+        final current => current.recording && widget.controller.canStartAnswer,
+      };
+
+  void _submit() {
+    if (!_canSend) return;
+    if (_dictation case final current?) {
+      current.sendWith = widget.controller.configuration;
+      current.sendDraft = widget.textController.text;
+      _stopDictation();
+    } else {
+      widget.onSend();
+    }
+  }
+
+  void _stopDictation() {
+    final current = _dictation;
+    if (current == null || !current.recording) return;
+    setState(() {
+      current.recording = false;
+      current.transcribing = true;
+      current.finish.complete(true);
+    });
+  }
+
+  Future<void> _startDictation() async {
+    final transcribe = widget.transcribe;
+    if (transcribe == null || !widget.active || _dictation != null) return;
+    final current = _Dictation();
+    _waveform.value = const [];
+    setState(() {
+      _dictation = current;
+      _dictationError = null;
+    });
+    widget.focusNode.requestFocus();
+    bool cancelled() => current.cancelled || !mounted || !widget.active;
+    var send = false;
+    try {
+      final text = await transcribe(
+        finish: current.finish.future,
+        cancelled: cancelled,
+        onRecording: () {
+          if (!cancelled()) setState(() => current.recording = true);
+        },
+        onTranscribing: () {
+          if (!cancelled()) {
+            setState(() {
+              current.recording = false;
+              current.transcribing = true;
+            });
+          }
+        },
+        onLevel: (level) {
+          if (cancelled() || !current.recording) return;
+          final levels = _waveform.value;
+          _waveform.value = [
+            ...(levels.length == _waveformCapacity ? levels.skip(1) : levels),
+            level,
+          ];
+        },
+      );
+      if (cancelled() || text == null) return;
+      if (text.isEmpty) {
+        _dictationError = 'No speech detected. Try again.';
+        return;
+      }
+      final originalDraft = widget.textController.text;
+      final draft = originalDraft.trimRight();
+      final combined = draft.isEmpty ? text : '$draft $text';
+      if (combined.characters.length > _draftLimit) {
+        _dictationError = 'Dictation would exceed the message limit. Shorten the draft and try again.';
+        return;
+      }
+      widget.textController.value = TextEditingValue(
+        text: combined,
+        selection: TextSelection.collapsed(offset: combined.length),
+      );
+      send =
+          current.sendWith != null &&
+          identical(widget.controller.configuration, current.sendWith) &&
+          current.sendDraft == originalDraft &&
+          widget.controller.canSend(combined);
+      if (current.sendWith != null && !send) {
+        _dictationError =
+            'Transcript added to the draft. Press Send when ready.';
+      }
+    } catch (error) {
+      if (!cancelled()) {
+        _dictationError = switch (error) {
+          SpeechFailure(:final message) ||
+          DesktopCaptureFailure(:final message) => message,
+          _ => 'Could not transcribe the microphone clip. Try again.',
+        };
+      }
+    } finally {
+      if (mounted) setState(() => _dictation = null);
+    }
+    if (send && !cancelled()) widget.onSend();
+  }
 
   @override
   void initState() {
@@ -65,6 +183,9 @@ class _ChatComposerState extends State<ChatComposer> {
   @override
   void didUpdateWidget(covariant ChatComposer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!widget.active || oldWidget.controller != widget.controller) {
+      _dictation?.cancel();
+    }
     if (oldWidget.focusNode != widget.focusNode) {
       oldWidget.focusNode.removeListener(_onFocusChange);
       _focused = widget.focusNode.hasFocus;
@@ -74,6 +195,8 @@ class _ChatComposerState extends State<ChatComposer> {
 
   @override
   void dispose() {
+    _dictation?.cancel();
+    _waveform.dispose();
     widget.focusNode.removeListener(_onFocusChange);
     super.dispose();
   }
@@ -88,13 +211,17 @@ class _ChatComposerState extends State<ChatComposer> {
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape && _dictation != null) {
+      setState(() => _dictation!.cancel());
+      return KeyEventResult.handled;
+    }
     if (key != LogicalKeyboardKey.enter &&
         key != LogicalKeyboardKey.numpadEnter) {
       return KeyEventResult.ignored;
     }
 
     final composing = widget.textController.value.composing;
-    if (composing.isValid && !composing.isCollapsed) {
+    if (_dictation == null && composing.isValid && !composing.isCollapsed) {
       return KeyEventResult.ignored;
     }
 
@@ -106,17 +233,14 @@ class _ChatComposerState extends State<ChatComposer> {
     if (ctrlOrMeta && !alt) {
       if (widget.controller.canStopAnswer) {
         widget.onStop();
-      } else if (widget.controller.canSend(widget.textController.text)) {
-        widget.onSend();
+      } else {
+        _submit();
       }
       return KeyEventResult.handled;
     }
 
     if (widget.sendWithEnter && !shift && !ctrlOrMeta && !alt) {
-      if (!widget.controller.canStopAnswer &&
-          widget.controller.canSend(widget.textController.text)) {
-        widget.onSend();
-      }
+      if (!widget.controller.canStopAnswer) _submit();
       return KeyEventResult.handled;
     }
 
@@ -127,6 +251,7 @@ class _ChatComposerState extends State<ChatComposer> {
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
+    final dictation = _dictation;
     final showScope =
         widget.onScopeMeetingChanged != null && widget.meetings.isNotEmpty;
 
@@ -199,7 +324,8 @@ class _ChatComposerState extends State<ChatComposer> {
                         child: _MeetingScopePill(
                           meetings: widget.meetings,
                           scopedMeeting: widget.scopedMeeting,
-                          enabled: !widget.controller.busy,
+                          enabled:
+                              !widget.controller.busy && _dictation == null,
                           onSelected: widget.onScopeMeetingChanged!,
                         ),
                       ),
@@ -209,52 +335,74 @@ class _ChatComposerState extends State<ChatComposer> {
                   Focus(
                     skipTraversal: true,
                     onKeyEvent: _handleKeyEvent,
-                    child: TextField(
-                      controller: widget.textController,
-                      focusNode: widget.focusNode,
-                      minLines: 1,
-                      maxLines: 6,
-                      maxLength: 4000,
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        color: tokens.textPrimary,
-                      ),
-                      buildCounter:
-                          (
-                            context, {
-                            required currentLength,
-                            required isFocused,
-                            maxLength,
-                          }) => currentLength >= 3600
-                          ? Padding(
-                              padding: const EdgeInsets.only(right: 12),
-                              child: Text(
-                                '$currentLength/$maxLength',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: tokens.textMuted,
-                                ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Offstage(
+                          offstage: dictation != null,
+                          child: TextField(
+                            controller: widget.textController,
+                            focusNode: widget.focusNode,
+                            readOnly: dictation != null,
+                            minLines: 1,
+                            maxLines: 6,
+                            maxLength: _draftLimit,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              color: tokens.textPrimary,
+                            ),
+                            buildCounter:
+                                (
+                                  context, {
+                                  required currentLength,
+                                  required isFocused,
+                                  maxLength,
+                                }) => currentLength >= 3600
+                                ? Padding(
+                                    padding: const EdgeInsets.only(right: 12),
+                                    child: Text(
+                                      '$currentLength/$maxLength',
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(color: tokens.textMuted),
+                                    ),
+                                  )
+                                : null,
+                            decoration: InputDecoration(
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              filled: false,
+                              isDense: false,
+                              contentPadding: EdgeInsets.fromLTRB(
+                                tokens.spaceLg,
+                                tokens.spaceMd + 2,
+                                tokens.spaceLg,
+                                tokens.spaceSm + 2,
                               ),
-                            )
-                          : null,
-                      decoration: InputDecoration(
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        filled: false,
-                        isDense: false,
-                        contentPadding: EdgeInsets.fromLTRB(
-                          tokens.spaceLg,
-                          tokens.spaceMd + 2,
-                          tokens.spaceLg,
-                          tokens.spaceSm + 2,
+                              hintText: 'Ask a question or follow up',
+                              hintStyle: theme.textTheme.bodyLarge?.copyWith(
+                                color: tokens.textMuted,
+                              ),
+                            ),
+                          ),
                         ),
-                        hintText: 'Ask a question or follow up',
-                        hintStyle: theme.textTheme.bodyLarge?.copyWith(
-                          color: tokens.textMuted,
-                        ),
-                      ),
+                        if (dictation != null)
+                          _dictationInput(context, dictation),
+                      ],
                     ),
                   ),
 
+                  if (_dictationError != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          _dictationError!,
+                          style: TextStyle(color: theme.colorScheme.error),
+                        ),
+                      ),
+                    ),
                   Divider(height: 1, color: tokens.borderSubtle),
 
                   // Composer footer toolbar
@@ -288,7 +436,9 @@ class _ChatComposerState extends State<ChatComposer> {
                                     child: _MeetingScopePill(
                                       meetings: widget.meetings,
                                       scopedMeeting: widget.scopedMeeting,
-                                      enabled: !widget.controller.busy,
+                                      enabled:
+                                          !widget.controller.busy &&
+                                          _dictation == null,
                                       onSelected: widget.onScopeMeetingChanged!,
                                     ),
                                   ),
@@ -296,7 +446,7 @@ class _ChatComposerState extends State<ChatComposer> {
                               ],
                             ),
                           ),
-                          if (showHint) ...[
+                          if (showHint && dictation == null) ...[
                             const SizedBox(width: 8),
                             Text(
                               hintText,
@@ -306,6 +456,27 @@ class _ChatComposerState extends State<ChatComposer> {
                               ),
                             ),
                           ],
+                          if (widget.transcribe != null && dictation == null)
+                            IconButton(
+                              tooltip: 'Transcribe microphone',
+                              onPressed:
+                                  widget.active && !widget.controller.busy
+                                  ? _startDictation
+                                  : null,
+                              icon: const Icon(Icons.mic_none_rounded),
+                            ),
+                          if (dictation != null && !dictation.cancelled)
+                            IconButton(
+                              tooltip: 'Cancel dictation',
+                              onPressed: () => setState(dictation.cancel),
+                              icon: const Icon(Icons.close_rounded),
+                            ),
+                          if (dictation?.recording == true)
+                            IconButton(
+                              tooltip: 'Stop and transcribe',
+                              onPressed: _stopDictation,
+                              icon: const Icon(Icons.stop_rounded),
+                            ),
                           const SizedBox(width: 8),
                           // Fixed-geometry slot guarantees identical Rect when
                           // toggling 'Send' <-> 'Stop'.
@@ -317,11 +488,10 @@ class _ChatComposerState extends State<ChatComposer> {
                               builder: (context, _) {
                                 final stopping =
                                     widget.controller.canStopAnswer;
-                                final canSubmit = widget.controller.canSend(
-                                  widget.textController.text,
-                                );
                                 final tooltip = stopping
                                     ? 'Stop answer (Ctrl+Enter)'
+                                    : _dictation?.recording == true
+                                    ? 'Stop recording, transcribe and send'
                                     : widget.sendWithEnter
                                     ? 'Send (Enter)'
                                     : 'Send (Ctrl+Enter)';
@@ -331,8 +501,8 @@ class _ChatComposerState extends State<ChatComposer> {
                                     key: const ValueKey('composer-send-stop'),
                                     onPressed: stopping
                                         ? widget.onStop
-                                        : canSubmit
-                                        ? widget.onSend
+                                        : _canSend
+                                        ? _submit
                                         : null,
                                     style: FilledButton.styleFrom(
                                       padding: const EdgeInsets.symmetric(
@@ -380,6 +550,86 @@ class _ChatComposerState extends State<ChatComposer> {
         );
       },
     );
+  }
+
+  Widget _dictationInput(BuildContext context, _Dictation current) {
+    final tokens = AgpThemeTokens.of(context);
+    return SizedBox(
+      height: 56,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: tokens.spaceLg, vertical: 12),
+        child: current.recording
+            ? Semantics(
+                label: 'Recording microphone',
+                liveRegion: true,
+                child: CustomPaint(
+                  key: const ValueKey('dictation-waveform'),
+                  painter: _WaveformPainter(_waveform, tokens.accent),
+                ),
+              )
+            : Semantics(
+                liveRegion: true,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    current.cancelled
+                        ? 'Discarding dictation…'
+                        : current.transcribing
+                        ? 'Transcribing…'
+                        : 'Starting microphone…',
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+class _WaveformPainter extends CustomPainter {
+  _WaveformPainter(this.levels, this.color) : super(repaint: levels);
+
+  final ValueNotifier<List<double>> levels;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const spacing = 5.0;
+    final count = (size.width / spacing).floor();
+    final samples = levels.value;
+    final paint = Paint()
+      ..strokeWidth = 2.5
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < count; i++) {
+      final sample = samples.length - count + i;
+      final level = sample < 0 ? 0.0 : samples[sample].clamp(0.0, 1.0);
+      final half = 1 + math.sqrt(level) * (size.height / 2 - 3);
+      final x = (i + 0.5) * spacing;
+      paint.color = level == 0 ? color.withValues(alpha: 0.32) : color;
+      canvas.drawLine(
+        Offset(x, size.height / 2 - half),
+        Offset(x, size.height / 2 + half),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WaveformPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.levels != levels;
+}
+
+class _Dictation {
+  final finish = Completer<bool>();
+  bool recording = false;
+  bool transcribing = false;
+  bool cancelled = false;
+  SessionProvider? sendWith;
+  String? sendDraft;
+
+  void cancel() {
+    cancelled = true;
+    recording = false;
+    if (!finish.isCompleted) finish.complete(false);
   }
 }
 
