@@ -37,11 +37,13 @@ Both schedules default to **Forever**. A month is 30 days, three months is 90 da
 
 Active recording and transcription take priority over automatic cleanup. AGP checks each WAV separately. Audio is eligible for automatic removal only after a successful transcription has verified that WAV's checksum. A skipped, changed or damaged WAV is kept. Older recordings with unknown per-file completion stay until AGP can verify the individual WAVs through transcription.
 
-Meeting expiry waits while a saved recording needs transcription, verification or a retry. A successful transcription with permanent capture gaps is complete with gaps and can expire. If you delete audio that was deferring a meeting's expiration, the meeting and its transcript get seven more days before they can expire. After a restart or interrupted cleanup, AGP rechecks each queued deletion against the current policy and recording state.
+Meeting expiry waits while a saved recording needs transcription or a retry. A declared capture gap is permanent. When transcription finishes with a declared gap, the meeting can expire normally. Missing or damaged WAVs stay in the transcription picker and can be retried if the files are restored. After three failed retries or 30 days with missing or damaged audio, the picker marks the recording **Incomplete — audio damaged** and meeting expiry can proceed. An older completed transcript can expire even if its WAVs lack proof for automatic audio removal.
 
-Meeting expiry removes transcripts, derived index data and embeddings, assistant notes and Heads Up items. Your notes are kept as standalone notes in Memory under the original meeting name and date. Chat threads keep their saved turns and show **This source was deleted by retention** when opening an expired citation. An unrelated answer can finish while a meeting expires. Delete chat history to remove saved answers as well.
+A successful manual retry, a meeting rebuilt from retained audio, or deletion of audio that was holding up expiry gives the meeting and its transcript another seven days. Rebuilt meetings keep an explicit link to the original recording for playback, expiry and deletion. After a restart or interrupted cleanup, AGP rechecks each queued deletion against the current policy and recording state.
 
-While AGP is running, a forward wall-clock jump greater than one day beyond elapsed monotonic time skips that cleanup pass. Later sweeps use monotonic-based time until the clocks agree again. After a restart, AGP has no monotonic time for the period it was closed and cannot distinguish a wrong clock from a machine that was simply off.
+Meeting expiry removes transcripts, derived index data and embeddings, unedited assistant notes and Heads Up items. Notes you write or edit are kept as standalone notes in Memory under the original meeting name and date. Transcript quotes and source attachments are removed from those notes. Chat threads keep their saved turns and show **This source was deleted by retention** when opening an expired citation. An unrelated answer can finish while a meeting expires. Delete chat history to remove saved answers as well.
+
+While AGP is running, a forward wall-clock jump greater than one day beyond elapsed monotonic time skips that cleanup pass. Later sweeps use monotonic-based time until the clocks agree again. A backward jump leaves the clock's previous reference in place so a correction can restore normal expiry. Reopening a workspace in the same process keeps this protection. After a process restart, AGP has no monotonic time for the period it was closed and cannot distinguish a wrong clock from a machine that was simply off.
 
 ## Reset local data
 
@@ -52,14 +54,16 @@ Open **Settings › Privacy & data › Reset** to see disk usage by category. Co
 | Delete all audio recordings | Managed WAVs and partials, the media catalog, and temporary batch audio. This explicit reset also deletes recordings with incomplete or failed transcription. Transcripts and notes remain. |
 | Delete all meetings and transcripts | Archive meetings, transcripts, retrieval data, linked notes, Heads Up items, and organized meeting records. Audio and chat turns remain. Retained recordings can be transcribed into a new meeting. |
 | Delete chat history | Saved conversations, bookmarks, chat context, and chat and compaction request logs. |
-| Delete assistant notes and preferences | Assistant-authored meeting notes, suggestion history, and personal memory entries. User-authored notes remain. |
+| Delete assistant notes and preferences | Unedited assistant meeting notes, suggestion history, and personal memory entries. Notes you write or edit remain. |
 | Clear integrations | Session credentials and grants, extension installs, and local action receipts. AGP requests revocation for connected accounts when possible. |
 | Reset settings to defaults | Appearance, capture preferences and routes, retention, Heads Up settings, provider profiles and keyring entries, and model and synthesis settings. Downloaded model files remain. |
-| Erase everything | All the previous categories and remaining workspace files, including downloaded models. Confirm by typing `erase`. |
+| Erase everything | All the previous categories and remaining AGP workspace data, including AGP-downloaded models. Manually installed speech models in `local-speech-models` remain. Confirm by typing `erase`. |
 
 Passage languages are stored with archive sources and in the retrieval index. Deleting a transcript also removes its language data. Search-query translations are cached only in memory for the current chat turn. Chat reset clears saved turns and request logs while keeping archive sources and their language data.
 
-The app reopens the workspace after a confirmed reset, ending session-only connections. It records pending work before modifying data and resumes an interrupted reset on the next open. Meetings reset, Erase and startup clear temporary local transcription files left by interrupted runs. Minimal source and meeting identifiers may remain after selective deletion to reject stale writes and explain unavailable citations. An erase clears these identifiers along with the rest of the workspace.
+AGP checks each reset's stores and saved credentials before making changes. If a store is linked outside the workspace, actions that use it are unavailable until the link is removed. The app reopens the workspace after a confirmed reset, ending session-only connections. It records pending work before modifying data and resumes an interrupted reset on the next open. If Erase still cannot finish, the recovery banner remains available with a **Retry** button.
+
+Startup and resets clear the temporary transcription files in their scope. AGP identifies new scratch folders by their run ID and marker. It removes older scratch directories only when they contain exclusively known temporary transcription files. Minimal source and meeting identifiers may remain after selective deletion to reject stale writes and explain unavailable citations. Erase clears these identifiers.
 
 These controls apply to the app-managed local workspace. Previously exported copies, provider-side data, externally executed actions, and backups follow their own lifecycle. Filesystem and SQLite deletion provide no forensic-erasure guarantee.
 

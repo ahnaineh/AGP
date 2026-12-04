@@ -50,7 +50,7 @@ extension CaptureTranscription on MemoryStore {
     }
 
     final revisions = <String, int>{};
-    if (segments.isNotEmpty) {
+    if (segments.isNotEmpty || meeting.recordingId != null) {
       await putMeeting(meeting);
       for (final segment in segments) {
         final receipt = await ingest(segment);

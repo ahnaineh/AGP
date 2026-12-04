@@ -11,7 +11,10 @@ import 'desktop_controller.dart';
 import 'desktop_data_reset.dart';
 import 'desktop_heads_up.dart';
 import 'desktop_notes.dart';
+import 'desktop_retention_clock.dart';
 import 'desktop_saved_recordings.dart';
+
+export 'desktop_retention_clock.dart' show RetentionClock;
 
 enum AudioRetention {
   afterTranscription("Don't keep audio after transcription", 0),
@@ -59,43 +62,18 @@ final class DesktopRetention extends ChangeNotifier {
     required this.transcribing,
     DateTime Function()? now,
     Duration Function()? elapsed,
-  }) : _wall = now ?? DateTime.now,
-       _elapsed = elapsed ?? _monotonicClock();
+    RetentionClock? clock,
+  }) : _clock =
+           clock ??
+           (now == null && elapsed == null
+               ? processRetentionClock
+               : RetentionClock(now: now, elapsed: elapsed));
 
   final DesktopController controller;
   final DesktopCaptureHost? capture;
   final DesktopHeadsUp headsUp;
   final bool Function() transcribing;
-  final DateTime Function() _wall;
-  final Duration Function() _elapsed;
-  DateTime? _clockAnchor;
-  Duration _elapsedAnchor = Duration.zero;
-  bool _clockAhead = false;
-
-  static Duration Function() _monotonicClock() {
-    final clock = Stopwatch()..start();
-    return () => clock.elapsed;
-  }
-
-  ({DateTime time, bool jumped}) _sampleClock({bool preview = false}) {
-    final wall = _wall();
-    final elapsed = _elapsed();
-    final assumed = _clockAnchor?.add(elapsed - _elapsedAnchor);
-    if (assumed != null && wall.difference(assumed) > const Duration(days: 1)) {
-      if (preview) return (time: assumed, jumped: false);
-      final jumped = !_clockAhead;
-      _clockAhead = true;
-      if (jumped) {
-        debugPrint('AGP skipped retention after a forward clock jump.');
-      }
-      return (time: assumed, jumped: jumped);
-    }
-    if (preview) return (time: wall, jumped: false);
-    _clockAhead = false;
-    _clockAnchor = wall;
-    _elapsedAnchor = elapsed;
-    return (time: wall, jumped: false);
-  }
+  final RetentionClock _clock;
 
   Future<void>? _operation;
   Timer? _timer;
@@ -147,7 +125,7 @@ final class DesktopRetention extends ChangeNotifier {
 
   Future<RetentionPlan> preview(RetentionPolicy selection) => _exclusive(
     () => _withMedia(
-      (library) => _plan(selection, library, _sampleClock(preview: true).time),
+      (library) => _plan(selection, library, _clock.sample(preview: true).time),
     ),
   );
 
@@ -160,15 +138,20 @@ final class DesktopRetention extends ChangeNotifier {
     final dates = {
       for (final meeting in controller.meetings) meeting.id: meeting.startedAt,
     };
+    final linked = {
+      for (final meeting in controller.meetings)
+        meeting.id: recordingIdForMeeting(meeting),
+    };
+    String recording(String meetingId) => linked[meetingId] ?? meetingId;
     for (final capture in controller.notes.captures) {
       if (capture.open) open.add(capture.id);
       dates.putIfAbsent(capture.id, () => capture.startedAt);
     }
     final meetings = {
       for (final entry in dates.entries)
-        if (!open.contains(entry.key) &&
+        if (!open.contains(recording(entry.key)) &&
             !(controller.notes
-                    .retentionGrace(recordingIdForMeeting(entry.key))
+                    .retentionGrace(recording(entry.key))
                     ?.isAfter(now) ??
                 false) &&
             expired(entry.value, now, selection.meetings.days))
@@ -182,28 +165,36 @@ final class DesktopRetention extends ChangeNotifier {
     final recordings =
         (await library?.recordingFiles())?.files ??
         const <String, Map<String, int>>{};
-    for (final entry in recordings.entries) {
-      final id = entry.key;
+    final catalog = await library?.reconcileCatalog();
+    final damaged = <String>{};
+    final available = <String>{};
+    for (final entry in catalog?.segments ?? <RecoveryEntry>[]) {
+      final id = entry.spec.sessionId;
+      if (damagedTranscriptionWav(entry)) damaged.add(id);
+      if (playableTranscriptionWav(entry)) available.add(id);
+    }
+    for (final id in {...recordings.keys, ...damaged}) {
       final date = dates[id] ?? captureStartedAt(id);
       if (open.contains(id) || date == null) continue;
       final audioExpired = expired(date, now, selection.audio.days);
       final proofs = controller.notes.transcribedWavs(id);
+      if (damaged.contains(id)) {
+        controller.notes.recordAudioDamage(id, now);
+      } else if (available.contains(id)) {
+        controller.notes.seeRestoredAudio(id, now);
+      }
       final state = controller.notes.transcriptionState(id);
-      if (state?.finished != true ||
-          (state != RecordingTranscription.completeWithGaps &&
-              proofs.isEmpty)) {
-        final deferred = meetings.remove(id);
-        final retryDeferred = meetings.any(
-          (meeting) => recordingIdForMeeting(meeting) == id,
-        );
-        meetings.removeWhere((meeting) => recordingIdForMeeting(meeting) == id);
-        if (audioExpired || deferred || retryDeferred || deleted.contains(id)) {
+      if (state?.finished != true) {
+        final previousCount = meetings.length;
+        meetings.removeWhere((meeting) => recording(meeting) == id);
+        if (audioExpired ||
+            previousCount != meetings.length ||
+            deleted.contains(id)) {
           kept[id] = date;
         }
-        continue;
       }
-      if (!audioExpired) continue;
-      for (final file in entry.value.entries) {
+      if (!audioExpired || !_canDeleteVerifiedAudio(state)) continue;
+      for (final file in (recordings[id] ?? const <String, int>{}).entries) {
         final digest = proofs[file.key];
         if (digest == null ||
             !await library!.matchesTranscribedWav(id, file.key, digest)) {
@@ -228,7 +219,7 @@ final class DesktopRetention extends ChangeNotifier {
     RetentionPlan confirmed,
   ) => _exclusive(
     () => _withMedia((library) async {
-      final clock = _sampleClock();
+      final clock = _clock.sample();
       if (clock.jumped) {
         throw StateError('Retention was skipped after a forward clock jump.');
       }
@@ -255,7 +246,7 @@ final class DesktopRetention extends ChangeNotifier {
     if (!available) return;
     try {
       await _exclusive(() async {
-        final clock = _sampleClock();
+        final clock = _clock.sample();
         if (policy == defaultRetention && !await _pending.exists()) return;
         if (clock.jumped) return;
         await _withMedia((library) async {
@@ -329,7 +320,9 @@ final class DesktopRetention extends ChangeNotifier {
     final queued = jsonDecode(await _pending.readAsString());
     for (final session in plan.audio.entries) {
       final id = session.key;
-      if (controller.notes.transcriptionState(id)?.finished != true) continue;
+      if (!_canDeleteVerifiedAudio(controller.notes.transcriptionState(id))) {
+        continue;
+      }
       final proofs = _proofsFor(id, session.value.keys);
       for (final file in proofs.entries) {
         final requested = queued is List
@@ -344,4 +337,7 @@ final class DesktopRetention extends ChangeNotifier {
     }
     await _pending.delete();
   }
+
+  static bool _canDeleteVerifiedAudio(RecordingTranscription? state) =>
+      state?.finished == true || state == RecordingTranscription.damaged;
 }

@@ -143,14 +143,17 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     return meetings.values.toList();
   }
 
-  String? _recordingState(String id) {
+  String? _recordingState(Meeting meeting) {
+    final id = recordingIdForMeeting(meeting);
     final capture = c.notes.captures.where((item) => item.id == id).firstOrNull;
-    if (capture == null) return null;
-    if (capture.open) return 'Recording';
+    if (capture == null && meeting.recordingId == null) return null;
+    if (capture?.open == true) return 'Recording';
     if (widget.speech?.jobRecording == id) return 'Transcribing';
     return switch (c.notes.transcriptionState(id)) {
       RecordingTranscription.complete => 'Transcript ready',
       RecordingTranscription.completeWithGaps => 'Transcript ready with gaps',
+      RecordingTranscription.damaged => 'Missing or damaged audio · Retry',
+      RecordingTranscription.incompleteDamaged => 'Incomplete — audio damaged',
       RecordingTranscription.running ||
       RecordingTranscription.retry => 'Transcription needs retry',
       null => 'Recording saved',
@@ -259,16 +262,17 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     if (confirmed != true || !mounted) return;
     final capture = widget.capture;
     if (capture != null && !capture.canConfigure) return;
-    widget.speech?.stopMeeting(meeting.id);
+    final recordingId = recordingIdForMeeting(meeting);
+    widget.speech?.stopMeeting(recordingId);
     await _act(() async {
       await c.deleteMeeting(
         meeting.id,
         cleanUp: () async {
           widget.headsUp?.deleteMeeting(meeting.id);
-          if (widget.speech?.jobRecording == meeting.id) {
+          if (widget.speech?.jobRecording == recordingId) {
             await widget.speech?.wait();
           }
-          await capture?.deleteMeetingAudio(recordingIdForMeeting(meeting.id));
+          await capture?.deleteMeetingAudio(recordingId);
         },
       );
       if (!mounted) return;
@@ -333,7 +337,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
                             onOpenConnections: widget.onOpenConnections,
                             onDeleteMeeting: _handleDeleteMeeting,
                             onAct: _act,
-                            recordingStatus: _recordingState(selected.id),
+                            recordingStatus: _recordingState(selected),
                             highlightedSourceId: _highlightedSourceId,
                             highlightedRevision: _highlightedRevision,
                             highlightNonce: _highlightNonce,
@@ -782,7 +786,7 @@ class _ThemedMeetingPicker extends StatelessWidget {
   final Meeting? selected;
   final ValueChanged<Meeting> onSelected;
   final bool inline;
-  final String? Function(String)? status;
+  final String? Function(Meeting)? status;
 
   @override
   Widget build(BuildContext context) {
@@ -879,7 +883,7 @@ class _ThemedMeetingList extends StatefulWidget {
   final Meeting? selected;
   final ValueChanged<Meeting> onSelected;
   final String? count;
-  final String? Function(String)? status;
+  final String? Function(Meeting)? status;
 
   @override
   State<_ThemedMeetingList> createState() => _ThemedMeetingListState();
@@ -951,7 +955,7 @@ class _ThemedMeetingListState extends State<_ThemedMeetingList> {
                     final meeting = rows[index];
                     final active = meeting.id == widget.selected?.id;
                     final subtitle =
-                        widget.status?.call(meeting.id) ??
+                        widget.status?.call(meeting) ??
                         MaterialLocalizations.of(context)
                             .formatMediumDate(meeting.startedAt.toLocal());
                     return Padding(

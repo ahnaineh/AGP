@@ -377,21 +377,25 @@ class Meeting {
   final String title;
   final DateTime startedAt;
   final String timezone;
+  final String? recordingId;
   Meeting({
     required this.id,
     required this.title,
     required this.startedAt,
     required this.timezone,
+    this.recordingId,
   }) {
     _id(id, 'id');
     _id(title, 'title');
     _id(timezone, 'timezone');
+    if (recordingId case final id?) _id(id, 'recordingId');
   }
   Map<String, dynamic> toJson() => {
     'id': id,
     'title': title,
     'started_at': startedAt.toUtc().toIso8601String(),
     'timezone': timezone,
+    'recording_id': ?recordingId,
   };
   factory Meeting.fromJson(Map<String, dynamic> json) {
     return Meeting(
@@ -399,6 +403,7 @@ class Meeting {
       title: json['title'] as String,
       startedAt: parseTimestamp(json['started_at']),
       timezone: json['timezone'] as String,
+      recordingId: json['recording_id'] as String?,
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'desktop_notes.dart';
 import 'desktop_speech_profiles.dart';
 import 'desktop_speech_provider.dart';
 import 'desktop_speech_run.dart';
@@ -338,13 +339,15 @@ class _SpeechBatch extends StatefulWidget {
 }
 
 class _SpeechBatchState extends State<_SpeechBatch> {
-  late final _recordings = widget.recordings.recordings().then(
-    (items) => items
-        .where(
-          (item) => widget.captureId == null || item.id == widget.captureId,
-        )
-        .toList(),
-  );
+  late var _recordings = _loadRecordings();
+  Future<List<SavedCapture>> _loadRecordings() =>
+      widget.recordings.recordings().then(
+        (items) => items
+            .where(
+              (item) => widget.captureId == null || item.id == widget.captureId,
+            )
+            .toList(),
+      );
   String? _capture, _error;
   DesktopSpeechRun get run => widget.run;
 
@@ -392,6 +395,8 @@ class _SpeechBatchState extends State<_SpeechBatch> {
       if (mounted) {
         setState(() => _error = 'Could not process the saved recording.');
       }
+    } finally {
+      if (mounted) setState(() => _recordings = _loadRecordings());
     }
   }
 
@@ -485,6 +490,14 @@ class _SpeechBatchState extends State<_SpeechBatch> {
                               color: tokens.textSecondary,
                             ),
                           ),
+                          if (capture.status ==
+                              RecordingTranscription.incompleteDamaged)
+                            const Text('Incomplete — audio damaged')
+                          else if (capture.status ==
+                              RecordingTranscription.damaged)
+                            const Text(
+                              'Missing or damaged audio. Restore the WAVs and retry.',
+                            ),
                           SizedBox(height: tokens.spaceXs + 2),
                           Text(
                             run.profiles.routerSession?.routeLabel ??
@@ -510,7 +523,11 @@ class _SpeechBatchState extends State<_SpeechBatch> {
                     runSpacing: tokens.spaceSm,
                     children: [
                       FilledButton(
-                        onPressed: !ready || run.busy
+                        onPressed:
+                            !ready ||
+                                run.busy ||
+                                capture.status ==
+                                    RecordingTranscription.incompleteDamaged
                             ? null
                             : () => _transcribe(profile!, capture.id),
                         child: const Text('Transcribe with speaker labels'),

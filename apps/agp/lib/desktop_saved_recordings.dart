@@ -1,43 +1,62 @@
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 
+import 'desktop_notes.dart';
+import 'desktop_retention_clock.dart';
+
 typedef SavedCapture = ({
   String id,
   DateTime startedAt,
   int available,
   int unavailable,
   int gaps,
+  RecordingTranscription? status,
 });
 
 /// Lists finalized recordings that can be sent for transcription.
 final class DesktopSavedRecordings {
-  DesktopSavedRecordings({required this.memory, required this.inspectMedia});
+  DesktopSavedRecordings({
+    required this.memory,
+    required this.inspectMedia,
+    this.notes,
+  });
 
   final MemoryStore memory;
   final Future<MediaCatalog?> Function() inspectMedia;
+  final DesktopNotes? notes;
 
   Future<List<SavedCapture>> recordings() async {
     final catalog = await inspectMedia();
     if (catalog == null) return [];
     final recordings = <SavedCapture>[];
+    final now = processRetentionClock.sample(preview: true).time;
     for (final session
         in catalog.segments.map((e) => e.spec.sessionId).toSet()) {
       final startedAt = captureStartedAt(session);
-      if (startedAt == null ||
-          (await memory.isMeetingDeleted(session) &&
-              !await memory.audioKeptByMeetingReset(session))) {
-        continue;
-      }
+      if (startedAt == null) continue;
       final entries = catalog.segments.where(
         (e) => e.spec.sessionId == session,
       );
-      final available = entries.where(_available).length;
-      if (available == 0) continue;
+      final available = entries.where(playableTranscriptionWav).length;
+      final damaged = entries.any(damagedTranscriptionWav);
+      if (damaged) {
+        notes?.recordAudioDamage(session, now);
+      } else if (available != 0) {
+        notes?.seeRestoredAudio(session, now);
+      }
+      final status = notes?.transcriptionState(session);
+      if (await memory.isMeetingDeleted(session) &&
+          !await memory.audioKeptByMeetingReset(session) &&
+          !(status == RecordingTranscription.incompleteDamaged &&
+              await memory.meetingDeletedByRetention(session))) {
+        continue;
+      }
       recordings.add((
         id: session,
         startedAt: startedAt,
         available: available,
         unavailable: entries.length - available,
+        status: status ?? (damaged ? RecordingTranscription.damaged : null),
         gaps:
             entries.fold(0, (count, e) => count + e.spec.gaps.length) +
             catalog.tracks
@@ -47,26 +66,18 @@ final class DesktopSavedRecordings {
     }
     return recordings..sort((a, b) => b.startedAt.compareTo(a.startedAt));
   }
-
-  static bool _available(RecoveryEntry e) =>
-      e.isPlayable && (e.frames ?? 0) > 0 && e.sha256 != null;
 }
 
-const _resetRetrySuffix = '-retained-audio';
+bool playableTranscriptionWav(RecoveryEntry entry) =>
+    entry.isPlayable && (entry.frames ?? 0) > 0 && entry.sha256 != null;
 
-String resetRetryMeetingId(String id, [int generation = 0]) => generation == 0
-    ? '$id$_resetRetrySuffix'
-    : '$id$_resetRetrySuffix-$generation';
+bool damagedTranscriptionWav(RecoveryEntry entry) =>
+    entry.state == RecoveryState.missing ||
+    entry.state == RecoveryState.corrupt ||
+    entry.state == RecoveryState.interrupted;
 
-String recordingIdForMeeting(String id) {
-  final index = id.lastIndexOf(_resetRetrySuffix);
-  if (index < 0) return id;
-  final suffix = id.substring(index + _resetRetrySuffix.length);
-  return suffix.isEmpty ||
-          (suffix.startsWith('-') && int.tryParse(suffix.substring(1)) != null)
-      ? id.substring(0, index)
-      : id;
-}
+String recordingIdForMeeting(Meeting meeting) =>
+    meeting.recordingId ?? meeting.id;
 
 DateTime? captureStartedAt(String id) {
   final micros = _captureMicros(id);

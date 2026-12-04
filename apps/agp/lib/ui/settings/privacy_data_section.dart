@@ -2,10 +2,11 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart' show OpenMode, sqlite3;
 
 import '../../desktop_controller.dart';
 import '../../desktop_data_reset.dart';
-import '../../desktop_meeting_records_controller.dart';
 import '../../desktop_retention.dart';
 import '../../desktop_settings_form.dart';
 import '../theme/agp_theme_tokens.dart';
@@ -381,17 +382,25 @@ class _ResetPageState extends State<_ResetPage> {
   Future<_ResetPreview> _load() async {
     final c = widget.controller;
     final storage = await _store.storage();
+    final meetingsBlocked = storage.blocked.containsKey(DataReset.meetings);
     final ids = {
-      ...c.meetings.map((meeting) => meeting.id),
-      ...c.notes.meetingIds,
+      if (!meetingsBlocked) ...c.meetings.map((meeting) => meeting.id),
+      if (!meetingsBlocked) ...c.notes.meetingIds,
     };
-    final organizer = DesktopMeetingRecordsController(
-      workspace: c.directory,
-      inspectMedia: () async => null,
-    );
-    final organized = await File(organizer.databasePath).exists()
-        ? (await organizer.meetingIds()).length
-        : 0;
+    var organized = 0;
+    final organizer = p.join(c.directory.path, 'meeting-records-v1.sqlite');
+    if (!meetingsBlocked &&
+        await FileSystemEntity.type(organizer, followLinks: false) ==
+            FileSystemEntityType.file) {
+      final db = sqlite3.open(organizer, mode: OpenMode.readOnly);
+      try {
+        organized =
+            db.select('SELECT count(*) AS total FROM meetings').single['total']
+                as int;
+      } finally {
+        db.close();
+      }
+    }
 
     _StoredItem item(int count, String label, [int? bytes]) =>
         (count: count, label: label, bytes: bytes);
@@ -402,7 +411,10 @@ class _ResetPageState extends State<_ResetPage> {
       ],
       DataReset.meetings: [
         item(ids.length + organized, 'meeting'),
-        item(await c.memory.liveMeetingSourceCount(), 'transcript passage'),
+        item(
+          meetingsBlocked ? 0 : await c.memory.liveMeetingSourceCount(),
+          'transcript passage',
+        ),
       ],
       DataReset.chat: [
         item(
@@ -411,8 +423,11 @@ class _ResetPageState extends State<_ResetPage> {
         ),
       ],
       DataReset.assistant: [
-        item(c.notes.assistantNoteCount, 'assistant note'),
-        item(c.personalMemory.entries().length, 'saved memory'),
+        if (!storage.blocked.containsKey(DataReset.assistant)) ...[
+          item(c.notes.assistantNoteCount, 'assistant note'),
+          item(c.personalMemory.entries().length, 'saved memory'),
+        ] else
+          item(0, 'assistant note'),
       ],
       DataReset.integrations: [
         item(c.integrations.connectedCount, 'connected account'),
@@ -439,6 +454,7 @@ class _ResetPageState extends State<_ResetPage> {
     setState(() => _working = true);
     try {
       final preview = await _load();
+      if (preview.storage.blocked[action] case final error?) throw error;
       final copy = _resetCopy[action]!;
       final items = preview.items[action]!;
       if (!mounted) return;
@@ -456,6 +472,7 @@ class _ResetPageState extends State<_ResetPage> {
       );
       if (!accepted || !mounted) return;
       final current = await _load();
+      if (current.storage.blocked[action] case final error?) throw error;
       if (!listEquals(items, current.items[action]) ||
           preview.storage.reset[action] != current.storage.reset[action]) {
         if (mounted) {
@@ -467,11 +484,11 @@ class _ResetPageState extends State<_ResetPage> {
         return;
       }
       if (mounted) await widget.resetWorkspace(action);
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         showDataError(
           context,
-          'Finish any active recording or workspace changes and try again.',
+          error is UnsafeWorkspacePath ? error.message : 'Finish any active recording or workspace changes and try again.',
         );
       }
     } finally {
@@ -494,6 +511,7 @@ class _ResetPageState extends State<_ResetPage> {
         final data = snapshot.data;
         final enabled = !_working && data != null;
         final erase = _resetCopy[DataReset.everything]!;
+        final eraseBlocked = data?.storage.blocked[DataReset.everything];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -530,7 +548,7 @@ class _ResetPageState extends State<_ResetPage> {
                   ),
                   SizedBox(height: tokens.spaceSm),
                   Text(
-                    erase.summary,
+                    eraseBlocked?.message ?? erase.summary,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: tokens.textSecondary,
                     ),
@@ -540,7 +558,7 @@ class _ResetPageState extends State<_ResetPage> {
                     style: OutlinedButton.styleFrom(
                       foregroundColor: theme.colorScheme.error,
                     ),
-                    onPressed: enabled
+                    onPressed: enabled && eraseBlocked == null
                         ? () => _confirm(DataReset.everything)
                         : null,
                     child: const Text('Erase everything…'),
@@ -563,20 +581,24 @@ class _ResetPageState extends State<_ResetPage> {
   ) {
     final tokens = AgpThemeTokens.of(context);
     final copy = _resetCopy[action]!;
-    final stats = action == DataReset.settings
+    final blocked = data?.storage.blocked[action];
+    final stats = action == DataReset.settings || blocked != null
         ? null
         : data == null
         ? (failed ? 'Unavailable' : 'Measuring…')
         : _resetSummary(action, data);
     return InkWell(
-      onTap: enabled ? () => _confirm(action) : null,
+      onTap: enabled && blocked == null ? () => _confirm(action) : null,
       borderRadius: BorderRadius.circular(tokens.radiusSm),
       child: Padding(
         padding: EdgeInsets.symmetric(vertical: tokens.spaceSm),
         child: Row(
           children: [
             Expanded(
-              child: _RowCopy(title: copy.title, description: copy.summary),
+              child: _RowCopy(
+                title: copy.title,
+                description: blocked?.message ?? copy.summary,
+              ),
             ),
             if (stats != null) ...[
               SizedBox(width: tokens.spaceSm),

@@ -217,14 +217,30 @@ class ProviderProfiles {
 
   List<ProviderProfile> get profiles => _profiles;
   bool get cleanupPending => _retiredKeys.isNotEmpty;
+  Set<String> get credentialIds => {
+    ..._retiredKeys,
+    for (final profile in _profiles) ?profile._keyId,
+  };
 
   Future<void> load() async {
     try {
       if (!await _file.exists()) return;
-      final decoded = jsonDecode(await _file.readAsString());
-      if (decoded case {'version': 1, 'profiles': []}) {
-        final retired = decoded['retiredKeyringIds'];
-        if (retired == null || (retired is List && retired.isEmpty)) return;
+      var decoded = jsonDecode(await _file.readAsString());
+      if (decoded case {'version': 1, 'profiles': final List<dynamic> rows}) {
+        decoded = {
+          'version': 2,
+          'profiles': [
+            for (final row in rows)
+              {
+                ...row as Map,
+                'keyringId': row['keyringId'],
+                'models': row['models'] ?? const <Object?>[],
+              },
+          ],
+          'retiredKeyringIds':
+              decoded['retiredKeyringIds'] ?? const <Object?>[],
+          'roles': const <String, Object?>{},
+        };
       }
       if (decoded case {
         'version': 2,

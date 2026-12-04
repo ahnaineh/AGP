@@ -3,12 +3,15 @@ import 'dart:io';
 
 import 'package:agp_memory/agp_memory.dart';
 import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart' show OpenMode, sqlite3;
 
 import 'desktop_heads_up.dart';
 import 'desktop_notes.dart';
 import 'desktop_provider_profiles.dart';
+import 'desktop_retention_clock.dart';
 import 'desktop_saved_recordings.dart'
     show captureStartedAt, recordingIdForMeeting;
+import 'desktop_speech_scratch.dart';
 
 enum DataReset {
   audio,
@@ -27,6 +30,7 @@ enum StorageCategory { recordings, meetings, chat, notes, models, other }
 typedef WorkspaceStorage = ({
   Map<StorageCategory, int> bytes,
   Map<DataReset, ResetUsage> reset,
+  Map<DataReset, UnsafeWorkspacePath> blocked,
   ({int count, int bytes}) recordings,
 });
 
@@ -37,7 +41,21 @@ typedef _DiskEntry = ({String path, int bytes});
 final class UnsafeWorkspacePath implements Exception {
   const UnsafeWorkspacePath(this.message);
   final String message;
+  @override
+  String toString() => message;
 }
+
+final class PendingErase implements Exception {
+  const PendingErase();
+  static const message =
+      "Erase didn't finish. Unlock your keyring, then retry.";
+}
+
+typedef _ResetPlan = ({
+  List<String> paths,
+  Set<String> credentials,
+  Set<String> deferredRecordings,
+});
 
 Future<FileSystemEntityType> _lstat(String path) =>
     FileSystemEntity.type(path, followLinks: false);
@@ -79,15 +97,14 @@ final class DesktopDataReset {
 
   Future<void> cleanOrphanedSpeech() async {
     await requireRealWorkspace();
-    await for (final entity in workspace.list(followLinks: false)) {
-      if (p.basename(entity.path).startsWith('local-speech-')) {
-        await _unlinkTree(entity.path);
-      }
+    for (final path in (await orphanedSpeechScratch(workspace)).keys) {
+      await _unlinkTree(path);
     }
   }
 
   Future<void> stage(DataReset action) async {
     await requireRealWorkspace();
+    await _plan(action, const DesktopProviderKeyring());
     final type = await _lstat(_marker.path);
     if (type == FileSystemEntityType.link) {
       await Link(_marker.path).delete();
@@ -116,39 +133,145 @@ final class DesktopDataReset {
       await _marker.delete();
       return;
     }
-    // SQLite and the profile loader must never open reset targets via links.
+    try {
+      final plan = await _plan(action, keyring, offline: true);
+      await _apply(action, plan, keyring, afterStep);
+      await _marker.delete();
+    } catch (error) {
+      if (action == DataReset.everything && error is! UnsafeWorkspacePath) {
+        throw const PendingErase();
+      }
+      rethrow;
+    }
+  }
+
+  Future<_ResetPlan> _plan(
+    DataReset action,
+    ProviderKeyring keyring, {
+    bool offline = false,
+  }) async {
+    final paths = <String>[];
     await for (final entity in workspace.list(followLinks: false)) {
-      if (await _lstat(entity.path) != FileSystemEntityType.link) continue;
       final name = p.basename(entity.path);
-      if (_removes(action, name) ||
-          _db(name, 'meeting-notes.sqlite') ||
-          (action == DataReset.meetings &&
-              (_db(name, 'memory.sqlite') ||
-                  _db(name, 'heads-up-v1.sqlite'))) ||
-          (action == DataReset.settings && _db(name, 'heads-up-v1.sqlite'))) {
-        await Link(entity.path).delete();
+      if (_inScope(action, name) &&
+          await _lstat(entity.path) == FileSystemEntityType.link) {
+        throw _linked(name);
+      }
+      if (_removes(action, name)) paths.add(entity.path);
+    }
+    if (action == DataReset.audio ||
+        action == DataReset.meetings ||
+        action == DataReset.everything) {
+      for (final entry in (await orphanedSpeechScratch(workspace)).entries) {
+        if (action == DataReset.everything ||
+            (action == DataReset.audio) ==
+                (entry.value == SpeechScratchKind.batch)) {
+          paths.add(entry.key);
+        }
+      }
+    }
+    final profiles = ProviderProfiles(workspace, keyring);
+    if (action.clearsProviderKeys) {
+      await profiles.load();
+      if (profiles.loadError != null) {
+        throw StateError('Reset could not read the provider key inventory.');
+      }
+    }
+    final deferred = <String>{};
+    if (offline) {
+      for (final name in [
+        if (action == DataReset.meetings) 'memory.sqlite',
+        if (action == DataReset.meetings || action == DataReset.settings)
+          'heads-up-v1.sqlite',
+        if (action == DataReset.audio ||
+            action == DataReset.meetings ||
+            action == DataReset.assistant)
+          'meeting-notes.sqlite',
+      ]) {
+        final path = p.join(workspace.path, name);
+        if (await _lstat(path) != FileSystemEntityType.file) continue;
+        final db = sqlite3.open(path, mode: OpenMode.readOnly);
+        try {
+          final version =
+              db.select('PRAGMA user_version').single['user_version'] as int;
+          if (name == 'memory.sqlite' && version > archiveFormatVersion) {
+            throw StateError(
+              'The meeting archive requires a newer AGP version.',
+            );
+          }
+          final tables = {
+            for (final row in db.select(
+              "SELECT name FROM sqlite_master WHERE type='table'",
+            ))
+              row['name'],
+          };
+          if (action == DataReset.audio &&
+              tables.contains('recording_transcription')) {
+            deferred.addAll([
+              for (final row in db.select(
+                "SELECT capture_id FROM recording_transcription WHERE state IN ('running','retry','damaged')",
+              ))
+                row['capture_id'] as String,
+            ]);
+            final media = Directory(p.join(workspace.path, 'media'));
+            if (await _lstat(media.path) == FileSystemEntityType.directory) {
+              final classified = {
+                for (final row in db.select(
+                  'SELECT capture_id FROM recording_transcription',
+                ))
+                  row['capture_id'],
+              };
+              await for (final entry in media.list(followLinks: false)) {
+                final id = p.basename(entry.path);
+                if (entry is Directory &&
+                    captureStartedAt(id) != null &&
+                    !classified.contains(id)) {
+                  deferred.add(id);
+                }
+              }
+            }
+          }
+        } finally {
+          db.close();
+        }
+      }
+    }
+    return (
+      paths: paths,
+      credentials: profiles.credentialIds,
+      deferredRecordings: deferred,
+    );
+  }
+
+  Future<void> _apply(
+    DataReset action,
+    _ResetPlan plan,
+    ProviderKeyring keyring,
+    void Function(String)? afterStep,
+  ) async {
+    if (plan.deferredRecordings.isNotEmpty &&
+        plan.paths.contains(p.join(workspace.path, 'media'))) {
+      final notes = DesktopNotes.open(workspace);
+      try {
+        notes.giveRetentionGrace(
+          plan.deferredRecordings,
+          processRetentionClock
+              .sample(preview: true)
+              .time
+              .add(const Duration(days: 7)),
+        );
+      } finally {
+        notes.close();
       }
     }
 
-    if (action == DataReset.audio) await _deferMeetingsLosingAudio();
-
     if (action.clearsProviderKeys) {
-      final profiles = ProviderProfiles(workspace, keyring);
-      await profiles.load();
-      if (profiles.loadError != null) {
-        await _marker.delete();
-        throw StateError(
-          'Reset cancelled because the provider key inventory could not be read.',
-        );
-      }
-      for (final profile in profiles.profiles) {
-        await profiles.delete(profile.id);
-      }
-      try {
-        await profiles.cleanUp();
-      } on ProviderKeyringException {
-        await _marker.delete();
-        rethrow;
+      for (final id in plan.credentials) {
+        try {
+          await keyring.remove(id);
+        } on ProviderKeyringException catch (error) {
+          if (error.problem != KeyringProblem.missing) rethrow;
+        }
       }
       afterStep?.call('provider keys');
     }
@@ -178,35 +301,9 @@ final class DesktopDataReset {
       afterStep?.call('Heads Up settings');
     }
 
-    await for (final entity in workspace.list(followLinks: false)) {
-      if (!_removes(action, p.basename(entity.path))) continue;
-      await _unlinkTree(entity.path);
-      afterStep?.call(p.basename(entity.path));
-    }
-    await _marker.delete();
-  }
-
-  Future<void> _deferMeetingsLosingAudio() async {
-    final media = Directory(p.join(workspace.path, 'media'));
-    if (await _lstat(media.path) != FileSystemEntityType.directory) return;
-    final candidates = <String>[];
-    final notes = DesktopNotes.open(workspace);
-    try {
-      await for (final entity in media.list(followLinks: false)) {
-        final id = p.basename(entity.path);
-        if (entity is Directory &&
-            captureStartedAt(id) != null &&
-            (notes.transcriptionState(id)?.finished != true ||
-                notes.transcribedWavs(id).isEmpty)) {
-          candidates.add(id);
-        }
-      }
-      notes.giveRetentionGrace(
-        candidates,
-        DateTime.now().toUtc().add(const Duration(days: 7)),
-      );
-    } finally {
-      notes.close();
+    for (final path in plan.paths) {
+      await _unlinkTree(path);
+      afterStep?.call(p.basename(path));
     }
   }
 
@@ -222,7 +319,7 @@ final class DesktopDataReset {
         final page = await archive.listMeetings();
         if (page.isEmpty) break;
         for (final meeting in page) {
-          final recordingId = recordingIdForMeeting(meeting.id);
+          final recordingId = recordingIdForMeeting(meeting);
           if (captureStartedAt(recordingId) != null) {
             notes.resetRecordingTranscription(recordingId);
           }
@@ -244,7 +341,19 @@ final class DesktopDataReset {
   Future<Map<DataReset, ResetUsage>> usage() async => (await storage()).reset;
 
   Future<WorkspaceStorage> storage() async {
+    await requireRealWorkspace();
+    final blocked = <DataReset, UnsafeWorkspacePath>{};
+    await for (final entity in workspace.list(followLinks: false)) {
+      if (await _lstat(entity.path) != FileSystemEntityType.link) continue;
+      final name = p.basename(entity.path);
+      for (final action in DataReset.values) {
+        if (_inScope(action, name)) {
+          blocked.putIfAbsent(action, () => _linked(name));
+        }
+      }
+    }
     final entries = <_DiskEntry>[];
+    final scratch = await orphanedSpeechScratch(workspace);
     await for (final entity in workspace.list(
       recursive: true,
       followLinks: false,
@@ -262,7 +371,7 @@ final class DesktopDataReset {
     for (final entry in entries) {
       final parts = p.split(entry.path);
       final root = parts.first;
-      if (!_removes(DataReset.everything, root)) continue;
+      if (root == 'desktop.lock' || root == _markerName) continue;
       final category = _category(root);
       bytes.update(category, (value) => value + entry.bytes);
       if (root == 'media' &&
@@ -277,8 +386,9 @@ final class DesktopDataReset {
       bytes: bytes,
       reset: {
         for (final action in DataReset.values)
-          action: _usageFor(action, entries),
+          action: _usageFor(action, entries, scratch),
       },
+      blocked: blocked,
       recordings: (count: recordingIds.length, bytes: recordingBytes),
     );
   }
@@ -299,7 +409,11 @@ final class DesktopDataReset {
     return StorageCategory.other;
   }
 
-  static ResetUsage _usageFor(DataReset action, List<_DiskEntry> entries) {
+  ResetUsage _usageFor(
+    DataReset action,
+    List<_DiskEntry> entries,
+    Map<String, SpeechScratchKind> scratch,
+  ) {
     var files = 0;
     var bytes = 0;
     var removedFiles = 0;
@@ -308,7 +422,18 @@ final class DesktopDataReset {
     var audioBytes = 0;
     for (final entry in entries) {
       final root = p.split(entry.path).first;
-      final removed = _removes(action, root);
+      final path = p.join(workspace.path, entry.path);
+      final removed =
+          _removes(action, root) ||
+          scratch.entries.any(
+            (run) =>
+                p.isWithin(run.key, path) &&
+                (action == DataReset.everything ||
+                    (action == DataReset.audio &&
+                        run.value == SpeechScratchKind.batch) ||
+                    (action == DataReset.meetings &&
+                        run.value == SpeechScratchKind.local)),
+          );
       if (removed) {
         removedFiles++;
         removedBytes += entry.bytes;
@@ -344,11 +469,28 @@ final class DesktopDataReset {
       name == '$base-shm' ||
       name == '$base-journal';
 
+  static UnsafeWorkspacePath _linked(String name) => UnsafeWorkspacePath(
+    "$name is stored outside AGP's folder through a link. Remove the link and try again.",
+  );
+
+  static bool _inScope(DataReset action, String name) =>
+      (_removes(action, name) && name != '$_markerName.tmp') ||
+      ((action == DataReset.audio ||
+              action == DataReset.meetings ||
+              action == DataReset.assistant) &&
+          _db(name, 'meeting-notes.sqlite')) ||
+      ((action == DataReset.meetings || action == DataReset.settings) &&
+          _db(name, 'heads-up-v1.sqlite')) ||
+      (action == DataReset.meetings && _db(name, 'memory.sqlite')) ||
+      ((action == DataReset.audio ||
+              action == DataReset.meetings ||
+              action == DataReset.everything) &&
+          name == speechScratchFolder);
+
   static bool _removes(DataReset action, String name) => switch (action) {
-    DataReset.audio => name == 'media' || name.startsWith('speech-batch-'),
+    DataReset.audio => name == 'media',
     DataReset.meetings =>
-      name.startsWith('local-speech-') ||
-          _db(name, 'meeting-records-v1.sqlite') ||
+      _db(name, 'meeting-records-v1.sqlite') ||
           name.startsWith('synthesis-') && name.endsWith('.jsonl') ||
           name == 'heads-up-requests' ||
           name.startsWith('note-suggestion-') && name.endsWith('.jsonl'),
@@ -373,7 +515,10 @@ final class DesktopDataReset {
           }.any((file) => name == file || name == '$file.tmp') ||
           name.startsWith('catalog-') ||
           name.startsWith('.capture-'),
-    DataReset.everything => name != 'desktop.lock' && name != _markerName,
+    DataReset.everything =>
+      name != 'desktop.lock' &&
+          name != _markerName &&
+          !protectedSpeechPath(name),
   };
 }
 

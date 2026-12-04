@@ -475,6 +475,34 @@ class MemoryStore {
     [id],
   )).isNotEmpty;
 
+  Future<bool> hasMeetingId(String id) async => (await _rows(
+    'SELECT 1 FROM meeting_records WHERE id=?',
+    [id],
+  )).isNotEmpty;
+
+  Future<Meeting?> rebuiltMeetingForRecording(String recordingId) async {
+    final row = (await _rows(
+      "SELECT payload FROM meeting_records WHERE json_extract(payload,'\$.recording_id')=? ORDER BY id LIMIT 1",
+      [recordingId],
+    )).firstOrNull;
+    return row == null
+        ? null
+        : Meeting.fromJson(_decode(row.read<String>('payload')));
+  }
+
+  Future<String> deletedMeetingRecordingId(String id) async {
+    if ((await _rows(
+      "SELECT 1 FROM sqlite_master WHERE name='deleted_meeting_recordings'",
+    )).isEmpty) {
+      return id;
+    }
+    return (await _rows(
+          'SELECT recording_id FROM deleted_meeting_recordings WHERE id=?',
+          [id],
+        )).firstOrNull?.read<String>('recording_id') ??
+        id;
+  }
+
   Future<Set<String>> deletedMeetingIds() async => {
     for (final row in await _rows(
       "SELECT id FROM meeting_records WHERE payload='null'",
@@ -552,11 +580,27 @@ class MemoryStore {
   }) => _write(() async {
     if (id.trim().isEmpty) throw ArgumentError('Meeting ID is empty');
     if (await isMeetingDeleted(id)) return;
+    final linkedRecording = (await _rows(
+      "SELECT json_extract(payload,'\$.recording_id') AS recording_id FROM meeting_records WHERE id=?",
+      [id],
+    )).firstOrNull?.readNullable<String>('recording_id');
     await _sql(
       "INSERT INTO meeting_records (id,payload) VALUES (?,'null') "
       "ON CONFLICT(id) DO UPDATE SET payload='null'",
       [id],
     );
+    if (linkedRecording != null) {
+      await _sql('''
+        CREATE TABLE IF NOT EXISTS deleted_meeting_recordings (
+          id TEXT PRIMARY KEY REFERENCES meeting_records(id),
+          recording_id TEXT NOT NULL
+        )
+      ''');
+      await _sql('INSERT INTO deleted_meeting_recordings VALUES (?,?)', [
+        id,
+        linkedRecording,
+      ]);
+    }
     if (byRetention || keepAudio) {
       await _sql('''
         CREATE TABLE IF NOT EXISTS meeting_deletion_reasons (

@@ -590,8 +590,8 @@ class DesktopController extends ChangeNotifier {
     }
     late final DesktopPersonalMemory personalMemory;
     try {
-      await reset.cleanOrphanedSpeech();
       await reset.recover(providerKeyring);
+      await reset.cleanOrphanedSpeech();
       personalMemory = DesktopPersonalMemory.open(
         p.join(directory.path, 'personal-memory.sqlite'),
       );

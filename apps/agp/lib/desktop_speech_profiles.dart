@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'desktop_controller.dart';
 import 'desktop_provider_profiles.dart';
 import 'desktop_speech_provider.dart';
+import 'desktop_speech_scratch.dart';
 
 /// A saved selection is metadata. Credential validation and automatic dispatch
 /// are session-scoped.
@@ -358,7 +359,7 @@ Future<List<SpeechWord>> localSpeech(
       'Python or an installed model directory is missing. Review the paths.',
     );
   }
-  final dir = await workspace.createTemp('local-speech-');
+  final dir = await createSpeechScratch(workspace, SpeechScratchKind.local);
   try {
     final script = File(p.join(dir.path, 'transcribe_local.py'));
     await script.writeAsString(
@@ -443,7 +444,7 @@ Future<List<SpeechWord>> localSpeech(
       'Could not start Python. Check that the configured interpreter is executable.',
     );
   } finally {
-    await dir.delete(recursive: true);
+    await releaseSpeechScratch(dir);
   }
 }
 

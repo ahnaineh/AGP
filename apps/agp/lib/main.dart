@@ -60,7 +60,9 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
     final retainedAudio = await controller.memory.meetingsWithRetainedAudio();
     for (final id in controller.deletedMeetings.difference(retainedAudio)) {
       try {
-        await capture?.deleteMeetingAudio(recordingIdForMeeting(id));
+        await capture?.deleteMeetingAudio(
+          await controller.memory.deletedMeetingRecordingId(id),
+        );
       } catch (_) {
         controller.reportMeetingCleanupPending();
       }
@@ -77,6 +79,17 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
         speech: speech,
         uiPreferences: uiPreferences,
         reopenWorkspace: () => launchDesktop(speechCloud: speechCloud),
+      ),
+    );
+  } on PendingErase {
+    runApp(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: UiPreferences.defaults.themeDataFor(Brightness.light),
+        darkTheme: UiPreferences.defaults.themeDataFor(Brightness.dark),
+        home: EraseRecoveryPage(
+          retry: () => launchDesktop(speechCloud: speechCloud),
+        ),
       ),
     );
   } catch (error) {
@@ -116,6 +129,44 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
       ),
     );
   }
+}
+
+class EraseRecoveryPage extends StatefulWidget {
+  const EraseRecoveryPage({super.key, required this.retry});
+
+  final Future<void> Function() retry;
+
+  @override
+  State<EraseRecoveryPage> createState() => _EraseRecoveryPageState();
+}
+
+class _EraseRecoveryPageState extends State<EraseRecoveryPage> {
+  bool _retrying = false;
+
+  Future<void> _retry() async {
+    setState(() => _retrying = true);
+    try {
+      await widget.retry();
+    } finally {
+      if (mounted) setState(() => _retrying = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Align(
+      alignment: Alignment.topCenter,
+      child: MaterialBanner(
+        content: const Text(PendingErase.message),
+        actions: [
+          TextButton(
+            onPressed: _retrying ? null : _retry,
+            child: const Text('Retry'),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class AgpApp extends StatefulWidget {
@@ -319,6 +370,7 @@ class _DesktopShellState extends State<DesktopShell>
       _recordings = DesktopSavedRecordings(
         memory: c.memory,
         inspectMedia: capture.inspectMedia,
+        notes: c.notes,
       );
       final profiles = widget.speech ?? DesktopSpeechProfiles(c.directory);
       profiles.bindConnections(c);

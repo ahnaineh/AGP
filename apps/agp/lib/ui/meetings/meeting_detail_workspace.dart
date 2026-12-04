@@ -678,18 +678,17 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     if (confirmed != true || !mounted) return;
     final capture = widget.capture;
     if (capture != null && !capture.canConfigure) return;
-    widget.speech?.stopMeeting(widget.meeting.id);
+    final recordingId = recordingIdForMeeting(widget.meeting);
+    widget.speech?.stopMeeting(recordingId);
     await _act(
       () => c.deleteMeeting(
         widget.meeting.id,
         cleanUp: () async {
           widget.headsUp?.deleteMeeting(widget.meeting.id);
-          if (widget.speech?.jobRecording == widget.meeting.id) {
+          if (widget.speech?.jobRecording == recordingId) {
             await widget.speech?.wait();
           }
-          await capture?.deleteMeetingAudio(
-            recordingIdForMeeting(widget.meeting.id),
-          );
+          await capture?.deleteMeetingAudio(recordingId);
         },
       ),
     );
@@ -822,7 +821,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       context,
       speech,
       recordings,
-      captureId: widget.meeting.id,
+      captureId: recordingIdForMeeting(widget.meeting),
       onSettings: widget.onOpenConnections,
     );
   }
@@ -1461,7 +1460,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
             .where(
               (entry) =>
                   entry.spec.sessionId ==
-                      recordingIdForMeeting(widget.meeting.id) &&
+                      recordingIdForMeeting(widget.meeting) &&
                   entry.isPlayable &&
                   (entry.frames ?? 0) > 0,
             )
@@ -1505,7 +1504,8 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                       SizedBox(width: tokens.spaceSm),
                       Expanded(
                         child: Text(
-                          widget.meeting.id == capture.activeMeetingId
+                          recordingIdForMeeting(widget.meeting) ==
+                                  capture.activeMeetingId
                               ? 'Recording in progress · Audio will be available after the recording ends.'
                               : 'Finish the current recording to open saved audio.',
                           style: theme.textTheme.bodySmall,
@@ -1542,18 +1542,38 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                         );
                       }
                       final entries = snapshot.data ?? const <RecoveryEntry>[];
+                      final transcription = c.notes.transcriptionState(
+                        recordingIdForMeeting(widget.meeting),
+                      );
+                      final damaged =
+                          transcription == RecordingTranscription.damaged;
+                      final finalDamage =
+                          transcription ==
+                          RecordingTranscription.incompleteDamaged;
+                      final busy = widget.speech?.busy ?? false;
                       if (entries.isEmpty) {
-                        return Text(
-                          'No saved audio is available.',
-                          style: theme.textTheme.bodySmall,
+                        return Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              finalDamage
+                                  ? 'Incomplete — audio damaged'
+                                  : 'No saved audio is available.',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                            if (damaged &&
+                                widget.speech != null &&
+                                widget.recordings != null)
+                              TextButton(
+                                onPressed: busy ? null : _openTranscription,
+                                child: const Text('Retry transcription'),
+                              ),
+                          ],
                         );
                       }
-                      final busy = widget.speech?.busy ?? false;
                       final needsRetry =
-                          c.notes.transcriptionState(
-                            recordingIdForMeeting(widget.meeting.id),
-                          ) ==
-                          RecordingTranscription.retry;
+                          damaged ||
+                          transcription == RecordingTranscription.retry;
                       final clipCount = entries.length;
                       final openAudioLabel = clipCount == 1
                           ? 'Open audio'
@@ -1598,7 +1618,8 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                             label: Text(openAudioLabel),
                           ),
                           if (widget.speech != null &&
-                              widget.recordings != null)
+                              widget.recordings != null &&
+                              !finalDamage)
                             FilledButton.tonalIcon(
                               onPressed: busy ? null : _openTranscription,
                               icon: const Icon(

@@ -15,7 +15,9 @@ import 'package:agp/desktop_settings_page.dart';
 import 'package:agp/desktop_speech_profiles.dart';
 import 'package:agp/desktop_speech_provider.dart';
 import 'package:agp/desktop_speech_run.dart';
+import 'package:agp/main.dart' show EraseRecoveryPage;
 import 'package:agp/ui/chat/evidence_inspector.dart';
+import 'package:agp/ui/meetings/meetings_workspace.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
 import 'package:agp/ui/settings/privacy_data_section.dart' show formatDataSize;
 import 'package:agp_media/agp_media.dart';
@@ -107,10 +109,29 @@ class _RetrySpeechCloud extends SpeechCloud {
   }
 }
 
+class _ResetKeyring implements ProviderKeyring {
+  bool locked = true;
+  final removed = <String>[];
+
+  @override
+  Future<String> read(String id) => throw UnimplementedError();
+
+  @override
+  Future<void> write(String id, String key) => throw UnimplementedError();
+
+  @override
+  Future<void> remove(String id) async {
+    if (locked) throw ProviderKeyringException(KeyringProblem.locked);
+    removed.add(id);
+  }
+}
+
 Future<DesktopRetention> _service(
   DesktopController controller, {
   bool Function()? transcribing,
   DateTime Function()? now,
+  Duration Function()? elapsed,
+  RetentionClock? clock,
 }) async {
   final capture = await DesktopCaptureHost.open(controller.directory);
   final headsUp = DesktopHeadsUp(controller.directory, connection: () => null);
@@ -120,6 +141,8 @@ Future<DesktopRetention> _service(
     headsUp: headsUp,
     transcribing: transcribing ?? () => false,
     now: now ?? () => _now,
+    elapsed: elapsed,
+    clock: clock,
   );
   addTearDown(() async {
     await retention.stop();
@@ -295,7 +318,13 @@ void main() {
     await _meeting(controller, id, _old);
     await controller.refresh();
 
-    final retention = await _service(controller);
+    final launch = DateTime.now();
+    var elapsed = Duration.zero;
+    final retention = await _service(
+      controller,
+      now: () => launch.add(elapsed),
+      elapsed: () => elapsed,
+    );
     final capture = retention.capture!;
     final recordings = DesktopSavedRecordings(
       memory: controller.memory,
@@ -340,8 +369,11 @@ void main() {
     );
     expect(await controller.memory.listSources(meetingId: id), isNotEmpty);
     await retention.sweep();
-    expect(await controller.memory.isMeetingDeleted(id), isTrue);
+    expect(await controller.memory.isMeetingDeleted(id), isFalse);
     expect(await File(p.join(root.path, wav)).exists(), isFalse);
+    elapsed = const Duration(days: 8);
+    await retention.sweep();
+    expect(await controller.memory.isMeetingDeleted(id), isTrue);
   });
 
   const monthAndAudio = (
@@ -390,6 +422,418 @@ void main() {
   }
 
   test(
+    'recheck A1 imported lookalike cannot resolve to the original recording',
+    () async {
+      final (id, wav) = await oldRecording();
+      final imported = '$id-retained-audio';
+      await _meeting(controller, imported, _old);
+      await controller.refresh();
+      expect(
+        recordingIdForMeeting(
+          controller.meetings.singleWhere((meeting) => meeting.id == imported),
+        ),
+        imported,
+      );
+      final capture = (await _service(controller)).capture!;
+      await controller.deleteMeeting(
+        imported,
+        cleanUp: () async => capture.deleteMeetingAudio(
+          await controller.memory.deletedMeetingRecordingId(imported),
+        ),
+      );
+      expect(await wav.exists(), isTrue);
+    },
+  );
+
+  test(
+    'recheck A2 retry skips an import occupying the first candidate',
+    () async {
+      final (id, _) = await oldRecording();
+      await controller.memory.deleteMeeting(id, keepAudio: true);
+      final imported = '$id-retained-audio';
+      await _meeting(controller, imported, _now);
+      await finishBatch(await _service(controller), id);
+      expect(await controller.memory.listSources(meetingId: imported), isEmpty);
+      await controller.refresh();
+      expect(controller.meetings.map((meeting) => meeting.id), hasLength(2));
+    },
+  );
+
+  testWidgets('recheck A3 rebuilt meeting resolves its audio and gets grace', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final capture = await tester.runAsync(() async {
+      final (id, _) = await oldRecording();
+      await controller.memory.deleteMeeting(id, keepAudio: true);
+      final retention = await _service(controller);
+      await finishBatch(retention, id);
+      final rebuilt = controller.meetings.single;
+      expect(recordingIdForMeeting(rebuilt), id);
+      expect(controller.notes.retentionGrace(id), isNotNull);
+      expect((await retention.preview(monthOnly)).meetings, isEmpty);
+      await controller.selectMeeting(rebuilt);
+      return retention.capture!;
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UiPreferences.defaults.themeDataFor(Brightness.light),
+        home: Scaffold(
+          body: MeetingsWorkspace(controller: controller, capture: capture!),
+        ),
+      ),
+    );
+    final audioButton = find.text('Open audio');
+    await tester.runAsync(() async {
+      final clock = Stopwatch()..start();
+      while (audioButton.evaluate().isEmpty &&
+          clock.elapsed < const Duration(seconds: 10)) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    });
+    expect(audioButton, findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test(
+    'recheck A4 a successful manual retry protects the meeting for seven days',
+    () async {
+      final (id, _) = await oldRecording();
+      controller.notes.setTranscriptionState(id, RecordingTranscription.retry);
+      await finishBatch(await _service(controller), id);
+      final days = controller.notes
+          .retentionGrace(id)
+          ?.difference(DateTime.now())
+          .inDays;
+      expect(days, inInclusiveRange(6, 7));
+    },
+  );
+
+  test(
+    'recheck B expiry drops assistant quotes but keeps a replaced note body',
+    () async {
+      const meeting = 'authorship';
+      await controller.memory.putMeeting(
+        Meeting(
+          id: meeting,
+          title: 'Authorship review',
+          startedAt: _old,
+          timezone: 'UTC',
+        ),
+      );
+      await controller.memory.ingest(source('quoted', meeting: meeting));
+      final quote = SourceRef(
+        sourceId: 'quoted',
+        revision: 1,
+        startUtf16: 0,
+        endUtf16: 3,
+      );
+      controller.notes.addAssistant(
+        meeting,
+        'untouched',
+        _spoken,
+        passage: quote,
+      );
+      controller.notes.addAssistant(meeting, 'edited', _spoken, passage: quote);
+      final edited = controller.notes.findAssistant(
+        meeting,
+        'edited',
+        passage: quote,
+      )!;
+      controller.notes.edit(meeting, edited.id, 'My own replacement');
+      await controller.refresh();
+      final retention = await _service(controller);
+      await retention.apply(monthOnly, await retention.preview(monthOnly));
+      final note = controller.notes.list(meeting).single;
+      expect(note.text, 'My own replacement');
+      expect(note.citation, isNull);
+      expect(
+        controller.notes.standaloneNoteTitles[meeting],
+        contains('Authorship review'),
+      );
+    },
+  );
+
+  test('recheck C1 local models survive startup and every reset', () async {
+    final model = File(
+      p.join(workspace.path, 'local-speech-models', 'whisper', 'weights'),
+    );
+    await model.parent.create(recursive: true);
+    await model.writeAsString('installed weights');
+    await controller.close();
+    controller = await DesktopController.open(workspace);
+    expect(await model.readAsString(), 'installed weights');
+    for (final action in DataReset.values) {
+      await DesktopDataReset(workspace).stage(action);
+      await controller.close();
+      controller = await DesktopController.open(workspace);
+      expect(
+        await model.readAsString(),
+        'installed weights',
+        reason: action.name,
+      );
+    }
+  });
+
+  test('recheck C2 marked scratch is purged and mixed legacy folders are left alone', () async {
+    final scratch = Directory(
+      p.join(
+        workspace.path,
+        'speech-scratch',
+        '12345678-1234-4234-8234-123456789abc',
+      ),
+    );
+    final old = await workspace.createTemp('local-speech-');
+    final mixed = await workspace.createTemp('local-speech-');
+    await scratch.create(recursive: true);
+    await File(p.join(scratch.path, '.agp-speech-run')).writeAsString('local');
+    for (final folder in [scratch, old, mixed]) {
+      await File(p.join(folder.path, 'words.json'))
+          .writeAsString('private words');
+    }
+    await File(p.join(mixed.path, 'personal.txt')).writeAsString('keep');
+    await controller.close();
+    controller = await DesktopController.open(workspace);
+    expect(await scratch.exists(), isFalse);
+    expect(await old.exists(), isFalse);
+    expect(await mixed.exists(), isTrue);
+  });
+
+  test(
+    'recheck D1 linked notes do not block or get touched by chat reset',
+    () async {
+      if (Platform.isWindows) return;
+      await controller.close();
+      final path = p.join(workspace.path, 'meeting-notes.sqlite');
+      final original = await File(path).rename('$path.original');
+      final link = await Link(path).create(original.path);
+      final reset = DesktopDataReset(workspace);
+      await reset.stage(DataReset.chat);
+      await reset.recover(const DesktopProviderKeyring());
+      expect(await link.exists(), isTrue);
+      expect(await original.exists(), isTrue);
+    },
+  );
+
+  test(
+    'recheck D2 a linked inventory blocks erase before any change',
+    () async {
+      if (Platform.isWindows) return;
+      final target = await File(p.join(workspace.path, 'inventory.txt'))
+          .writeAsString('private');
+      final link = await Link(
+        p.join(workspace.path, 'provider-profiles-v1.json'),
+      ).create(target.path);
+      await expectLater(
+        DesktopDataReset(workspace).stage(DataReset.everything),
+        throwsA(isA<UnsafeWorkspacePath>()),
+      );
+      expect(await link.exists(), isTrue);
+      expect(await target.readAsString(), 'private');
+      expect(
+        await File(p.join(workspace.path, '.pending-data-reset')).exists(),
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'recheck E1 locked keyring leaves erase pending and retry resumes it',
+    () async {
+      await controller.close();
+      const slot = '0123456789abcdef0123456789abcdef';
+      await File(
+        p.join(workspace.path, 'provider-profiles-v1.json'),
+      ).writeAsString(
+        '{"version":2,"profiles":[],"retiredKeyringIds":["$slot"],"roles":{}}',
+      );
+      final lock = _ResetKeyring();
+      final marker = File(p.join(workspace.path, '.pending-data-reset'));
+      final reset = DesktopDataReset(workspace);
+      await reset.stage(DataReset.everything);
+      await expectLater(reset.recover(lock), throwsA(isA<PendingErase>()));
+      expect(await marker.exists(), isTrue);
+      lock.locked = false;
+      controller = await DesktopController.open(
+        workspace,
+        providerKeyring: lock,
+      );
+      expect(await marker.exists(), isFalse);
+      expect(lock.removed, [slot]);
+    },
+  );
+
+  test('recheck E2 one legacy connection with no key permits settings reset and erase', () async {
+    for (final action in [DataReset.settings, DataReset.everything]) {
+      await controller.close();
+      await File(p.join(workspace.path, 'provider-profiles-v1.json'))
+          .writeAsString(
+            '{"version":1,"profiles":[{"id":"0123456789abcdef0123456789abcdef","name":"Session only","provider":"local","model":"","keyringId":null}],"retiredKeyringIds":[]}',
+          );
+      await DesktopDataReset(workspace).stage(action);
+      controller = await DesktopController.open(workspace);
+      expect(
+        await File(p.join(workspace.path, '.pending-data-reset')).exists(),
+        isFalse,
+      );
+    }
+  });
+
+  testWidgets('pending erase keeps its banner and offers retry', (
+    tester,
+  ) async {
+    var attempts = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: EraseRecoveryPage(
+          retry: () async {
+            attempts++;
+          },
+        ),
+      ),
+    );
+    expect(find.text(PendingErase.message), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(attempts, 1);
+    expect(find.text(PendingErase.message), findsOneWidget);
+  });
+
+  test('recheck F1 missing audio stays listed and becomes final on the third failed retry', () async {
+    final (id, wav) = await oldRecording();
+    await wav.delete();
+    final retention = await _service(controller);
+    final picker = DesktopSavedRecordings(
+      memory: controller.memory,
+      inspectMedia: retention.capture!.inspectMedia,
+      notes: controller.notes,
+    );
+    expect((await picker.recordings()).single.available, 0);
+    for (var attempt = 0; attempt < 3; attempt++) {
+      await expectLater(
+        finishBatch(retention, id),
+        throwsA(isA<SpeechFailure>()),
+      );
+    }
+    expect(controller.notes.transcriptionState(id)?.name, 'incompleteDamaged');
+    await retention.apply(monthOnly, await retention.preview(monthOnly));
+    expect(await controller.memory.isMeetingDeleted(id), isTrue);
+    expect(
+      (await picker.recordings()).single.status,
+      RecordingTranscription.incompleteDamaged,
+    );
+  });
+
+  test('recheck F2 a missing WAV can be restored and transcribed', () async {
+    final (id, wav) = await oldRecording();
+    final bytes = await wav.readAsBytes();
+    await wav.delete();
+    final retention = await _service(controller);
+    final picker = DesktopSavedRecordings(
+      memory: controller.memory,
+      inspectMedia: retention.capture!.inspectMedia,
+      notes: controller.notes,
+    );
+    expect((await picker.recordings()).single.id, id);
+    await wav.writeAsBytes(bytes);
+    expect((await picker.recordings()).single.available, 1);
+    await finishBatch(retention, id);
+    expect(
+      controller.notes.transcriptionState(id),
+      RecordingTranscription.complete,
+    );
+  });
+
+  test(
+    'recheck F3 missing audio stops deferring expiry after thirty days',
+    () async {
+      final (id, wav) = await oldRecording();
+      await wav.delete();
+      var wall = _now;
+      var elapsed = Duration.zero;
+      final retention = await _service(
+        controller,
+        now: () => wall,
+        elapsed: () => elapsed,
+      );
+      await retention.apply(monthOnly, await retention.preview(monthOnly));
+      expect(await controller.memory.isMeetingDeleted(id), isFalse);
+      elapsed = const Duration(days: 30);
+      wall = _now.add(elapsed);
+      await retention.sweep();
+      expect(await controller.memory.isMeetingDeleted(id), isTrue);
+    },
+  );
+
+  test(
+    'recheck F4 proofless completed audio cannot defer meeting expiry',
+    () async {
+      final (id, wav) = await oldRecording();
+      controller.notes.setTranscriptionState(
+        id,
+        RecordingTranscription.complete,
+      );
+      final retention = await _service(controller);
+      await retention.apply(
+        monthAndAudio,
+        await retention.preview(monthAndAudio),
+      );
+      expect(await controller.memory.isMeetingDeleted(id), isTrue);
+      expect(await wav.exists(), isTrue);
+    },
+  );
+
+  test(
+    'recheck G1 forward clock protection survives recreating the service',
+    () async {
+      var wall = _now;
+      await _meeting(controller, 'clock-reopen', wall);
+      await controller.refresh();
+      final clock = RetentionClock(
+        now: () => wall,
+        elapsed: () => Duration.zero,
+      );
+      final first = await _service(controller, clock: clock);
+      await first.apply(monthOnly, await first.preview(monthOnly));
+      await first.stop();
+      await first.capture!.close();
+      wall = wall.add(const Duration(days: 31));
+      final next = await _service(controller, clock: clock);
+      await next.start();
+      expect(await controller.memory.isMeetingDeleted('clock-reopen'), isFalse);
+    },
+  );
+
+  test(
+    'recheck G2 a backward clock correction lets expired meetings expire',
+    () async {
+      var wall = _now;
+      var elapsed = Duration.zero;
+      await _meeting(controller, 'clock-correction', wall);
+      await controller.refresh();
+      final retention = await _service(
+        controller,
+        now: () => wall,
+        elapsed: () => elapsed,
+      );
+      await retention.apply(monthOnly, await retention.preview(monthOnly));
+      wall = wall.subtract(const Duration(days: 365));
+      await retention.sweep();
+      elapsed = const Duration(days: 31);
+      wall = _now.add(elapsed);
+      await retention.sweep();
+      expect(
+        await controller.memory.isMeetingDeleted('clock-correction'),
+        isTrue,
+      );
+    },
+  );
+
+  test(
     'a permanent capture gap expires under the 30-day meeting policy',
     () async {
       final (id, _) = await oldRecording(
@@ -421,26 +865,25 @@ void main() {
     expect((await retention.preview(monthAndAudio)).audio, isEmpty);
   });
 
-  test(
-    'a recording with only damaged WAVs keeps its audio and expires',
-    () async {
-      final (id, wav) = await oldRecording();
-      await wav.writeAsString('damaged WAV');
-      final retention = await _service(controller);
-      await finishBatch(retention, id);
-      expect(
-        controller.notes.transcriptionState(id),
-        RecordingTranscription.completeWithGaps,
-      );
-
-      await retention.apply(
-        monthAndAudio,
-        await retention.preview(monthAndAudio),
-      );
-      expect(await controller.memory.isMeetingDeleted(id), isTrue);
-      expect(await wav.exists(), isTrue);
-    },
-  );
+  test('a damaged WAV defers expiry until final and is never deleted without proof', () async {
+    final (id, wav) = await oldRecording();
+    await wav.writeAsString('damaged WAV');
+    final retention = await _service(controller, now: DateTime.now);
+    await expectLater(
+      finishBatch(retention, id),
+      throwsA(isA<SpeechFailure>()),
+    );
+    expect(
+      controller.notes.transcriptionState(id),
+      RecordingTranscription.damaged,
+    );
+    await retention.apply(
+      monthAndAudio,
+      await retention.preview(monthAndAudio),
+    );
+    expect(await controller.memory.isMeetingDeleted(id), isFalse);
+    expect(await wav.exists(), isTrue);
+  });
 
   test(
     'expiry preserves a user note and audio reset gives its meeting grace',
@@ -559,9 +1002,6 @@ void main() {
       final nested = Directory(p.join(workspace.path, 'extra'));
       await nested.create();
       await Link(p.join(nested.path, 'outside')).create(outside.path);
-      final providerLink = await Link(
-        p.join(workspace.path, 'provider-profiles-v1.json'),
-      ).create(target.path);
       final tempLink = await Link(
         p.join(workspace.path, '.pending-data-reset.tmp'),
       ).create(target.path);
@@ -570,7 +1010,6 @@ void main() {
       expect(await target.readAsString(), 'unchanged');
       await controller.close();
       controller = await DesktopController.open(workspace);
-      expect(await providerLink.exists(), isFalse);
       expect(await tempLink.exists(), isFalse);
       expect(await target.readAsString(), 'unchanged');
     },
@@ -617,13 +1056,14 @@ void main() {
     final picker = DesktopSavedRecordings(
       memory: controller.memory,
       inspectMedia: retention.capture!.inspectMedia,
+      notes: controller.notes,
     );
     expect((await picker.recordings()).map((entry) => entry.id), [id]);
     await finishBatch(retention, id);
     expect(await controller.memory.isMeetingDeleted(id), isTrue);
     expect(await controller.memory.readSource('before-reset'), isNull);
     final sources = await controller.memory.listSources(
-      meetingId: resetRetryMeetingId(id),
+      meetingId: (await controller.memory.rebuiltMeetingForRecording(id))!.id,
     );
     expect(sources.single.input.language, 'en-US');
     expect(await controller.memory.archiveLanguages(), [
@@ -850,7 +1290,9 @@ void main() {
               }
             },
           ),
-          throwsStateError,
+          action == DataReset.everything
+              ? throwsA(isA<PendingErase>())
+              : throwsStateError,
         );
         expect(
           File(p.join(workspace.path, '.pending-data-reset')).existsSync(),

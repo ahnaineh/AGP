@@ -35,6 +35,7 @@ final class MeetingNote {
           ? null
           : DateTime.parse(row['corrected_at'] as String),
       author = row['author'] as String,
+      userWritten = row['user_written'] == 1,
       milliseconds = row['offset_ms'] as int?,
       citation = row['citation'] == null
           ? null
@@ -46,6 +47,7 @@ final class MeetingNote {
       anchorUnavailable = row['anchor_lost'] == 1;
 
   final String id, meetingId, revision, text, author;
+  final bool userWritten;
   final String? correctionRunId;
   final DateTime? correctedAt;
   NoteLink get link => (meetingId: meetingId, noteId: id);
@@ -56,7 +58,7 @@ final class MeetingNote {
 
   String get label {
     final offset = milliseconds;
-    final origin = author == 'assistant' ? 'Assistant' : 'You';
+    final origin = userWritten ? 'You' : 'Assistant';
     if (anchorUnavailable) return '$origin · Audio anchor unavailable';
     if (offset == null) {
       return citation != null ? '$origin · Cited passage' : origin;
@@ -83,9 +85,12 @@ enum RecordingTranscription {
   running,
   complete,
   completeWithGaps,
+  damaged,
+  incompleteDamaged,
   retry;
 
-  bool get finished => this == complete || this == completeWithGaps;
+  bool get finished =>
+      this == complete || this == completeWithGaps || this == incompleteDamaged;
 }
 
 typedef PendingMeetingEvent = ({
@@ -111,6 +116,10 @@ final class DesktopNotes {
         CREATE TABLE IF NOT EXISTS transcribed_wavs (
           capture_id TEXT NOT NULL, path TEXT NOT NULL, digest TEXT NOT NULL,
           PRIMARY KEY (capture_id, path)
+        );
+        CREATE TABLE IF NOT EXISTS damaged_recordings (
+          capture_id TEXT PRIMARY KEY, since_at TEXT NOT NULL,
+          failures INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE IF NOT EXISTS retention_grace (
           meeting_id TEXT PRIMARY KEY, until_at TEXT NOT NULL
@@ -166,15 +175,22 @@ final class DesktopNotes {
         );
       }
       _transaction(() {
-        if (_db
+        final columns = _db
             .select('PRAGMA table_info(notes)')
-            .any((column) => column['name'] == 'revision')) {
-          return;
+            .map((column) => column['name'])
+            .toSet();
+        if (!columns.contains('revision')) {
+          _db.execute(
+            "ALTER TABLE notes ADD COLUMN revision TEXT NOT NULL DEFAULT ''",
+          );
+          _db.execute('UPDATE notes SET revision=lower(hex(randomblob(16)))');
         }
-        _db.execute(
-          "ALTER TABLE notes ADD COLUMN revision TEXT NOT NULL DEFAULT ''",
-        );
-        _db.execute('UPDATE notes SET revision=lower(hex(randomblob(16)))');
+        if (!columns.contains('user_written')) {
+          _db.execute(
+            'ALTER TABLE notes ADD COLUMN user_written INTEGER NOT NULL DEFAULT 0',
+          );
+          _db.execute("UPDATE notes SET user_written=1 WHERE author='user'");
+        }
       });
     } catch (_) {
       _db.close();
@@ -216,6 +232,53 @@ final class DesktopNotes {
     );
   }
 
+  bool hasAudioDamage(String id) => _db.select(
+    'SELECT 1 FROM damaged_recordings WHERE capture_id=?',
+    [id],
+  ).isNotEmpty;
+
+  RecordingTranscription recordAudioDamage(
+    String id,
+    DateTime now, {
+    bool failedRetry = false,
+  }) => _transaction(() {
+    if (transcriptionState(id) == RecordingTranscription.incompleteDamaged) {
+      return RecordingTranscription.incompleteDamaged;
+    }
+    _db.execute(
+      'INSERT OR IGNORE INTO damaged_recordings(capture_id,since_at) VALUES (?,?)',
+      [id, _iso(now)],
+    );
+    if (failedRetry) {
+      _db.execute(
+        'UPDATE damaged_recordings SET failures=failures+1 WHERE capture_id=?',
+        [id],
+      );
+    }
+    final row = _db.select(
+      'SELECT * FROM damaged_recordings WHERE capture_id=?',
+      [id],
+    ).single;
+    final since = DateTime.parse(row['since_at'] as String);
+    final state =
+        (row['failures'] as int) >= 3 ||
+            !since.add(const Duration(days: 30)).isAfter(now)
+        ? RecordingTranscription.incompleteDamaged
+        : RecordingTranscription.damaged;
+    setTranscriptionState(id, state);
+    return state;
+  });
+
+  void seeRestoredAudio(String id, DateTime now) {
+    if (transcriptionState(id) == RecordingTranscription.damaged) {
+      _db.execute(
+        'UPDATE damaged_recordings SET since_at=?,failures=0 WHERE capture_id=?',
+        [_iso(now), id],
+      );
+      setTranscriptionState(id, RecordingTranscription.retry);
+    }
+  }
+
   Map<String, String> transcribedWavs(String id) => {
     for (final row in _db.select(
       'SELECT path,digest FROM transcribed_wavs WHERE capture_id=?',
@@ -236,16 +299,19 @@ final class DesktopNotes {
 
   void resetRecordingTranscription(String id) => _transaction(() {
     _db.execute('DELETE FROM transcribed_wavs WHERE capture_id=?', [id]);
-    setTranscriptionState(id, RecordingTranscription.retry);
+    if (transcriptionState(id) != RecordingTranscription.incompleteDamaged) {
+      setTranscriptionState(id, RecordingTranscription.retry);
+    }
   });
 
   void giveRetentionGrace(Iterable<String> ids, DateTime until) =>
       _transaction(() {
         for (final id in ids) {
-          _db.execute('INSERT OR IGNORE INTO retention_grace VALUES (?,?)', [
-            id,
-            _iso(until),
-          ]);
+          _db.execute(
+            'INSERT INTO retention_grace VALUES (?,?) '
+            'ON CONFLICT(meeting_id) DO UPDATE SET until_at=max(until_at,excluded.until_at)',
+            [id, _iso(until)],
+          );
         }
       });
 
@@ -260,7 +326,7 @@ final class DesktopNotes {
   void prepareRetainedNotes(String id, String title) {
     _db.execute(
       "INSERT OR IGNORE INTO retained_note_titles SELECT ?,? "
-      "WHERE EXISTS (SELECT 1 FROM notes WHERE meeting_id=? AND author='user')",
+      'WHERE EXISTS (SELECT 1 FROM notes WHERE meeting_id=? AND user_written=1)',
       [id, title, id],
     );
   }
@@ -725,8 +791,8 @@ final class DesktopNotes {
       '''
       INSERT INTO notes(id, meeting_id, body, author, offset_ms, citation,
                         track, epoch, frame, anchor_lost, original, created_at,
-                        revision)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, lower(hex(randomblob(16))))
+                        revision, user_written)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, lower(hex(randomblob(16))), ?)
     ''',
       [
         id,
@@ -741,6 +807,7 @@ final class DesktopNotes {
         unavailable ? 1 : 0,
         original,
         _iso(DateTime.now()),
+        author == 'user' ? 1 : 0,
       ],
     );
   }
@@ -750,10 +817,11 @@ final class DesktopNotes {
     _db.execute(
       '''
       UPDATE notes SET body=?,
-        revision=CASE WHEN body=? THEN revision ELSE lower(hex(randomblob(16))) END
+        revision=CASE WHEN body=? THEN revision ELSE lower(hex(randomblob(16))) END,
+        user_written=CASE WHEN body=? THEN user_written ELSE 1 END
       WHERE id=? AND meeting_id=?
       ''',
-      [body, body, id, meetingId],
+      [body, body, body, id, meetingId],
     );
     if (_db.updatedRows != 1) throw StateError('Note is unavailable.');
   }
@@ -776,7 +844,7 @@ final class DesktopNotes {
     _db.execute('INSERT OR IGNORE INTO deleted_meetings VALUES (?)', [id]);
     if (retainUserNotes) {
       _db.execute(
-        "UPDATE notes SET citation=NULL,offset_ms=NULL,track=NULL,epoch=NULL,frame=NULL,anchor_lost=0 WHERE meeting_id=? AND author='user'",
+        'UPDATE notes SET citation=NULL,offset_ms=NULL,track=NULL,epoch=NULL,frame=NULL,anchor_lost=0 WHERE meeting_id=? AND user_written=1',
         [id],
       );
     } else {
@@ -785,10 +853,11 @@ final class DesktopNotes {
     _db.execute('DELETE FROM retention_grace WHERE meeting_id=?', [id]);
     if (!keepAudio) {
       _db.execute('DELETE FROM transcribed_wavs WHERE capture_id=?', [id]);
+      _db.execute('DELETE FROM damaged_recordings WHERE capture_id=?', [id]);
     }
     for (final (table, column) in _meetingTables) {
       if (retainUserNotes && table == 'notes') {
-        _db.execute("DELETE FROM notes WHERE meeting_id=? AND author<>'user'", [
+        _db.execute('DELETE FROM notes WHERE meeting_id=? AND user_written=0', [
           id,
         ]);
         continue;
@@ -800,9 +869,7 @@ final class DesktopNotes {
 
   int get assistantNoteCount =>
       _db
-              .select(
-                "SELECT count(*) AS n FROM notes WHERE author='assistant'",
-              )
+              .select('SELECT count(*) AS n FROM notes WHERE user_written=0')
               .single['n']
           as int;
 
@@ -815,7 +882,7 @@ final class DesktopNotes {
 
   void clearAssistantNotes() => _transaction(() {
     _db.execute('PRAGMA secure_delete = ON');
-    _db.execute("DELETE FROM notes WHERE author='assistant'");
+    _db.execute('DELETE FROM notes WHERE user_written=0');
     _db.execute('DELETE FROM note_suggestion_revisions');
   });
 
