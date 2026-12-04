@@ -4,6 +4,7 @@ import '../../desktop_controller.dart';
 import '../../desktop_provider_dialog.dart';
 import '../../desktop_provider_profiles.dart';
 import '../theme/agp_theme_tokens.dart';
+import 'agent_tools_settings.dart';
 
 /// Unified `Models & keys` wrapper for the `Chat provider` settings section.
 ///
@@ -67,6 +68,8 @@ class ChatProviderSettingsSection extends StatelessWidget {
             child: ProviderRolePanel(controller, ProviderRole.chat),
           ),
         ),
+        SizedBox(height: tokens.spaceMd),
+        AgentActionsSetting(actions: controller.agentActions),
       ],
     );
   }

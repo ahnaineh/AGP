@@ -269,9 +269,14 @@ class _Tools {
         : throw _ToolError('invalid_arguments', 'Arguments must be an object.');
     if (activeHostTools[name] case final hostTool?) {
       try {
+        if (hostTool.describeAction case final describe?) {
+          return await _gated(describe(a), () => hostTool.call(a));
+        }
         return await hostTool.call(a);
       } on ArgumentError catch (e) {
         throw _ToolError('invalid_arguments', '${e.message}');
+      } on HostToolException catch (e) {
+        throw _ToolError(e.code, e.message);
       }
     }
     return switch (name) {
@@ -289,6 +294,37 @@ class _Tools {
       'agp_personal_forget' => _personalForget(a),
       _ => throw _ToolError('unknown_tool', 'Unknown tool $name.'),
     };
+  }
+
+  /// Runs [action] once the user allows it. A declined action is a normal
+  /// result, so the model can tell the user and carry on.
+  Future<Object?> _gated(
+    AgentAction action,
+    Future<Object?> Function() perform,
+  ) async {
+    if (agent.approveAction case final approve?) {
+      final allowed = await _withCancellation(approve(action), cancel);
+      if (!allowed) {
+        return {
+          'declined': true,
+          'message':
+              'The user declined this action, so it was not done. Tell them '
+              'briefly and do not try it again unless they ask.',
+        };
+      }
+    }
+    try {
+      final result = await perform();
+      if (result is UncertainActionResult) {
+        agent.onActionFinished?.call(action, result);
+        return result.result;
+      }
+      agent.onActionFinished?.call(action, null);
+      return result;
+    } catch (error) {
+      agent.onActionFinished?.call(action, error);
+      rethrow;
+    }
   }
 
   Object _createReport(Map<String, dynamic> input) {
@@ -676,16 +712,28 @@ class _Tools {
         end: ref.endUtf16!,
       );
     }
-    await run.checkpoint(requireCurrent: true);
-    final note = await agent.notesWriter!.add(
-      meetingId: _required(a, 'meeting_id'),
-      text: _required(a, 'text'),
-      anchor: anchor,
+    final meetingId = _required(a, 'meeting_id');
+    final text = _required(a, 'text');
+    return _gated(
+      AgentAction(
+        tool: 'agp_note_add',
+        title: 'Add a note to a meeting',
+        meetingId: meetingId,
+        details: [('Note', text)],
+      ),
+      () async {
+        await run.checkpoint(requireCurrent: true);
+        final note = await agent.notesWriter!.add(
+          meetingId: meetingId,
+          text: text,
+          anchor: anchor,
+        );
+        notesWritten.add(note);
+        return {
+          'saved': {'note': _noteHandle(note), 'meeting_id': note.meetingId},
+        };
+      },
     );
-    notesWritten.add(note);
-    return {
-      'saved': {'note': _noteHandle(note), 'meeting_id': note.meetingId},
-    };
   }
 
   /// One handle per note; revising a note keeps its handle current.
@@ -719,17 +767,31 @@ class _Tools {
         'note must be an N… handle from agp_user_notes or agp_note_add.',
       );
     }
-    await run.checkpoint(requireCurrent: true);
-    final note = await agent.notesWriter!.revise(
-      meetingId: target.meetingId,
-      noteId: target.noteId,
-      expectedRevision: target.revision,
-      text: _required(a, 'text'),
+    final text = _required(a, 'text');
+    return _gated(
+      AgentAction(
+        tool: 'agp_note_revise',
+        title: 'Change one of your notes',
+        meetingId: target.meetingId,
+        details: [
+          if (_shownNoteTexts[handle] case final before?) ('Before', before),
+          ('After', text),
+        ],
+      ),
+      () async {
+        await run.checkpoint(requireCurrent: true);
+        final note = await agent.notesWriter!.revise(
+          meetingId: target.meetingId,
+          noteId: target.noteId,
+          expectedRevision: target.revision,
+          text: text,
+        );
+        notesWritten.add(note);
+        return {
+          'revised': {'note': _noteHandle(note), 'meeting_id': note.meetingId},
+        };
+      },
     );
-    notesWritten.add(note);
-    return {
-      'revised': {'note': _noteHandle(note), 'meeting_id': note.meetingId},
-    };
   }
 
   String _personalHandle(PersonalMemoryItem item) {
@@ -770,20 +832,43 @@ class _Tools {
     final topic = (a['topic'] as String?)?.trim();
     final replaces = a['replaces'] as int?;
     if (replaces != null) _requireShownPersonalId(replaces);
-    final PersonalMemoryItem item;
-    try {
-      item = await memory.save(
-        statement: _required(a, 'statement'),
-        topic: topic == null || topic.isEmpty ? null : topic,
-        replaces: replaces,
-      );
-    } on ArgumentError catch (e) {
-      // The store's validation (length, unknown replaces id) is correctable.
-      throw _ToolError('invalid_arguments', '${e.message}');
-    }
-    saved.add(item);
-    return {'saved': _personalJson(item)};
+    final statement = _required(a, 'statement');
+    final scoped = topic == null || topic.isEmpty ? null : topic;
+    return _gated(
+      AgentAction(
+        tool: 'agp_personal_save',
+        title: replaces == null
+            ? 'Remember this about you'
+            : 'Update something remembered about you',
+        details: [
+          if (replaces != null)
+            if (_personalStatement(replaces) case final before?)
+              ('Replaces', before),
+          ('Remember', statement),
+          if (scoped != null) ('Topic', scoped),
+        ],
+      ),
+      () async {
+        final PersonalMemoryItem item;
+        try {
+          item = await memory.save(
+            statement: statement,
+            topic: scoped,
+            replaces: replaces,
+          );
+        } on ArgumentError catch (e) {
+          // The store's validation (length, unknown replaces id) is
+          // correctable.
+          throw _ToolError('invalid_arguments', '${e.message}');
+        }
+        saved.add(item);
+        return {'saved': _personalJson(item)};
+      },
+    );
   }
+
+  String? _personalStatement(int id) =>
+      personal.values.where((item) => item.id == id).firstOrNull?.statement;
 
   void _requireShownPersonalId(int id) {
     if (!personal.entries.any(
@@ -800,9 +885,20 @@ class _Tools {
     final id = a['id'];
     if (id is! int) throw _ToolError('invalid_arguments', 'id is required.');
     _requireShownPersonalId(id);
-    if (!await agent.personalMemory!.forget(id)) {
-      throw _ToolError('not_found', 'No personal memory entry $id.');
-    }
+    final approved = await _gated(
+      AgentAction(
+        tool: 'agp_personal_forget',
+        title: 'Forget something remembered about you',
+        details: [('Forget', _personalStatement(id) ?? 'Entry $id')],
+      ),
+      () async {
+        if (!await agent.personalMemory!.forget(id)) {
+          throw _ToolError('not_found', 'No personal memory entry $id.');
+        }
+        return null;
+      },
+    );
+    if (approved != null) return approved;
     personal.removeWhere((h, item) {
       if (item.id != id) return false;
       shownHandles.remove(h);

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:agp/desktop_agent_actions.dart';
 import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_data_reset.dart';
@@ -179,6 +180,8 @@ void main() {
   setUp(() async {
     workspace = await Directory.systemTemp.createTemp('agp-data-policy-');
     controller = await DesktopController.open(workspace);
+    // These tests let the assistant write without the approval card.
+    await controller.agentActions.setMode(AgentActionMode.auto);
   });
   tearDown(() async {
     await controller.close();
