@@ -51,29 +51,22 @@ const finalText =
     '{"text":"The launch is Friday.","evidence":[{"id":"source-1","revision":1}]}';
 
 void main() {
-  test('generation reconciliation honors Retry-After', () async {
-    final times = <Duration>[];
-    final clock = Stopwatch()..start();
-    final client = MockClient((_) async {
-      times.add(clock.elapsed);
-      if (times.length == 1) {
-        return http.Response('{}', 429, headers: {'retry-after': '1'});
-      }
-      return http.Response('{"data":{"total_cost":0.047}}', 200);
-    });
+  test('one generation lookup reports Retry-After to the scheduler', () async {
+    final client = MockClient(
+      (_) async => http.Response('{}', 429, headers: {'retry-after': '1'}),
+    );
+    addTearDown(client.close);
     final credential = ProviderCredential(
       LiveProvider.openrouter,
       'fixture-key-for-accounting',
     );
-    final usage = await credential.reconcileOpenRouterGeneration(
+    final result = await credential.lookupOpenRouterGeneration(
       'gen-retry',
       transport: client,
     );
-    expect(usage?.cost, .047);
-    expect(
-      times[1] - times[0],
-      greaterThanOrEqualTo(const Duration(seconds: 1)),
-    );
+    expect(result.usage, isNull);
+    expect(result.missing, isFalse);
+    expect(result.retryAfter, const Duration(seconds: 1));
   });
   late Directory dir;
   late RequestJournal journal;

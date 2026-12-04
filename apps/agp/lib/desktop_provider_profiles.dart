@@ -390,31 +390,59 @@ class ProviderProfiles {
     return ProviderCredential(
       profile.provider,
       key,
-      usageScope:
-          profile.provider == LiveProvider.openrouter && sessionKey == null
-          ? slot
+      usageScope: profile.provider == LiveProvider.openrouter
+          ? profile.id
           : null,
     );
   }
 
-  Future<ProviderCredential?> authorizeUsageReceipt(String scope) async {
-    for (final profile in _profiles) {
-      if (profile.provider == LiveProvider.openrouter &&
-          profile._keyId == scope) {
-        return authorize(profile.id);
-      }
-    }
-    return null;
-  }
+  String? usageConnectionId(String id) => _profiles
+      .where(
+        (p) =>
+            p.provider == LiveProvider.openrouter &&
+            (p.id == id || p._keyId == id),
+      )
+      .firstOrNull
+      ?.id;
 
-  ProviderCredential bindSavedUsageReceipt(
+  Future<ProviderCredential?> authorizeUsageReceipt(
     String id,
-    ProviderCredential credential,
-  ) {
-    final slot = find(id)._keyId;
-    return slot != null && credential.provider == LiveProvider.openrouter
-        ? credential.withUsageScope(slot)
-        : credential;
+    ProviderCredential? Function(String) session,
+  ) async {
+    // Also accept the opaque keyring slot used by the previous ledger schema.
+    final original = _profiles
+        .where(
+          (p) =>
+              p.provider == LiveProvider.openrouter &&
+              (p.id == id || p._keyId == id),
+        )
+        .firstOrNull;
+    if (original == null) return null;
+    var profile = original;
+    while (true) {
+      final slot = profile._keyId;
+      if (slot == null) {
+        final credential = session(profile.id);
+        if (credential != null) return credential;
+        throw const ProviderProfileException('Connection key is unavailable.');
+      }
+
+      final key = await _keyring.read(slot);
+      final current = _profiles
+          .where(
+            (p) => p.id == profile.id && p.provider == LiveProvider.openrouter,
+          )
+          .firstOrNull;
+      if (current == null) return null;
+      if (current._keyId == slot) {
+        return ProviderCredential(
+          LiveProvider.openrouter,
+          key,
+          usageScope: current.id,
+        );
+      }
+      profile = current;
+    }
   }
 
   void _checkRoute(

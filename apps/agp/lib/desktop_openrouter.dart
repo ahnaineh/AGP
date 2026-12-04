@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -147,16 +148,38 @@ Future<List<SpeechWord>> transcribeOpenRouter(
   var succeeded = false;
   String? generationId;
   var unconfirmed = false;
+  var successfulBody = false;
+  Future<ProviderUsage?> Function()? lateReceipt;
+  ProviderUsage recordedUsage() => generationId != null
+      ? usage.withOpenRouterReceipt(
+          route.credential,
+          generationId,
+          lookup: !succeeded || usage.cost == null,
+          successfulBody: successfulBody,
+          transport: client,
+        )
+      : unconfirmed && usage.cost == null
+      ? usage.withUnconfirmedCharge()
+      : usage;
   try {
     final data = await _routerJson(
       request,
       route.credential,
       client: client,
       timeout: const Duration(minutes: 5),
-      observeUsage: (data, id) {
+      observeUsage: (data, id, status) {
+        successfulBody = status == 200;
         generationId = ProviderUsage.openRouterGenerationId(data) ?? id;
         usage = ProviderUsage.fromResponse(LiveProvider.openrouter, data);
       },
+      onLateReceipt: complete == null
+          ? null
+          : (receipt) {
+              lateReceipt = () async {
+                await receipt;
+                return recordedUsage();
+              };
+            },
       onUnconfirmedUsage: (id) {
         unconfirmed = true;
         generationId ??= id;
@@ -183,16 +206,9 @@ Future<List<SpeechWord>> transcribeOpenRouter(
   } finally {
     complete?.call(
       succeeded,
-      generationId != null
-          ? usage.withOpenRouterReceipt(
-              route.credential,
-              generationId,
-              lookup: !succeeded || usage.cost == null,
-              transport: client,
-            )
-          : unconfirmed && usage.cost == null
-          ? usage.withUnconfirmedCharge()
-          : usage,
+      lateReceipt != null
+          ? usage.withUnconfirmedCharge(lateReceipt)
+          : recordedUsage(),
       audioSeconds: audioSeconds,
     );
   }
@@ -212,8 +228,9 @@ Future<Map<String, dynamic>> _routerJson(
   ProviderCredential credential, {
   http.Client? client,
   Duration timeout = const Duration(seconds: 20),
-  void Function(Map<String, dynamic>, String?)? observeUsage,
+  void Function(Map<String, dynamic>, String?, int)? observeUsage,
   void Function(String?)? onUnconfirmedUsage,
+  void Function(Future<void>)? onLateReceipt,
 }) async {
   credential.authorizeOpenRouter(request);
   final transport = client ?? http.Client();
@@ -225,7 +242,11 @@ Future<Map<String, dynamic>> _routerJson(
     generationId = response.headers['x-generation-id'];
     if (observeUsage != null && response.statusCode != 200) {
       try {
-        observeUsage(await _readRouterBody(response), generationId);
+        observeUsage(
+          await _readRouterBody(response),
+          generationId,
+          response.statusCode,
+        );
       } catch (_) {
         // Some provider errors don't contain a JSON body.
       }
@@ -241,12 +262,30 @@ Future<Map<String, dynamic>> _routerJson(
       );
     }
     final data = await _readRouterBody(response);
-    observeUsage?.call(data, generationId);
+    observeUsage?.call(data, generationId, response.statusCode);
     return data;
   }
 
+  final receipt = receive();
+  var pollingForReceipt = false;
   try {
-    return await receive().timeout(timeout);
+    return await receipt.timeout(timeout);
+  } on TimeoutException {
+    if (onLateReceipt != null) {
+      pollingForReceipt = true;
+      onLateReceipt(() async {
+        try {
+          await receipt.timeout(const Duration(seconds: 30));
+        } catch (_) {
+          // An error body may still have supplied useful accounting metadata.
+          onUnconfirmedUsage?.call(generationId);
+        } finally {
+          if (client == null) transport.close();
+        }
+      }());
+    }
+    onUnconfirmedUsage?.call(generationId);
+    throw const SpeechFailure('Could not read the OpenRouter response.');
   } on SpeechFailure {
     if (generationId != null ||
         status == 408 ||
@@ -259,7 +298,7 @@ Future<Map<String, dynamic>> _routerJson(
     onUnconfirmedUsage?.call(generationId);
     throw const SpeechFailure('Could not read the OpenRouter response.');
   } finally {
-    if (client == null) transport.close();
+    if (client == null && !pollingForReceipt) transport.close();
   }
 }
 

@@ -633,7 +633,11 @@ class DesktopController extends ChangeNotifier {
       await controller._providerProfiles.load();
       unawaited(
         controller.usage.resumePendingOpenRouter(
-          controller._providerProfiles.authorizeUsageReceipt,
+          (id) => controller._providerProfiles.authorizeUsageReceipt(
+            id,
+            (connectionId) => controller._connectionCredentials[connectionId],
+          ),
+          connectionIdFor: controller._providerProfiles.usageConnectionId,
         ),
       );
       await controller._restoreBackgroundSynthesis();
@@ -777,8 +781,8 @@ class DesktopController extends ChangeNotifier {
       key: key,
     );
     if (credential != null && !_closing) {
-      _connectionCredentials[saved.id] = keyChange == ProfileKeyChange.remember
-          ? _providerProfiles.bindSavedUsageReceipt(saved.id, credential)
+      _connectionCredentials[saved.id] = provider == LiveProvider.openrouter
+          ? credential.withUsageScope(saved.id)
           : credential;
     } else if (id != null) {
       _connectionCredentials.remove(id);
@@ -797,6 +801,7 @@ class DesktopController extends ChangeNotifier {
           );
         }
         final retiredKey = await _providerProfiles.delete(id);
+        usage.connectionDeleted(id);
         _connectionCredentials.remove(id);
         _connectionUpdated(id);
         if (retiredKey) await _cleanProviderKeyring();

@@ -176,6 +176,12 @@ void main() {
   test(
     'pending generation survives reopening before a second lookup session',
     () async {
+      await ledger.resumePendingOpenRouter(
+        (scope) async => ProviderCredential(
+          LiveProvider.openrouter,
+          'fixture-key-for-accounting',
+        ),
+      );
       final delayed = Completer<http.Response>();
       final lookup = Completer<void>();
       final client = MockClient((request) {
@@ -258,7 +264,7 @@ void main() {
               200,
             );
           }
-          final status = lookups >= 3 ? 401 : 404;
+          final status = lookups >= 3 ? 404 : 503;
           return http.StreamedResponse(Stream.value(utf8.encode('{}')), status);
         });
         addTearDown(client.close);
@@ -303,10 +309,12 @@ void main() {
         expect(report().total.pendingCosts, 1);
         expect(report().total.unknownCosts, 0);
         await body.close();
+        final start = now;
         final deadline = Stopwatch()..start();
         while (lookups < (reachable ? 2 : 3) &&
             deadline.elapsed < const Duration(seconds: 4)) {
           await Future<void>.delayed(const Duration(milliseconds: 20));
+          now = start.add(deadline.elapsed);
         }
         await Future<void>.delayed(const Duration(milliseconds: 20));
         expect(lookups, reachable ? 2 : 3);
@@ -503,6 +511,10 @@ void main() {
               'state',
               'generation_id',
               'generation_scope',
+              'generation_hash',
+              'cost_authority',
+              'lookup_attempts',
+              'next_attempt_at',
               'input_tokens',
               'cache_read_tokens',
               'cache_write_tokens',

@@ -2,6 +2,38 @@ part of 'live_provider.dart';
 
 enum UsageFeature { chat, headsUp, summaries, translation, transcription }
 
+typedef OpenRouterGenerationResult = ({
+  ProviderUsage? usage,
+  bool missing,
+  Duration? retryAfter,
+});
+
+enum OpenRouterCostAuthority {
+  none,
+  errorBody,
+  successfulBody,
+  generationEndpoint,
+}
+
+class OpenRouterUsageReceipt {
+  OpenRouterUsageReceipt._(
+    this.id,
+    this.connectionId,
+    this.lookup,
+    this.authority,
+    this.transport,
+    this.sessionCredential,
+  );
+
+  final String id;
+  final String? connectionId;
+  final bool lookup;
+  final OpenRouterCostAuthority authority;
+  final http.Client? transport;
+  // Only unscoped calls can use the ephemeral supplied credential.
+  final ProviderCredential? sessionCredential;
+}
+
 /// Only normalized accounting fields cross into the desktop usage store.
 class ProviderUsage {
   const ProviderUsage({
@@ -26,7 +58,7 @@ class ProviderUsage {
   final ProviderRateLimits? rateLimits;
   final bool unconfirmedCharge;
   final Future<ProviderUsage?> Function()? reconciliation;
-  final ({String id, String? scope})? generation;
+  final OpenRouterUsageReceipt? generation;
 
   ProviderUsage withUnconfirmedCharge([
     Future<ProviderUsage?> Function()? lookup,
@@ -36,6 +68,7 @@ class ProviderUsage {
     ProviderCredential credential,
     String? id, {
     required bool lookup,
+    required bool successfulBody,
     http.Client? transport,
   }) {
     if (id == null || !credential._validGenerationId(id)) {
@@ -43,20 +76,24 @@ class ProviderUsage {
     }
     return _withReceipt(
       unconfirmed: lookup && cost == null,
-      generation: (id: id, scope: credential.usageScope),
-      lookup: lookup
-          ? () => credential.reconcileOpenRouterGeneration(
-              id,
-              transport: transport,
-              reported: this,
-            )
-          : null,
+      generation: OpenRouterUsageReceipt._(
+        id,
+        credential.usageScope,
+        lookup,
+        cost == null
+            ? OpenRouterCostAuthority.none
+            : successfulBody
+            ? OpenRouterCostAuthority.successfulBody
+            : OpenRouterCostAuthority.errorBody,
+        transport,
+        credential.usageScope == null ? credential : null,
+      ),
     );
   }
 
   ProviderUsage _withReceipt({
     required bool unconfirmed,
-    ({String id, String? scope})? generation,
+    OpenRouterUsageReceipt? generation,
     Future<ProviderUsage?> Function()? lookup,
   }) => ProviderUsage(
     inputTokens: inputTokens,

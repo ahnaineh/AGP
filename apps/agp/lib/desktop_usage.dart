@@ -1,19 +1,23 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math';
 
 import 'package:agp_agent/agp_agent.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
 part 'desktop_usage_pricing.dart';
+part 'desktop_usage_receipts.dart';
 
 class UsageTotals {
   int requests = 0, failures = 0, inProgress = 0;
   int pendingCosts = 0, unknownCosts = 0, estimatedCosts = 0;
-  int _duplicates = 0;
+  int _priced = 0;
   int typedCosts = 0;
   int tokenReports = 0, inputReports = 0, outputReports = 0;
   int tokens = 0, input = 0, cacheRead = 0, cacheWrite = 0, output = 0;
@@ -26,10 +30,7 @@ class UsageTotals {
       unknownCosts > 0 || pendingCosts > 0 || inProgress > 0;
   bool get approximateCost => incompleteCost || estimatedCosts > 0;
   double? get cost {
-    final distinct = requests - _duplicates;
-    return distinct > 0 && unknownCosts + pendingCosts + inProgress == distinct
-        ? null
-        : knownSpend;
+    return requests > 0 && _priced == 0 ? null : knownSpend;
   }
 
   void _add(Row row) {
@@ -37,7 +38,7 @@ class UsageTotals {
     failures += row['failures'] as int;
     inProgress += row['in_progress'] as int;
     pendingCosts += row['pending_costs'] as int;
-    _duplicates += row['duplicates'] as int;
+    _priced += row['priced'] as int;
     unknownCosts += row['unknown_costs'] as int;
     estimatedCosts += row['estimated_costs'] as int;
     typedCosts += row['typed_costs'] as int;
@@ -84,6 +85,11 @@ class DesktopUsage extends ChangeNotifier {
   bool _closed = false;
   bool writeFailed = false;
   bool _notificationPending = false;
+  Future<ProviderCredential?> Function(String)? _authorizeReceipt;
+  http.Client? _restartTransport;
+  final _receiptTransports = <int, OpenRouterUsageReceipt>{};
+  Timer? _receiptTimer;
+  Future<void>? _receiptWork;
   int _generation = 0, _revision = 0;
   int get revision => _revision;
   int get resetRevision => _generation;
@@ -133,6 +139,7 @@ class DesktopUsage extends ChangeNotifier {
         CREATE INDEX IF NOT EXISTS provider_usage_time
           ON provider_usage(occurred_ms);
       ''');
+      db.execute('BEGIN IMMEDIATE');
       final columns = db
           .select('PRAGMA table_info(provider_usage)')
           .map((row) => row['name'])
@@ -147,18 +154,50 @@ class DesktopUsage extends ChangeNotifier {
           "ALTER TABLE provider_usage ADD COLUMN state TEXT NOT NULL DEFAULT 'complete'",
         );
       }
-      for (final name in ['generation_id', 'generation_scope']) {
+      for (final name in [
+        'generation_id',
+        'generation_scope',
+        'generation_hash',
+      ]) {
         if (!columns.contains(name)) {
           db.execute('ALTER TABLE provider_usage ADD COLUMN $name TEXT');
         }
       }
+      for (final (name, type) in [
+        ('cost_authority', 'INTEGER NOT NULL DEFAULT 0'),
+        ('lookup_attempts', 'INTEGER NOT NULL DEFAULT 0'),
+        ('next_attempt_at', 'INTEGER'),
+      ]) {
+        if (!columns.contains(name)) {
+          db.execute('ALTER TABLE provider_usage ADD COLUMN $name $type');
+        }
+      }
+      if (!columns.contains('generation_hash')) {
+        for (final row in db.select(
+          'SELECT id, generation_id, cost FROM provider_usage WHERE generation_id IS NOT NULL',
+        )) {
+          db.execute(
+            'UPDATE provider_usage SET generation_hash = ?, cost_authority = ? WHERE id = ?',
+            [
+              _generationHash(row['generation_id'] as String),
+              row['cost'] == null
+                  ? 0
+                  : OpenRouterCostAuthority.successfulBody.index,
+              row['id'],
+            ],
+          );
+        }
+      }
       db.execute("""
-        CREATE UNIQUE INDEX IF NOT EXISTS provider_usage_generation
-          ON provider_usage(generation_id) WHERE generation_id IS NOT NULL;
+        DROP INDEX IF EXISTS provider_usage_generation;
+        CREATE UNIQUE INDEX IF NOT EXISTS provider_usage_generation_hash
+          ON provider_usage(generation_hash) WHERE generation_hash IS NOT NULL;
         UPDATE provider_usage SET state = 'complete'
           WHERE state = 'active'
-             OR (state = 'reconciling' AND generation_scope IS NULL);
+             OR (state = 'reconciling' AND generation_id IS NULL);
+        UPDATE provider_usage SET generation_id = NULL WHERE state != 'reconciling';
       """);
+      db.execute('COMMIT');
       return db;
     } catch (_) {
       db.close();
@@ -200,24 +239,19 @@ class DesktopUsage extends ChangeNotifier {
       _changed();
       return null;
     }
-    bool finish(
-      bool success,
-      ProviderUsage usage, {
-      double? audioSeconds,
-      bool pending = false,
-      ({String id, String? scope})? receipt,
-    }) {
-      if (_closed || generation != _generation) return false;
+    void complete(bool success, ProviderUsage usage, {double? audioSeconds}) {
+      if (_closed || generation != _generation) return;
       if (usage.rateLimits case final limits?) {
         _limits[provider] = (model: model, at: _now(), values: limits);
       }
-      final billable = success || usage.hasReportedUsage;
+      final receipt = usage.generation;
+      final pending = usage.reconciliation != null || receipt?.lookup == true;
+      final validCache =
+          usage.inputTokens != null &&
+          (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0) <=
+              usage.inputTokens!;
       final sent = usage.audioSeconds ?? (success ? audioSeconds : null);
-      final read = usage.cacheReadTokens;
-      final write = usage.cacheWriteTokens;
-      final input = usage.inputTokens;
-      // Preserve known input and keep invalid cache details out of totals.
-      final validCache = input != null && (read ?? 0) + (write ?? 0) <= input;
+      final billable = success || usage.hasReportedUsage;
       final cost = _calculateCost(
         provider,
         model,
@@ -229,46 +263,32 @@ class DesktopUsage extends ChangeNotifier {
         audioUsdPerMinute: audioUsdPerMinute,
       );
       try {
-        if (receipt != null) {
-          final existing = _db.select(
-            'SELECT id FROM provider_usage WHERE generation_id = ?',
-            [receipt.id],
-          );
-          if (existing.isNotEmpty && existing.single['id'] != id) {
-            // Keep the second dispatch/outcome, but no second copy of billing.
-            _db.execute(
-              "UPDATE provider_usage SET success = ?, state = 'duplicate', cost = 0 WHERE id = ?",
-              [success ? 1 : 0, id],
-            );
-            if (usage.cost != null) {
-              _db.execute(
-                "UPDATE provider_usage SET cost = ?, state = 'complete' "
-                'WHERE id = ? AND cost IS NULL',
-                [usage.cost, existing.single['id']],
-              );
-            }
-            _changed();
-            return false;
-          }
+        if (receipt != null && _recordDuplicate(id, success, usage, receipt)) {
+          _changed();
+          _scheduleReceipts();
+          return;
         }
         _db.execute(
-          '''
-          UPDATE provider_usage SET
-            success = ?, state = ?, generation_id = ?, generation_scope = ?,
-            input_tokens = ?, cache_read_tokens = ?,
-            cache_write_tokens = ?, output_tokens = ?, total_tokens = ?, audio_seconds = ?, reported_audio = ?,
-            cost = ?, estimated = ?, cache_savings = ?, input_cost = ?,
-            read_cost = ?, write_cost = ?, output_cost = ?
-          WHERE id = ? AND (cost IS NULL OR ? IS NOT NULL)
-        ''',
+          """
+          UPDATE provider_usage SET success = ?, state = ?, generation_id = ?,
+            generation_scope = ?, generation_hash = ?, cost_authority = ?,
+            next_attempt_at = ?, input_tokens = ?, cache_read_tokens = ?,
+            cache_write_tokens = ?, output_tokens = ?, total_tokens = ?,
+            audio_seconds = ?, reported_audio = ?, cost = ?, estimated = ?,
+            cache_savings = ?, input_cost = ?, read_cost = ?, write_cost = ?, output_cost = ?
+          WHERE id = ?
+        """,
           [
             success ? 1 : 0,
             pending ? 'reconciling' : 'complete',
-            receipt?.id,
-            receipt?.scope,
-            input,
-            validCache ? read : null,
-            validCache ? write : null,
+            pending ? receipt?.id : null,
+            receipt?.connectionId,
+            receipt == null ? null : _generationHash(receipt.id),
+            receipt?.authority.index ?? 0,
+            pending ? _now().millisecondsSinceEpoch : null,
+            usage.inputTokens,
+            validCache ? usage.cacheReadTokens : null,
+            validCache ? usage.cacheWriteTokens : null,
             usage.outputTokens,
             usage.totalTokens,
             sent,
@@ -289,100 +309,37 @@ class DesktopUsage extends ChangeNotifier {
               ...cost.types,
             ],
             id,
-            usage.cost,
           ],
         );
+        if (receipt != null && pending) _receiptTransports[id] = receipt;
+        _changed();
+        _scheduleReceipts();
       } on SqliteException {
         writeFailed = true;
         _changed();
-        return false;
+        return;
       }
-      _changed();
-      return true;
+      if (usage.reconciliation case final followUp?) {
+        unawaited(() async {
+          try {
+            final late = await followUp();
+            complete(
+              success,
+              late ?? const ProviderUsage(unconfirmedCharge: true),
+              audioSeconds: audioSeconds,
+            );
+          } catch (_) {
+            complete(
+              success,
+              const ProviderUsage(unconfirmedCharge: true),
+              audioSeconds: audioSeconds,
+            );
+          }
+        }());
+      }
     }
 
-    return (success, usage, {audioSeconds}) {
-      final reconcile = usage.reconciliation;
-      final receipt = usage.generation;
-      final recorded = finish(
-        success,
-        usage,
-        audioSeconds: audioSeconds,
-        pending: reconcile != null && usage.cost == null,
-        receipt: receipt,
-      );
-      if (!recorded || reconcile == null) return;
-      unawaited(() async {
-        ProviderUsage? reported;
-        try {
-          reported = await reconcile();
-        } catch (_) {
-          // An unavailable lookup does not overwrite reported usage.
-        }
-        if (reported == null && receipt?.scope != null) return;
-        finish(
-          success,
-          reported ?? usage,
-          audioSeconds: audioSeconds,
-          receipt: receipt,
-        );
-      }());
-    };
-  }
-
-  /// Make one fresh, bounded lookup session for interrupted saved-key receipts.
-  Future<void> resumePendingOpenRouter(
-    Future<ProviderCredential?> Function(String scope) authorize, {
-    http.Client? transport,
-  }) async {
-    if (_closed) return;
-    final generation = _generation;
-    try {
-      final pending = _db.select("""
-        SELECT id, generation_id, generation_scope
-        FROM provider_usage
-        WHERE state = 'reconciling' AND generation_scope IS NOT NULL
-        ORDER BY id
-      """);
-      for (final row in pending) {
-        if (_closed || generation != _generation) return;
-        ProviderUsage? usage;
-        try {
-          final credential = await authorize(row['generation_scope'] as String);
-          usage = await credential?.reconcileOpenRouterGeneration(
-            row['generation_id'] as String,
-            transport: transport,
-          );
-        } catch (_) {
-          // A missing key or unsuccessful second session leaves cost unknown.
-        }
-        if (_closed || generation != _generation) return;
-        _db.execute(
-          """
-          UPDATE provider_usage SET state = 'complete',
-            cost = coalesce(?, cost), input_tokens = coalesce(?, input_tokens),
-            output_tokens = coalesce(?, output_tokens),
-            audio_seconds = coalesce(?, audio_seconds),
-            reported_audio = CASE WHEN ? IS NOT NULL THEN 1 ELSE reported_audio END,
-            cache_savings = coalesce(?, cache_savings)
-          WHERE id = ? AND state = 'reconciling'
-        """,
-          [
-            usage?.cost,
-            usage?.inputTokens,
-            usage?.outputTokens,
-            usage?.audioSeconds,
-            usage?.audioSeconds,
-            usage?.cacheSavings,
-            row['id'],
-          ],
-        );
-        _changed();
-      }
-    } on SqliteException {
-      writeFailed = true;
-      _changed();
-    }
+    return complete;
   }
 
   // Synchronous snapshots remain useful to the ledger's offline callers.
@@ -407,6 +364,8 @@ class DesktopUsage extends ChangeNotifier {
     _db.execute('DELETE FROM provider_usage');
     _db.execute('PRAGMA wal_checkpoint(TRUNCATE);');
     _generation++;
+    _receiptTimer?.cancel();
+    _receiptTransports.clear();
     _limits.clear();
     writeFailed = false;
     _changed();
@@ -415,6 +374,8 @@ class DesktopUsage extends ChangeNotifier {
   @override
   void dispose() {
     _closed = true;
+    _receiptTimer?.cancel();
+    _receiptTransports.clear();
     _database?.close();
     super.dispose();
   }
@@ -458,7 +419,7 @@ UsageReport _readUsage(
         sum(success = 0 AND state != 'active') AS failures,
         sum(state = 'active') AS in_progress,
         sum(state = 'reconciling') AS pending_costs,
-        sum(state = 'duplicate') AS duplicates,
+        sum(cost IS NOT NULL AND state != 'duplicate') AS priced,
         sum(cost IS NULL AND state = 'complete') AS unknown_costs,
         sum(CASE WHEN legacy_audio_estimate THEN 0 ELSE estimated END) AS estimated_costs,
         count(input_cost) AS typed_costs,

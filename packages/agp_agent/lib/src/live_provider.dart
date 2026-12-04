@@ -184,101 +184,82 @@ class ProviderCredential {
       ProviderUsage._isGenerationId(id) &&
       !containsOpenRouterCredential(id);
 
-  /// Bounded lookup of an accepted request's final charge. The request ID and
-  /// credential stay in memory and only accounting fields are returned.
-  Future<ProviderUsage?> reconcileOpenRouterGeneration(
+  /// One read-only attempt. The host owns retry scheduling and credentials.
+  Future<OpenRouterGenerationResult> lookupOpenRouterGeneration(
     String id, {
     http.Client? transport,
-    ProviderUsage? reported,
+    DateTime? now,
   }) async {
-    if (!_validGenerationId(id)) return null;
+    const unavailable = (usage: null, missing: false, retryAfter: null);
+    if (!_validGenerationId(id)) return unavailable;
     final client = transport ?? http.Client();
-    const budget = Duration(minutes: 2);
-    final elapsed = Stopwatch()..start();
-    var retryAfter = Duration.zero;
     try {
-      // A generation can be missing for several seconds after the request.
-      for (final delay in [
-        0,
-        250,
-        750,
-        2000,
-        5000,
-        10000,
-        20000,
-        35000,
-        45000,
-      ]) {
-        final wait = Duration(
-          milliseconds: max(delay, retryAfter.inMilliseconds),
+      final request = http.Request(
+        'GET',
+        Uri.https('openrouter.ai', '/api/v1/generation', {'id': id}),
+      );
+      authorizeOpenRouter(request);
+      final response = await client
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 404) {
+        return (usage: null, missing: true, retryAfter: null);
+      }
+      if (response.statusCode != 200) {
+        return (
+          usage: null,
+          missing: false,
+          retryAfter: _retryAfter(
+            response.headers['retry-after'],
+            now ?? DateTime.now(),
+          ),
         );
-        if (elapsed.elapsed + wait >= budget) break;
-        if (wait > Duration.zero) await Future<void>.delayed(wait);
-        final remaining = budget - elapsed.elapsed;
-        if (remaining <= Duration.zero) break;
-        retryAfter = Duration.zero;
-        final request = http.Request(
-          'GET',
-          Uri.https('openrouter.ai', '/api/v1/generation', {'id': id}),
-        );
-        authorizeOpenRouter(request);
-        try {
-          final response = await client
-              .send(request)
-              .then(http.Response.fromStream)
-              .timeout(
-                remaining < const Duration(seconds: 10)
-                    ? remaining
-                    : const Duration(seconds: 10),
-              );
-          if (response.statusCode == 401 || response.statusCode == 403) break;
-          if (response.statusCode != 200) {
-            retryAfter = _retryAfter(response.headers['retry-after']);
-            continue;
-          }
-          final json = jsonDecode(response.body);
-          if (json case {'data': final Map<String, dynamic> data}) {
-            final cost = _usageNumber(data['total_cost']);
-            if (cost != null) {
-              int? tokens(String key) => switch (data[key]) {
-                final int count when count >= 0 => count,
-                _ => null,
-              };
-              return ProviderUsage(
-                cost: cost,
-                inputTokens: tokens('tokens_prompt') ?? reported?.inputTokens,
-                outputTokens:
-                    tokens('tokens_completion') ?? reported?.outputTokens,
-                totalTokens: reported?.totalTokens,
-                audioSeconds: reported?.audioSeconds,
-                cacheReadTokens: reported?.cacheReadTokens,
-                cacheWriteTokens: reported?.cacheWriteTokens,
-                cacheSavings: _usageNumber(
-                  data['cache_discount'],
-                  signed: true,
-                ),
-              );
-            }
-          }
-        } catch (_) {
-          // Generation records can propagate after completion. Retry boundedly.
+      }
+      final json = jsonDecode(response.body);
+      if (json case {'data': final Map<String, dynamic> data}) {
+        final cost = _usageNumber(data['total_cost']);
+        if (cost != null) {
+          int? tokens(String key) => switch (data[key]) {
+            final int count when count >= 0 => count,
+            _ => null,
+          };
+          return (
+            usage: ProviderUsage(
+              cost: cost,
+              inputTokens: tokens('tokens_prompt'),
+              outputTokens: tokens('tokens_completion'),
+              cacheSavings: _usageNumber(data['cache_discount'], signed: true),
+            ),
+            missing: false,
+            retryAfter: null,
+          );
         }
       }
-      return null;
+      return unavailable;
+    } catch (_) {
+      return unavailable;
     } finally {
       if (transport == null) client.close();
     }
   }
 
-  Duration _retryAfter(String? header) {
-    if (header == null) return Duration.zero;
-    final seconds = int.tryParse(header);
-    if (seconds != null) return Duration(seconds: seconds.clamp(0, 120));
+  Duration? _retryAfter(String? header, DateTime now) {
+    if (header == null) return null;
+    final value = header.trim();
+    const maximum = Duration(hours: 1);
+    if (RegExp(r'^[0-9]+$').hasMatch(value)) {
+      final seconds = int.tryParse(value);
+      return seconds == null ? null : Duration(seconds: min(seconds, 3600));
+    }
     try {
-      final delay = HttpDate.parse(header).difference(DateTime.now());
-      return delay.isNegative ? Duration.zero : delay;
+      final delay = HttpDate.parse(value).difference(now);
+      if (delay.isNegative) return Duration.zero;
+      return delay > maximum ? maximum : delay;
     } on FormatException {
-      return Duration.zero;
+      return null;
+    } on HttpException {
+      return null;
     }
   }
 
@@ -856,6 +837,7 @@ class LiveModelRegistration {
             _credential,
             generationId,
             lookup: !succeeded || providerUsage.cost == null,
+            successfulBody: httpStatus == 200,
             transport: _client,
           );
         } else if (mayHaveBilled) {
