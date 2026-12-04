@@ -2500,6 +2500,7 @@ class DesktopController extends ChangeNotifier {
     _stopBackgroundSynthesis();
     cancel();
     await step('close: note suggestions', () => _noteSuggestions?.close());
+    await step('close: personal memory learner', () => _learner?.close());
     final saving = _sourceBatches == 0
         ? null
         : (_sourcesSaved = Completer<void>()).future;
