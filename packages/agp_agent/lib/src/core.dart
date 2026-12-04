@@ -1,4 +1,5 @@
 import 'package:genkit/genkit.dart';
+import 'package:markdown/markdown.dart' as md;
 
 /// Where a model runs. Synthetic means a scripted test model.
 enum ModelLocality { sameMachine, remote, synthetic }
@@ -187,87 +188,111 @@ final class NoteCitation {
   };
 }
 
-final _citation = RegExp(r'[ \t]*\[([SNP]?[0-9]+)\](?!\()');
-final _fenceLine = RegExp(
-  r'^[ \t]*(?:>[ \t]*)*(?:(?:[-+*]|[0-9]+[.)])[ \t]+)?(`{3,}|~{3,})([^\r\n]*)',
-  multiLine: true,
+const _handle = r'[SNP]?[0-9]+';
+const _item = '$_handle(?:[ \\t]*[-–—][ \\t]*$_handle)?';
+final _citation = RegExp(
+  r'[ \t]*\[[ \t]*('
+  '$_item(?:[ \\t]*,[ \\t]*$_item)*'
+  r')[ \t]*\](?![\[(])',
 );
-final _codeDelimiter = RegExp(r'`+');
-final _paragraphBreak = RegExp(r'\r?\n[ \t]*\r?\n');
+final _range = RegExp(r'^([SNP]?)([0-9]+)[ \t]*[-–—][ \t]*([SNP]?)([0-9]+)$');
+final _handleParts = RegExp(r'^([SNP]?)([0-9]+)$');
 
-bool _escaped(String text, int index) {
-  var backslashes = 0;
-  while (index > 0 && text.codeUnitAt(--index) == 0x5c) {
-    backslashes++;
-  }
-  return backslashes.isOdd;
-}
-
-/// Matches citation markers in prose, using offsets into the original Markdown.
-Iterable<Match> proseCitationMarkers(String text) sync* {
-  final literal = _literalMarkdown(text).iterator;
-  var hasLiteral = literal.moveNext();
-  for (final match in _citation.allMatches(text)) {
-    while (hasLiteral && literal.current.$2 <= match.start) {
-      hasLiteral = literal.moveNext();
-    }
-    if ((!hasLiteral || match.end <= literal.current.$1) &&
-        !_escaped(text, match.start)) {
-      yield match;
-    }
-  }
-}
-
-Iterable<(int, int)> _literalMarkdown(String text) sync* {
-  var proseStart = 0;
-  Match? opener;
-  for (final line in _fenceLine.allMatches(text)) {
-    final marker = line[1]!;
-    if (opener == null) {
-      yield* _inlineCode(text, proseStart, line.start);
-      opener = line;
+/// Expands groups and ranges only across the supplied, verified labels.
+Iterable<String> citationHandles(String group, Set<String> eligible) sync* {
+  for (final value in group.split(',')) {
+    final item = value.trim();
+    if (eligible.contains(item)) {
+      yield item;
       continue;
     }
-    final opening = opener[1]!;
-    if (marker[0] == opening[0] &&
-        marker.length >= opening.length &&
-        line[2]!.trim().isEmpty) {
-      yield (opener.start, line.end);
-      opener = null;
-      proseStart = line.end;
+    final range = _range.firstMatch(item);
+    if (range == null) continue;
+    final first = int.tryParse(range[2]!);
+    final last = int.tryParse(range[4]!);
+    if (first == null || last == null) continue;
+    final left = range[1]!;
+    final right = range[3]!;
+    if (left.isNotEmpty && right.isNotEmpty && left != right) continue;
+    final prefix = left.isEmpty ? right : left;
+    final order = first.compareTo(last);
+    final matches = <(String, int)>[];
+    for (final handle in eligible) {
+      final parts = _handleParts.firstMatch(handle);
+      if (parts == null || parts[1] != prefix) continue;
+      final number = int.tryParse(parts[2]!);
+      if (number != null &&
+          (order <= 0
+              ? number >= first && number <= last
+              : number <= first && number >= last)) {
+        matches.add((handle, number));
+      }
     }
-  }
-  if (opener == null) {
-    yield* _inlineCode(text, proseStart, text.length);
-  } else {
-    yield (opener.start, text.length);
+    matches.sort(
+      (a, b) => order <= 0 ? a.$2.compareTo(b.$2) : b.$2.compareTo(a.$2),
+    );
+    yield* matches.map((match) => match.$1);
   }
 }
 
-Iterable<(int, int)> _inlineCode(String text, int start, int end) sync* {
-  final prose = text.substring(start, end);
-  final stops = _paragraphBreak.allMatches(prose).iterator;
-  var hasStop = stops.moveNext();
-  final runs = _codeDelimiter.allMatches(prose).toList();
-  final closing = List<int?>.filled(runs.length, null);
-  final nextRunOfLength = <int, int>{};
-  for (var i = runs.length - 1; i >= 0; i--) {
-    final length = runs[i].end - runs[i].start;
-    closing[i] = nextRunOfLength[length];
-    nextRunOfLength[length] = i;
+final class _CitationSyntax extends md.InlineSyntax {
+  _CitationSyntax(String prefix)
+    : super(
+        r'\['
+        '${RegExp.escape(prefix)}'
+        r'([0-9]+)\uE001\]',
+        startCharacter: 0x5b,
+      );
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    parser.addNode(
+      md.Element.empty('agp-citation')..attributes['index'] = match[1]!,
+    );
+    return true;
   }
-  for (var i = 0; i < runs.length; i++) {
-    final run = runs[i];
-    if (_escaped(prose, run.start)) continue;
-    while (hasStop && stops.current.end <= run.start) {
-      hasStop = stops.moveNext();
+}
+
+/// Matches prose citation groups with offsets into the original Markdown.
+Iterable<Match> proseCitationMarkers(String text) sync* {
+  final candidates = _citation.allMatches(text).toList();
+  if (candidates.isEmpty) return;
+  // The Markdown AST has no source offsets. Tag candidate bracket contents in
+  // a temporary copy so the parser tells us which original offsets are prose.
+  // Backticks, fences, container prefixes, and line endings stay intact.
+  var tag = 0;
+  String prefix() => '\uE000agp$tag:';
+  while (text.contains(prefix())) {
+    tag++;
+  }
+  final marked = StringBuffer();
+  var position = 0;
+  for (final (index, match) in candidates.indexed) {
+    final open = text.indexOf('[', match.start);
+    marked
+      ..write(text.substring(position, open + 1))
+      ..write('${prefix()}$index\uE001]');
+    position = match.end;
+  }
+  marked.write(text.substring(position));
+  final document = md.Document(
+    extensionSet: md.ExtensionSet.gitHubFlavored,
+    inlineSyntaxes: [_CitationSyntax(prefix())],
+    encodeHtml: false,
+  );
+  final verified = <int>{};
+  void collect(md.Node node) {
+    if (node is! md.Element) return;
+    if (node.tag == 'agp-citation') {
+      verified.add(int.parse(node.attributes['index']!));
+    } else if (!const {'a', 'img', 'code', 'pre'}.contains(node.tag)) {
+      node.children?.forEach(collect);
     }
-    final close = closing[i];
-    if (close != null &&
-        (!hasStop || runs[close].start < stops.current.start)) {
-      yield (start + run.start, start + runs[close].end);
-      i = close;
-    }
+  }
+
+  document.parse(marked.toString()).forEach(collect);
+  for (final (index, match) in candidates.indexed) {
+    if (verified.contains(index)) yield match;
   }
 }
 
@@ -278,8 +303,9 @@ String mapProseCitationMarkers(String text, String? Function(String) label) {
   for (final match in proseCitationMarkers(text)) {
     result.write(text.substring(position, match.start));
     if (label(match[1]!) case final replacement?) {
-      result.write(match[0]!.split('[').first);
-      result.write(replacement);
+      result
+        ..write(match[0]!.split('[').first)
+        ..write(replacement);
     }
     position = match.end;
   }
@@ -287,11 +313,16 @@ String mapProseCitationMarkers(String text, String? Function(String) label) {
   return result.toString();
 }
 
-String rewriteCitationMarkers(String text, int? Function(String) number) =>
-    mapProseCitationMarkers(text, (marker) {
-      final label = number(marker);
-      return label == null ? null : '[$label]';
-    });
+String rewriteCitationMarkers(String text, Map<String, int> labels) {
+  final eligible = labels.keys.toSet();
+  return mapProseCitationMarkers(text, (group) {
+    final numbers = citationHandles(
+      group,
+      eligible,
+    ).map((key) => labels[key]!).toSet();
+    return numbers.isEmpty ? null : '[${numbers.join(', ')}]';
+  });
+}
 
 bool isAsciiDigit(int c) => c >= 0x30 && c <= 0x39;
 bool isAsciiLowerAlnum(int c) => isAsciiDigit(c) || (c >= 0x61 && c <= 0x7A);

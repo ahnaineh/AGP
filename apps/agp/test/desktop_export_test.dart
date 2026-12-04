@@ -338,7 +338,101 @@ void main() {
       turn.encodedAnswer = jsonEncode(
         {...turn.answer!}..remove('citationOrder'),
       );
-      expect(turn.meetingNoteText, '${literalAnswer}Budget, then the pilot.');
+      expect(
+        turn.meetingNoteText,
+        '${literalAnswer}Budget, then the pilot [1].',
+      );
+    },
+  );
+
+  test(
+    'grouped numeric claims cannot borrow unrelated verified sources',
+    () async {
+      final report = await citedAnswer(
+        answer: 'The supplier cancelled [1, 2]. No proof [ 1 — 3 ]. Budget and launch [ S2, 1, S99, S1 ]. Launch range [S1-S2].',
+        citations: ['S1', 'S2'],
+      );
+      expect(
+        report.blocks.whereType<ExportParagraph>().first.text,
+        'The supplier cancelled. No proof. Budget and launch [1, 2]. Launch range [2, 1].',
+      );
+      expect(
+        report.blocks.whereType<ExportFootnote>().first.quote,
+        'The budget was approved.',
+      );
+      expect(renderMarkdown(report), isNot(contains(r'cancelled \[1, 2\]')));
+    },
+  );
+
+  test(
+    'a quoted fence delimiter preserves code in new and saved answers',
+    () async {
+      const example = '```markdown\n> ```\nconst first = values[0];\n```\n\n';
+      await citedAnswer(
+        answer: '${example}Budget [S2].',
+        citations: ['S2'],
+        verifyTurn: (turn) {
+          expect(turn.answer!['text'], '${example}Budget [1].');
+          expect(turn.meetingNoteText, '${example}Budget [1].');
+        },
+      );
+      final saved = _turn(SourceRef(sourceId: 'legacy', revision: 1));
+      saved.encodedAnswer = jsonEncode(
+        {...saved.answer!, 'text': '${example}Previous [1].'}
+          ..remove('citationOrder'),
+      );
+      expect(saved.meetingNoteText, '${example}Previous [1].');
+    },
+  );
+
+  test(
+    'legacy numeric citations keep both stored links after reopen',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'agp-legacy-links-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final store = ChatStore.open(File(p.join(directory.path, 'chat.sqlite')));
+      final writer = await store.acquireWriter('seed');
+      await store.createConversation(
+        writer,
+        conversationId: 'legacy',
+        branchId: DesktopController.branch,
+        title: 'Legacy',
+      );
+      await store.submit(
+        writer,
+        branchId: DesktopController.branch,
+        expectedVersion: 1,
+        submissionId: 'submit',
+        runId: 'saved',
+        text: 'What happened?',
+      );
+      await store.startRun(writer, 'saved');
+      final turn = _turn(SourceRef(sourceId: 'legacy-first', revision: 1));
+      await store.completeText(writer, 'saved', [
+        jsonEncode(
+          {
+            ...turn.answer!,
+            'text': 'First confirmed [1], then second [2].',
+            'evidence': [
+              SourceRef(sourceId: 'legacy-first', revision: 1).toJson(),
+              SourceRef(sourceId: 'legacy-second', revision: 3).toJson(),
+            ],
+          }..remove('citationOrder'),
+        ),
+      ], isCancelled: () => false);
+      await store.close();
+      final reopened = await DesktopController.open(directory);
+      addTearDown(reopened.close);
+      final saved = reopened.turns.single;
+      expect(saved.meetingNoteText, 'First confirmed [1], then second [2].');
+      expect(
+        saved.citationView.sources.whereType<SourceRef>().map(
+          (ref) => ref.sourceId,
+        ),
+        ['legacy-first', 'legacy-second'],
+      );
     },
   );
 
@@ -442,6 +536,26 @@ void main() {
     },
   );
 
+  test(
+    'an older mapped answer cannot turn unverified numeric groups into links',
+    () {
+      final turn = _turn(SourceRef(sourceId: 'tram', revision: 1));
+      turn.encodedAnswer = jsonEncode({
+        ...turn.answer!,
+        'text': 'The supplier cancelled [1, 2]. The budget was approved [2].',
+        'evidence': [
+          SourceRef(sourceId: 'tram', revision: 1).toJson(),
+          SourceRef(sourceId: 'budget', revision: 1).toJson(),
+        ],
+        'citationOrder': ['S1', 'S2'],
+      });
+      final view = turn.citationView;
+      expect(view.text, 'The supplier cancelled. The budget was approved [1].');
+      expect(view.markdown!.split('.').first, 'The supplier cancelled');
+      expect((view.sources.first as SourceRef).sourceId, 'budget');
+    },
+  );
+
   test('stored numeric and tool handles retain their bound sources', () {
     final turn = _turn(SourceRef(sourceId: 'first', revision: 1));
     turn.encodedAnswer = jsonEncode({
@@ -464,7 +578,7 @@ void main() {
       ['second', 'first'],
     );
     turn.encodedAnswer = jsonEncode({...turn.answer!}..remove('citationOrder'));
-    expect(turn.meetingNoteText, 'Second, then first, then second.');
+    expect(turn.meetingNoteText, 'Second, then first [1], then second [2].');
     expect(turn.citationView.sources, hasLength(2));
   });
 

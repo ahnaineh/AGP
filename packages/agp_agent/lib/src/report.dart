@@ -113,7 +113,7 @@ final class ReportDraft {
   final String? summary;
   final List<ReportSection> sections;
 
-  Iterable<String> get handles sync* {
+  Iterable<String> handlesFrom(Set<String> shown) sync* {
     final texts = [
       title,
       ?summary,
@@ -124,14 +124,14 @@ final class ReportDraft {
     ];
     for (final text in texts) {
       for (final match in proseCitationMarkers(text)) {
-        final handle = match[1]!;
-        if (!isAsciiDigit(handle.codeUnitAt(0))) yield handle;
+        yield* citationHandles(match[1]!, shown);
       }
     }
     yield* sections
         .expand((section) => section.blocks)
         .whereType<ReportQuote>()
-        .map((block) => block.source);
+        .map((block) => block.source)
+        .where(shown.contains);
   }
 
   ReportDraft mapText(

@@ -70,6 +70,29 @@ void main() {
 
   group('Composable answer blocks & MarkdownBlockView', () {
     testWidgets(
+      'mapped citation pills ignore raw groups and accept verified tokens',
+      (tester) async {
+        final taps = <int>[];
+        await tester.pumpWidget(
+          wrapApp(
+            MarkdownBlockView(
+              markdown:
+                  'Cancelled [1, 2]. Verified \uE000issued-token:2\uE001.',
+              citationCount: 2,
+              citationToken: 'issued-token',
+              onCitationTap: taps.add,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Open source 1'), findsNothing);
+        expect(find.byTooltip('Open source 2'), findsOneWidget);
+        await tester.tap(find.byTooltip('Open source 2'));
+        expect(taps, [1]);
+      },
+    );
+
+    testWidgets(
       'renders rich markdown, copies code blocks, and triggers inline citation pills',
       (tester) async {
         String? copied;
@@ -1070,7 +1093,6 @@ Followed by a summary line.
             ..encodedAnswer = jsonEncode({
               'version': 2,
               'text': 'Jon reserved the room [1] and Mia approved Friday [2].',
-              'citationOrder': ['S1', 'S2'],
               'provider': 'openai',
               'model': 'offline-model',
               'modelCalls': 2,

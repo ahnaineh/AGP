@@ -25,6 +25,7 @@ class MarkdownBlockView extends StatelessWidget {
     required this.markdown,
     this.onCitationTap,
     this.citationCount,
+    this.citationToken,
     this.citationLabel,
     this.onLinkTap,
     this.selectable = true,
@@ -34,6 +35,7 @@ class MarkdownBlockView extends StatelessWidget {
   final String markdown;
   final CitationTapCallback? onCitationTap;
   final int? citationCount;
+  final String? citationToken;
   final CitationLabelBuilder? citationLabel;
   final ValueChanged<String>? onLinkTap;
   final bool selectable;
@@ -244,6 +246,7 @@ class MarkdownBlockView extends StatelessWidget {
       baseStyle: style,
       onCitationTap: onCitationTap,
       citationCount: citationCount,
+      citationToken: citationToken,
       citationLabel: citationLabel,
       onLinkTap: onLinkTap,
     );
@@ -958,7 +961,8 @@ final _inlineTokenRe = RegExp(
   r'|(?<!\w)_([^\s_\n](?:[^\n_]*?[^\s_\n])?)_(?!\w)' // 6: italic (_)
   r'|~~([^\n~]+?)~~' // 7: strikethrough
   r'|(?<!!)\[([^\]]+)\]\(([^)\s]+)\)' // 8,9: markdown link [label](url)
-  r'|\[(\d+(?:\s*,\s*\d+)*)\]', // 10: citation pill(s) [1] or [1, 2]
+  r'|\[(\d+(?:\s*,\s*\d+)*)\]' // 10: legacy numeric citations
+  r'|\uE000([a-z0-9-]+):([0-9]+)\uE001', // 11,12: verified display token
 );
 
 List<InlineSpan> _parseInlineSpans(
@@ -968,6 +972,7 @@ List<InlineSpan> _parseInlineSpans(
   required TextStyle baseStyle,
   required CitationTapCallback? onCitationTap,
   required int? citationCount,
+  required String? citationToken,
   required CitationLabelBuilder? citationLabel,
   required ValueChanged<String>? onLinkTap,
 }) {
@@ -1015,6 +1020,7 @@ List<InlineSpan> _parseInlineSpans(
             ),
             onCitationTap: onCitationTap,
             citationCount: citationCount,
+            citationToken: citationToken,
             citationLabel: citationLabel,
             onLinkTap: onLinkTap,
           ),
@@ -1031,6 +1037,7 @@ List<InlineSpan> _parseInlineSpans(
             baseStyle: baseStyle.copyWith(fontWeight: FontWeight.w700),
             onCitationTap: onCitationTap,
             citationCount: citationCount,
+            citationToken: citationToken,
             citationLabel: citationLabel,
             onLinkTap: onLinkTap,
           ),
@@ -1047,6 +1054,7 @@ List<InlineSpan> _parseInlineSpans(
             baseStyle: baseStyle.copyWith(fontStyle: FontStyle.italic),
             onCitationTap: onCitationTap,
             citationCount: citationCount,
+            citationToken: citationToken,
             citationLabel: citationLabel,
             onLinkTap: onLinkTap,
           ),
@@ -1088,8 +1096,11 @@ List<InlineSpan> _parseInlineSpans(
         // text when no explicit link handler is attached.
         spans.add(TextSpan(text: match.group(0)));
       }
-    } else if (match.group(10) case final rawNumbers?) {
-      final numbers = rawNumbers
+    } else {
+      final rawNumbers = citationToken == null
+          ? match.group(10)
+          : (match.group(11) == citationToken ? match.group(12) : null);
+      final numbers = (rawNumbers ?? '')
           .split(',')
           .map((s) => int.tryParse(s.trim()))
           .whereType<int>()

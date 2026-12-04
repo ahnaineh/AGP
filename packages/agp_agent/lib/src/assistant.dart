@@ -137,9 +137,7 @@ class AssistantAnswer {
       numbers['${index + 1}'] = order.length;
     }
     return AssistantAnswer(
-      citationOrder.isEmpty
-          ? text
-          : rewriteCitationMarkers(text, (marker) => numbers[marker]),
+      citationOrder.isEmpty ? text : rewriteCitationMarkers(text, numbers),
       status: status,
       sources: byOriginalSource.whereType<SourceRef>().toList(),
       citationOrder: List.unmodifiable(order),
@@ -766,7 +764,7 @@ class AssistantAgent<C> {
     final ordered =
         {
               for (final match in proseCitationMarkers(text))
-                if (declared.contains(match[1])) match[1]!,
+                ...citationHandles(match[1]!, declared),
               ...declared,
             }
             .where(
@@ -780,9 +778,7 @@ class AssistantAgent<C> {
     final report = await run.release([
       ...refs,
       for (final (draft, _) in tools.reports)
-        for (final handle in draft.handles.toSet().where(
-          tools.shownHandles.contains,
-        ))
+        for (final handle in draft.handlesFrom(tools.shownHandles).toSet())
           ?tools.sources[handle],
     ]);
     if (report.withdrawn.isNotEmpty) {
@@ -799,7 +795,7 @@ class AssistantAgent<C> {
       for (final (index, handle) in ordered.indexed) handle: index + 1,
     };
     return AssistantAnswer(
-      rewriteCitationMarkers(text, (marker) => labels[marker]),
+      rewriteCitationMarkers(text, labels),
       status: status,
       sources: refs,
       citationOrder: List.unmodifiable(ordered),
@@ -849,10 +845,19 @@ class AssistantAgent<C> {
 
     final content = draft.mapText(
       (value) {
-        final clean = mapProseCitationMarkers(
-          value,
-          (handle) => isAsciiDigit(handle.codeUnitAt(0)) ? null : cite(handle),
-        );
+        final eligible = tools.shownHandles;
+        final clean = mapProseCitationMarkers(value, (group) {
+          final resolved = citationHandles(group, eligible).map(cite).toSet()
+            ..remove(unverified);
+          if (resolved.isEmpty) {
+            return group
+                    .split(',')
+                    .any((item) => !isAsciiDigit(item.trim().codeUnitAt(0)))
+                ? unverified
+                : null;
+          }
+          return '[${resolved.map((label) => label.substring(1, label.length - 1)).join(', ')}]';
+        });
         return clean.trim().isEmpty ? unverified : clean;
       },
       (quote) => tools.shownQuote(quote.source)?.contains(quote.value) == true

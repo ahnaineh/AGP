@@ -16,10 +16,15 @@ final class StoredReport {
   factory StoredReport.fromJson(Map<String, dynamic> json) {
     final draft = ReportDraft.parse(json['document'], checked: true);
     // Older reports could mix model-written numbers with host labels in prose.
-    final checked = json['verifiedMarkers'] == true
+    final verified = json['verifiedMarkers'] == true;
+    final checked = verified && json['verifiedCitationGroups'] == true
         ? draft
         : draft.mapText((value) {
-            final text = rewriteCitationMarkers(value, (_) => null);
+            final text = mapProseCitationMarkers(
+              value,
+              (marker) =>
+                  verified && int.tryParse(marker) != null ? '[$marker]' : null,
+            );
             return text.trim().isEmpty ? '(unverified)' : text;
           }, (quote) => quote.source);
     return StoredReport(checked, DateTime.parse(json['createdAt'] as String), [
@@ -56,6 +61,7 @@ final class StoredReport {
   static Map<String, Object?> encode(AssistantReport report) => {
     'document': report.draft.toJson(),
     'verifiedMarkers': true,
+    'verifiedCitationGroups': true,
     'createdAt': report.createdAt.toIso8601String(),
     'evidence': [
       for (final ref in report.evidence)

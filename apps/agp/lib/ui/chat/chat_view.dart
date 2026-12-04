@@ -825,7 +825,8 @@ class ChatViewState extends State<ChatView> {
             children: [
               if (savedAnswer case final answer?) ...[
                 AnswerBlocksView(
-                  blocks: parseAnswerBlocks(citations.text!),
+                  blocks: parseAnswerBlocks(citations.markdown!),
+                  citationToken: citations.token,
                   answerId: turn.runId,
                   citationCount: citations.sources.length,
                   citationLabel: (index) =>
