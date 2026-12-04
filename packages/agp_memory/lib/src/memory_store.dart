@@ -500,11 +500,18 @@ class MemoryStore {
     "WHERE (meeting_id IS NOT NULL OR kind='transcript') AND state<>'deleted'",
   )).single.read<int>('n');
 
-  Future<List<String>> transcriptTexts({String? meetingId, String? sourceId}) async => [
+  Future<List<String>> transcriptTexts({
+    String? meetingId,
+    String? sourceId,
+  }) async => [
     for (final row in await _rows(
       "SELECT DISTINCT v.content FROM source_versions v JOIN source_heads h ON h.id=v.source_id "
       "WHERE h.kind='transcript' AND "
-      "${sourceId != null ? 'h.id=?' : meetingId != null ? 'h.meeting_id=?' : 'h.meeting_id IS NULL'}",
+      "${sourceId != null
+          ? 'h.id=?'
+          : meetingId != null
+          ? 'h.meeting_id=?'
+          : 'h.meeting_id IS NULL'}",
       [?(sourceId ?? meetingId)],
     ))
       row.read<String>('content'),
