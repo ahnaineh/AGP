@@ -2,7 +2,6 @@ import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 
 import 'desktop_notes.dart';
-import 'desktop_retention_clock.dart';
 
 typedef SavedCapture = ({
   String id,
@@ -29,7 +28,6 @@ final class DesktopSavedRecordings {
     final catalog = await inspectMedia();
     if (catalog == null) return [];
     final recordings = <SavedCapture>[];
-    final now = processRetentionClock.sample(preview: true).time;
     for (final session
         in catalog.segments.map((e) => e.spec.sessionId).toSet()) {
       final startedAt = captureStartedAt(session);
@@ -39,12 +37,14 @@ final class DesktopSavedRecordings {
       );
       final available = entries.where(playableTranscriptionWav).length;
       final damaged = entries.any(damagedTranscriptionWav);
-      if (damaged) {
-        notes?.recordAudioDamage(session, now);
-      } else if (available != 0) {
-        notes?.seeRestoredAudio(session, now);
-      }
-      final status = notes?.transcriptionState(session);
+      final saved = notes?.transcriptionState(session);
+      final status = saved?.isIncomplete == true
+          ? saved
+          : damaged
+          ? RecordingTranscription.damaged
+          : available > 0 && saved == RecordingTranscription.damaged
+          ? RecordingTranscription.retry
+          : saved;
       if (await memory.isMeetingDeleted(session) &&
           !await memory.audioKeptByMeetingReset(session) &&
           !(status?.isIncomplete == true &&
@@ -56,7 +56,7 @@ final class DesktopSavedRecordings {
         startedAt: startedAt,
         available: available,
         unavailable: entries.length - available,
-        status: status ?? (damaged ? RecordingTranscription.damaged : null),
+        status: status,
         gaps:
             entries.fold(0, (count, e) => count + e.spec.gaps.length) +
             catalog.tracks

@@ -36,6 +36,19 @@ Future<({SavedExcerpt excerpt, bool newerRevision})> readSavedExcerpt(
   );
 }
 
+Future<String> readNotePassage(MemoryStore memory, SourceRef ref) async {
+  try {
+    final result = await readSavedExcerpt(memory, ref);
+    return result.newerRevision
+        ? 'A newer transcript revision is available.\n\n${result.excerpt.text}'
+        : result.excerpt.text;
+  } on StateError {
+    return await memory.sourceDeletedByRetention(ref.sourceId)
+        ? deletedByRetention
+        : 'The cited transcript passage is unavailable.';
+  }
+}
+
 /// A verified transcript citation, ready for the dialog or desktop inspector.
 typedef EvidencePreview = ({
   String label,

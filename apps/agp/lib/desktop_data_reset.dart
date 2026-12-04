@@ -330,23 +330,13 @@ final class DesktopDataReset {
           if (captureStartedAt(recordingId) != null) {
             notes.resetRecordingTranscription(recordingId);
           }
-          await archive.deleteMeeting(
-            meeting.id,
-            keepAudio: true,
-            beforePurgingTranscripts: notes.scrubTranscriptQuotes,
-          );
+          await archive.deleteMeeting(meeting.id, keepAudio: true);
         }
       }
       for (final id in {...notes.meetingIds, ...headsUp.meetings}) {
-        await archive.deleteMeeting(
-          id,
-          keepAudio: true,
-          beforePurgingTranscripts: notes.scrubTranscriptQuotes,
-        );
+        await archive.deleteMeeting(id, keepAudio: true);
       }
-      await archive.deleteUnassignedTranscripts(
-        beforePurgingTranscripts: notes.scrubTranscriptQuotes,
-      );
+      await archive.deleteUnassignedTranscripts();
     } finally {
       headsUp.dispose();
       notes.close();

@@ -591,22 +591,16 @@ class DesktopController extends ChangeNotifier {
     }
     late final DesktopPersonalMemory personalMemory;
     try {
+      await reset.recover(providerKeyring);
       requireUnlinkedWorkspaceStores(directory, const [
         'memory.sqlite',
         'chat.sqlite',
         'meeting-notes.sqlite',
         'personal-memory.sqlite',
-        'heads-up-v1.sqlite',
-        'media',
-        'media/.agp-media.sqlite',
         'provider-profiles-v1.json',
-        'ui-preferences.json',
         'background-synthesis.json',
         'embeddings.json',
-        'transcription-profiles-v1.json',
-        'capture-routes-v1.json',
       ]);
-      await reset.recover(providerKeyring);
       await reset.cleanOrphanedSpeech();
       personalMemory = DesktopPersonalMemory.open(
         p.join(directory.path, 'personal-memory.sqlite'),
@@ -654,9 +648,7 @@ class DesktopController extends ChangeNotifier {
         controller.notes.deleteMeeting(
           id,
           keepAudio: retainedAudio.contains(id),
-          retainUserNotes: await controller.memory.meetingDeletedByRetention(
-            id,
-          ),
+          retainNotes: await controller.memory.meetingDeletedByRetention(id),
         );
         await controller.chat.retireMeetingActivity(controller._writer, id);
       }
@@ -1178,18 +1170,10 @@ class DesktopController extends ChangeNotifier {
           [meeting?.title ?? 'Meeting notes', ?date].join(' · '),
         );
       }
-      await memory.deleteMeeting(
-        id,
-        byRetention: byRetention,
-        beforePurgingTranscripts: notes.scrubTranscriptQuotes,
-      );
+      await memory.deleteMeeting(id, byRetention: byRetention);
       _deletedMeetings.add(id);
       if (byRetention) _retentionDeletedMeetings.add(id);
-      notes.deleteMeeting(
-        id,
-        keepAudio: byRetention,
-        retainUserNotes: byRetention,
-      );
+      notes.deleteMeeting(id, keepAudio: byRetention, retainNotes: byRetention);
       _noteSuggestions?.removeMeeting(id);
       if (selectedMeeting?.id == id) {
         selectedMeeting = null;
@@ -1312,13 +1296,7 @@ class DesktopController extends ChangeNotifier {
       );
     }
     if (text == null) {
-      requireUnlinkedWorkspaceStores(directory, const [
-        'memory.sqlite',
-        'meeting-notes.sqlite',
-      ]);
-      notes.scrubTranscriptQuotes(
-        await memory.transcriptTexts(sourceId: source.sourceId),
-      );
+      requireUnlinkedWorkspaceStores(directory, const ['memory.sqlite']);
       await memory.deleteSource(
         source.sourceId,
         operationId: newId(),

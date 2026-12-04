@@ -469,6 +469,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
     requireUnlinkedWorkspaceStores(mediaRoot.parent, const [
       'media',
       'media/.agp-media.sqlite',
+      'media/.agp-media.lock',
     ]);
     if (_library case final library?) return library;
     final library = await MediaLibrary.open(libraryRoot: mediaRoot);
@@ -484,11 +485,13 @@ final class DesktopCaptureHost extends ChangeNotifier {
     return catalog;
   });
 
-  Future<T> maintainMedia<T>(Future<T> Function(MediaLibrary?) maintenance) =>
-      _whileIdle(
-        () async =>
-            maintenance(await mediaRoot.exists() ? await _openLibrary() : null),
-      );
+  Future<T> maintainMedia<T>(
+    Future<T> Function(Future<MediaLibrary?> Function()) maintenance,
+  ) => _whileIdle(
+    () => maintenance(
+      () async => await mediaRoot.exists() ? _openLibrary() : null,
+    ),
+  );
 
   Future<void> prepareWorkspaceReset(Future<void> Function() stage) =>
       _whileIdle(() async {

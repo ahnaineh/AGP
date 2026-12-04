@@ -526,10 +526,7 @@ class _SpeechBatchState extends State<_SpeechBatch> {
                     runSpacing: tokens.spaceSm,
                     children: [
                       FilledButton(
-                        onPressed:
-                            !ready ||
-                                run.busy ||
-                                capture.status?.isIncomplete == true
+                        onPressed: !ready || run.busy
                             ? null
                             : () => _transcribe(profile!, capture.id),
                         child: const Text('Transcribe with speaker labels'),

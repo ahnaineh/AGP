@@ -119,16 +119,7 @@ class _MeetingNotesDialogState extends State<_MeetingNotesDialog> {
   }
 
   Future<void> openPassage(SourceRef ref) async {
-    String text;
-    try {
-      final result = await readSavedExcerpt(widget.memory, ref);
-      text = result.excerpt.text;
-      if (result.newerRevision) {
-        text = 'A newer transcript revision is available.\n\n$text';
-      }
-    } catch (_) {
-      text = 'The cited transcript passage is unavailable.';
-    }
+    final text = await readNotePassage(widget.memory, ref);
     if (!mounted) return;
     await showDialog<void>(
       context: context,

@@ -51,11 +51,11 @@ class _PrivacyDataSectionState extends State<PrivacyDataSection> {
             action: 'Apply retention',
           );
       if (accepted && mounted) await retention.apply(policy, plan);
-    } catch (_) {
+    } catch (failure) {
       if (mounted) {
         showDataError(
           context,
-          retention.error ?? 'Retention could not be changed. Check the workspace and try again.',
+          failure is UnsafeWorkspacePath ? failure.message : retention.error ?? 'Retention could not be changed. Check the workspace and try again.',
         );
       }
     } finally {

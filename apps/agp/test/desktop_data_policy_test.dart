@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -47,21 +48,24 @@ Future<String> _writeAudio(
   String id, {
   String part = 'part',
   int frames = 2,
+  int startFrame = 0,
+  String track = 'microphone',
+  int sample = 0,
   List<MediaGap> gaps = const [],
 }) async {
   final spec = SegmentSpec(
     sessionId: id,
-    trackId: 'microphone',
+    trackId: track,
     epochId: 'initial',
     segmentId: part,
     relativePath: '$id/$part.wav',
     format: PcmFormat(sampleRate: 48000, channels: 1),
-    startFrame: 0,
+    startFrame: startFrame,
     maxFrames: frames,
     gaps: gaps,
   );
   final writer = await library.begin(spec);
-  await writer.write(Uint8List(frames * 2));
+  await writer.write(Uint8List.fromList(List.filled(frames * 2, sample)));
   await writer.finalize();
   return spec.relativePath;
 }
@@ -89,6 +93,7 @@ SourceInput _localizedSource(
 
 class _RetrySpeechCloud extends SpeechCloud {
   bool failing = true;
+  List<SpeechWord> Function(List<int>)? decode;
 
   @override
   Future<void> validate(SpeechProfile profile, String key) async {}
@@ -100,10 +105,11 @@ class _RetrySpeechCloud extends SpeechCloud {
     File wav,
   ) async {
     if (failing) throw const SpeechFailure('Fixture transcription failed.');
+    if (decode case final provider?) return provider(await wav.readAsBytes());
     return [
       (
         start: 0,
-        end: 0.05,
+        end: wav.lengthSync() == 9644 ? 0.1 : 0.05,
         text: 'Recovered',
         speaker: '1',
         overlap: false,
@@ -404,11 +410,14 @@ void main() {
     DesktopRetention retention,
     String id, {
     bool failing = false,
+    List<SpeechWord> Function(List<int>)? decode,
   }) async {
     final capture = retention.capture!;
     final profiles = DesktopSpeechProfiles(
       workspace,
-      cloud: _RetrySpeechCloud()..failing = failing,
+      cloud: _RetrySpeechCloud()
+        ..failing = failing
+        ..decode = decode,
     );
     final profile = profiles.profile(SpeechProvider.deepgram);
     await profiles.validateAndSave(profile, 'fixture-key');
@@ -522,7 +531,7 @@ void main() {
   );
 
   test(
-    'recheck B expiry drops assistant quotes but keeps a replaced note body',
+    'recheck B expiry preserves both original and edited assistant notes',
     () async {
       const meeting = 'authorship';
       await controller.memory.putMeeting(
@@ -556,9 +565,15 @@ void main() {
       await controller.refresh();
       final retention = await _service(controller);
       await retention.apply(monthOnly, await retention.preview(monthOnly));
-      final note = controller.notes.list(meeting).single;
-      expect(note.text, 'My own replacement');
-      expect(note.citation, isNull);
+      final notes = controller.notes.list(meeting);
+      expect(
+        notes.map((note) => note.text),
+        unorderedEquals([_spoken, 'My own replacement']),
+      );
+      expect(
+        notes.map((note) => note.citation?.sourceId),
+        everyElement(quote.sourceId),
+      );
       expect(
         controller.notes.standaloneNoteTitles[meeting],
         contains('Authorship review'),
@@ -1662,7 +1677,7 @@ void main() {
     expect(failure, isA<UnsafeWorkspacePath>());
     expect(
       await File(p.join(workspace.path, '.pending-data-reset')).exists(),
-      isTrue,
+      isFalse,
     );
   });
 
@@ -1769,6 +1784,355 @@ void main() {
     expect(find.text('Retry'), findsOneWidget);
   });
 
+  for (final (transcript, shortNote) in [
+    ('No visitors are permitted.', 'No.'),
+    ('请不要进门。带上文件。', '带上文件。'),
+  ]) {
+    test('round 4 stays byte-for-byte unchanged: $shortNote', () async {
+      await _meeting(controller, 'round4-old', _old);
+      await _meeting(controller, 'round4-new', _now);
+      final passage = SourceInput(
+        eventId: 'round4-note-passage',
+        sourceId: 'round4-note-passage',
+        revision: 1,
+        kind: SourceKind.transcript,
+        content: transcript,
+        recordedAt: _old,
+        ingestedAt: _old,
+        finalized: true,
+        meetingId: 'round4-old',
+      );
+      await controller.memory.ingest(passage);
+      final ref = SourceRef(sourceId: passage.sourceId, revision: 1);
+      controller.notes.addUser('round4-new', 'short', shortNote);
+      controller.notes.addUser(
+        'round4-old',
+        'quoted',
+        '$transcript My comment.',
+        passage: ref,
+      );
+      final before = controller.notes.list('round4-old').single;
+      await controller.refresh();
+      final retention = await _service(controller);
+      await retention.apply(monthOnly, await retention.preview(monthOnly));
+      final after = controller.notes.list('round4-old').single;
+      expect(
+        (after.text, after.revision, after.citation?.sourceId),
+        (before.text, before.revision, ref.sourceId),
+      );
+      expect(controller.notes.list('round4-new').single.text, shortNote);
+      expect(
+        await controller.memory.sourceDeletedByRetention(ref.sourceId),
+        isTrue,
+      );
+      await retention.stop();
+      await controller.close();
+      controller = await DesktopController.open(workspace);
+      final reopened = controller.notes.list('round4-old').single;
+      expect(
+        (reopened.text, reopened.revision, reopened.citation?.sourceId),
+        (before.text, before.revision, ref.sourceId),
+      );
+    });
+  }
+
+  test('round 4 legacy chat receipts and IDs identify assistant notes', () async {
+    const meeting = 'legacy-authorship';
+    controller.notes.addUser(meeting, 'regular', 'User wording');
+    final chat = controller.notes.applyCorrection(
+      runId: 'legacy-chat',
+      meetingId: meeting,
+      text: 'Chat wording',
+    );
+    final chatId = chat.noteId;
+    controller.notes.addUser(
+      meeting,
+      'correction-${'a' * 64}',
+      'Historical chat wording',
+    );
+    await controller.close();
+    final db = sqlite3.open(p.join(workspace.path, 'meeting-notes.sqlite'));
+    db.execute(
+      "UPDATE notes SET id='legacy-chat-note',author='user' WHERE id=?",
+      [chatId],
+    );
+    db.execute(
+      "UPDATE note_corrections SET note_id='legacy-chat-note' WHERE note_id=?",
+      [chatId],
+    );
+    db.execute('ALTER TABLE notes DROP COLUMN user_written');
+    db.userVersion = 0;
+    db.close();
+    await DesktopDataReset(workspace).stage(DataReset.assistant);
+    controller = await DesktopController.open(workspace);
+    expect(controller.notes.list(meeting).map((note) => note.id), ['regular']);
+  });
+
+  test(
+    'round 4 previews do not classify recordings or create a catalog',
+    () async {
+      final root = Directory(p.join(workspace.path, 'media'));
+      await root.create();
+      final retention = await _service(controller);
+      await DesktopDataReset(workspace).storage();
+      expect(await root.list().toList(), isEmpty);
+      await retention.preview(monthOnly);
+      expect(await root.list().toList(), isEmpty);
+    },
+  );
+
+  test(
+    'round 4 two previews leave an eligible recording unclassified',
+    () async {
+      var elapsed = Duration.zero;
+      final retention = await _service(
+        controller,
+        now: () => _now.add(elapsed),
+        elapsed: () => elapsed,
+      );
+      final (id, _) = await oldRecording();
+      await retention.preview(monthOnly);
+      elapsed = const Duration(days: 31);
+      await retention.preview(monthOnly);
+      expect(controller.notes.transcriptionState(id), isNull);
+      expect(await controller.memory.isMeetingDeleted(id), isFalse);
+    },
+  );
+
+  test('round 4 three partial manual repairs count and incomplete can succeed', () async {
+    final (id, _) = await oldRecording();
+    final library = await MediaLibrary.open(
+      libraryRoot: Directory(p.join(workspace.path, 'media')),
+    );
+    final missing = await _writeAudio(
+      library,
+      id,
+      part: 'missing',
+      frames: 4800,
+      startFrame: 4800,
+    );
+    await library.close();
+    final file = File(p.join(workspace.path, 'media', missing));
+    final audio = await file.readAsBytes();
+    await file.delete();
+    final retention = await _service(controller);
+    for (var run = 0; run < 3; run++) {
+      try {
+        await finishBatch(retention, id);
+      } on SpeechFailure {
+        // Once the healthy part is saved, attempts with no more audio may fail.
+      }
+    }
+    expect(
+      controller.notes.transcriptionState(id),
+      RecordingTranscription.incompleteDamaged,
+    );
+    await file.writeAsBytes(audio);
+    await finishBatch(retention, id);
+    expect(
+      controller.notes.transcriptionState(id),
+      RecordingTranscription.complete,
+    );
+  });
+
+  test('round 4 an incomplete recording accepts a manual retry', () async {
+    final (id, _) = await oldRecording();
+    controller.notes.setTranscriptionState(
+      id,
+      RecordingTranscription.incompleteDamaged,
+    );
+    await finishBatch(await _service(controller), id);
+    expect(
+      controller.notes.transcriptionState(id),
+      RecordingTranscription.complete,
+    );
+  });
+
+  test('round 4 linked UI preferences do not block chat reset', () async {
+    if (Platform.isWindows) return;
+    controller.configure(offlineProvider());
+    await controller.ask(
+      'Remove this chat',
+      client: MockClient((_) async => reply('Old chat')),
+    );
+    expect(controller.turns, isNotEmpty);
+    await controller.close();
+    final target = await File(p.join(workspace.path, 'keep-preferences'))
+        .writeAsString('keep');
+    await Link(p.join(workspace.path, 'ui-preferences.json'))
+        .create(target.path);
+    await DesktopDataReset(workspace).stage(DataReset.chat);
+    controller = await DesktopController.open(workspace);
+    expect(controller.turns, isEmpty);
+    expect(await target.readAsString(), 'keep');
+  });
+
+  test(
+    'round 4 Retry stays visible until a sweep reloads the saved policy',
+    () async {
+      if (Platform.isWindows) return;
+      await _meeting(controller, 'round4-expire', _old);
+      await controller.refresh();
+      final settings = File(p.join(workspace.path, 'retention.json'));
+      final saved = await File(p.join(workspace.path, 'retention-saved'))
+          .writeAsString(jsonEncode({'audio': 'forever', 'meetings': 'month'}));
+      final link = await Link(settings.path).create(saved.path);
+      final retention = await _service(controller);
+      await retention.start();
+      expect(retention.blockedStore, isNotNull);
+      await retention.sweep();
+      expect(retention.blockedStore, isNotNull);
+      expect(
+        await controller.memory.isMeetingDeleted('round4-expire'),
+        isFalse,
+      );
+      await link.delete();
+      await saved.rename(settings.path);
+      await retention.sweep();
+      expect(retention.blockedStore, isNull);
+      expect(retention.policy, monthOnly);
+      expect(await controller.memory.isMeetingDeleted('round4-expire'), isTrue);
+      await retention.sweep();
+      expect(retention.blockedStore, isNull);
+    },
+  );
+
+  for (final scenario in [
+    'deleted',
+    'excluded',
+    'separate routes',
+    'correction',
+    'restored WAV',
+  ]) {
+    test('round 4 gap-only repair preserves $scenario', () async {
+      final id = _id(_old, 1);
+      final root = Directory(p.join(workspace.path, 'media'));
+      final library = await MediaLibrary.open(libraryRoot: root);
+      final originalPath = await _writeAudio(
+        library,
+        id,
+        frames: 14400,
+        sample: 1,
+      );
+      if (scenario == 'separate routes') {
+        await _writeAudio(
+          library,
+          id,
+          part: 'system',
+          track: 'system',
+          frames: 14400,
+          sample: 2,
+        );
+      }
+      if (scenario == 'restored WAV') {
+        await _writeAudio(
+          library,
+          id,
+          part: 'restored',
+          startFrame: 14400,
+          frames: 14400,
+          sample: 2,
+        );
+      }
+      await library.close();
+      await _meeting(controller, id, _old);
+      await controller.refresh();
+      final sourceId = 'asr/$id/microphone/initial/live/mono/1-0';
+      final original = scenario == 'restored WAV' || scenario == 'correction'
+          ? 'Fifteen'
+          : 'Violet';
+      SourceInput passage(int revision, String text) => SourceInput(
+        eventId: '$sourceId-$revision',
+        sourceId: sourceId,
+        revision: revision,
+        reason: revision > 1 ? 'Corrected wording' : null,
+        kind: SourceKind.transcript,
+        content: text,
+        recordedAt: _old,
+        ingestedAt: _old,
+        finalized: true,
+        meetingId: id,
+        startMs: 0,
+        endMs: 300,
+      );
+      await controller.memory.commitCaptureWindow(
+        meeting: controller.meetings.single,
+        decoder: 'diarized-live-v1',
+        windowId: '$id/diarized',
+        fingerprint: 'live',
+        segments: [passage(1, original)],
+      );
+      controller.notes.setTranscriptionState(
+        id,
+        RecordingTranscription.complete,
+      );
+      switch (scenario) {
+        case 'deleted':
+          await controller.changeTranscript(passage(1, original));
+        case 'excluded' || 'separate routes':
+          await controller.memory.excludeSource(
+            sourceId,
+            operationId: 'gap-exclude',
+          );
+        case 'correction':
+          await controller.memory.ingest(passage(2, 'Fifty'));
+      }
+      final damaged = File(
+        p.join(
+          root.path,
+          scenario == 'restored WAV' ? '$id/restored.wav' : originalPath,
+        ),
+      );
+      final bytes = await damaged.readAsBytes();
+      await damaged.delete();
+      final retention = await _service(controller);
+      final picker = DesktopSavedRecordings(
+        memory: controller.memory,
+        inspectMedia: retention.capture!.inspectMedia,
+        notes: controller.notes,
+      );
+      expect(
+        (await picker.recordings()).single.status,
+        RecordingTranscription.damaged,
+      );
+      await damaged.writeAsBytes(bytes);
+      final sent = <List<int>>[];
+      await finishBatch(
+        retention,
+        id,
+        decode: (wav) {
+          final pcm = wav.sublist(44);
+          sent.add(pcm);
+          return [
+            for (final (sample, text) in [(1, 'Violet'), (2, 'Gap')])
+              if (pcm.indexOf(sample) case final offset when offset >= 0)
+                (
+                  start: offset / 96000 + 0.13,
+                  end: offset / 96000 + 0.18,
+                  text: text,
+                  speaker: null,
+                  overlap: false,
+                  language: 'en-US',
+                ),
+          ];
+        },
+      );
+      final rows = (await controller.memory.listSources(meetingId: id)).toList()
+        ..sort((a, b) => a.input.startMs!.compareTo(b.input.startMs!));
+      expect(sent.expand((pcm) => pcm), isNot(contains(1)));
+      if (scenario == 'restored WAV') {
+        expect(rows.map((row) => row.input.startMs), [0, 430]);
+        expect(controller.notes.retentionGrace(id), isNotNull);
+      }
+      expect(rows.map((row) => row.input.content), switch (scenario) {
+        'correction' => ['Fifty'],
+        'restored WAV' => ['Fifteen', 'Gap'],
+        'separate routes' => ['Gap'],
+        _ => isEmpty,
+      });
+    });
+  }
+
   test(
     'round 3 P1-3 legacy note ownership is recovered from the digest',
     () async {
@@ -1856,7 +2220,7 @@ void main() {
   );
 
   test(
-    'round 3 P1-4 chat-created quotes are assistant-owned and expire',
+    'round 4 chat-created notes stay assistant-owned and survive expiry',
     () async {
       const meeting = 'assistant-quote';
       await _meeting(controller, meeting, _old);
@@ -1885,28 +2249,10 @@ void main() {
       await retention.apply(monthOnly, await retention.preview(monthOnly));
       expect(
         (note.author, note.userWritten, controller.notes.list(meeting).length),
-        ('assistant', false, 0),
+        ('assistant', false, 1),
       );
     },
   );
-
-  test('round 3 P1-5 transcript deletion scrubs quotes but keeps appended comments', () async {
-    const meeting = 'appended-comment';
-    await _meeting(controller, meeting, _old);
-    await controller.memory.ingest(source('appended-quote', meeting: meeting));
-    await _meeting(controller, 'another-meeting', _now);
-    controller.notes.addUser(
-      meeting,
-      'append',
-      'THE RED SHUTTLE leaves  at nine! Check the next bus.',
-    );
-    controller.notes.addUser('another-meeting', 'copy', _spoken);
-    await controller.refresh();
-    final retention = await _service(controller);
-    await retention.apply(monthOnly, await retention.preview(monthOnly));
-    expect(controller.notes.list(meeting).single.text, 'Check the next bus.');
-    expect(controller.notes.list('another-meeting'), isEmpty);
-  });
 
   test('round 3 P1-6 repair carries excluded ranges to new passages', () async {
     final (id, _) = await oldRecording();
@@ -1934,7 +2280,7 @@ void main() {
         final bytes = await wav.readAsBytes();
         final passage = SourceInput(
           eventId: 'live-passage',
-          sourceId: 'live-passage',
+          sourceId: 'asr/$id/microphone/initial/live/mono/1-0',
           revision: 1,
           kind: SourceKind.transcript,
           content: _spoken,
@@ -1943,7 +2289,7 @@ void main() {
           finalized: true,
           meetingId: id,
           startMs: 0,
-          endMs: 50,
+          endMs: 100,
         );
         await controller.memory.commitCaptureWindow(
           meeting: controller.meetings.single,

@@ -897,16 +897,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   }
 
   Future<void> _openNotePassage(SourceRef ref) async {
-    String text;
-    try {
-      final result = await readSavedExcerpt(c.memory, ref);
-      text = result.excerpt.text;
-      if (result.newerRevision) {
-        text = 'A newer transcript revision is available.\n\n$text';
-      }
-    } catch (_) {
-      text = 'The cited transcript passage is unavailable.';
-    }
+    final text = await readNotePassage(c.memory, ref);
     if (!mounted) return;
     await showDialog<void>(
       context: context,
@@ -1559,7 +1550,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                               RecordingTranscription.incomplete => 'Incomplete',
                               _ => 'No saved audio is available.',
                             }, style: theme.textTheme.bodySmall),
-                            if (damaged &&
+                            if ((damaged || finalDamage) &&
                                 widget.speech != null &&
                                 widget.recordings != null)
                               TextButton(
@@ -1571,6 +1562,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                       }
                       final needsRetry =
                           damaged ||
+                          finalDamage ||
                           transcription == RecordingTranscription.retry;
                       final clipCount = entries.length;
                       final openAudioLabel = clipCount == 1
@@ -1616,8 +1608,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                             label: Text(openAudioLabel),
                           ),
                           if (widget.speech != null &&
-                              widget.recordings != null &&
-                              !finalDamage)
+                              widget.recordings != null)
                             FilledButton.tonalIcon(
                               onPressed: busy ? null : _openTranscription,
                               icon: const Icon(

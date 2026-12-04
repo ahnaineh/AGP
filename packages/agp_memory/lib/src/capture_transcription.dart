@@ -57,22 +57,9 @@ extension CaptureTranscription on MemoryStore {
     final revisions = <String, int>{};
     if (segments.isNotEmpty || meeting.recordingId != null) {
       await putMeeting(meeting);
-      final excludedRanges = await _captureExcludedRanges(
-        meeting.id,
-        meeting.recordingId ?? meeting.id,
-      );
       for (final segment in segments) {
         final receipt = await ingest(segment);
-        if (excludedRanges.any(
-          (range) => segment.startMs! < range.$2 && segment.endMs! > range.$1,
-        )) {
-          await excludeSource(
-            segment.sourceId,
-            operationId: _hash(['capture-exclusion', segment.sourceId]),
-          );
-        } else {
-          revisions.addAll(receipt.changedRevisions);
-        }
+        revisions.addAll(receipt.changedRevisions);
       }
     }
     final sequence = segments.isEmpty ? await _advance() : await this.sequence;
@@ -97,79 +84,85 @@ extension CaptureTranscription on MemoryStore {
     );
   });
 
-  Future<Set<(int, int)>> _captureExcludedRanges(
+  /// Capture coverage includes every stored revision. Purged passages leave
+  /// only their route and bounds so batch repair can leave that audio alone.
+  Future<Set<({String track, int startMs, int endMs})>> captureCoverage(
     String meetingId,
     String recordingId,
   ) async => {
-    for (final row in await _rows(
-      "SELECT DISTINCT json_extract(v.payload,'\$.start_ms') AS first_ms, "
-      "json_extract(v.payload,'\$.end_ms') AS last_ms, h.id AS source_id, "
-      "e.operation_id AS exclusion "
-      "FROM source_versions v JOIN source_heads h ON h.id=v.source_id "
-      "LEFT JOIN lifecycle_events e ON e.source_id=h.id AND e.generation=h.generation "
-      "WHERE h.meeting_id=? AND h.kind='transcript' AND h.state='excluded' "
-      "AND json_extract(v.payload,'\$.start_ms') IS NOT NULL",
-      [meetingId],
-    ))
-      if (row.readNullable<String>('exclusion') !=
-          _hash(['capture-exclusion', row.read<String>('source_id')]))
-        (row.read<int>('first_ms'), row.read<int>('last_ms')),
+    ...await _capturePassages(meetingId),
     if ((await _rows(
-      "SELECT 1 FROM sqlite_master WHERE name='retired_capture_exclusions'",
+      "SELECT 1 FROM sqlite_master WHERE name='capture_passage_tombstones'",
     )).isNotEmpty)
       for (final row in await _rows(
-        'SELECT first_ms,last_ms FROM retired_capture_exclusions WHERE recording_id=?',
+        'SELECT track,start_ms,end_ms FROM capture_passage_tombstones WHERE recording_id=?',
         [recordingId],
       ))
-        (row.read<int>('first_ms'), row.read<int>('last_ms')),
+        (
+          track: row.read<String>('track'),
+          startMs: row.read<int>('start_ms'),
+          endMs: row.read<int>('end_ms'),
+        ),
   };
 
-  Future<void> _preserveCaptureExclusions(
-    String meetingId,
-    String recordingId,
-  ) async => _storeCaptureExclusions(
-    recordingId,
-    await _captureExcludedRanges(meetingId, recordingId),
-  );
+  Future<Set<({String track, int startMs, int endMs})>> _capturePassages(
+    String meetingId, {
+    String? sourceId,
+  }) async {
+    final passages = <({String track, int startMs, int endMs})>{};
+    for (final row in await _rows(
+      "SELECT h.id, json_extract(v.payload,'\$.start_ms') AS start_ms, "
+      "json_extract(v.payload,'\$.end_ms') AS end_ms "
+      "FROM source_versions v JOIN source_heads h ON h.id=v.source_id "
+      "WHERE h.meeting_id=? AND h.kind='transcript' "
+      "${sourceId == null ? '' : 'AND h.id=?'}",
+      [meetingId, ?sourceId],
+    )) {
+      final track = _captureTrack(meetingId, row.read<String>('id'));
+      final start = row.readNullable<int>('start_ms');
+      final end = row.readNullable<int>('end_ms');
+      if (track != null && start != null && end != null && end > start) {
+        passages.add((track: track, startMs: start, endMs: end));
+      }
+    }
+    return passages;
+  }
 
-  Future<void> _preserveDeletedCaptureRanges(
+  Future<void> _tombstoneCapturePassage(
     String sourceId,
     String meetingId,
   ) async {
-    final rows = await _rows(
-      "SELECT COALESCE(json_extract(m.payload,'\$.recording_id'),m.id) AS recording_id, "
-      "json_extract(v.payload,'\$.start_ms') AS first_ms, "
-      "json_extract(v.payload,'\$.end_ms') AS last_ms "
-      "FROM source_versions v JOIN meeting_records m ON m.id=? "
-      "WHERE v.source_id=? AND json_extract(v.payload,'\$.start_ms') IS NOT NULL "
-      "AND json_extract(v.payload,'\$.end_ms') IS NOT NULL",
-      [meetingId, sourceId],
-    );
-    if (rows.isEmpty) return;
-    await _storeCaptureExclusions(rows.first.read<String>('recording_id'), {
-      for (final row in rows)
-        (row.read<int>('first_ms'), row.read<int>('last_ms')),
-    });
-  }
-
-  Future<void> _storeCaptureExclusions(
-    String recordingId,
-    Set<(int, int)> ranges,
-  ) async {
+    final ranges = await _capturePassages(meetingId, sourceId: sourceId);
     if (ranges.isEmpty) return;
+    final meeting = (await _rows(
+      "SELECT json_extract(payload,'\$.recording_id') AS recording_id FROM meeting_records WHERE id=?",
+      [meetingId],
+    )).firstOrNull;
+    final recordingId =
+        meeting?.readNullable<String>('recording_id') ?? meetingId;
     await _sql('''
-      CREATE TABLE IF NOT EXISTS retired_capture_exclusions (
-        recording_id TEXT NOT NULL, first_ms INTEGER NOT NULL, last_ms INTEGER NOT NULL,
-        PRIMARY KEY(recording_id, first_ms, last_ms)
+      CREATE TABLE IF NOT EXISTS capture_passage_tombstones (
+        recording_id TEXT NOT NULL, track TEXT NOT NULL,
+        start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL,
+        PRIMARY KEY(recording_id, track, start_ms, end_ms)
       )
     ''');
-    for (final (first, last) in ranges) {
+    for (final range in ranges) {
       await _sql(
-        'INSERT OR IGNORE INTO retired_capture_exclusions VALUES (?,?,?)',
-        [recordingId, first, last],
+        'INSERT OR IGNORE INTO capture_passage_tombstones VALUES (?,?,?,?)',
+        [recordingId, range.track, range.startMs, range.endMs],
       );
     }
   }
+}
+
+// Recorded ASR IDs include track and epoch before the decoding mode. Imported
+// transcript IDs have no capture route and do not cover any recording audio.
+String? _captureTrack(String meeting, String sourceId) {
+  final prefix = 'asr/$meeting/';
+  if (!sourceId.startsWith(prefix)) return null;
+  final parts = sourceId.substring(prefix.length).split('/');
+  return parts.length == 5 ? parts.first : null;
 }
 
 String _captureBinding(String id, bool repairLive) =>

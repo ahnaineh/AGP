@@ -500,27 +500,7 @@ class MemoryStore {
     "WHERE (meeting_id IS NOT NULL OR kind='transcript') AND state<>'deleted'",
   )).single.read<int>('n');
 
-  Future<List<String>> transcriptTexts({
-    String? meetingId,
-    String? sourceId,
-  }) async => [
-    for (final row in await _rows(
-      "SELECT DISTINCT v.content FROM source_versions v JOIN source_heads h ON h.id=v.source_id "
-      "WHERE h.kind='transcript' AND "
-      "${sourceId != null
-          ? 'h.id=?'
-          : meetingId != null
-          ? 'h.meeting_id=?'
-          : 'h.meeting_id IS NULL'}",
-      [?(sourceId ?? meetingId)],
-    ))
-      row.read<String>('content'),
-  ];
-
-  Future<void> deleteUnassignedTranscripts({
-    void Function(List<String>)? beforePurgingTranscripts,
-  }) => _write(() async {
-    beforePurgingTranscripts?.call(await transcriptTexts());
+  Future<void> deleteUnassignedTranscripts() => _write(() async {
     for (final row in await _rows(
       "SELECT id FROM source_heads WHERE kind='transcript' "
       "AND meeting_id IS NULL AND state<>'deleted'",
@@ -582,17 +562,20 @@ class MemoryStore {
     String id, {
     bool byRetention = false,
     bool keepAudio = false,
-    void Function(List<String>)? beforePurgingTranscripts,
   }) => _write(() async {
     if (id.trim().isEmpty) throw ArgumentError('Meeting ID is empty');
     if (await isMeetingDeleted(id)) return;
-    beforePurgingTranscripts?.call(await transcriptTexts(meetingId: id));
     final linkedRecording = (await _rows(
       "SELECT json_extract(payload,'\$.recording_id') AS recording_id FROM meeting_records WHERE id=?",
       [id],
     )).firstOrNull?.readNullable<String>('recording_id');
     if (byRetention || keepAudio) {
-      await _preserveCaptureExclusions(id, linkedRecording ?? id);
+      for (final row in await _rows(
+        "SELECT id FROM source_heads WHERE meeting_id=? AND state='excluded' AND kind='transcript'",
+        [id],
+      )) {
+        await _tombstoneCapturePassage(row.read<String>('id'), id);
+      }
     }
     await _sql(
       "INSERT INTO meeting_records (id,payload) VALUES (?,'null') "
@@ -1518,8 +1501,7 @@ ORDER BY v.page_id LIMIT ?
     required String operationId,
   }) => _lifecycle(id, operationId, purge: false);
 
-  /// Purges a source and preserves the recording-time fence for explicit
-  /// transcript deletions so retranscription cannot restore the passage.
+  /// Purges a source while preserving the route and bounds of a capture passage.
   Future<CommitReceipt> deleteSource(
     String id, {
     required String operationId,
@@ -1529,7 +1511,7 @@ ORDER BY v.page_id LIMIT ?
     operationId,
     purge: true,
     expectedRevision: expectedRevision,
-    preserveCaptureRanges: true,
+    keepCaptureTombstone: true,
   );
 
   Future<CommitReceipt> _lifecycle(
@@ -1537,7 +1519,7 @@ ORDER BY v.page_id LIMIT ?
     String operationId, {
     required bool purge,
     int? expectedRevision,
-    bool preserveCaptureRanges = false,
+    bool keepCaptureTombstone = false,
   }) => _write(() async {
     if (id.trim().isEmpty || operationId.trim().isEmpty) {
       _fail('invalid_request', 'IDs must not be empty');
@@ -1569,10 +1551,10 @@ ORDER BY v.page_id LIMIT ?
       );
     }
     final meetingId = head.readNullable<String>('meeting_id');
-    if (preserveCaptureRanges &&
+    if ((!purge || keepCaptureTombstone) &&
         head.read<String>('kind') == 'transcript' &&
         meetingId != null) {
-      await _preserveDeletedCaptureRanges(id, meetingId);
+      await _tombstoneCapturePassage(id, meetingId);
     }
     final seq = await _advance();
     final generation = head.read<int>('generation') + 1;

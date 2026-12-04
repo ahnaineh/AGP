@@ -493,7 +493,7 @@ class DesktopSpeechRun extends ChangeNotifier {
       throw const SpeechFailure('Wait for workspace cleanup to finish.');
     }
     final before = recordingNotes?.transcriptionState(id);
-    if (before?.isIncomplete == true) {
+    if (!manualRetry && before?.isIncomplete == true) {
       throw SpeechFailure(
         before == RecordingTranscription.incompleteDamaged
             ? 'Incomplete — audio damaged'
@@ -505,38 +505,42 @@ class DesktopSpeechRun extends ChangeNotifier {
     _jobNeedsRetry = false;
     _jobHasGaps = false;
     _jobDamaged = false;
-    _jobRebuilt = false;
-    _jobWasRetry =
-        before == RecordingTranscription.retry ||
-        before == RecordingTranscription.damaged ||
-        before == RecordingTranscription.running;
+    _jobRepair = false;
     final run = Future<void>.microtask(() async {
       try {
         onRecordingState?.call(id, RecordingTranscription.running);
         await work();
         if (_jobDamaged) {
-          _recordRetry(id, damaged: true);
+          _recordRetry(
+            id,
+            damaged: true,
+            failedRetry: manualRetry && !_jobCancelled,
+            alreadyIncomplete: before?.isIncomplete == true,
+          );
           return;
         }
-        if (_jobRebuilt ||
-            (manualRetry &&
-                before?.finished != true &&
-                (before == RecordingTranscription.retry ||
-                    before == RecordingTranscription.damaged ||
-                    before == RecordingTranscription.running ||
-                    (recordingNotes?.hasAudioDamage(id) ?? false) ||
-                    await memory.audioKeptByMeetingReset(id)))) {
-          recordingNotes?.giveRetentionGrace(
-            [id],
-            processRetentionClock
-                .sample(preview: true)
-                .time
-                .add(const Duration(days: 7)),
-          );
-        }
         if (_jobNeedsRetry) {
-          _recordRetry(id);
+          _recordRetry(
+            id,
+            failedRetry: manualRetry && !_jobCancelled,
+            alreadyIncomplete: before?.isIncomplete == true,
+          );
         } else {
+          if (_jobRepair ||
+              (manualRetry &&
+                  (before?.isIncomplete == true ||
+                      before == RecordingTranscription.retry ||
+                      before == RecordingTranscription.damaged ||
+                      before == RecordingTranscription.running ||
+                      await memory.audioKeptByMeetingReset(id)))) {
+            recordingNotes?.giveRetentionGrace(
+              [id],
+              processRetentionClock
+                  .sample(preview: true)
+                  .time
+                  .add(const Duration(days: 7)),
+            );
+          }
           onRecordingState?.call(
             id,
             _jobHasGaps
@@ -549,6 +553,7 @@ class DesktopSpeechRun extends ChangeNotifier {
           id,
           damaged: _jobDamaged,
           failedRetry: manualRetry && !_jobCancelled,
+          alreadyIncomplete: before?.isIncomplete == true,
         );
         rethrow;
       } finally {
@@ -563,13 +568,13 @@ class DesktopSpeechRun extends ChangeNotifier {
   }
 
   bool _jobDamaged = false;
-  bool _jobRebuilt = false;
-  bool _jobWasRetry = false;
+  bool _jobRepair = false;
 
   void _recordRetry(
     String id, {
     bool damaged = false,
     bool failedRetry = false,
+    bool alreadyIncomplete = false,
   }) {
     final state =
         recordingNotes?.recordRetry(
@@ -577,6 +582,7 @@ class DesktopSpeechRun extends ChangeNotifier {
           processRetentionClock.sample(preview: true).time,
           failedRetry: failedRetry,
           damaged: damaged,
+          alreadyIncomplete: alreadyIncomplete,
         ) ??
         (damaged
             ? RecordingTranscription.damaged
@@ -617,12 +623,13 @@ class DesktopSpeechRun extends ChangeNotifier {
       );
     }
     var meetingId = id;
-    if (await memory.audioKeptByMeetingReset(id)) {
+    if (await memory.audioKeptByMeetingReset(id) ||
+        (!automatic && await memory.meetingDeletedByRetention(id))) {
       final rebuilt = await memory.rebuiltMeetingForRecording(id);
       if (rebuilt != null) {
         meetingId = rebuilt.id;
       } else {
-        _jobRebuilt = true;
+        _jobRepair = true;
         final random = Random.secure();
         do {
           meetingId =
@@ -647,7 +654,7 @@ class DesktopSpeechRun extends ChangeNotifier {
       await memory.checkCaptureTranscription(meetingId, decoder);
     } on MemoryException catch (error) {
       if (error.code != 'idempotency_conflict') rethrow;
-      if (!automatic && (repairingDamage || _jobWasRetry)) {
+      if (!automatic) {
         try {
           repairLive = await memory.checkCaptureTranscription(
             meetingId,
@@ -668,8 +675,13 @@ class DesktopSpeechRun extends ChangeNotifier {
         repairLive: true,
       );
     }
-    final repair = repairingDamage || repairLive;
-    final proofs = repair && !repairLive
+    final rebuilding = _jobRepair;
+    final repair = repairingDamage || repairLive || rebuilding;
+    _jobRepair = repair;
+    final coverage = repair
+        ? await memory.captureCoverage(meetingId, id)
+        : const <({String track, int startMs, int endMs})>{};
+    final proofs = repair && !repairLive && !rebuilding && coverage.isNotEmpty
         ? recordingNotes?.transcribedWavs(id) ?? const <String, String>{}
         : const <String, String>{};
     final playable = captured.where(playableTranscriptionWav).toList();
@@ -702,6 +714,11 @@ class DesktopSpeechRun extends ChangeNotifier {
     final fingerprint = transcriptionDigest([
       for (final entry in entries)
         [entry.spec.toJson(), entry.sha256, entry.frames],
+      if (coverage.isNotEmpty)
+        (coverage
+            .map((range) => [range.track, range.startMs, range.endMs])
+            .toList()
+          ..sort((a, b) => a.toString().compareTo(b.toString()))),
     ]);
     final window = repair
         ? '$meetingId/diarized-repair/$fingerprint'
@@ -744,7 +761,20 @@ class DesktopSpeechRun extends ChangeNotifier {
           'Transcribing track ${++index} of ${groups.length} with ${profile.provider.label}…',
         );
         final wav = File(p.join(scratch.path, 'track.wav'));
-        final audio = await _joinTrack(wav, group, root);
+        final rate = route.format.sampleRate;
+        final covered = [
+          for (final range in coverage)
+            if (range.track == route.track)
+              (
+                first: range.startMs * rate ~/ 1000,
+                after: (range.endMs * rate + 999) ~/ 1000,
+              ),
+        ]..sort((a, b) => a.first.compareTo(b.first));
+        final audio = await _joinTrack(wav, group, root, covered);
+        if (audio.ranges.isEmpty) {
+          await wav.delete();
+          continue;
+        }
         var packedFrames = 0;
         final captureBreaks = <double>[];
         for (
@@ -1372,6 +1402,7 @@ Future<({List<SpeechRange> ranges})> _joinTrack(
   File wav,
   List<RecoveryEntry> entries,
   String root,
+  List<SpeechRange> covered,
 ) async {
   final format = entries.first.spec.format;
   final ranges = <SpeechRange>[];
@@ -1379,15 +1410,18 @@ Future<({List<SpeechRange> ranges})> _joinTrack(
   final writer = await wav.open(mode: FileMode.write);
   try {
     await writer.writeFrom(Uint8List(44));
+    int? previousEnd;
     for (final entry in entries) {
       final spec = entry.spec;
+      final end = spec.startFrame + entry.frames!;
       if (spec.format.sampleRate != format.sampleRate ||
           spec.format.channels != format.channels ||
-          (ranges.isNotEmpty && spec.startFrame < ranges.last.after)) {
+          (previousEnd != null && spec.startFrame < previousEnd)) {
         throw const SpeechFailure(
           'The saved track has inconsistent audio format or frame bounds.',
         );
       }
+      previousEnd = end;
       final file = File(p.joinAll([root, ...p.posix.split(spec.relativePath)]));
       if (file.path != await file.resolveSymbolicLinks()) {
         throw const SpeechFailure(
@@ -1402,50 +1436,49 @@ Future<({List<SpeechRange> ranges})> _joinTrack(
           'A saved WAV changed. Inspect saved media before retrying.',
         );
       }
-      frames += entry.frames!;
-      if (frames * 2 > 1024 * 1024 * 1024 - 44) {
-        throw const SpeechFailure(
-          'The saved track exceeds the 1 GiB processing limit.',
-        );
-      }
+      final captureBreaks = {
+        for (final gap in spec.gaps)
+          if (gap.beforeFrame >= spec.startFrame && gap.beforeFrame < end)
+            gap.beforeFrame,
+        end,
+      }.toList()..sort();
       final reader = await file.open();
       try {
-        await reader.setPosition(44);
-        var remaining = expectedLength - 44;
-        while (remaining > 0) {
-          final chunk = await reader.read(min(remaining, 65536));
-          if (chunk.isEmpty || chunk.length % format.bytesPerFrame != 0) {
-            throw const SpeechFailure('A saved WAV ended unexpectedly.');
+        var first = spec.startFrame;
+        for (final after in captureBreaks) {
+          for (final gap in _uncovered(first, after, covered)) {
+            frames += gap.after - gap.first;
+            if (frames * 2 > 1024 * 1024 * 1024 - 44) {
+              throw const SpeechFailure(
+                'The saved track exceeds the 1 GiB processing limit.',
+              );
+            }
+            await reader.setPosition(
+              44 + (gap.first - spec.startFrame) * format.bytesPerFrame,
+            );
+            var remaining = (gap.after - gap.first) * format.bytesPerFrame;
+            while (remaining > 0) {
+              final chunk = await reader.read(min(remaining, 65536));
+              if (chunk.isEmpty || chunk.length % format.bytesPerFrame != 0) {
+                throw const SpeechFailure('A saved WAV ended unexpectedly.');
+              }
+              await writer.writeFrom(_mono(chunk, format));
+              remaining -= chunk.length;
+            }
+            if (ranges.isNotEmpty &&
+                ranges.last.after == gap.first &&
+                !captureBreaks.contains(gap.first)) {
+              ranges.add((first: ranges.removeLast().first, after: gap.after));
+            } else {
+              ranges.add(gap);
+            }
           }
-          await writer.writeFrom(_mono(chunk, format));
-          remaining -= chunk.length;
+          first = after;
         }
       } finally {
         await reader.close();
       }
       await identity.check();
-      final bounds = {
-        ...spec.gaps
-            .map((gap) => gap.beforeFrame)
-            .where(
-              (frame) =>
-                  frame >= spec.startFrame &&
-                  frame < spec.startFrame + entry.frames!,
-            ),
-        spec.startFrame + entry.frames!,
-      }.toList()..sort();
-      var first = spec.startFrame;
-      for (final after in bounds) {
-        if (after == first) continue;
-        if (first == spec.startFrame &&
-            ranges.isNotEmpty &&
-            ranges.last.after == first &&
-            !spec.gaps.any((gap) => gap.beforeFrame == first)) {
-          first = ranges.removeLast().first;
-        }
-        ranges.add((first: first, after: after));
-        first = after;
-      }
     }
     await writer.setPosition(0);
     await writer.writeFrom(_header(format.sampleRate, frames));
@@ -1453,6 +1486,21 @@ Future<({List<SpeechRange> ranges})> _joinTrack(
     await writer.close();
   }
   return (ranges: ranges);
+}
+
+Iterable<SpeechRange> _uncovered(
+  int first,
+  int after,
+  List<SpeechRange> covered,
+) sync* {
+  for (final range in covered) {
+    if (range.after <= first) continue;
+    if (range.first >= after) break;
+    if (range.first > first) yield (first: first, after: range.first);
+    first = range.after;
+    if (first >= after) return;
+  }
+  if (first < after) yield (first: first, after: after);
 }
 
 List<SpeechWord> _mapWords(

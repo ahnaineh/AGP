@@ -33,6 +33,7 @@ import 'ui/preferences/ui_preferences_store.dart';
 import 'ui/recording/floating_recording_pill.dart';
 import 'ui/settings/settings_overlay.dart';
 import 'ui/shell/agp_sidebar.dart';
+import 'workspace_store_paths.dart' show requireUnlinkedWorkspaceStores;
 
 Future<void> main() => launchDesktop();
 
@@ -42,7 +43,16 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
     final support = await getApplicationSupportDirectory();
     final workspaceDir = Directory(p.join(support.path, 'workspace-v1'));
     final controller = await DesktopController.open(workspaceDir);
-    final uiPreferences = await UiPreferencesStore.open(workspaceDir);
+    late final UiPreferencesStore uiPreferences;
+    try {
+      requireUnlinkedWorkspaceStores(workspaceDir, const [
+        'ui-preferences.json',
+      ]);
+      uiPreferences = await UiPreferencesStore.open(workspaceDir);
+    } catch (_) {
+      await controller.close();
+      rethrow;
+    }
     final DesktopCaptureHost? capture;
     try {
       capture = Platform.isLinux || Platform.isWindows
@@ -71,7 +81,17 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
       controller.directory,
       cloud: speechCloud,
     );
-    await speech.load();
+    try {
+      requireUnlinkedWorkspaceStores(workspaceDir, const [
+        'transcription-profiles-v1.json',
+      ]);
+      await speech.load();
+    } catch (_) {
+      await capture?.close();
+      await controller.close();
+      uiPreferences.dispose();
+      rethrow;
+    }
     runApp(
       AgpApp(
         controller: controller,

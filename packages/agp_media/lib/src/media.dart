@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart' show Variable;
 import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart' show OpenMode, sqlite3;
 
 import 'database.dart';
 
@@ -252,6 +253,11 @@ final class MediaCatalog {
   final List<RecoveryTrack> tracks;
 }
 
+typedef MediaInventory = ({
+  Map<String, Map<String, int>> files,
+  List<RecoveryEntry> segments,
+});
+
 /// Exclusive library owner. Call methods sequentially; close before another host opens.
 final class MediaLibrary {
   MediaLibrary._(this.root, this._lock, this._db, this._boundary);
@@ -321,7 +327,9 @@ final class MediaLibrary {
     }
   }
 
-  Future<File> _file(String relative) async {
+  Future<File> _file(String relative) => _assetFile(root, relative);
+
+  static Future<File> _assetFile(String root, String relative) async {
     // Partial suffix is internal; validate the managed final name.
     validateAssetPath(
       relative.endsWith('.partial')
@@ -393,6 +401,72 @@ final class MediaLibrary {
     }
     return (files: result, incomplete: incomplete);
   });
+
+  /// Inspect managed recordings without opening or modifying the media library.
+  static Future<MediaInventory> inspectInventory(Directory libraryRoot) async {
+    const MediaInventory empty = (files: {}, segments: []);
+    final root = libraryRoot.path;
+    if (await FileSystemEntity.type(root, followLinks: false) ==
+        FileSystemEntityType.notFound) {
+      return empty;
+    }
+    final catalog = p.join(root, '.agp-media.sqlite');
+    for (final path in [
+      root,
+      catalog,
+      '$catalog-journal',
+      '$catalog-wal',
+      '$catalog-shm',
+    ]) {
+      if (await FileSystemEntity.type(path, followLinks: false) ==
+          FileSystemEntityType.link) {
+        throw StateError('Unsafe media catalog path');
+      }
+    }
+    if (!await File(catalog).exists()) return empty;
+    final db = sqlite3.open(catalog, mode: OpenMode.readOnly);
+    final rows = <Map<String, Object?>>[];
+    try {
+      if (db
+          .select(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='assets'",
+          )
+          .isNotEmpty) {
+        rows.addAll(
+          db.select(
+            'SELECT metadata,state,frames,digest FROM assets ORDER BY identity',
+          ),
+        );
+      }
+    } finally {
+      db.close();
+    }
+    final files = <String, Map<String, int>>{};
+    final segments = <RecoveryEntry>[];
+    for (final row in rows) {
+      final spec = SegmentSpec.fromJson(
+        jsonDecode(row['metadata'] as String) as Map<String, dynamic>,
+      );
+      final path = spec.relativePath;
+      segments.add(
+        await _checkAsset(
+          root,
+          spec,
+          row['state'] as String,
+          row['frames'] as int?,
+          row['digest'] as String?,
+        ),
+      );
+      for (final name in [path, '$path.partial']) {
+        final file = await _assetFile(root, name);
+        final stat = await file.stat();
+        if (stat.type == FileSystemEntityType.file) {
+          (files[spec.sessionId] ??= {})[name] = stat.size;
+        }
+      }
+    }
+    return (files: files, segments: segments);
+  }
 
   /// Recheck the exact bytes the transcription job processed. An asset that
   /// was skipped, changed, or only partially written cannot be retired here.
@@ -552,48 +626,20 @@ final class MediaLibrary {
       final spec = SegmentSpec.fromJson(
         jsonDecode(row.read<String>('metadata')) as Map<String, dynamic>,
       );
-      final state = row.read<String>('state');
-      try {
-        final file = await _file(spec.relativePath);
-        final partial = await _file('${spec.relativePath}.partial');
-        if (!await file.exists()) {
-          result.add(
-            RecoveryEntry(
-              spec,
-              await partial.exists()
-                  ? RecoveryState.interrupted
-                  : RecoveryState.missing,
-            ),
-          );
-          continue;
-        }
-        if (state == 'pending' || await partial.exists()) {
-          throw const FormatException('Unsealed or conflicting asset');
-        }
-        final checked = await _inspect(file, spec);
-        if (checked.$1 != row.read<int>('frames') ||
-            checked.$2 != row.read<String>('digest')) {
-          throw const FormatException('Integrity mismatch');
-        }
-        if (state == 'sealed') {
-          await _db.customStatement(
-            "UPDATE assets SET state = 'ready' WHERE identity = ?",
-            [spec.identity],
-          );
-        }
-        result.add(
-          RecoveryEntry(
-            spec,
-            state == 'sealed' ? RecoveryState.recovered : RecoveryState.ready,
-            frames: checked.$1,
-            sha256: checked.$2,
-          ),
-        );
-      } catch (e) {
-        result.add(
-          RecoveryEntry(spec, RecoveryState.corrupt, detail: e.toString()),
+      final entry = await _checkAsset(
+        root,
+        spec,
+        row.read<String>('state'),
+        row.readNullable<int>('frames'),
+        row.readNullable<String>('digest'),
+      );
+      if (entry.state == RecoveryState.recovered) {
+        await _db.customStatement(
+          "UPDATE assets SET state = 'ready' WHERE identity = ?",
+          [spec.identity],
         );
       }
+      result.add(entry);
     }
     final byTrack = <(String, String, String), List<RecoveryEntry>>{};
     for (final entry in result) {
@@ -632,6 +678,46 @@ final class MediaLibrary {
     }
     return MediaCatalog._(result, tracks);
   });
+
+  static Future<RecoveryEntry> _checkAsset(
+    String root,
+    SegmentSpec spec,
+    String state,
+    int? frames,
+    String? digest,
+  ) async {
+    try {
+      final file = await _assetFile(root, spec.relativePath);
+      final partial = await _assetFile(root, '${spec.relativePath}.partial');
+      if (!await file.exists()) {
+        return RecoveryEntry(
+          spec,
+          await partial.exists()
+              ? RecoveryState.interrupted
+              : RecoveryState.missing,
+        );
+      }
+      if (state == 'pending' || await partial.exists()) {
+        throw const FormatException('Unsealed or conflicting asset');
+      }
+      final checked = await _inspect(file, spec);
+      if (checked.$1 != frames || checked.$2 != digest) {
+        throw const FormatException('Integrity mismatch');
+      }
+      return RecoveryEntry(
+        spec,
+        state == 'sealed' ? RecoveryState.recovered : RecoveryState.ready,
+        frames: checked.$1,
+        sha256: checked.$2,
+      );
+    } catch (error) {
+      return RecoveryEntry(
+        spec,
+        RecoveryState.corrupt,
+        detail: error.toString(),
+      );
+    }
+  }
 
   Future<void> close() => _run(() async {
     for (final writer in _writers.toList()) {
