@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:agp_memory/agp_memory.dart';
@@ -54,6 +55,38 @@ Matcher error(String code) =>
     throwsA(isA<MemoryException>().having((e) => e.code, 'code', code));
 
 void main() {
+  test('archive close waits for an active snapshot transaction', () async {
+    final dir = await Directory.systemTemp.createTemp('agp-archive-close-');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = MemoryStore.open(
+      File('${dir.path}${Platform.pathSeparator}memory.sqlite'),
+    );
+    await store.ingest(source());
+    final entered = Completer<void>();
+    final resume = Completer<void>();
+    final reading = store.observeRun(() async {
+      entered.complete();
+      await resume.future;
+      return (await store.readSource('source'))?.input.content;
+    });
+    final outcome = reading.then<Object?>(
+      (read) => read.value,
+      onError: (Object error) => error,
+    );
+    await entered.future;
+
+    final closing = store.close();
+    final closedEarly = await Future.any([
+      closing.then((_) => true),
+      Future<bool>.delayed(const Duration(milliseconds: 200), () => false),
+    ]);
+    resume.complete();
+    final result = await outcome.timeout(const Duration(seconds: 5));
+    await closing.timeout(const Duration(seconds: 5));
+    expect(closedEarly, isFalse);
+    expect(result, 'Launch on Friday');
+  });
+
   setUpAll(() {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   });
