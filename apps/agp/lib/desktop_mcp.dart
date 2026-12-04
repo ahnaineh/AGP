@@ -420,7 +420,15 @@ class DesktopMcp extends ChangeNotifier {
     ).join();
   }
 
-  Future<void> _persist() async {
+  Future<void> _saving = Future.value();
+
+  // Saves run one at a time, and each one snapshots the servers when it
+  // starts, so two quick toggles can't interleave on the temp file or let an
+  // older snapshot land last.
+  Future<void> _persist() =>
+      _saving = _saving.catchError((Object _) {}).then((_) => _write());
+
+  Future<void> _write() async {
     if (_closed) return;
     final tmp = File('${_file.path}.tmp');
     await tmp.writeAsString(

@@ -500,6 +500,34 @@ void main() {
   });
 
   group('MCP config', () {
+    test('quick toggles of two servers both survive a reopen', () async {
+      final dir = Directory.systemTemp.createTempSync('agp-mcp-toggle-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      Future<McpConnection> connect(
+        McpServerConfig config,
+        Map<String, String> env,
+        Map<String, String> headers,
+      ) async => _FakeConnection(_demoTools);
+      final mcp = DesktopMcp(dir, connector: connect);
+      await mcp.addFromJson(
+        '{"mcpServers":{"a":{"url":"https://a.example.test/mcp"},'
+        '"b":{"url":"https://b.example.test/mcp"}}}',
+      );
+      // Not awaited one by one: the second save starts before the first ends.
+      await Future.wait([
+        mcp.setEnabled('a', false),
+        mcp.setEnabled('b', false),
+      ]);
+      await mcp.close();
+      final reopened = DesktopMcp(dir, connector: connect);
+      await reopened.load();
+      expect(
+        {for (final s in reopened.servers) s.config.name: s.config.enabled},
+        {'a': false, 'b': false},
+      );
+      await reopened.close();
+    });
+
     test('parses the standard mcpServers shape', () {
       final drafts = parseMcpServers('''
 {"mcpServers": {
