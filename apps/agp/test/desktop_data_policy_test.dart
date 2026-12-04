@@ -440,6 +440,136 @@ void main() {
     }
   }
 
+  for (final replaceAudio in [false, true]) {
+    test(
+      'retry reconciles a committed WAV after a crash ${replaceAudio ? 'with replaced audio' : 'with verified audio'}',
+      () async {
+        final (id, wav) = await oldRecording();
+        final before = await _service(controller);
+        final capture = before.capture!;
+        final root = capture.mediaRoot;
+        final profiles = DesktopSpeechProfiles(
+          workspace,
+          cloud: _RetrySpeechCloud()..failing = false,
+        );
+        final profile = profiles.profile(SpeechProvider.deepgram);
+        await profiles.validateAndSave(profile, 'fixture-key');
+        final interrupted = DesktopSpeechRun(
+          profiles: profiles,
+          memory: controller.memory,
+          mediaRoot: root,
+          inspectMedia: capture.inspectMedia,
+          save: (commit) async {
+            await controller.withFinalizedSourceBatch(commit);
+            throw StateError('Interrupted after committing the WAV binding');
+          },
+          onRecordingState: (recording, state) {
+            if (state == RecordingTranscription.running) {
+              controller.notes.setTranscriptionState(recording, state);
+            }
+          },
+          onSaved: (_, _, _) async {},
+        );
+        try {
+          await expectLater(interrupted.batch(id, profile), throwsStateError);
+        } finally {
+          interrupted.dispose();
+          profiles.dispose();
+        }
+        expect(await controller.memory.boundCaptureWavs(id), hasLength(1));
+        expect(
+          controller.notes.transcriptionState(id),
+          RecordingTranscription.running,
+        );
+        expect(controller.notes.transcribedWavs(id), isEmpty);
+        final original = await TranscriptionFileIdentity.read(wav);
+        await before.stop();
+        await capture.close();
+        await controller.close();
+
+        if (replaceAudio) {
+          final bytes = await wav.readAsBytes();
+          bytes[bytes.length - 1] ^= 1;
+          await wav.writeAsBytes(bytes);
+          final replacement = await TranscriptionFileIdentity.read(wav);
+          final catalog = sqlite3.open(p.join(root.path, '.agp-media.sqlite'));
+          try {
+            catalog.execute('UPDATE assets SET digest=?', [replacement.digest]);
+          } finally {
+            catalog.close();
+          }
+        }
+
+        controller = await DesktopController.open(workspace);
+        expect(
+          controller.notes.transcriptionState(id),
+          RecordingTranscription.retry,
+        );
+        final after = await _service(controller);
+        var sends = 0;
+        await finishBatch(
+          after,
+          id,
+          decode: (_) {
+            sends++;
+            return [];
+          },
+        );
+
+        final plan = await after.preview(monthAndAudio);
+        expect(
+          (
+            state: controller.notes.transcriptionState(id),
+            proven: controller.notes.transcribedWavs(id).values.singleOrNull,
+            eligibleAudio: plan.audio.containsKey(id),
+            eligibleMeeting: plan.meetings.contains(id),
+            sends: sends,
+          ),
+          (
+            state: RecordingTranscription.complete,
+            proven: replaceAudio ? null : original.digest,
+            eligibleAudio: !replaceAudio,
+            eligibleMeeting: true,
+            sends: 0,
+          ),
+        );
+      },
+    );
+  }
+
+  test('retry verifies a WAV from an older whole-file checkpoint', () async {
+    final (id, _) = await oldRecording();
+    final retention = await _service(controller);
+    final entry = (await retention.capture!.inspectMedia())!.segments.single;
+    final spec = entry.spec;
+    final digest = entry.sha256!;
+    // Older batch commits stored the checksum inside the fingerprint only.
+    await controller.memory.commitCaptureWindow(
+      meeting: controller.meetings.single,
+      decoder: 'diarized-batch-v1/deepgram',
+      windowId: '$id/wav/${transcriptionDigest([spec.identity])}',
+      fingerprint: transcriptionDigest([spec.toJson(), digest, entry.frames]),
+      segments: [],
+      processedWavs: {spec.identity},
+    );
+    controller.notes.setTranscriptionState(id, RecordingTranscription.retry);
+    var sends = 0;
+    await finishBatch(
+      retention,
+      id,
+      decode: (_) {
+        sends++;
+        return [];
+      },
+    );
+    expect(sends, 0);
+    expect(
+      controller.notes.transcriptionState(id),
+      RecordingTranscription.complete,
+    );
+    expect(controller.notes.transcribedWavs(id), {spec.relativePath: digest});
+  });
+
   test(
     'retention recovers a WAV unlinked before its catalog row was deleted',
     () async {

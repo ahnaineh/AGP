@@ -13,6 +13,7 @@ extension CaptureTranscription on MemoryStore {
     required List<SourceInput> segments,
     Set<String> processedWavs = const {},
     Map<String, String> sourceWavs = const {},
+    Map<String, String> wavDigests = const {},
   }) => _write(() async {
     await _requireLiveMeeting(meeting.id);
     final bindingId = processedWavs.isEmpty
@@ -21,7 +22,7 @@ extension CaptureTranscription on MemoryStore {
     final binding = _decoderRequest(decoder);
     final existingBinding = await _replay(bindingId, binding);
     final operationId = 'asr-window/$windowId';
-    final request = _windowRequest(fingerprint);
+    final request = _windowRequest(fingerprint, wavDigests: wavDigests);
     final replay = await _replay(operationId, request);
     if (replay != null) return replay;
 
@@ -34,6 +35,9 @@ extension CaptureTranscription on MemoryStore {
           s.startMs == null,
     )) {
       throw ArgumentError('Expected initial finalized transcript segments.');
+    }
+    if (wavDigests.keys.any((wav) => !processedWavs.contains(wav))) {
+      throw ArgumentError('Each digest must belong to a processed WAV.');
     }
 
     final revisions = <String, int>{};
@@ -58,6 +62,21 @@ extension CaptureTranscription on MemoryStore {
         processedWavs,
         sourceWavs,
       );
+    }
+    if (wavDigests.isNotEmpty) {
+      await _sql('''
+        CREATE TABLE IF NOT EXISTS capture_wav_digests (
+          recording_id TEXT NOT NULL, wav_id TEXT NOT NULL, digest TEXT NOT NULL,
+          PRIMARY KEY(recording_id, wav_id)
+        )
+      ''');
+      for (final wav in wavDigests.entries) {
+        await _sql('INSERT INTO capture_wav_digests VALUES (?,?,?)', [
+          meeting.recordingId ?? meeting.id,
+          wav.key,
+          wav.value,
+        ]);
+      }
     }
     final sequence = segments.isEmpty ? await _advance() : await this.sequence;
     if (existingBinding == null) {
@@ -84,6 +103,22 @@ extension CaptureTranscription on MemoryStore {
   Future<bool> _hasCaptureWavs() async => (await _rows(
     "SELECT 1 FROM sqlite_master WHERE name='capture_wav_bindings'",
   )).isNotEmpty;
+
+  Future<bool> _hasCaptureWavDigests() async => (await _rows(
+    "SELECT 1 FROM sqlite_master WHERE name='capture_wav_digests'",
+  )).isNotEmpty;
+
+  /// Exact WAV bytes verified by a successful transcription commit.
+  Future<Map<String, String>> boundCaptureWavDigests(
+    String recordingId,
+  ) async => {
+    if (await _hasCaptureWavDigests())
+      for (final row in await _rows(
+        'SELECT wav_id,digest FROM capture_wav_digests WHERE recording_id=?',
+        [recordingId],
+      ))
+        row.read<String>('wav_id'): row.read<String>('digest'),
+  };
 
   /// Includes durable bindings for deleted and superseded passages, and
   /// completed WAVs for which the decoder detected no speech.
@@ -116,11 +151,21 @@ extension CaptureTranscription on MemoryStore {
     };
   }
 
-  Future<String?> legacyCaptureWindowHash(String meetingId) async =>
-      (await _rows(
-        'SELECT request_hash FROM operation_receipts WHERE operation_id=?',
-        ['asr-window/$meetingId/diarized'],
-      )).firstOrNull?.read<String>('request_hash');
+  Future<String?> _captureWindowHash(String windowId) async => (await _rows(
+    'SELECT request_hash FROM operation_receipts WHERE operation_id=?',
+    ['asr-window/$windowId'],
+  )).firstOrNull?.read<String>('request_hash');
+
+  Future<String?> legacyCaptureWindowHash(String meetingId) =>
+      _captureWindowHash('$meetingId/diarized');
+
+  /// Replay evidence for older whole-WAV batch commits that stored only a
+  /// fingerprint of the file metadata and digest.
+  Future<bool> matchesCaptureWindow(
+    String windowId,
+    String fingerprint,
+  ) async =>
+      await _captureWindowHash(windowId) == _hash(_windowRequest(fingerprint));
 
   bool matchesLegacyCaptureWindow(String hash, String fingerprint) =>
       hash == _hash(_windowRequest(fingerprint));
@@ -133,6 +178,9 @@ extension CaptureTranscription on MemoryStore {
 
   Future<void> clearCaptureWavBindings() => _write(() async {
     if (await _hasCaptureWavs()) await _sql('DELETE FROM capture_wav_bindings');
+    if (await _hasCaptureWavDigests()) {
+      await _sql('DELETE FROM capture_wav_digests');
+    }
   });
 
   Future<void> _writeCaptureWavs(
@@ -168,7 +216,11 @@ Map<String, String> _decoderRequest(String decoder) => {
   'decoder': decoder,
 };
 
-Map<String, String> _windowRequest(String fingerprint) => {
+Map<String, Object> _windowRequest(
+  String fingerprint, {
+  Map<String, String> wavDigests = const {},
+}) => {
   'kind': 'capture_transcription_window',
   'fingerprint': fingerprint,
+  if (wavDigests.isNotEmpty) 'wav_digests': wavDigests,
 };

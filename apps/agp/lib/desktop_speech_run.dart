@@ -457,23 +457,15 @@ class DesktopSpeechRun extends ChangeNotifier {
             }
           }
         }
-        await _commit(
-          id,
-          'diarized-live-v1',
-          transcriptionDigest([config.profile.toString(), id]),
-          sources,
-          window: wavs.isEmpty ? null : '$id/live-wavs',
-          processedWavs: wavs,
-          sourceWavs: bindings,
-        );
-        if (recordingNotes != null) {
+        final verified = <String, String>{};
+        final wavDigests = <String, String>{};
+        if (recordingNotes != null || wavs.isNotEmpty) {
           final catalog = await inspectMedia();
           final entries =
               catalog?.segments
                   .where((entry) => entry.spec.sessionId == id)
                   .toList() ??
               <RecoveryEntry>[];
-          final verified = <String, String>{};
           _jobDamaged = entries.any(damagedTranscriptionWav);
           for (final entry in entries) {
             final spec = entry.spec;
@@ -488,6 +480,9 @@ class DesktopSpeechRun extends ChangeNotifier {
             );
             if (covered && entry.isPlayable && entry.sha256 != null) {
               verified[spec.relativePath] = entry.sha256!;
+              if (wavs.contains(spec.identity)) {
+                wavDigests[spec.identity] = entry.sha256!;
+              }
             }
             if (spec.gaps.isNotEmpty || !covered || !entry.isPlayable) {
               _jobHasGaps = true;
@@ -498,8 +493,18 @@ class DesktopSpeechRun extends ChangeNotifier {
                 (track) => track.sessionId == id && track.gap != null,
               ) ??
               false;
-          recordingNotes!.markTranscribedWavs(id, verified);
         }
+        await _commit(
+          id,
+          'diarized-live-v1',
+          transcriptionDigest([config.profile.toString(), id]),
+          sources,
+          window: wavs.isEmpty ? null : '$id/live-wavs',
+          processedWavs: wavs,
+          sourceWavs: bindings,
+          wavDigests: wavDigests,
+        );
+        recordingNotes?.markTranscribedWavs(id, verified);
         _report(
           sources.isEmpty
               ? 'Live transcription finished. No speech detected.'
@@ -551,7 +556,14 @@ class DesktopSpeechRun extends ChangeNotifier {
         onRecordingState?.call(id, RecordingTranscription.running);
         await work();
         if (_jobNoOp) {
-          onRecordingState?.call(id, before ?? RecordingTranscription.complete);
+          onRecordingState?.call(id, switch (before) {
+            RecordingTranscription.complete ||
+            RecordingTranscription.completeWithGaps => before!,
+            _ =>
+              _jobHasGaps
+                  ? RecordingTranscription.completeWithGaps
+                  : RecordingTranscription.complete,
+          });
           return;
         }
         if (_jobDamaged) {
@@ -690,6 +702,12 @@ class DesktopSpeechRun extends ChangeNotifier {
     if (coverage.legacy && coverage.wavs.isNotEmpty) {
       await memory.bindLegacyCaptureWavs(id, coverage.wavs, coverage.sources);
     }
+    _jobHasGaps =
+        captured.any((entry) => entry.spec.gaps.isNotEmpty) ||
+        (catalog?.tracks.any(
+              (track) => track.sessionId == id && track.gap != null,
+            ) ??
+            false);
     final entries = playable
         .where((entry) => !coverage.wavs.contains(entry.spec.identity))
         .toList();
@@ -699,6 +717,7 @@ class DesktopSpeechRun extends ChangeNotifier {
           captured.every(
             (entry) => coverage.wavs.contains(entry.spec.identity),
           )) {
+        await _recoverWavProofs(id, legacyMeeting, playable);
         _jobNoOp = true;
         _report('This recording already has a saved transcript.');
         return;
@@ -736,11 +755,6 @@ class DesktopSpeechRun extends ChangeNotifier {
         _jobDamaged ||
         coverage.wavs.isNotEmpty ||
         (recordingNotes?.hasAudioDamage(id) ?? false);
-    _jobHasGaps =
-        captured.any((entry) => entry.spec.gaps.isNotEmpty) ||
-        catalog!.tracks.any(
-          (track) => track.sessionId == id && track.gap != null,
-        );
     entries.sort((a, b) => a.spec.identity.compareTo(b.spec.identity));
     final root = await mediaRoot.resolveSymbolicLinks();
     final scratch = await createSpeechScratch(
@@ -835,12 +849,13 @@ class DesktopSpeechRun extends ChangeNotifier {
         await _commit(
           meetingId,
           decoder,
-          transcriptionDigest([spec.toJson(), entry.sha256, entry.frames]),
+          _batchWavFingerprint(entry),
           sources,
           focus: !automatic && index == 0,
           recordingId: id,
-          window: '$meetingId/wav/$sourceTag',
+          window: _batchWavWindow(meetingId, entry),
           processedWavs: {spec.identity},
+          wavDigests: {spec.identity: entry.sha256!},
           sourceWavs: {
             for (final source in sources) source.sourceId: spec.identity,
           },
@@ -864,6 +879,30 @@ class DesktopSpeechRun extends ChangeNotifier {
     }
   }, manualRetry: !automatic);
 
+  Future<void> _recoverWavProofs(
+    String recordingId,
+    String meetingId,
+    List<RecoveryEntry> playable,
+  ) async {
+    final notes = recordingNotes;
+    if (notes == null) return;
+    final boundDigests = await memory.boundCaptureWavDigests(recordingId);
+    final verified = <String, String>{};
+    for (final entry in playable) {
+      final digest = entry.sha256!;
+      final bound = boundDigests[entry.spec.identity];
+      if (bound == digest ||
+          (bound == null &&
+              await memory.matchesCaptureWindow(
+                _batchWavWindow(meetingId, entry),
+                _batchWavFingerprint(entry),
+              ))) {
+        verified[entry.spec.relativePath] = digest;
+      }
+    }
+    notes.markTranscribedWavs(recordingId, verified);
+  }
+
   Future<void> _commit(
     String id,
     String decoder,
@@ -874,6 +913,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     String? window,
     Set<String> processedWavs = const {},
     Map<String, String> sourceWavs = const {},
+    Map<String, String> wavDigests = const {},
   }) async {
     _checkJob();
     final started = _recordedAt(recordingId ?? id);
@@ -895,6 +935,7 @@ class DesktopSpeechRun extends ChangeNotifier {
         segments: sources,
         processedWavs: processedWavs,
         sourceWavs: sourceWavs,
+        wavDigests: wavDigests,
       );
       first = receipt.changedRevisions.keys.firstOrNull;
     });
@@ -1412,6 +1453,12 @@ String? _reportedLanguage(List<SpeechWord> words) {
   }
   return null;
 }
+
+String _batchWavWindow(String meetingId, RecoveryEntry entry) =>
+    '$meetingId/wav/${transcriptionDigest([entry.spec.identity])}';
+
+String _batchWavFingerprint(RecoveryEntry entry) =>
+    transcriptionDigest([entry.spec.toJson(), entry.sha256, entry.frames]);
 
 Future<void> _copyWavForSpeech(
   File wav,

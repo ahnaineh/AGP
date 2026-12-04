@@ -724,6 +724,27 @@ Path(sys.argv[7]).write_text(json.dumps(words))
       'fixture-dg',
     );
     profiles.setDispatch(SpeechDispatch.live);
+    final library = await MediaLibrary.open(libraryRoot: media);
+    final digests = <String, String>{};
+    try {
+      for (final (index, start) in [(1, 0), (2, rate * 5)]) {
+        final spec = SegmentSpec(
+          sessionId: id,
+          trackId: 'playbackStream',
+          epochId: 'initial',
+          segmentId: 'part-$index',
+          relativePath: '$id/playbackStream/part-$index.wav',
+          format: format,
+          maxFrames: rate,
+          startFrame: start,
+        );
+        final writer = await library.begin(spec);
+        await writer.write(Uint8List(rate * format.bytesPerFrame));
+        digests[spec.identity] = (await writer.finalize()).sha256!;
+      }
+    } finally {
+      await library.close();
+    }
     run.startCapture(id);
     final first = '$id/playbackStream/initial/part-1';
     final second = '$id/playbackStream/initial/part-2';
@@ -743,6 +764,7 @@ Path(sys.argv[7]).write_text(json.dumps(words))
     await run.wait();
     final rows = await memory.listSources(meetingId: id);
     expect(rows, hasLength(4));
+    expect(await memory.boundCaptureWavDigests(id), digests);
     for (final row in rows) {
       expect(
         await memory.captureWavForSource(row.input.sourceId),
