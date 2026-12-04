@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:agp_agent/agp_agent.dart'
     show AnswerPresentationRow, NoteCitation;
@@ -193,6 +194,56 @@ class ChatViewState extends State<ChatView> {
     setState(() {
       _bookmarksOnly = true;
     });
+  }
+
+  String? _revealRunId;
+  final GlobalKey _revealKey = GlobalKey(debugLabel: 'chat-reveal');
+
+  /// Shows the conversation and scrolls [runId]'s turn into view.
+  void revealTurn(String runId) {
+    final newestFirst = _conversationTurns().reversed.toList();
+    final index = newestFirst.indexWhere((turn) => turn.runId == runId);
+    if (index < 0) return;
+    setState(() {
+      _bookmarksOnly = false;
+      _readingRunIds = null;
+      _reportPreview = null;
+      _revealRunId = runId;
+      if (_visibleTurnCount <= index) {
+        _visibleTurnCount =
+            (index ~/ _conversationPage + 1) * _conversationPage;
+      }
+    });
+    _scrollToReveal(0);
+  }
+
+  void _scrollToReveal(int attempt) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _revealRunId == null) return;
+      final target = _revealKey.currentContext;
+      if (target != null) {
+        Scrollable.ensureVisible(target, alignment: 0.3);
+        return;
+      }
+      // The list builds lazily: step towards older turns until it is built.
+      if (attempt >= 80 || !_chatScroll.hasClients) return;
+      final position = _chatScroll.position;
+      if (position.pixels >= position.maxScrollExtent) return;
+      _chatScroll.jumpTo(
+        math.min(
+          position.pixels + position.viewportDimension * 0.8,
+          position.maxScrollExtent,
+        ),
+      );
+      _scrollToReveal(attempt + 1);
+    });
+  }
+
+  /// Clears the meeting scope, shows the latest messages and focuses the
+  /// composer for a new question.
+  void startNewChat() {
+    resetToLatest();
+    scopeMeeting(null);
   }
 
   /// Exits bookmarks mode and jumps to the latest message.
@@ -797,9 +848,19 @@ class ChatViewState extends State<ChatView> {
                                 );
                               }
                               final turn = items[index];
+                              final built = _buildTurn(
+                                context,
+                                turn,
+                                desk: desk,
+                              );
                               return KeyedSubtree(
                                 key: ValueKey('turn/${turn.runId}'),
-                                child: _buildTurn(context, turn, desk: desk),
+                                child: turn.runId == _revealRunId
+                                    ? KeyedSubtree(
+                                        key: _revealKey,
+                                        child: built,
+                                      )
+                                    : built,
                               );
                             },
                           ),

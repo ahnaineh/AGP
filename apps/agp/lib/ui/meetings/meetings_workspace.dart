@@ -15,7 +15,9 @@ import '../../desktop_speech_dialog.dart';
 import '../../desktop_speech_run.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'meeting_detail_workspace.dart';
+import '../find/find_palette.dart';
 import 'meeting_import_sheet.dart';
+import 'meeting_overflow_menu.dart';
 import '../duo/duo_loader.dart';
 import '../duo/duo_mark.dart';
 
@@ -420,6 +422,14 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
           )
         : null;
 
+    final actions = libraryMenuActions(context);
+    final overflow = actions.isEmpty
+        ? null
+        : MeetingOverflowMenu(
+            tooltip: 'More meeting actions',
+            actions: () => libraryMenuActions(context),
+          );
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < _compactHeaderBreakpoint;
@@ -446,6 +456,10 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
                     if (importButton != null) ...[
                       SizedBox(width: tokens.spaceSm),
                       importButton,
+                    ],
+                    if (overflow != null) ...[
+                      SizedBox(width: tokens.spaceXs),
+                      overflow,
                     ],
                   ],
                 ),
@@ -492,44 +506,19 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
                       SizedBox(width: tokens.spaceSm),
                       importButton,
                     ],
+                    if (overflow != null) ...[
+                      SizedBox(width: tokens.spaceXs),
+                      overflow,
+                    ],
                   ],
                 ),
-              if (widget.capture != null ||
-                  (widget.headsUp != null && meetings.isEmpty)) ...[
+              if (widget.headsUp != null && meetings.isEmpty) ...[
                 SizedBox(height: tokens.spaceSm),
                 Wrap(
                   spacing: tokens.spaceSm,
                   runSpacing: tokens.spaceXs,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    if (widget.capture case final capture?) ...[
-                      DesktopMeetingRecordsButton(
-                        workspace: c.directory,
-                        inspectMedia: capture.inspectMedia,
-                      ),
-                      if (widget.recordings != null && widget.speech != null)
-                        ListenableBuilder(
-                          listenable: Listenable.merge([
-                            capture,
-                            capture.controls,
-                          ]),
-                          builder: (context, _) => TextButton.icon(
-                            onPressed: c.busy || !capture.canConfigure
-                                ? null
-                                : () => showSpeechBatch(
-                                    context,
-                                    widget.speech!,
-                                    widget.recordings!,
-                                    onSettings: widget.onOpenConnections,
-                                  ),
-                            icon: const Icon(
-                              Icons.subtitles_outlined,
-                              size: 17,
-                            ),
-                            label: const Text('Transcribe'),
-                          ),
-                        ),
-                    ],
                     if (widget.headsUp case final headsUp?
                         when meetings.isEmpty)
                       TextButton.icon(
@@ -698,16 +687,39 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     );
   }
 
-  String _excerptSnippet(String content, String query) {
-    final cleaned = content.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (query.isEmpty) return cleaned;
-    final idx = cleaned.toLowerCase().indexOf(query.toLowerCase());
-    if (idx < 0 || cleaned.length <= 160) return cleaned;
-    final start = (idx - 48).clamp(0, cleaned.length);
-    final end = (idx + query.length + 96).clamp(0, cleaned.length);
-    final prefix = start > 0 ? '…' : '';
-    final suffix = end < cleaned.length ? '…' : '';
-    return '$prefix${cleaned.substring(start, end)}$suffix';
+  String _excerptSnippet(String content, String query) =>
+      findExcerpt(content, query);
+
+  /// Library-wide actions kept out of the toolbar: Meeting records and
+  /// Transcribe a saved recording.
+  List<MeetingMenuAction> libraryMenuActions(BuildContext context) {
+    final capture = widget.capture;
+    if (capture == null) return const [];
+    final speech = widget.speech;
+    final recordings = widget.recordings;
+    return [
+      MeetingMenuAction(
+        label: 'Meeting records',
+        icon: Icons.video_library_outlined,
+        onSelected: () => openMeetingRecords(
+          context,
+          workspace: c.directory,
+          inspectMedia: capture.inspectMedia,
+        ),
+      ),
+      if (speech != null && recordings != null)
+        MeetingMenuAction(
+          label: 'Transcribe a saved recording',
+          icon: Icons.subtitles_outlined,
+          enabled: !c.busy && capture.canConfigure,
+          onSelected: () => showSpeechBatch(
+            context,
+            speech,
+            recordings,
+            onSettings: widget.onOpenConnections,
+          ),
+        ),
+    ];
   }
 
   Widget _buildEmptyLibrary(BuildContext context) {

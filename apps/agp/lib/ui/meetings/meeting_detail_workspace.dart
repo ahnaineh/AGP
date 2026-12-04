@@ -15,6 +15,7 @@ import '../../desktop_heads_up.dart';
 import '../../desktop_heads_up_calendar.dart';
 import '../../desktop_integration_review.dart';
 import '../../desktop_integrations.dart';
+import '../../desktop_meeting_records.dart';
 import '../../desktop_meeting_picker.dart';
 import '../../desktop_note_suggestion_dialog.dart';
 import '../../desktop_notes.dart';
@@ -30,6 +31,7 @@ import '../export/export_file.dart';
 import '../export/export_menu.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'meeting_import_sheet.dart';
+import 'meeting_overflow_menu.dart';
 import '../duo/duo_loader.dart';
 import '../duo/duo_mark.dart';
 import '../heads_up/heads_up_card.dart';
@@ -885,6 +887,33 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     _ => trackId,
   };
 
+  /// Less frequent actions for this meeting, shown in the "⋯" menu.
+  List<MeetingMenuAction> meetingMenuActions() {
+    final capture = widget.capture;
+    return [
+      if (widget.speech != null && widget.recordings != null)
+        MeetingMenuAction(
+          label: 'Transcribe this recording',
+          icon: Icons.subtitles_outlined,
+          enabled:
+              !(widget.speech?.busy ?? false) &&
+              widget.recordingStatus != null &&
+              capture?.activeMeetingId == null,
+          onSelected: _openTranscription,
+        ),
+      if (capture != null)
+        MeetingMenuAction(
+          label: 'Meeting records',
+          icon: Icons.video_library_outlined,
+          onSelected: () => openMeetingRecords(
+            context,
+            workspace: c.directory,
+            inspectMedia: capture.inspectMedia,
+          ),
+        ),
+    ];
+  }
+
   void _openTranscription() {
     final speech = widget.speech;
     final recordings = widget.recordings;
@@ -1504,6 +1533,14 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                     label: const Text('Ask in Chat'),
                   ),
                 ],
+                if (meetingMenuActions().isNotEmpty) ...[
+                  SizedBox(width: tokens.spaceXs),
+                  MeetingOverflowMenu(
+                    key: const ValueKey('meeting-overflow-menu'),
+                    tooltip: 'More meeting actions',
+                    actions: meetingMenuActions,
+                  ),
+                ],
               ],
             ),
             SizedBox(height: tokens.spaceMd),
@@ -1779,7 +1816,10 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                             ),
                             label: Text(openAudioLabel),
                           ),
-                          if (widget.speech != null &&
+                          // A first transcription lives in the "⋯" menu;
+                          // a needed retry stays visible here.
+                          if (needsRetry &&
+                              widget.speech != null &&
                               widget.recordings != null)
                             FilledButton.tonalIcon(
                               onPressed: busy ? null : _openTranscription,
@@ -1787,11 +1827,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                                 Icons.subtitles_outlined,
                                 size: 16,
                               ),
-                              label: Text(
-                                needsRetry
-                                    ? 'Retry transcription'
-                                    : 'Transcribe',
-                              ),
+                              label: const Text('Retry transcription'),
                             ),
                         ],
                       );

@@ -7,6 +7,7 @@ import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_evidence.dart';
 import 'package:agp/desktop_provider_profiles.dart';
 import 'package:agp/main.dart';
+import 'package:agp/ui/find/find_palette.dart';
 import 'package:agp/ui/settings/settings_overlay.dart';
 import 'package:agp/transcript_limits.dart';
 import 'package:agp_agent/agp_agent.dart';
@@ -1964,10 +1965,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(titleSearch, findsOneWidget);
       expect(find.byType(AlertDialog), findsNothing);
+      // Ctrl+K opens Find; choosing Go to Ask returns to the kept draft.
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
+      expect(find.byType(FindPalette), findsOneWidget);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(FindPalette),
+          matching: find.text('Go to Ask'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(FindPalette), findsNothing);
       expect(find.text('Who owns the room booking?'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
