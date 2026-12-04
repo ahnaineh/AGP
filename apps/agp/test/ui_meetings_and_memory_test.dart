@@ -841,7 +841,7 @@ void main() {
             ),
             findsWidgets,
           );
-          await tester.tap(find.text('Speaker 2 · 1.0–1.8 s'));
+          await tester.tap(find.byTooltip('Jump to 0:01 in the transcript'));
           await tester.pumpAndSettle();
 
           final target = find.text(archivePlayback ? playback : microphone);

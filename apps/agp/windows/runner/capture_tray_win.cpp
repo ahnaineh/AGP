@@ -47,6 +47,9 @@ constexpr wchar_t kCompanionTitle[] = L"AGP Meeting capture";
 constexpr UINT kTrayCallbackMessage = WM_APP + 0x42;
 constexpr UINT kTrayIconId = 1;
 constexpr UINT_PTR kTimerElapsedId = 1;
+// Hides the latest Heads Up line after kHeadsUpNoteMs.
+constexpr UINT_PTR kTimerHeadsUpNoteId = 2;
+constexpr UINT kHeadsUpNoteMs = 8000;
 
 // Private WM_COMMAND IDs for the system tray context menu.
 constexpr UINT kCmdTrayFirst = 0x7100;
@@ -78,6 +81,9 @@ struct ThemePalette {
   COLORREF accent = RGB(0xB8, 0x51, 0x30);
   COLORREF accent_foreground = RGB(0xFF, 0xFF, 0xFF);
   COLORREF danger = RGB(0xC9, 0x4A, 0x4A);
+  COLORREF companion = RGB(0x9D, 0xB8, 0x4A);
+  COLORREF companion_ink = RGB(0x1F, 0x1D, 0x1A);
+  COLORREF recording = RGB(0xC9, 0x4A, 0x4A);
   bool is_dark = false;
 };
 
@@ -457,6 +463,11 @@ struct CaptureTrayWin {
   std::string capture_id;
   std::string timer_capture_id;
   int64_t heads_up_count = 0;
+  // The latest Heads Up item ("Decision" / title), shown for a few seconds.
+  std::wstring heads_up_note_kind;
+  std::wstring heads_up_note_title;
+  RECT heads_up_note_rect{};
+  RECT duo_rect{};
 
   // Elapsed timer & recording pulse.
   uint64_t elapsed_accumulated_ms = 0;
@@ -1016,6 +1027,12 @@ void CaptureTrayWin::ComputeLayout() {
   }
 
   int left_cursor = pad_x;
+  {
+    const int duo_sz = Scale(28);
+    duo_rect = RECT{left_cursor, y + (header_h - duo_sz) / 2,
+                    left_cursor + duo_sz, y + (header_h - duo_sz) / 2 + duo_sz};
+    left_cursor = duo_rect.right + Scale(8);
+  }
   dot_visible = IsRecording() || IsPaused();
   if (dot_visible) {
     const int dot_sz = Scale(10);
@@ -1074,6 +1091,16 @@ void CaptureTrayWin::ComputeLayout() {
     buttons.push_back(PillButton{ButtonId::kHeadsUp, hu_rc, hu_label,
                                  PillStyle::kAccentTint, true, true, false});
     y += hu_h;
+  }
+
+  // --- Latest Heads Up item, for a few seconds after it arrives ---
+  if (!heads_up_note_title.empty() && !capture_id.empty()) {
+    y += Scale(8);
+    const int note_h = Scale(30);
+    heads_up_note_rect = RECT{pad_x, y, pad_x + content_w, y + note_h};
+    y += note_h;
+  } else {
+    heads_up_note_rect = RECT{};
   }
 
   // --- Divider ---
@@ -1296,6 +1323,147 @@ void CaptureTrayWin::RefreshCompanionVisuals() {
   InvalidateRect(companion_hwnd, nullptr, FALSE);
 }
 
+// --- Duo, drawn in the theme's companion colour ---------------------------
+// Geometry from lib/ui/duo/duo_geometry.dart and DuoPose.listening, in its
+// 100-unit design box. Drawn 4x larger, then scaled down with HALFTONE so the
+// GDI edges are smooth.
+constexpr double kPi = 3.14159265358979323846;
+
+struct DuoPoint {
+  double x;
+  double y;
+};
+
+void AppendArc(std::vector<DuoPoint>* points, double cx, double cy, double r,
+               double from, double to, int steps) {
+  for (int i = 0; i <= steps; ++i) {
+    const double a = from + (to - from) * i / steps;
+    points->push_back({cx + r * std::cos(a), cy + r * std::sin(a)});
+  }
+}
+
+void AppendCubic(std::vector<DuoPoint>* points, DuoPoint p0, DuoPoint c1,
+                 DuoPoint c2, DuoPoint p3, int steps) {
+  for (int i = 1; i <= steps; ++i) {
+    const double t = static_cast<double>(i) / steps;
+    const double u = 1 - t;
+    points->push_back(
+        {u * u * u * p0.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x +
+             t * t * t * p3.x,
+         u * u * u * p0.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y +
+             t * t * t * p3.y});
+  }
+}
+
+void PaintDuo(HDC dst, const RECT& rc, COLORREF background,
+              const ThemePalette& p, bool listening) {
+  const int size = std::min(rc.right - rc.left, rc.bottom - rc.top);
+  if (size <= 0) return;
+  const int big = size * 4;
+  HDC dc = CreateCompatibleDC(dst);
+  HBITMAP bmp = CreateCompatibleBitmap(dst, big, big);
+  if (dc == nullptr || bmp == nullptr) {
+    if (bmp != nullptr) DeleteObject(bmp);
+    if (dc != nullptr) DeleteDC(dc);
+    return;
+  }
+  HGDIOBJ old_bmp = SelectObject(dc, bmp);
+  RECT all{0, 0, big, big};
+  HBRUSH bg = CreateSolidBrush(background);
+  FillRect(dc, &all, bg);
+  DeleteObject(bg);
+
+  // DuoPoseLayout.listening: crop (15, 12, 72, 72), head (55, 38).
+  const double k = big / 72.0;
+  auto to_px = [k](const std::vector<DuoPoint>& points) {
+    std::vector<POINT> out;
+    out.reserve(points.size());
+    for (const auto& pt : points) {
+      out.push_back({static_cast<LONG>(std::lround((pt.x - 15) * k)),
+                     static_cast<LONG>(std::lround((pt.y - 12) * k))});
+    }
+    return out;
+  };
+  auto stroke = [&](const std::vector<DuoPoint>& points, COLORREF color,
+                    double width) {
+    LOGBRUSH brush{BS_SOLID, color, 0};
+    HPEN pen = ExtCreatePen(
+        PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND,
+        std::max<DWORD>(1, static_cast<DWORD>(width * k)), &brush, 0, nullptr);
+    HGDIOBJ old_pen = SelectObject(dc, pen);
+    const auto px = to_px(points);
+    Polyline(dc, px.data(), static_cast<int>(px.size()));
+    SelectObject(dc, old_pen);
+    DeleteObject(pen);
+  };
+  auto fill = [&](const std::vector<DuoPoint>& points, COLORREF color) {
+    HBRUSH brush = CreateSolidBrush(color);
+    HGDIOBJ old_brush = SelectObject(dc, brush);
+    HGDIOBJ old_pen = SelectObject(dc, GetStockObject(NULL_PEN));
+    const auto px = to_px(points);
+    Polygon(dc, px.data(), static_cast<int>(px.size()));
+    SelectObject(dc, old_pen);
+    SelectObject(dc, old_brush);
+    DeleteObject(brush);
+  };
+  auto ellipse = [&](double cx, double cy, double rx, double ry,
+                     COLORREF color) {
+    std::vector<DuoPoint> points;
+    for (int i = 0; i < 32; ++i) {
+      const double a = 2 * kPi * i / 32;
+      points.push_back({cx + rx * std::cos(a), cy + ry * std::sin(a)});
+    }
+    fill(points, color);
+  };
+
+  const double hx = 55;
+  const double hy = 38;
+  if (listening) {
+    std::vector<DuoPoint> inner{{33, 30}};
+    AppendCubic(&inner, {33, 30}, {29.667, 35.333}, {29.667, 40.667},
+                {33, 46}, 12);
+    stroke(inner, BlendColor(background, p.companion, 240), 2.6);
+    std::vector<DuoPoint> outer{{27, 26}};
+    AppendCubic(&outer, {27, 26}, {21.667, 34}, {21.667, 42}, {27, 50}, 12);
+    stroke(outer, BlendColor(background, p.companion, 150), 2.6);
+    ellipse(72, 22, 5, 5, p.recording);
+  }
+
+  std::vector<DuoPoint> body;
+  AppendArc(&body, hx, hy, 15, kPi, 2 * kPi, 24);
+  AppendCubic(&body, {hx + 15, hy}, {hx + 15, hy + 22}, {hx + 2, hy + 38},
+              {hx - 17, hy + 45}, 16);
+  AppendCubic(&body, {hx - 17, hy + 45}, {hx - 6, hy + 35}, {hx + 1, hy + 25},
+              {hx, hy + 15}, 12);
+  AppendArc(&body, hx, hy, 15, kPi / 2, kPi, 10);
+  fill(body, p.companion);
+
+  if (listening) {
+    std::vector<DuoPoint> left{{hx - 10, hy - 4}};
+    AppendCubic(&left, {hx - 10, hy - 4}, {hx - 8, hy - 6}, {hx - 6, hy - 6},
+                {hx - 4, hy - 4}, 8);
+    stroke(left, p.companion_ink, 2.6);
+    std::vector<DuoPoint> right{{hx - 1, hy - 4}};
+    AppendCubic(&right, {hx - 1, hy - 4}, {hx + 1, hy - 6}, {hx + 3, hy - 6},
+                {hx + 5, hy - 4}, 8);
+    stroke(right, p.companion_ink, 2.6);
+  } else {
+    ellipse(hx - 5.5, hy - 3, 3.0, 3.8, p.companion_ink);
+    ellipse(hx + 4, hy - 3, 3.0, 3.8, p.companion_ink);
+  }
+  std::vector<DuoPoint> mouth{{hx - 7, hy + 4}};
+  AppendCubic(&mouth, {hx - 7, hy + 4}, {hx - 4.667, hy + 6},
+              {hx - 2.333, hy + 6}, {hx, hy + 4}, 8);
+  stroke(mouth, p.companion_ink, 2.2);
+
+  SetStretchBltMode(dst, HALFTONE);
+  SetBrushOrgEx(dst, 0, 0, nullptr);
+  StretchBlt(dst, rc.left, rc.top, size, size, dc, 0, 0, big, big, SRCCOPY);
+  SelectObject(dc, old_bmp);
+  DeleteObject(bmp);
+  DeleteDC(dc);
+}
+
 void DrawRoundedRect(HDC hdc, const RECT& rc, int radius, COLORREF fill,
                      COLORREF stroke, bool draw_stroke) {
   HBRUSH brush = CreateSolidBrush(fill);
@@ -1366,6 +1534,9 @@ void CaptureTrayWin::PaintCompanion(HDC paint_dc) {
     DrawFilledCircle(mem_dc, dot_rect, dot_color);
   }
 
+  // --- Duo: listening while recording ---
+  PaintDuo(mem_dc, duo_rect, palette.background, palette, IsRecording());
+
   // --- Heading ---
   {
     const std::wstring heading = StatusLabel();
@@ -1409,6 +1580,35 @@ void CaptureTrayWin::PaintCompanion(HDC paint_dc) {
     DrawTextW(mem_dc, detail_text.c_str(),
               static_cast<int>(detail_text.size()), &rc,
               DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
+    SelectObject(mem_dc, old_font);
+  }
+
+  // --- Latest Heads Up item ---
+  if (heads_up_note_rect.bottom > heads_up_note_rect.top) {
+    DrawRoundedRect(mem_dc, heads_up_note_rect, Scale(12),
+                    BlendColor(palette.background, palette.companion, 40),
+                    BlendColor(palette.background, palette.companion, 150),
+                    true);
+    RECT rc = heads_up_note_rect;
+    rc.left += Scale(10);
+    rc.right -= Scale(10);
+    const std::wstring prefix = L"Heads up \u00B7 " + heads_up_note_kind;
+    HGDIOBJ old_font = SelectObject(mem_dc, button_font);
+    SetTextColor(mem_dc, palette.text_primary);
+    RECT measure = rc;
+    DrawTextW(mem_dc, prefix.c_str(), static_cast<int>(prefix.size()),
+              &measure, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
+    DrawTextW(mem_dc, prefix.c_str(), static_cast<int>(prefix.size()), &rc,
+              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX |
+                  DT_END_ELLIPSIS);
+    SelectObject(mem_dc, detail_font);
+    SetTextColor(mem_dc, palette.text_secondary);
+    RECT title_rc = rc;
+    title_rc.left = std::min(rc.right, measure.right + Scale(8));
+    DrawTextW(mem_dc, heads_up_note_title.c_str(),
+              static_cast<int>(heads_up_note_title.size()), &title_rc,
+              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX |
+                  DT_END_ELLIPSIS);
     SelectObject(mem_dc, old_font);
   }
 
@@ -1980,6 +2180,13 @@ LRESULT CALLBACK CaptureTrayWin::CompanionWndProc(HWND hwnd,
       return 0;
 
     case WM_TIMER:
+      if (wparam == kTimerHeadsUpNoteId) {
+        KillTimer(hwnd, kTimerHeadsUpNoteId);
+        self->heads_up_note_kind.clear();
+        self->heads_up_note_title.clear();
+        self->RefreshCompanionVisuals();
+        return 0;
+      }
       if (wparam == kTimerElapsedId) {
         if (!self->IsRecording()) {
           self->StopElapsedTimer();
@@ -2081,6 +2288,9 @@ void UpdatePaletteFromArgs(CaptureTrayWin* tray, const EncodableMap& args) {
   apply_color("accent", &tray->palette.accent);
   apply_color("accentForeground", &tray->palette.accent_foreground);
   apply_color("danger", &tray->palette.danger);
+  apply_color("companion", &tray->palette.companion);
+  apply_color("companionInk", &tray->palette.companion_ink);
+  apply_color("recording", &tray->palette.recording);
 
   const auto dark_it = args.find(EncodableValue("isDark"));
   if (dark_it != args.end()) {
@@ -2122,6 +2332,8 @@ void HandleUpdate(CaptureTrayWin* tray, const EncodableMap& args) {
   const std::string meeting = ReadString(args, "notesCapture");
   if (tray->capture_id != meeting) {
     tray->heads_up_count = 0;
+    tray->heads_up_note_kind.clear();
+    tray->heads_up_note_title.clear();
   }
   tray->capture_id = meeting;
 
@@ -2196,8 +2408,25 @@ void HandleMethodCall(const MethodCall& call,
     if (args != nullptr && !g_tray->capture_id.empty() &&
         g_tray->capture_id == ReadString(*args, "meeting")) {
       const auto count = ReadInt(*args, "count");
+      const std::string kind = ReadString(*args, "latestKind");
+      const std::string title = ReadString(*args, "latestTitle");
+      const bool has_note = !kind.empty() && !title.empty();
+      if (has_note) {
+        g_tray->heads_up_note_kind =
+            Utf16FromUtf8(ReadBool(*args, "latestUpdated")
+                              ? kind + " (updated)"
+                              : kind);
+        g_tray->heads_up_note_title = Utf16FromUtf8(title);
+        if (g_tray->companion_hwnd != nullptr &&
+            IsWindow(g_tray->companion_hwnd) != FALSE) {
+          SetTimer(g_tray->companion_hwnd, kTimerHeadsUpNoteId,
+                   kHeadsUpNoteMs, nullptr);
+        }
+      }
       if (count.has_value()) {
         g_tray->heads_up_count = std::max<int64_t>(0, *count);
+      }
+      if (count.has_value() || has_note) {
         // Quietly refresh an existing companion window; never pop it up.
         if (g_tray->companion_hwnd != nullptr &&
             IsWindowVisible(g_tray->companion_hwnd) != FALSE) {
