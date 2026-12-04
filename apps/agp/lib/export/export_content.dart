@@ -150,10 +150,33 @@ String _inline(md.Node node) {
   if (node is! md.Element) return node.textContent;
   if (node.tag == 'br') return '\n';
   if (node.tag == 'img') return node.attributes['alt'] ?? '';
-  final children = node.children ?? const [];
-  return children
-      .map(_inline)
-      .join(node.tag == 'blockquote' || node.tag == 'li' ? '\n' : '');
+  final text = StringBuffer();
+  var previousWasBlock = false;
+  for (final child in node.children ?? const <md.Node>[]) {
+    final contents = _inline(child);
+    if (contents.isEmpty) continue;
+    final isBlock =
+        child is md.Element &&
+        const {
+          'p',
+          'blockquote',
+          'pre',
+          'ul',
+          'ol',
+          'li',
+          'table',
+          'h1',
+          'h2',
+          'h3',
+          'h4',
+          'h5',
+          'h6',
+        }.contains(child.tag);
+    if (text.isNotEmpty && (previousWasBlock || isBlock)) text.writeln();
+    text.write(contents);
+    previousWasBlock = isBlock;
+  }
+  return text.toString();
 }
 
 String exportLocalDate(DateTime date) {

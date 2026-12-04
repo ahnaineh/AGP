@@ -73,11 +73,14 @@ SourceInput _source({int revision = 1, String content = '$_quote $_arabic'}) =>
       reason: revision == 1 ? null : 'Correct the meeting day.',
     );
 
-SavedTurn _turn(SourceRef ref) => SavedTurn('run', 'When does the pilot start?')
+SavedTurn _turn(
+  SourceRef ref, {
+  String text = 'Launch on **Tuesday**. [1]\n\n$_englishFirst',
+}) => SavedTurn('run', 'When does the pilot start?')
   ..status = RunStatus.succeeded
   ..encodedAnswer = jsonEncode({
     'version': 2,
-    'text': 'Launch on **Tuesday**. [1]\n\n$_englishFirst',
+    'text': text,
     'provider': 'offline',
     'model': 'fixture',
     'modelCalls': 1,
@@ -85,6 +88,18 @@ SavedTurn _turn(SourceRef ref) => SavedTurn('run', 'When does the pilot start?')
     'sourceSequence': 1,
     'evidence': [ref.toJson()],
   });
+
+Future<String?> _extractPdfText(Uint8List pdf) async {
+  // Poppler is optional on developer machines and Windows CI.
+  const tool = '/usr/bin/pdftotext';
+  if (!Platform.isLinux || !File(tool).existsSync()) return null;
+  final temp = await Directory.systemTemp.createTemp('agp-export-pdf-');
+  addTearDown(() => temp.delete(recursive: true));
+  final file = await File(p.join(temp.path, 'report.pdf')).writeAsBytes(pdf);
+  final result = await Process.run(tool, ['-layout', file.path, '-']);
+  expect(result.exitCode, 0, reason: '${result.stderr}');
+  return result.stdout as String;
+}
 
 ExportMeeting _fixture() {
   final accountId = SynthesisWorker.accountId(_meeting.id);
@@ -418,6 +433,39 @@ void main() {
     },
   );
 
+  test('list items keep inline text together and separate blocks', () async {
+    final turn = _turn(
+      SourceRef(sourceId: _source().sourceId, revision: 1),
+      text:
+          '- **Owner**: Layla\n- un**break**able\n\n'
+          '1. **State**: queued\n\n   Follow-up paragraph.\n\n'
+          '   > Quoted **note**.',
+    );
+    final report = chatReport([(turn: turn, sources: [])], answerOnly: true);
+    final lists = report.blocks.whereType<ExportList>();
+
+    expect(lists.first.items, ['Owner: Layla', 'unbreakable']);
+    expect(lists.last.items, [
+      'State: queued\nFollow-up paragraph.\nQuoted note.',
+    ]);
+    expect(renderMarkdown(report), contains('- Owner: Layla\n- unbreakable'));
+
+    final font = ByteData.sublistView(
+      File('assets/fonts/DejaVuSans.ttf').readAsBytesSync(),
+    );
+    final archive = ZipDecoder().decodeBytes(renderDocx(report, font));
+    final word = XmlDocument.parse(
+      utf8.decode(archive.findFile('word/document.xml')!.content),
+    );
+    final owner = word
+        .findAllElements('w:p')
+        .singleWhere((paragraph) => paragraph.innerText.contains('Owner'));
+    expect(owner.innerText, contains('Owner: Layla'));
+    if (await _extractPdfText(await renderPdf(report, font)) case final text?) {
+      expect(text, allOf(contains('Owner: Layla'), contains('unbreakable')));
+    }
+  });
+
   test(
     'Markdown golden preserves structure, Arabic and inert literal text',
     () {
@@ -566,20 +614,9 @@ void main() {
       }
       expect(embedded, font.buffer.asUint8List());
 
-      // Poppler is optional on developer machines and Windows CI.
-      if (Platform.isLinux && File('/usr/bin/pdftotext').existsSync()) {
-        final temp = await Directory.systemTemp.createTemp('agp-export-pdf-');
-        addTearDown(() => temp.delete(recursive: true));
-        final file = await File(p.join(temp.path, 'report.pdf'))
-            .writeAsBytes(pdf);
-        final result = await Process.run('/usr/bin/pdftotext', [
-          '-layout',
-          file.path,
-          '-',
-        ]);
-        expect(result.exitCode, 0);
+      if (await _extractPdfText(pdf) case final text?) {
         expect(
-          result.stdout,
+          text,
           allOf(
             contains('Design pilot'),
             contains('Pilot 2'),
