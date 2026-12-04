@@ -151,6 +151,9 @@ CREATE TABLE retrieval_chunks (
   open_end INTEGER NOT NULL DEFAULT 0 CHECK (open_end IN (0, 1)),
   speakers TEXT NOT NULL,
   body TEXT NOT NULL,
+  -- Known languages ("|ar|en|"): the provider-reported one, else the
+  -- recording's configured ones. Null when unknown.
+  languages TEXT,
   PRIMARY KEY (source_id, revision, chunk_index)
 ) AS SourceChunkRow;
 CREATE VIRTUAL TABLE retrieval_fts USING fts5(

@@ -330,6 +330,7 @@ class MemoryStore {
         open_end INTEGER NOT NULL,
         speakers TEXT NOT NULL,
         body TEXT NOT NULL,
+        languages TEXT,
         folded_speakers TEXT,
         folded_body TEXT,
         PRIMARY KEY (source_id, revision, chunk_index)
@@ -409,7 +410,7 @@ class MemoryStore {
       final foldedSpeakers = foldArabicForSearch(speakers);
       final foldedBody = foldArabicForSearch(c.text);
       await _sql(
-        'INSERT INTO temp._rebuild_chunks VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO temp._rebuild_chunks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
         [
           sourceId,
           revision,
@@ -421,6 +422,7 @@ class MemoryStore {
           c.openEnd ? 1 : 0,
           speakers,
           c.text,
+          MemoryDatabase.encodeLanguages(input!.passageLanguages),
           // Reuse the original strings when the fold left them unchanged.
           foldedSpeakers == speakers ? null : foldedSpeakers,
           foldedBody == c.text ? null : foldedBody,
@@ -442,7 +444,7 @@ class MemoryStore {
     await _sql('''
       INSERT INTO retrieval_chunks
       SELECT source_id, revision, chunk_index, start_char, end_char,
-             offset_start_ms, offset_end_ms, open_end, speakers, body
+             offset_start_ms, offset_end_ms, open_end, speakers, body, languages
       FROM temp._rebuild_chunks
       ORDER BY source_id, revision, chunk_index
     ''');
@@ -819,6 +821,7 @@ class MemoryStore {
       input.revision,
       ChunkSearch.chunksFor(input),
       indexed: true,
+      languages: input.passageLanguages,
     );
     final jobs = <String>[];
     if (previous > 0) {

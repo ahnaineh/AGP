@@ -25,6 +25,9 @@ class DesktopSpeechProfiles extends ChangeNotifier {
   final _keys = <SpeechProvider, String>{};
   final _validated = <SpeechProvider>{};
   SpeechProvider? selected;
+  // The language the user chose last. It carries over when the transcription
+  // provider changes, as long as the new provider supports it.
+  SpeechOption? _language;
   DesktopController? _connections;
   ProviderRoute? _routerAssignment;
   SessionProvider? _routerSession;
@@ -51,10 +54,13 @@ class DesktopSpeechProfiles extends ChangeNotifier {
     );
     _checkSelection(next);
     final prior = _saved[provider];
+    final priorLanguage = _language;
     _saved[provider] = next;
+    _language = language;
     try {
       await _persist();
     } catch (_) {
+      _language = priorLanguage;
       if (prior == null) {
         _saved.remove(provider);
       } else {
@@ -73,6 +79,9 @@ class DesktopSpeechProfiles extends ChangeNotifier {
     _connections = controller;
     controller?.addListener(_syncConnections);
     _syncConnections();
+    // Older files kept the language only on each provider. Take it from the
+    // provider in use at startup: the shared route's, else the selected one.
+    _language ??= _saved[batchProvider]?.language;
   }
 
   void _syncConnections() {
@@ -110,7 +119,7 @@ class DesktopSpeechProfiles extends ChangeNotifier {
         ? _routerAssignment!.model
         : saved?.model ?? provider.models.keys.firstOrNull ?? '';
     final languages = speechOptions(provider, model);
-    final language = saved?.language;
+    final language = _wantedLanguage(provider);
     final chosen = languages.contains(language)
         ? language!
         : defaultSpeechOption(languages);
@@ -122,6 +131,20 @@ class DesktopSpeechProfiles extends ChangeNotifier {
       whisper: saved?.whisper ?? '',
       diarizer: saved?.diarizer ?? '',
     );
+  }
+
+  // The user's latest choice wins over a provider's earlier one.
+  SpeechOption? _wantedLanguage(SpeechProvider provider) =>
+      _language ?? _saved[provider]?.language;
+
+  /// Explains why [provider] is not using the language the user chose.
+  String? languageFallback(SpeechProvider provider) {
+    final wanted = _wantedLanguage(provider);
+    final used = profile(provider);
+    if (wanted == null || wanted == used.language) return null;
+    final model = provider.models[used.model] ?? used.model;
+    return '${provider.label}${model.isEmpty ? '' : ' $model'} does not support '
+        '${wanted.label}. Using ${used.language.label} instead.';
   }
 
   bool ready(SpeechProvider provider) => provider == _assignedProvider
@@ -158,7 +181,9 @@ class DesktopSpeechProfiles extends ChangeNotifier {
       }
       return _routerSession!.credential.withSpeechKey((key) => key);
     }
-    if (!ready(profile.provider) || _saved[profile.provider] != profile) {
+    // The language follows the user's latest choice; the rest must be what
+    // was validated.
+    if (!ready(profile.provider) || this.profile(profile.provider) != profile) {
       throw const SpeechFailure(
         'Validate this selection in Settings → Transcription first.',
       );
@@ -208,12 +233,14 @@ class DesktopSpeechProfiles extends ChangeNotifier {
         if (profiles.containsKey(provider)) throw const FormatException();
         profiles[provider] = profile;
       }
+      final language = data['language'] as String?;
       final active = data['selected'] as String?;
       if (active != null) {
         selected = SpeechProvider.values.byName(active);
         if (!profiles.containsKey(selected)) throw const FormatException();
       }
       _saved.addAll(profiles);
+      if (language != null) _language = SpeechOption.values.byName(language);
     } catch (_) {
       selected = null;
       loadError = 'Saved transcription profiles are unreadable. Repair or move transcription-profiles-v1.json before saving settings.';
@@ -240,10 +267,13 @@ class DesktopSpeechProfiles extends ChangeNotifier {
       await localSpeech(workspace, profile);
     }
     final prior = _saved[provider];
+    final priorLanguage = _language;
     _saved[provider] = profile;
+    _language = profile.language;
     try {
       await _persist(select: provider);
     } catch (_) {
+      _language = priorLanguage;
       if (prior == null) {
         _saved.remove(provider);
       } else {
@@ -271,6 +301,7 @@ class DesktopSpeechProfiles extends ChangeNotifier {
       jsonEncode({
         'version': 1,
         'selected': (select ?? selected)?.name,
+        'language': ?_language?.name,
         'profiles': [
           for (final item in _saved.values)
             {

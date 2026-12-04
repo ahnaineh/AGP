@@ -41,14 +41,25 @@ class RequestBudget {
   RequestBudget({
     this.maxModelCalls = 24,
     this.maxToolCalls = 120,
-    this.maxEncodingCalls = 24,
+    this.maxEncodingCalls = 72,
+    this.maxTranslationCalls = 24,
   }) {
-    if (maxModelCalls < 0 || maxToolCalls < 0 || maxEncodingCalls < 0) {
+    if (maxModelCalls < 0 ||
+        maxToolCalls < 0 ||
+        maxEncodingCalls < 0 ||
+        maxTranslationCalls < 0) {
       throw ArgumentError('Negative budget');
     }
   }
+
+  /// Query encodings: one per searched wording (the query and each of its
+  /// translations).
   final int maxModelCalls, maxToolCalls, maxEncodingCalls;
-  int _models = 0, _tools = 0, _encodings = 0;
+
+  /// Search-query translations; each is one small model call that does not
+  /// count against [maxModelCalls].
+  final int maxTranslationCalls;
+  int _models = 0, _tools = 0, _encodings = 0, _translations = 0;
   int get modelCalls => _models;
   int get toolCalls => _tools;
   int get encodingCalls => _encodings;
@@ -68,6 +79,12 @@ class RequestBudget {
   bool tryReserveEncoding() {
     if (_encodings >= maxEncodingCalls) return false;
     _encodings++;
+    return true;
+  }
+
+  bool tryReserveTranslation() {
+    if (_translations >= maxTranslationCalls) return false;
+    _translations++;
     return true;
   }
 }

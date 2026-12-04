@@ -16,6 +16,7 @@ import 'desktop_speech_dialog.dart';
 import 'desktop_speech_profiles.dart';
 import 'ui/preferences/ui_preferences_store.dart';
 import 'ui/settings/appearance_settings_section.dart';
+import 'ui/settings/embedding_model_panel.dart';
 import 'ui/settings/models_and_keys_section.dart';
 import 'ui/settings/privacy_data_section.dart';
 import 'ui/theme/agp_theme_tokens.dart';
@@ -374,6 +375,14 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
             ),
             SizedBox(height: tokens.spaceSm),
           ],
+          if (c.embeddings.supported)
+            _expansionCard(
+              context,
+              title: const Text('Embedding model'),
+              subtitle: Text(c.embeddings.model.displayName),
+              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              children: [EmbeddingModelPanel(c.embeddings)],
+            ),
           _expansionCard(
             context,
             title: const Text('Workspace details'),

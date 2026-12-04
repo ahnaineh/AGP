@@ -52,6 +52,10 @@ class AnswerRun {
 
   bool get isCancelled => _cancelled;
 
+  /// Adds a host event to [trace]. [details] must be metadata only.
+  void note(String operation, Map<String, Object?> details) =>
+      _trace.add({'operation': operation, ...details});
+
   /// Metadata only; no content or query text.
   List<Map<String, Object?>> get trace => List.unmodifiable(_trace);
 

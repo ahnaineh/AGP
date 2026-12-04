@@ -12,6 +12,7 @@ import '../../desktop_capture.dart';
 import '../../desktop_capture_host.dart';
 import '../../desktop_controller.dart';
 import '../../desktop_evidence.dart';
+import '../../desktop_meeting_picker.dart' show meetingDisplayTitle;
 import '../../desktop_notes.dart';
 import '../../desktop_notes_actions.dart';
 import '../../desktop_personal_memory_dialog.dart'
@@ -281,12 +282,13 @@ class ChatViewState extends State<ChatView> {
     widget.questionFocus.requestFocus();
   }
 
-  String _presentationSourceLabel(AnswerPresentationRow row) =>
-      c.meetings
-          .where((meeting) => meeting.id == row.meetingId)
-          .firstOrNull
-          ?.title ??
-      row.source.sourceId;
+  String _presentationSourceLabel(AnswerPresentationRow row) => switch (c
+      .meetings
+      .where((meeting) => meeting.id == row.meetingId)
+      .firstOrNull) {
+    final meeting? => meetingDisplayTitle(context, meeting),
+    null => row.source.sourceId,
+  };
 
   Future<void> _openVerifiedSource({
     required SavedTurn turn,
@@ -821,6 +823,7 @@ class ChatViewState extends State<ChatView> {
               if (savedAnswer case final answer?) ...[
                 AnswerBlocksView(
                   blocks: parseAnswerBlocks(answer['text'] as String),
+                  answerId: turn.runId,
                   citationCount: evidence.isEmpty ? null : evidence.length,
                   citationLabel: (index) => index < evidence.length
                       ? (evidence[index].startUtf16 == null
@@ -1006,12 +1009,12 @@ class ChatViewState extends State<ChatView> {
                 : () => widget.onOpenNotes!(
                     meetingId: note.meetingId,
                     noteId: note.id,
-                    title:
-                        c.meetings
-                            .where((item) => item.id == note.meetingId)
-                            .firstOrNull
-                            ?.title ??
-                        'Recording notes',
+                    title: switch (c.meetings
+                        .where((item) => item.id == note.meetingId)
+                        .firstOrNull) {
+                      final meeting? => meetingDisplayTitle(context, meeting),
+                      null => 'Recording notes',
+                    },
                   ),
             icon: const Icon(Icons.link_rounded, size: 16),
             label: Text(
@@ -1378,7 +1381,10 @@ class _EmptyChatWelcome extends StatelessWidget {
             if (!desk && meetings.isNotEmpty && onOpenMeetings != null) ...[
               SizedBox(height: tokens.spaceLg),
               MeetingShortcut(
-                title: (selectedMeeting ?? meetings.first).title,
+                title: meetingDisplayTitle(
+                  context,
+                  selectedMeeting ?? meetings.first,
+                ),
                 open: onOpenMeetings,
               ),
             ] else if (meetings.isEmpty && onImportTranscript != null) ...[

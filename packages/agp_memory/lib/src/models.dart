@@ -159,6 +159,20 @@ class SourceInput {
   final int? startMs;
   final int? endMs;
   final List<TranscriptWordTiming> wordTimings;
+
+  /// The language the speech provider reported for most of this source's
+  /// words (a short tag such as `en` or `ar`).
+  final String? language;
+
+  /// The languages the recording was configured to transcribe, as a user
+  /// set them. Empty when none was named (automatic detection).
+  final List<String> configuredLanguages;
+
+  /// The languages this source's passages are known to be in: the reported
+  /// one, else the configured ones. Empty when unknown. Search uses them to
+  /// choose translation targets.
+  List<String> get passageLanguages =>
+      language == null ? configuredLanguages : [language!];
   final String? reason;
   final List<SourceRef> replaces;
   SourceInput({
@@ -177,9 +191,12 @@ class SourceInput {
     this.startMs,
     this.endMs,
     List<TranscriptWordTiming> wordTimings = const [],
+    this.language,
+    List<String> configuredLanguages = const [],
     this.reason,
     List<SourceRef> replaces = const [],
   }) : wordTimings = List.unmodifiable(wordTimings),
+       configuredLanguages = List.unmodifiable(configuredLanguages),
        replaces = List.unmodifiable(replaces) {
     _id(eventId, 'eventId');
     _id(sourceId, 'sourceId');
@@ -187,6 +204,11 @@ class SourceInput {
     _id(content, 'content');
     if (meetingId != null) _id(meetingId!, 'meetingId');
     if (speakerPersonId != null) _id(speakerPersonId!, 'speakerPersonId');
+    for (final tag in [?language, ...this.configuredLanguages]) {
+      if (!RegExp(r'^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$').hasMatch(tag)) {
+        throw ArgumentError.value(tag, 'language');
+      }
+    }
     if (!const [
       'unknown',
       'suggested',
@@ -247,6 +269,9 @@ class SourceInput {
         for (final word in wordTimings)
           [word.startChar, word.endChar, word.startMs, word.endMs],
       ],
+    'language': ?language,
+    if (configuredLanguages.isNotEmpty)
+      'configured_languages': configuredLanguages,
     if (reason != null) 'reason': reason,
     'replaces': replaces.map((v) => v.toJson()).toList(),
   };
@@ -268,6 +293,8 @@ class SourceInput {
       'start_ms',
       'end_ms',
       'word_timings',
+      'language',
+      'configured_languages',
       'reason',
       'replaces',
     ];
@@ -303,6 +330,11 @@ class SourceInput {
             ),
             _ => throw const FormatException('Invalid transcript word timing'),
           },
+      ],
+      language: json['language'] as String?,
+      configuredLanguages: [
+        for (final tag in json['configured_languages'] as List? ?? const [])
+          tag as String,
       ],
       reason: json['reason'] as String?,
       replaces: _list(json['replaces'], SourceRef.fromJson),

@@ -3075,12 +3075,12 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
                       SelectableText(
                         '${source.sourceId} / revision ${source.revision}\n'
                         'Meeting: ${source.meetingId}\n'
-                        'Recorded: ${source.recordedAt.toIso8601String()}\n'
+                        'Recorded: ${formatRecordingTime(context, source.recordedAt, offset: true)}\n'
                         'Speaker identity: ${source.speakerPersonId ?? 'unassigned'}',
                         style: theme.textTheme.bodySmall,
                       ),
                       Text(
-                        'Timezone: ${widget.meetingTimezone}',
+                        'Meeting timezone: ${widget.meetingTimezone}',
                         style: theme.textTheme.bodySmall,
                       ),
                       if (source case SourceInput(

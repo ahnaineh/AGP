@@ -57,6 +57,8 @@ Open **Settings › Privacy & data › Reset** to see disk usage by category. Co
 | Reset settings to defaults | Appearance, capture preferences and routes, retention, Heads Up settings, provider profiles and keyring entries, and model and synthesis settings. Downloaded model files remain. |
 | Erase everything | All the previous categories and remaining workspace files, including downloaded models. Confirm by typing `erase`. |
 
+Passage languages are stored with archive sources and in the retrieval index. Deleting a transcript also removes its language data. Search-query translations are cached only in memory for the current chat turn. Chat reset clears saved turns and request logs while keeping archive sources and their language data.
+
 The app reopens the workspace after a confirmed reset, ending session-only connections. It records pending work before modifying data and resumes an interrupted reset on the next open. Meetings reset, Erase and startup clear temporary local transcription files left by interrupted runs. Minimal source and meeting identifiers may remain after selective deletion to reject stale writes and explain unavailable citations. An erase clears these identifiers along with the rest of the workspace.
 
 These controls apply to the app-managed local workspace. Previously exported copies, provider-side data, externally executed actions, and backups follow their own lifecycle. Filesystem and SQLite deletion provide no forensic-erasure guarantee.

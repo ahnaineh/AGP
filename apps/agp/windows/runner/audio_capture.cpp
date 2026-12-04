@@ -48,7 +48,22 @@ struct Event {
   std::vector<uint8_t> pcm;
   std::string error;
   bool end = false;
+  // QueryPerformanceCounter, in microseconds, when the last packet was read.
+  int64_t read_us = 0;
 };
+
+int64_t QpcMicros() {
+  static const int64_t frequency = [] {
+    LARGE_INTEGER value;
+    QueryPerformanceFrequency(&value);
+    return value.QuadPart;
+  }();
+  LARGE_INTEGER now;
+  QueryPerformanceCounter(&now);
+  // Split the division so long uptimes do not overflow.
+  return now.QuadPart / frequency * 1'000'000 +
+         now.QuadPart % frequency * 1'000'000 / frequency;
+}
 
 std::mutex queue_mutex;
 std::deque<Event> event_queue;
@@ -217,6 +232,7 @@ class Stream {
                       UINT32 render_frames) {
     const size_t frame_bytes = static_cast<size_t>(channels_) * 2;
     std::vector<uint8_t> pcm;
+    int64_t read_us = 0;
     while (WaitForSingleObject(stop_, 10) == WAIT_TIMEOUT) {
       HRESULT hr = S_OK;
       if (render) hr = FeedSilence(render_client, render, render_frames);
@@ -228,6 +244,8 @@ class Stream {
         DWORD flags = 0;
         hr = capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr);
         if (FAILED(hr)) break;
+        // Stamp audio here; the window thread may deliver it much later.
+        read_us = QpcMicros();
         const size_t bytes = frames * frame_bytes;
         if (flags & AUDCLNT_BUFFERFLAGS_SILENT) {
           pcm.insert(pcm.end(), bytes, 0);
@@ -238,7 +256,7 @@ class Stream {
         if (SUCCEEDED(hr)) hr = capture->GetNextPacketSize(&packet);
       }
       if (!pcm.empty()) {
-        if (!Push({id_, std::move(pcm), {}})) return "overflow";
+        if (!Push({id_, std::move(pcm), {}, false, read_us})) return "overflow";
         pcm = {};
       }
       if (hr == AUDCLNT_E_DEVICE_INVALIDATED) return "noDevice";
@@ -343,6 +361,10 @@ void HandleCall(const flutter::MethodCall<EncodableValue>& call,
     result->Success(EncodableValue(Discover()));
     return;
   }
+  if (method == "clock") {
+    result->Success(EncodableValue(QpcMicros()));
+    return;
+  }
   const auto* args = std::get_if<EncodableMap>(call.arguments());
   const auto id = args ? IntArgument(*args, "stream") : std::nullopt;
   if (!id) {
@@ -423,6 +445,7 @@ void DrainAudioCapture() {
     EncodableMap message{{EncodableValue("stream"), EncodableValue(event.stream)}};
     if (!event.pcm.empty()) {
       message[EncodableValue("pcm")] = EncodableValue(std::move(event.pcm));
+      message[EncodableValue("readUs")] = EncodableValue(event.read_us);
     } else if (event.end) {
       message[EncodableValue("end")] = EncodableValue(true);
     } else {

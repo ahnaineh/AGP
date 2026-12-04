@@ -24,6 +24,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart';
 
 import 'desktop_evidence_integrity_test.dart' show readSource, reply, source;
 import 'desktop_integration_test.dart' show offlineProvider;
@@ -62,6 +63,24 @@ Future<String> _writeAudio(
 Future<void> _meeting(DesktopController controller, String id, DateTime date) =>
     controller.memory.putMeeting(recordingMeeting(id, date));
 
+SourceInput _localizedSource(
+  String id,
+  String language, {
+  String? meeting,
+  SourceKind kind = SourceKind.transcript,
+}) => SourceInput(
+  eventId: '$id-1',
+  sourceId: id,
+  revision: 1,
+  kind: kind,
+  content: _spoken,
+  recordedAt: _old,
+  ingestedAt: _old,
+  finalized: true,
+  meetingId: meeting,
+  language: language,
+);
+
 class _RetrySpeechCloud extends SpeechCloud {
   bool failing = true;
 
@@ -76,7 +95,14 @@ class _RetrySpeechCloud extends SpeechCloud {
   ) async {
     if (failing) throw const SpeechFailure('Fixture transcription failed.');
     return [
-      (start: 0, end: 0.05, text: 'Recovered', speaker: '1', overlap: false),
+      (
+        start: 0,
+        end: 0.05,
+        text: 'Recovered',
+        speaker: '1',
+        overlap: false,
+        language: 'en-US',
+      ),
     ];
   }
 }
@@ -596,10 +622,13 @@ void main() {
     await finishBatch(retention, id);
     expect(await controller.memory.isMeetingDeleted(id), isTrue);
     expect(await controller.memory.readSource('before-reset'), isNull);
-    expect(
-      await controller.memory.listSources(meetingId: resetRetryMeetingId(id)),
-      isNotEmpty,
+    final sources = await controller.memory.listSources(
+      meetingId: resetRetryMeetingId(id),
     );
+    expect(sources.single.input.language, 'en-US');
+    expect(await controller.memory.archiveLanguages(), [
+      (language: 'en', passages: 1),
+    ]);
   });
 
   test(
@@ -674,10 +703,17 @@ void main() {
     );
     await retention.apply(policy, await retention.preview(policy));
     await _meeting(controller, 'old-meeting', _old);
+    await controller.memory.ingest(
+      _localizedSource('old-transcript', 'ar-LB', meeting: 'old-meeting'),
+    );
     await controller.refresh();
+    expect(await controller.memory.archiveLanguages(), [
+      (language: 'ar', passages: 1),
+    ]);
     await retention.start();
     expect(retention.policy, policy);
     expect(await controller.memory.isMeetingDeleted('old-meeting'), true);
+    expect(await controller.memory.archiveLanguages(), isEmpty);
     expect(retention.headsUp.meetings, isEmpty);
   });
 
@@ -747,8 +783,24 @@ void main() {
         const meeting = 'reset-fixture';
         await _meeting(controller, meeting, _old);
         await controller.memory.ingest(
-          source('reset-passage', meeting: meeting),
+          _localizedSource('reset-passage', 'ar-LB', meeting: meeting),
         );
+        await controller.memory.ingest(
+          _localizedSource('reset-unassigned-transcript', 'es'),
+        );
+        await controller.memory.ingest(
+          _localizedSource(
+            'reset-document',
+            'en-US',
+            kind: SourceKind.importedDocument,
+          ),
+        );
+        controller.configure(offlineProvider());
+        await controller.ask(
+          'Reset scope fixture',
+          client: MockClient((_) async => reply('Saved chat answer.')),
+        );
+        expect(controller.turns.single.status.name, 'succeeded');
         controller.personalMemory.save(statement: 'Personal fixture');
         controller.notes.addUser(meeting, 'user-note', 'User fixture');
         controller.notes.addAssistant(
@@ -770,6 +822,7 @@ void main() {
           'media/recording.wav': {DataReset.audio},
           'meeting-records-v1.sqlite': {DataReset.meetings},
           'request-fixture.jsonl': {DataReset.chat},
+          'compaction-fixture.jsonl': {DataReset.chat},
           'note-suggestion-fixture.jsonl': {
             DataReset.assistant,
             DataReset.meetings,
@@ -809,6 +862,8 @@ void main() {
           false,
         );
         final all = action == DataReset.everything;
+        final removedMeetings = all || action == DataReset.meetings;
+        final removedChat = all || action == DataReset.chat;
         for (final entry in fixtures.entries) {
           expect(
             File(p.join(workspace.path, entry.key)).existsSync(),
@@ -818,20 +873,56 @@ void main() {
         }
         expect(
           await controller.memory.readSource('reset-passage') != null,
-          !all && action != DataReset.meetings,
+          !removedMeetings,
         );
+        expect(
+          await controller.memory.readSource('reset-unassigned-transcript') !=
+              null,
+          !removedMeetings,
+        );
+        expect(
+          await controller.memory.readSource('reset-document') != null,
+          !all,
+        );
+        expect(controller.turns, hasLength(removedChat ? 0 : 1));
         expect(
           controller.personalMemory.entries().isNotEmpty,
           !all && action != DataReset.assistant,
         );
         expect(
           controller.notes.list(meeting).map((note) => note.author).toSet(),
-          all || action == DataReset.meetings
+          removedMeetings
               ? <String>{}
               : action == DataReset.assistant
               ? {'user'}
               : {'user', 'assistant'},
         );
+        await controller.close();
+        final archive = sqlite3.open(
+          p.join(workspace.path, 'memory.sqlite'),
+          mode: OpenMode.readOnly,
+        );
+        try {
+          expect(
+            archive.select('PRAGMA user_version').single['user_version'],
+            5,
+          );
+          expect(
+            {
+              for (final row in archive.select(
+                'SELECT source_id, languages FROM retrieval_chunks',
+              ))
+                row['source_id']: row['languages'],
+            },
+            {
+              if (!all) 'reset-document': '|en|',
+              if (!removedMeetings) 'reset-passage': '|ar|',
+              if (!removedMeetings) 'reset-unassigned-transcript': '|es|',
+            },
+          );
+        } finally {
+          archive.close();
+        }
       },
     );
   }

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_heads_up.dart';
+import 'package:agp/desktop_meeting_picker.dart' show meetingDisplayTitle;
 import 'package:agp/desktop_speech_run.dart';
 import 'package:agp/ui/meetings/meeting_detail_workspace.dart';
 import 'package:agp/ui/meetings/meeting_import_sheet.dart';
@@ -1082,6 +1083,97 @@ void main() {
           controller.selectedSource?.input.content,
           'Agreed to launch in November.',
         );
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'a recording shows local time in the import sheet and transcript details',
+      (tester) async {
+        final startedAt = DateTime.utc(2026, 10, 25, 0, 30);
+        final meeting = recordingMeeting(
+          'capture-${startedAt.microsecondsSinceEpoch}-a1',
+          startedAt,
+        );
+        final source = SourceInput(
+          eventId: 'ev-local-time',
+          sourceId: 'asr/${meeting.id}/microphone/initial/batch/mono/1-0',
+          revision: 1,
+          kind: SourceKind.transcript,
+          content: 'LOCAL_TIME_MARKER budget review.',
+          recordedAt: startedAt,
+          ingestedAt: startedAt,
+          meetingId: meeting.id,
+          finalized: true,
+          startMs: 1000,
+          endMs: 4000,
+          speakerLabel: 'Speaker 1',
+          attribution: 'provider_attributed',
+        );
+        await tester.runAsync(() async {
+          await controller.memory.ingestMeetingSource(meeting, source);
+          await controller.refresh();
+          await controller.selectMeeting(meeting);
+        });
+        await _setSize(tester, const Size(1280, 900));
+        await tester.pumpWidget(
+          _themedScaffold(
+            MeetingDetailWorkspace(
+              controller: controller,
+              meeting: meeting,
+              highlightedSourceId: source.sourceId,
+              highlightedRevision: source.revision,
+              highlightNonce: 1,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final context = tester.element(find.byType(MeetingDetailWorkspace));
+        final shown = meetingDisplayTitle(context, meeting);
+        expect(shown, isNot(contains('2026-10-25T')));
+
+        await tester.tap(find.text('Transcript details'));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining(
+            RegExp(r'Recorded: [^\n]+ \(UTC[+-]\d\d:\d\d\)\n'),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.pumpWidget(
+          _themedScaffold(
+            Builder(
+              builder: (context) => Center(
+                child: FilledButton(
+                  onPressed: () => showMeetingImportDialog(context, controller),
+                  child: const Text('Open import'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open import'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Add to current meeting'));
+        await tester.pumpAndSettle();
+        final title = tester.widget<TextField>(
+          find.widgetWithText(TextField, 'Meeting title'),
+        );
+        expect(title.controller!.text, shown);
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Transcript text'),
+          'Added notes.',
+        );
+        final submit = tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Import'))
+            .onPressed!;
+        await tester.runAsync(() async {
+          await (Function.apply(submit, const []) as Future<void>);
+        });
+        await tester.pumpAndSettle();
+        // The stored title is still the generated UTC one.
+        expect(controller.meetings.single.title, meeting.title);
         await tester.pumpWidget(const SizedBox());
       },
     );

@@ -386,7 +386,8 @@ extension EmbeddingIndexStore on MemoryStore {
   )).single.read<int>('n');
 
   /// Complete current coverage and publication share a write lock. Retired
-  /// generations cannot be rolled back into service without a fresh rebuild.
+  /// generations cannot be rolled back into service without a fresh rebuild,
+  /// so activation deletes their vectors.
   Future<void> activateEmbeddingGeneration(String id) => _write(() async {
     final coverage = await embeddingCoverage(id);
     if (coverage.state == 'active') return;
@@ -397,6 +398,14 @@ extension EmbeddingIndexStore on MemoryStore {
     await _sql(
       "UPDATE embedding_generations SET state='retired' WHERE state='active'",
     );
+    // Retired generations never serve again, so their vectors only use disk.
+    // Spans follow their plans (ON DELETE CASCADE).
+    for (final table in ['embedding_vectors', 'embedding_plans']) {
+      await _sql(
+        'DELETE FROM $table WHERE generation_id IN '
+        "(SELECT id FROM embedding_generations WHERE state='retired')",
+      );
+    }
     await _sql("UPDATE embedding_generations SET state='active' WHERE id=?", [
       id,
     ]);

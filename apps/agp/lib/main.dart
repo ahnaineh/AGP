@@ -14,6 +14,7 @@ import 'desktop_data_reset.dart';
 import 'desktop_heads_up.dart';
 import 'desktop_heads_up_dialog.dart';
 import 'desktop_live_caption.dart';
+import 'desktop_meeting_picker.dart' show meetingDisplayTitle;
 import 'desktop_note_suggestion_dialog.dart';
 import 'desktop_notes.dart';
 import 'desktop_notes_dialog.dart';
@@ -799,7 +800,7 @@ class _DesktopShellState extends State<DesktopShell>
         meetingId: meeting.id,
         title: meeting.title.trim().isEmpty
             ? 'Untitled meeting'
-            : meeting.title.trim(),
+            : meetingDisplayTitle(context, meeting).trim(),
         isRecording: isRecording,
         isTranscribing: isTranscribing,
       );

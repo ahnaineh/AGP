@@ -10,6 +10,7 @@ import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_local_embeddings/agp_local_embeddings.dart';
 import 'package:agp_memory/agp_memory.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
@@ -48,7 +49,7 @@ void main() {
       () => true,
       () {},
       bundledModels: root,
-      openWorker: (selected) async {
+      openWorker: (selected, _) async {
         expect(selected.path, root.path);
         final worker = await fixture.open(selected);
         return (
@@ -432,6 +433,66 @@ void main() {
     expect(largestError, lessThanOrEqualTo(0.025));
   }, skip: installed == null ? 'Set AGP_E5_TEST_INSTALLATION' : false);
 
+  test('native inference uses the profile width, not 384', () async {
+    // A weightless width-8 graph (tool/tiny_onnx.py) with the bundled
+    // tokenizer: hidden[t][k] = id[t] * (k + 1).
+    final bundle = p.join(installed!, DesktopX64E5Bundle.manifest.id);
+    final dir = await Directory.systemTemp.createTemp('agp-width8');
+    addTearDown(() => dir.delete(recursive: true));
+    final config = jsonDecode(
+      await File(p.join(bundle, 'config.json')).readAsString(),
+    ) as Map<String, dynamic>;
+    final bytes = <E5ArtifactRole, List<int>>{
+      E5ArtifactRole.model: await File('test/fixtures/tiny_width8.onnx')
+          .readAsBytes(),
+      E5ArtifactRole.tokenizer: await File(p.join(bundle, 'tokenizer.json'))
+          .readAsBytes(),
+      E5ArtifactRole.tokenizerConfig: await File(
+        p.join(bundle, 'tokenizer_config.json'),
+      ).readAsBytes(),
+      E5ArtifactRole.modelConfig: utf8.encode(
+        jsonEncode({...config, 'hidden_size': 8}),
+      ),
+    };
+    final files = <E5ArtifactRole, (String, E5ArtifactPin)>{};
+    for (final MapEntry(key: role, value: data) in bytes.entries) {
+      final name = EmbeddingModels.e5Small.files[role]!.$2.path;
+      await File(p.join(dir.path, name)).writeAsBytes(data);
+      files[role] = (
+        name,
+        E5ArtifactPin(
+          path: name,
+          sha256Hex: sha256.convert(data).toString(),
+          bytes: data.length,
+        ),
+      );
+    }
+    final tiny = EmbeddingModelProfile(
+      id: 'tiny-width8',
+      displayName: 'Tiny width 8',
+      repo: 'test/tiny',
+      revision: '0' * 40,
+      files: files,
+      architecture: 'bert',
+      dimensions: 8,
+      maxTokens: 512,
+      vocabSize: 250037,
+      queryPrefix: 'query: ',
+      passagePrefix: 'passage: ',
+      pooling: EmbeddingPooling.mean,
+      quantization: 'none',
+    );
+    final queue = await openNativeE5(
+      Directory(installed),
+      profile: tiny,
+      profileDirectory: dir,
+    );
+    addTearDown(queue.dispose);
+    final vector = await queue.encode('hello', E5Mode.query);
+    final norm = math.sqrt(204); // 1² + … + 8²
+    expect(vector, [for (var k = 1; k <= 8; k++) closeTo(k / norm, 1e-6)]);
+  }, skip: installed == null ? 'Set AGP_E5_TEST_INSTALLATION' : false);
+
   test(
     'installed native E5 indexes automatically across import and restart',
     () async {
@@ -537,7 +598,10 @@ final class _FixtureEncoder implements ChunkEmbeddingEncoder {
   Completer<void>? _entered;
   Completer<void>? _release;
 
-  Future<DesktopEmbeddingWorker> open(Directory _) async {
+  Future<DesktopEmbeddingWorker> open(
+    Directory _, [
+    EmbeddingModelProfile? _,
+  ]) async {
     opens++;
     return (
       encoder: this,

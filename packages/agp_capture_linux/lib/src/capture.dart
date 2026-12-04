@@ -228,7 +228,11 @@ final class _CaptureRun {
     unawaited(process.exitCode.then((_) => _exited = true));
     reader = StreamIterator(
       process.stdout.where((chunk) {
-        if (_acceptingAudio) return true;
+        if (_acceptingAudio) {
+          // Reading pauses during disk writes, so stamp audio as it arrives.
+          _receivedAt = captureClock.elapsed;
+          return true;
+        }
         _discardedRemainder =
             (_discardedRemainder + chunk.length) % segment.format.bytesPerFrame;
         return false;
@@ -253,6 +257,7 @@ final class _CaptureRun {
   SegmentWriter? _sink;
   bool _exited = false;
   bool _acceptingAudio = false;
+  Duration _receivedAt = Duration.zero;
   int _discardedRemainder = 0;
   bool stopRequested = false;
   int capturedFrames = 0;
@@ -386,6 +391,7 @@ final class _CaptureRun {
         if (!hasData) throw const CaptureException(CaptureIssue.recorderExited);
 
         final chunk = reader.current;
+        final receivedAt = _receivedAt;
         final offset = min(skip, chunk.length);
         skip -= offset;
         final bytes = Uint8List(pending.length + chunk.length - offset)
@@ -411,7 +417,12 @@ final class _CaptureRun {
           final pcm = Uint8List.sublistView(bytes, start, start + count);
           await serializeMedia(library, () => _sink!.write(pcm));
           try {
-            onPcm?.call(segment.startFrame + capturedFrames, pcm);
+            onPcm?.call(
+              segment.startFrame + capturedFrames,
+              pcm,
+              receivedAt -
+                  pcmDuration(segment.format, available - start - count),
+            );
           } catch (_) {
             // Monitoring is best effort. The recorder owns this buffer and
             // its disk write regardless of the observer's state.

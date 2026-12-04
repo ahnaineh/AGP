@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'encoding.dart';
+import 'profiles.dart';
 
 /// Backend for the serialized E5 tokenizer and session.
 /// A native implementation must own its session/tokenizer in one persistent
@@ -35,16 +36,18 @@ final class E5Cancellation {
 /// Serial admission/lifetime core, intended to sit outside a persistent native
 /// worker. This class itself does not create an isolate or native resources.
 final class E5EncodingQueue {
-  E5EncodingQueue._(this._transport, this.maxPending);
+  E5EncodingQueue._(this._transport, this.maxPending, this.profile);
 
   static Future<E5EncodingQueue> open(
     E5Transport transport, {
     int maxPending = 32,
+    EmbeddingModelProfile? profile,
   }) async {
     if (maxPending < 1) throw ArgumentError.value(maxPending, 'maxPending');
-    final queue = E5EncodingQueue._(transport, maxPending);
+    final model = profile ?? EmbeddingModels.e5Small;
+    final queue = E5EncodingQueue._(transport, maxPending, model);
     try {
-      (await transport.initialize()).validate();
+      (await transport.initialize()).validate(model.dimensions);
       return queue;
     } catch (_) {
       // Keep the initialization error if cleanup also fails.
@@ -57,6 +60,7 @@ final class E5EncodingQueue {
 
   final E5Transport _transport;
   final int maxPending;
+  final EmbeddingModelProfile profile;
   Future<void> _tail = Future<void>.value();
   Future<void>? _disposal;
   bool _closing = false;
@@ -68,7 +72,7 @@ final class E5EncodingQueue {
     String text,
     E5Mode mode, {
     E5Cancellation? cancellation,
-  }) => _encodePrepared(e5Text(text, mode), cancellation: cancellation);
+  }) => _encodePrepared(profile.format(text, mode), cancellation: cancellation);
 
   /// Counts the entire formatted input, including special tokens. Over-capacity
   /// counts are returned so chunk planning can shorten its candidate.
@@ -100,10 +104,10 @@ final class E5EncodingQueue {
     if (expectedTokenCount != null && tokens.length != expectedTokenCount) {
       throw FormatException('Prepared E5 token count changed');
     }
-    final input = E5Input.fromTokens(tokens);
+    final input = E5Input.fromTokens(tokens, profile);
     final hidden = await _transport.run(input);
     checkCancellation();
-    return e5Pool(hidden, input.attentionMask);
+    return e5Pool(hidden, input.attentionMask, profile);
   });
 
   Future<T> _enqueue<T>(

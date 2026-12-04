@@ -9,6 +9,7 @@ import 'package:agp/desktop_speech_profiles.dart';
 import 'package:agp/desktop_speech_provider.dart';
 import 'package:agp/desktop_speech_run.dart';
 import 'package:agp_agent/agp_agent.dart' show LiveProvider;
+import 'package:agp_capture/agp_capture.dart' show captureClock;
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -53,12 +54,15 @@ void main() {
   var memoryClosed = false;
   final format = PcmFormat(sampleRate: rate, channels: 2);
 
-  SpeechProfile profile(SpeechProvider provider) {
+  SpeechProfile profile(
+    SpeechProvider provider, {
+    SpeechOption language = SpeechOption.bilingual,
+  }) {
     final p = profiles.profile(provider);
     return (
       provider: provider,
       model: p.model,
-      language: SpeechOption.bilingual,
+      language: language,
       python: '',
       whisper: '',
       diarizer: '',
@@ -162,9 +166,12 @@ void main() {
   Future<void> archiveDeepgram(
     List<SpeechWord> words, {
     int tailSeconds = 3,
+    SpeechOption language = SpeechOption.bilingual,
   }) async {
-    fixture.deepgramFinal = words;
-    final deepgram = profile(SpeechProvider.deepgram);
+    fixture
+      ..deepgramFinal = words
+      ..deepgramLanguage = language;
+    final deepgram = profile(SpeechProvider.deepgram, language: language);
     await profiles.validateAndSave(deepgram, 'fixture-dg');
     await saveAudio(tailSeconds: tailSeconds);
     await run.batch(id, deepgram);
@@ -184,6 +191,7 @@ void main() {
       format,
       0,
       Uint8List(rate * 4 ~/ 10),
+      captureClock.elapsed,
     );
     await _until(() => run.liveText.join().contains('Interim'));
     run.addPcm(
@@ -192,8 +200,73 @@ void main() {
       format,
       rate ~/ 10,
       Uint8List(rate * 4),
+      captureClock.elapsed,
     );
     await _until(() => liveTurns.isNotEmpty);
+  }
+
+  test(
+    'a turn keeps a language reported for more than half of its words',
+    () async {
+      expect(speechLanguage('en-US'), 'en');
+      expect(speechLanguage('AR'), 'ar');
+      expect(speechLanguage('multi'), isNull);
+      expect(speechLanguage(7), isNull);
+      await archiveDeepgram([
+        speechWord(0.0, 0.5, 'Shipping', '0', language: 'en-US'),
+        speechWord(0.5, 1.0, 'yalla', '0', language: 'ar'),
+        speechWord(1.0, 1.5, 'invoice.', '0', language: 'en'),
+        // A tie is not more than half: the configured languages stand.
+        speechWord(25.0, 25.5, 'فاتورة', '1', language: 'ar'),
+        speechWord(25.5, 26.0, 'shipping.', '1', language: 'en'),
+        // A plurality without a majority is not enough either.
+        speechWord(26.0, 26.5, 'الشحن', '1', language: 'ar'),
+        speechWord(26.5, 27.0, 'وصلت.', '1'),
+      ]);
+      final sources = await memory.listSources(meetingId: id);
+      expect(
+        {for (final s in sources) s.input.speakerLabel: s.input.language},
+        {'Speaker 1': 'en', 'Speaker 2': null},
+      );
+      // Speaker 2 counts as the recording's configured Arabic + English.
+      expect(await memory.archiveLanguages(), [
+        (language: 'en', passages: 2),
+        (language: 'ar', passages: 1),
+      ]);
+    },
+  );
+
+  test('Speechmatics per-word languages are kept per turn', () async {
+    fixture.speechmaticsLanguages = ['en', 'ar', 'en'];
+    final p = profile(SpeechProvider.speechmatics);
+    await profiles.validateAndSave(p, 'fixture-sm');
+    await saveAudio();
+    await run.batch(id, p);
+    final sources = await memory.listSources(meetingId: id);
+    expect(
+      {for (final s in sources) s.input.content: s.input.language},
+      {'Orchard plan': 'en', 'Cedar budget': 'ar', 'Orchard returns': 'en'},
+    );
+  });
+
+  for (final (option, expected) in [
+    (SpeechOption.english, ['en']),
+    (SpeechOption.bilingual, ['ar', 'en']),
+    (SpeechOption.multilingual, <String>[]),
+  ]) {
+    test('unreported turns keep every configured language: $option', () async {
+      await archiveDeepgram([
+        speechWord(0.0, 0.5, 'Shipping', '0'),
+        speechWord(0.5, 1.0, 'invoice.', '0'),
+      ], language: option);
+      final source = (await memory.listSources(meetingId: id)).single.input;
+      expect(source.language, isNull);
+      expect(source.configuredLanguages, expected);
+      // No language is guessed from the text: unknown adds nothing.
+      expect(await memory.archiveLanguages(), [
+        for (final language in expected) (language: language, passages: 1),
+      ]);
+    });
   }
 
   test('the archive keeps a sentence crossing 12 s and 64 words', () async {
@@ -598,6 +671,7 @@ Path(sys.argv[7]).write_text(json.dumps([
           format,
           0,
           Uint8List(rate * 4 ~/ 10),
+          captureClock.elapsed,
         );
         await _until(() => run.liveText.join().contains('Interim'));
         run.addPcm(
@@ -606,6 +680,7 @@ Path(sys.argv[7]).write_text(json.dumps([
           format,
           rate ~/ 10,
           Uint8List(rate * 4),
+          captureClock.elapsed,
         );
         await _until(() => run.liveText.join().contains('Final'));
         expect(await memory.findSources('Cedar budget'), isEmpty);
@@ -636,21 +711,25 @@ Path(sys.argv[7]).write_text(json.dumps([
       run.startCapture(id);
     }
 
-    void send(String track, String epoch, int frame, int frames) =>
-        run.addPcm(track, epoch, format, frame, Uint8List(frames * 4));
+    void send(String track, String epoch, int frame, int frames) => run.addPcm(
+      track,
+      epoch,
+      format,
+      frame,
+      Uint8List(frames * 4),
+      captureClock.elapsed,
+    );
 
     test(
       'order both routes on one recording clock and label each route',
       () async {
         await live(SpeechProvider.deepgram);
         expect(run.liveCaptioning, isTrue);
-        // The host starts the microphone, then system audio 500 ms later.
-        run.startRoute('microphone', 'initial', 0);
+        // The host asks both routes to start together, but system audio
+        // takes 500 ms longer to set up. Its first audio arrives later.
+        send('microphone', 'initial', 0, rate ~/ 10);
         await Future<void>.delayed(const Duration(milliseconds: 500));
-        run.startRoute('playbackStream', 'initial', 0);
-        for (final track in ['playbackStream', 'microphone']) {
-          send(track, 'initial', 0, rate ~/ 10);
-        }
+        send('playbackStream', 'initial', 0, rate ~/ 10);
         await _until(() => drafts().length == 2);
         for (final track in ['playbackStream', 'microphone']) {
           send(track, 'initial', rate ~/ 10, rate);
@@ -681,17 +760,20 @@ Path(sys.argv[7]).write_text(json.dumps([
         );
 
         // The routes saved different frame counts before the pause. On resume
-        // both are anchored when the host starts them again.
+        // each is anchored again when its first audio arrives.
         await Future<void>.delayed(const Duration(milliseconds: 700));
-        run.startRoute('microphone', 'resume-000000000001', rate * 60);
-        run.startRoute('playbackStream', 'resume-000000000001', rate * 58);
-        send('microphone', 'resume-000000000001', rate * 60, rate * 11 ~/ 10);
-        send(
-          'playbackStream',
-          'resume-000000000001',
-          rate * 58,
-          rate * 11 ~/ 10,
-        );
+        for (final (track, frame) in [
+          ('microphone', rate * 60),
+          ('playbackStream', rate * 58),
+        ]) {
+          send(track, 'resume-000000000001', frame, rate ~/ 10);
+        }
+        for (final (track, frame) in [
+          ('microphone', rate * 60),
+          ('playbackStream', rate * 58),
+        ]) {
+          send(track, 'resume-000000000001', frame + rate ~/ 10, rate);
+        }
         await _until(() => finals().length == 8);
         expect(
           [for (final line in finals().skip(4)) line.turn.text],
@@ -837,6 +919,7 @@ Path(sys.argv[7]).write_text(json.dumps([
       format,
       0,
       Uint8List(rate * 4 ~/ 10),
+      captureClock.elapsed,
     );
     await _until(() => run.status?.contains('Live gap') == true);
     await Future<void>.delayed(const Duration(milliseconds: 2100));
@@ -846,6 +929,7 @@ Path(sys.argv[7]).write_text(json.dumps([
       format,
       rate * 3,
       Uint8List(rate * 4),
+      captureClock.elapsed,
     );
     await _until(() => run.liveText.join().contains('Final'));
     expect(run.liveText.join(), contains('Connection 2'));
