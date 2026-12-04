@@ -130,6 +130,7 @@ class ChatViewState extends State<ChatView> {
       required cancelled,
       required onRecording,
       required onTranscribing,
+      required onLevel,
     }) => transcribeDictation(
       c,
       capture,
@@ -138,6 +139,7 @@ class ChatViewState extends State<ChatView> {
       cancelled: cancelled,
       onRecording: onRecording,
       onTranscribing: onTranscribing,
+      onLevel: onLevel,
     );
   }
 

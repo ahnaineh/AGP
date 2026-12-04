@@ -496,6 +496,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
     required Future<bool> finish,
     required bool Function() cancelled,
     required VoidCallback onRecording,
+    ValueChanged<double>? onLevel,
   }) => _whileIdle(() async {
     final closing = _cancelDictationCapture = Completer<void>();
     try {
@@ -519,6 +520,10 @@ final class DesktopCaptureHost extends ChangeNotifier {
       final library = await MediaLibrary.open(libraryRoot: scratch);
       try {
         if (cancelled() || closing.isCompleted) return null;
+        // One peak per 40 ms of PCM, independent of recorder packet sizes.
+        final samplesPerLevel = _rate * target.channels ~/ 25;
+        var samples = 0;
+        var peak = 0;
         final recording = await _capture.startRolling(
           library: library,
           target: target,
@@ -528,6 +533,20 @@ final class DesktopCaptureHost extends ChangeNotifier {
           segmentFrames: _rate * 120,
           epochId: 'initial',
           startFrame: 0,
+          onPcm: onLevel == null
+              ? null
+              : (_, _, pcm, _) {
+                  if (cancelled() || closing.isCompleted) return;
+                  final bytes = ByteData.sublistView(pcm);
+                  for (var i = 0; i + 1 < bytes.lengthInBytes; i += 2) {
+                    peak = max(peak, bytes.getInt16(i, Endian.little).abs());
+                    if (++samples == samplesPerLevel) {
+                      onLevel(peak / 32768);
+                      samples = 0;
+                      peak = 0;
+                    }
+                  }
+                },
         );
         final bool keep;
         final CaptureResult result;

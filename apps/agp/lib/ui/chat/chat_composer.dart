@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
@@ -63,6 +64,8 @@ class ChatComposer extends StatefulWidget {
 
 class _ChatComposerState extends State<ChatComposer> {
   static const _draftLimit = 4000;
+  static const _waveformCapacity = 160;
+  final _waveform = ValueNotifier<List<double>>(const []);
   bool _focused = false;
   _Dictation? _dictation;
   String? _dictationError;
@@ -99,6 +102,7 @@ class _ChatComposerState extends State<ChatComposer> {
     final transcribe = widget.transcribe;
     if (transcribe == null || !widget.active || _dictation != null) return;
     final current = _Dictation();
+    _waveform.value = const [];
     setState(() {
       _dictation = current;
       _dictationError = null;
@@ -120,6 +124,14 @@ class _ChatComposerState extends State<ChatComposer> {
               current.transcribing = true;
             });
           }
+        },
+        onLevel: (level) {
+          if (cancelled() || !current.recording) return;
+          final levels = _waveform.value;
+          _waveform.value = [
+            ...(levels.length == _waveformCapacity ? levels.skip(1) : levels),
+            level,
+          ];
         },
       );
       if (cancelled() || text == null) return;
@@ -184,6 +196,7 @@ class _ChatComposerState extends State<ChatComposer> {
   @override
   void dispose() {
     _dictation?.cancel();
+    _waveform.dispose();
     widget.focusNode.removeListener(_onFocusChange);
     super.dispose();
   }
@@ -208,7 +221,7 @@ class _ChatComposerState extends State<ChatComposer> {
     }
 
     final composing = widget.textController.value.composing;
-    if (composing.isValid && !composing.isCollapsed) {
+    if (_dictation == null && composing.isValid && !composing.isCollapsed) {
       return KeyEventResult.ignored;
     }
 
@@ -238,6 +251,7 @@ class _ChatComposerState extends State<ChatComposer> {
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
+    final dictation = _dictation;
     final showScope =
         widget.onScopeMeetingChanged != null && widget.meetings.isNotEmpty;
 
@@ -321,56 +335,73 @@ class _ChatComposerState extends State<ChatComposer> {
                   Focus(
                     skipTraversal: true,
                     onKeyEvent: _handleKeyEvent,
-                    child: TextField(
-                      controller: widget.textController,
-                      focusNode: widget.focusNode,
-                      minLines: 1,
-                      maxLines: 6,
-                      maxLength: _draftLimit,
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        color: tokens.textPrimary,
-                      ),
-                      buildCounter:
-                          (
-                            context, {
-                            required currentLength,
-                            required isFocused,
-                            maxLength,
-                          }) => currentLength >= 3600
-                          ? Padding(
-                              padding: const EdgeInsets.only(right: 12),
-                              child: Text(
-                                '$currentLength/$maxLength',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: tokens.textMuted,
-                                ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Offstage(
+                          offstage: dictation != null,
+                          child: TextField(
+                            controller: widget.textController,
+                            focusNode: widget.focusNode,
+                            readOnly: dictation != null,
+                            minLines: 1,
+                            maxLines: 6,
+                            maxLength: _draftLimit,
+                            style: theme.textTheme.bodyLarge?.copyWith(
+                              color: tokens.textPrimary,
+                            ),
+                            buildCounter:
+                                (
+                                  context, {
+                                  required currentLength,
+                                  required isFocused,
+                                  maxLength,
+                                }) => currentLength >= 3600
+                                ? Padding(
+                                    padding: const EdgeInsets.only(right: 12),
+                                    child: Text(
+                                      '$currentLength/$maxLength',
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(color: tokens.textMuted),
+                                    ),
+                                  )
+                                : null,
+                            decoration: InputDecoration(
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              filled: false,
+                              isDense: false,
+                              contentPadding: EdgeInsets.fromLTRB(
+                                tokens.spaceLg,
+                                tokens.spaceMd + 2,
+                                tokens.spaceLg,
+                                tokens.spaceSm + 2,
                               ),
-                            )
-                          : null,
-                      decoration: InputDecoration(
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        filled: false,
-                        isDense: false,
-                        contentPadding: EdgeInsets.fromLTRB(
-                          tokens.spaceLg,
-                          tokens.spaceMd + 2,
-                          tokens.spaceLg,
-                          tokens.spaceSm + 2,
+                              hintText: 'Ask a question or follow up',
+                              hintStyle: theme.textTheme.bodyLarge?.copyWith(
+                                color: tokens.textMuted,
+                              ),
+                            ),
+                          ),
                         ),
-                        hintText: 'Ask a question or follow up',
-                        hintStyle: theme.textTheme.bodyLarge?.copyWith(
-                          color: tokens.textMuted,
-                        ),
-                      ),
+                        if (dictation != null)
+                          _dictationInput(context, dictation),
+                      ],
                     ),
                   ),
 
-                  if (_dictation != null || _dictationError != null)
+                  if (_dictationError != null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                      child: _dictationStatus(context),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          _dictationError!,
+                          style: TextStyle(color: theme.colorScheme.error),
+                        ),
+                      ),
                     ),
                   Divider(height: 1, color: tokens.borderSubtle),
 
@@ -415,7 +446,7 @@ class _ChatComposerState extends State<ChatComposer> {
                               ],
                             ),
                           ),
-                          if (showHint) ...[
+                          if (showHint && dictation == null) ...[
                             const SizedBox(width: 8),
                             Text(
                               hintText,
@@ -425,7 +456,7 @@ class _ChatComposerState extends State<ChatComposer> {
                               ),
                             ),
                           ],
-                          if (widget.transcribe != null && _dictation == null)
+                          if (widget.transcribe != null && dictation == null)
                             IconButton(
                               tooltip: 'Transcribe microphone',
                               onPressed:
@@ -433,6 +464,18 @@ class _ChatComposerState extends State<ChatComposer> {
                                   ? _startDictation
                                   : null,
                               icon: const Icon(Icons.mic_none_rounded),
+                            ),
+                          if (dictation != null && !dictation.cancelled)
+                            IconButton(
+                              tooltip: 'Cancel dictation',
+                              onPressed: () => setState(dictation.cancel),
+                              icon: const Icon(Icons.close_rounded),
+                            ),
+                          if (dictation?.recording == true)
+                            IconButton(
+                              tooltip: 'Stop and transcribe',
+                              onPressed: _stopDictation,
+                              icon: const Icon(Icons.stop_rounded),
                             ),
                           const SizedBox(width: 8),
                           // Fixed-geometry slot guarantees identical Rect when
@@ -509,46 +552,70 @@ class _ChatComposerState extends State<ChatComposer> {
     );
   }
 
-  Widget _dictationStatus(BuildContext context) {
-    final current = _dictation;
-    if (current == null) {
-      return Semantics(
-        liveRegion: true,
-        child: Text(
-          _dictationError!,
-          style: TextStyle(color: Theme.of(context).colorScheme.error),
-        ),
-      );
-    }
-    return Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 8,
-      children: [
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            current.cancelled
-                ? 'Discarding dictation…'
-                : current.recording
-                ? 'Recording microphone…'
-                : current.transcribing
-                ? 'Transcribing…'
-                : 'Starting microphone…',
-          ),
-        ),
-        if (current.recording)
-          TextButton(
-            onPressed: _stopDictation,
-            child: const Text('Stop and transcribe'),
-          ),
-        if (!current.cancelled)
-          TextButton(
-            onPressed: () => setState(current.cancel),
-            child: const Text('Cancel dictation'),
-          ),
-      ],
+  Widget _dictationInput(BuildContext context, _Dictation current) {
+    final tokens = AgpThemeTokens.of(context);
+    return SizedBox(
+      height: 56,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: tokens.spaceLg, vertical: 12),
+        child: current.recording
+            ? Semantics(
+                label: 'Recording microphone',
+                liveRegion: true,
+                child: CustomPaint(
+                  key: const ValueKey('dictation-waveform'),
+                  painter: _WaveformPainter(_waveform, tokens.accent),
+                ),
+              )
+            : Semantics(
+                liveRegion: true,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    current.cancelled
+                        ? 'Discarding dictation…'
+                        : current.transcribing
+                        ? 'Transcribing…'
+                        : 'Starting microphone…',
+                  ),
+                ),
+              ),
+      ),
     );
   }
+}
+
+class _WaveformPainter extends CustomPainter {
+  _WaveformPainter(this.levels, this.color) : super(repaint: levels);
+
+  final ValueNotifier<List<double>> levels;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const spacing = 5.0;
+    final count = (size.width / spacing).floor();
+    final samples = levels.value;
+    final paint = Paint()
+      ..strokeWidth = 2.5
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < count; i++) {
+      final sample = samples.length - count + i;
+      final level = sample < 0 ? 0.0 : samples[sample].clamp(0.0, 1.0);
+      final half = 1 + math.sqrt(level) * (size.height / 2 - 3);
+      final x = (i + 0.5) * spacing;
+      paint.color = level == 0 ? color.withValues(alpha: 0.32) : color;
+      canvas.drawLine(
+        Offset(x, size.height / 2 - half),
+        Offset(x, size.height / 2 + half),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WaveformPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.levels != levels;
 }
 
 class _Dictation {

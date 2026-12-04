@@ -623,8 +623,13 @@ Followed by a summary line.
                       required cancelled,
                       required onRecording,
                       required onTranscribing,
+                      required onLevel,
                     }) async {
                       onRecording();
+                      for (var i = 0; i < 150; i++) {
+                        final envelope = 12 - (i % 24 - 12).abs();
+                        onLevel(i % 29 < 5 ? 0 : envelope * (i % 7 + 1) / 96);
+                      }
                       final keep = await finish;
                       kept.add(keep);
                       if (!keep || cancelled()) return null;
@@ -637,9 +642,24 @@ Followed by a summary line.
         ),
       );
       final mic = find.byTooltip('Transcribe microphone');
+      final send = find.byKey(const ValueKey('composer-send-stop'));
+      final cancel = find.byTooltip('Cancel dictation');
+      final stop = find.byTooltip('Stop and transcribe');
+      focus.requestFocus();
+      await tester.pumpAndSettle();
+      final sendRect = tester.getRect(send);
+      expect(tester.getRect(mic).right, lessThan(sendRect.left));
       await tester.tap(mic);
       await tester.pumpAndSettle();
-      expect(find.text('Recording microphone…'), findsOneWidget);
+      final waveform = find.byKey(const ValueKey('dictation-waveform'));
+      expect(tester.getSize(waveform).height, greaterThan(0));
+      expect(mic, findsNothing);
+      expect(
+        tester.getRect(cancel).right,
+        lessThanOrEqualTo(tester.getRect(stop).left),
+      );
+      expect(tester.getRect(stop).right, lessThan(sendRect.left));
+      expect(tester.getRect(send), sendRect);
       if (screenshot != null) {
         final boundary =
             preview.currentContext!.findRenderObject()!
@@ -656,7 +676,7 @@ Followed by a summary line.
           }
         });
       }
-      await tester.tap(find.text('Cancel dictation'));
+      await tester.tap(cancel);
       await tester.pump();
       expect(kept, [false]);
       expect(draft.text, 'Please');
@@ -664,7 +684,7 @@ Followed by a summary line.
 
       await tester.tap(mic);
       await tester.pump();
-      await tester.tap(find.text('Stop and transcribe'));
+      await tester.tap(stop);
       await tester.pump();
       expect(find.text('Transcribing…'), findsOneWidget);
       response.complete('summarize');
@@ -676,7 +696,6 @@ Followed by a summary line.
       draft.clear();
       await tester.tap(mic);
       await tester.pump();
-      final send = find.byKey(const ValueKey('composer-send-stop'));
       await tester.tap(send);
       await tester.pump();
       expect(tester.widget<FilledButton>(send).onPressed, isNull);

@@ -16,6 +16,7 @@ typedef DictationTranscriber = Future<String?> Function({
   required bool Function() cancelled,
   required VoidCallback onRecording,
   required VoidCallback onTranscribing,
+  required ValueChanged<double> onLevel,
 });
 
 /// Resolves the composer route independently of saved-meeting transcription.
@@ -27,6 +28,7 @@ Future<String?> transcribeDictation(
   required bool Function() cancelled,
   required VoidCallback onRecording,
   required VoidCallback onTranscribing,
+  required ValueChanged<double> onLevel,
 }) async {
   const role = ProviderRole.dictation;
   final route = controller.providerRoute(role);
@@ -82,6 +84,7 @@ Future<String?> transcribeDictation(
       finish: finish,
       cancelled: cancelled,
       onRecording: onRecording,
+      onLevel: onLevel,
     );
     if (clip == null || cancelled()) return null;
     onTranscribing();
