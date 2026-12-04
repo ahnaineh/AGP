@@ -79,6 +79,7 @@ class MeetingDetailWorkspace extends StatefulWidget {
     this.highlightNonce = 0,
     this.initialTab = MeetingDetailTab.transcript,
     @visibleForTesting this.savedAudioLoader,
+    @visibleForTesting this.maxExportWavBytes = maxMeetingWavBytes,
   });
 
   final DesktopController controller;
@@ -102,6 +103,7 @@ class MeetingDetailWorkspace extends StatefulWidget {
   /// saved-audio strip without touching disk-backed media libraries.
   @visibleForTesting
   final Future<List<RecoveryEntry>> Function()? savedAudioLoader;
+  final int maxExportWavBytes;
 
   @override
   State<MeetingDetailWorkspace> createState() => _MeetingDetailWorkspaceState();
@@ -737,28 +739,51 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
 
   Future<void> _exportAudio(
     DesktopCaptureHost capture,
-    List<RecoveryEntry> entries,
-  ) async {
+    List<RecoveryEntry> entries, {
+    required bool clips,
+  }) async {
     final meeting = widget.meeting;
     final title = meetingDisplayTitle(context, meeting);
-    await saveExportFile(
+    if (clips) {
+      Future<void> save(RecoveryEntry entry, int index) => saveExportFile(
+        context,
+        title: entries.length == 1 ? title : '$title – WAV ${index + 1}',
+        date: meeting.startedAt,
+        format: ExportFormat.wav,
+        write: (file) async {
+          final source = await _retainedWav(capture, entry);
+          await verifyExportAudio(source, entry);
+          await source.copy(file.path);
+        },
+      );
+      if (entries.length == 1) {
+        await save(entries.single, 0);
+      } else {
+        await _showSavedAudioPicker(context, capture, entries, onExport: save);
+      }
+      return;
+    }
+    final export = MeetingWavExport(
+      entries,
+      maxBytes: widget.maxExportWavBytes,
+    );
+    await saveExportParts(
       context,
       title: title,
       date: meeting.startedAt,
       format: ExportFormat.wav,
-      write: (file) => writeMeetingWav(
-        file,
-        entries,
-        (entry) => _retainedWav(capture, entry),
-      ),
+      count: export.partCount,
+      write: (file, part) =>
+          export.writePart(file, part, (entry) => _retainedWav(capture, entry)),
     );
   }
 
   Future<void> _showSavedAudioPicker(
     BuildContext context,
     DesktopCaptureHost capture,
-    List<RecoveryEntry> entries,
-  ) async {
+    List<RecoveryEntry> entries, {
+    Future<void> Function(RecoveryEntry, int)? onExport,
+  }) async {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
     await showDialog<void>(
@@ -770,7 +795,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         );
         return AlertDialog(
           title: Text(
-            'Saved audio '
+            '${onExport == null ? 'Saved audio' : 'Choose audio to export'} '
             '(${entries.length} ${entries.length == 1 ? 'clip' : 'clips'})',
           ),
           content: SizedBox(
@@ -784,7 +809,9 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                 final entry = entries[index];
                 final track = _audioTrackLabel(entry.spec.trackId);
                 final frames = entry.frames ?? 0;
-                final seconds = frames > 0 ? frames / 48000 : null;
+                final seconds = frames > 0
+                    ? frames / entry.spec.format.sampleRate
+                    : null;
                 final subtitleParts = <String>[
                   p.basename(entry.spec.relativePath),
                   if (seconds != null) '${seconds.toStringAsFixed(1)} s',
@@ -817,8 +844,18 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                       color: tokens.textMuted,
                     ),
                   ),
-                  trailing: const Icon(Icons.play_arrow_rounded, size: 20),
-                  onTap: () => _playSavedAudio(capture, entry),
+                  trailing: Icon(
+                    onExport == null
+                        ? Icons.play_arrow_rounded
+                        : Icons.file_download_outlined,
+                    size: 20,
+                  ),
+                  onTap: onExport == null
+                      ? () => _playSavedAudio(capture, entry)
+                      : () {
+                          Navigator.pop(dialogContext);
+                          unawaited(onExport(entry, index));
+                        },
                 );
               },
             ),
@@ -1333,30 +1370,32 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
               label: 'Summary report (Word)',
               onPressed: () => export(ExportFormat.docx),
             ),
-            if (available && entries.isNotEmpty)
+            for (final (label, clips) in [
+              ('Audio (WAV): whole meeting', false),
+              ('Audio clips (WAV)…', true),
+            ])
               ExportMenuItem(
                 icon: Icons.audio_file_outlined,
-                label: 'Audio (WAV)',
-                onPressed: () async {
-                  final current = await _loadSavedAudio(capture)
-                      .catchError((Object _) => <RecoveryEntry>[]);
-                  if (!mounted || widget.meeting.id != meeting.id) return;
-                  if (current.isEmpty) {
-                    ScaffoldMessenger.of(this.context).showSnackBar(
-                      const SnackBar(
-                        content: Text('No audio saved for this meeting'),
-                      ),
-                    );
-                    return;
-                  }
-                  await _exportAudio(capture, current);
-                },
-              )
-            else
-              const ExportMenuItem(
-                icon: Icons.audio_file_outlined,
-                label: 'Audio (WAV)',
+                label: label,
                 disabledReason: 'No audio saved for this meeting',
+                onPressed: available && entries.isNotEmpty
+                    ? () async {
+                        final current = await _loadSavedAudio(capture)
+                            .catchError((Object _) => <RecoveryEntry>[]);
+                        if (!mounted || widget.meeting.id != meeting.id) return;
+                        if (current.isEmpty) {
+                          ScaffoldMessenger.of(this.context).showSnackBar(
+                            const SnackBar(
+                              content: Text('No audio saved for this meeting'),
+                            ),
+                          );
+                          return;
+                        }
+                        await _act(
+                          () => _exportAudio(capture, current, clips: clips),
+                        );
+                      }
+                    : null,
               ),
           ],
         );

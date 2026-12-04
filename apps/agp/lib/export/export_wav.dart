@@ -43,6 +43,8 @@ typedef _Clip = ({
   int outputEnd,
 });
 
+const maxMeetingWavBytes = 0xffffffff;
+
 /// Builds one timeline in output frames. Each timestamp is tied to a named
 /// clock, so offsets from incompatible clocks are never compared directly.
 ({List<_Clip> clips, int end}) _timeline(
@@ -184,39 +186,130 @@ typedef _Clip = ({
   return (clips: clips, end: timelineEnd);
 }
 
+/// Plans all output boundaries before asking the picker for a base filename.
+final class MeetingWavExport {
+  factory MeetingWavExport(
+    List<RecoveryEntry> entries, {
+    int maxBytes = maxMeetingWavBytes,
+  }) {
+    final first = entries.first.spec.format;
+    final format =
+        entries.every((entry) => _sameFormat(first, entry.spec.format))
+        ? first
+        : PcmFormat(
+            sampleRate: 48000,
+            channels: entries
+                .map((entry) => entry.spec.format.channels)
+                .reduce(math.max),
+          );
+    final raw = _timeline(entries, format);
+    final clips = <_Clip>[];
+    final segmentBounds = <RecoveryEntry, (int, int)>{};
+    var covered = 0;
+    var removed = 0;
+    int excessSilence(int gap) =>
+        gap > 60 * format.sampleRate ? gap - 2 * format.sampleRate : 0;
+    for (final clip in raw.clips) {
+      removed += excessSilence(clip.outputStart - covered);
+      final start = clip.outputStart - removed;
+      final end = clip.outputEnd - removed;
+      clips.add((
+        entry: clip.entry,
+        inputStart: clip.inputStart,
+        outputStart: start,
+        outputEnd: end,
+      ));
+      segmentBounds.update(
+        clip.entry,
+        (prior) => (math.min(start, prior.$1), math.max(end, prior.$2)),
+        ifAbsent: () => (start, end),
+      );
+      covered = math.max(covered, clip.outputEnd);
+    }
+    final end = raw.end - removed - excessSilence(raw.end - covered);
+    final frameLimit =
+        (math.min(maxBytes, maxMeetingWavBytes) - 44) ~/ format.bytesPerFrame;
+    final boundaries = {
+      for (final (start, end) in segmentBounds.values) ...[start, end],
+      end,
+    }.toList()..sort();
+    final parts = <(int, int)>[];
+    var start = 0;
+    var last = 0;
+    for (final boundary in boundaries) {
+      if (boundary - start > frameLimit) {
+        if (last == start) {
+          throw StateError('A WAV segment exceeds the export size limit.');
+        }
+        parts.add((start, last));
+        start = last;
+        if (boundary - start > frameLimit) {
+          throw StateError('A WAV segment exceeds the export size limit.');
+        }
+      }
+      last = boundary;
+    }
+    if (start < end) parts.add((start, end));
+    return MeetingWavExport._(format, clips, parts);
+  }
+
+  MeetingWavExport._(this._format, this._clips, this._parts);
+
+  final PcmFormat _format;
+  final List<_Clip> _clips;
+  final List<(int, int)> _parts;
+  int get partCount => _parts.length;
+
+  Future<void> writePart(
+    File destination,
+    int part,
+    Future<File> Function(RecoveryEntry) openSegment,
+  ) {
+    final (start, end) = _parts[part];
+    return _writeMeetingWavPart(
+      destination,
+      _format,
+      _clips
+          .where((clip) => clip.outputEnd > start && clip.outputStart < end)
+          .toList(),
+      start,
+      end,
+      openSegment,
+    );
+  }
+}
+
 Future<void> writeMeetingWav(
   File destination,
   List<RecoveryEntry> entries,
   Future<File> Function(RecoveryEntry) openSegment,
 ) async {
-  final first = entries.first.spec.format;
-  final format = entries.every((entry) => _sameFormat(first, entry.spec.format))
-      ? first
-      : PcmFormat(
-          sampleRate: 48000,
-          channels: entries
-              .map((entry) => entry.spec.format.channels)
-              .reduce(math.max),
-        );
-  final timeline = _timeline(entries, format);
-  final clips = timeline.clips;
+  final export = MeetingWavExport(entries);
+  if (export.partCount != 1) {
+    throw StateError('The meeting needs multiple WAV parts.');
+  }
+  await export.writePart(destination, 0, openSegment);
+}
+
+Future<void> _writeMeetingWavPart(
+  File destination,
+  PcmFormat format,
+  List<_Clip> clips,
+  int start,
+  int end,
+  Future<File> Function(RecoveryEntry) openSegment,
+) async {
   final verified = <RecoveryEntry, File>{};
   final active = <_Clip, RandomAccessFile>{};
   final out = await destination.open(mode: FileMode.write);
   final zeros = Uint8List(4096 * format.bytesPerFrame);
   var framesWritten = 0;
 
-  void checkSize(int frames) {
-    if ((framesWritten + frames) * format.bytesPerFrame > 0xffffffff - 36) {
-      throw StateError('The meeting exceeds the WAV size limit.');
-    }
-  }
-
   try {
     await out.writeFrom(pcmWavHeader(format, 0));
     var next = 0;
-    var cursor = 0;
-    while (cursor < timeline.end) {
+    var cursor = start;
+    while (cursor < end) {
       final finished = active.keys
           .where((clip) => clip.outputEnd <= cursor)
           .toList();
@@ -234,15 +327,9 @@ Future<void> writeMeetingWav(
         }
         active[clip] = await file.open();
       }
-      final nextStart = next < clips.length
-          ? clips[next].outputStart
-          : timeline.end;
+      final nextStart = next < clips.length ? clips[next].outputStart : end;
       if (active.isEmpty) {
-        final gap = nextStart - cursor;
-        final frames = gap > 60 * format.sampleRate
-            ? 2 * format.sampleRate
-            : gap;
-        checkSize(frames);
+        final frames = nextStart - cursor;
         final bytes = frames * format.bytesPerFrame;
         for (var offset = 0; offset < bytes; offset += zeros.length) {
           await out.writeFrom(zeros, 0, math.min(zeros.length, bytes - offset));
@@ -252,11 +339,10 @@ Future<void> writeMeetingWav(
         continue;
       }
 
-      final end = active.keys
+      final stop = active.keys
           .map((clip) => clip.outputEnd)
           .fold(nextStart, math.min);
-      final count = math.min(end - cursor, 4096);
-      checkSize(count);
+      final count = math.min(stop - cursor, 4096);
       final sum = Int32List(count * format.channels);
       for (final entry in active.entries) {
         await _addSamples(entry.key, entry.value, cursor, count, format, sum);

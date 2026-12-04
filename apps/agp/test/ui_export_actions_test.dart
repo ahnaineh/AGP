@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -297,6 +298,77 @@ void main() {
     },
   );
 
+  testWidgets('two saves to a new name give the second save a Replace prompt', (
+    tester,
+  ) async {
+    const name = 'Concurrent – 2026-02-07.md';
+    final saved = File(p.join(directory.path, name));
+    final firstStarted = Completer<void>();
+    final releaseFirst = Completer<void>();
+    final pending = <Future<void>>[];
+    await tester.pumpWidget(
+      _app(
+        Builder(
+          builder: (context) {
+            return Column(
+              children: [
+                for (final label in ['First', 'Second'])
+                  TextButton(
+                    onPressed: () => pending.add(
+                      saveExportFile(
+                        context,
+                        title: 'Concurrent',
+                        date: DateTime(2026, 2, 7),
+                        format: ExportFormat.markdown,
+                        write: (file) async {
+                          if (label == 'First') {
+                            firstStarted.complete();
+                            await releaseFirst.future;
+                          }
+                          await file.writeAsString(label);
+                        },
+                      ),
+                    ),
+                    child: Text(label),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    Future<void> settleIo() async {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await tester.runAsync(() => tester.tap(find.text('First')));
+    final startDeadline = DateTime.now().add(const Duration(seconds: 3));
+    while (!firstStarted.isCompleted &&
+        DateTime.now().isBefore(startDeadline)) {
+      await settleIo();
+    }
+    expect(firstStarted.isCompleted, isTrue);
+    await tester.runAsync(() => tester.tap(find.text('Second')));
+    await settleIo();
+    await tester.runAsync(() async => releaseFirst.complete());
+    final prompt = find.text('Replace "$name"?');
+    final promptDeadline = DateTime.now().add(const Duration(seconds: 3));
+    while (prompt.evaluate().isEmpty &&
+        DateTime.now().isBefore(promptDeadline)) {
+      await settleIo();
+    }
+    expect(prompt, findsOneWidget);
+    final beforeCancel = saved.readAsStringSync();
+    await tester.tap(find.text('Cancel'));
+    await settleIo();
+    await tester.runAsync(() => Future.wait(pending));
+    expect(beforeCancel, 'First');
+    expect(saved.readAsStringSync(), 'First');
+  });
+
   testWidgets('meeting exports an intact retained WAV', (tester) async {
     // A PCM16 mono WAV with one silent sample.
     final original = base64.decode(
@@ -343,10 +415,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(OutlinedButton, 'Export'));
     await tester.pumpAndSettle();
+    expect(find.text('Audio (WAV): whole meeting'), findsOneWidget);
+    expect(find.text('Audio clips (WAV)…'), findsOneWidget);
     final wav = await _export(
       tester,
       directory,
-      'Audio (WAV)',
+      'Audio (WAV): whole meeting',
       'Design pilot – 2026-02-07.wav',
     );
     expect(wav.readAsBytesSync(), original);
@@ -426,7 +500,7 @@ void main() {
     final file = await _export(
       tester,
       directory,
-      'Audio (WAV)',
+      'Audio (WAV): whole meeting',
       'Design pilot – 2026-02-07.wav',
     );
     final wav = ByteData.sublistView(file.readAsBytesSync());
@@ -435,7 +509,108 @@ void main() {
     expect(wav.getInt16(44, Endian.little), 100);
     expect(wav.getInt16(44 + 480 * 2, Endian.little), 0);
     expect(wav.getInt16(44 + (480 + 48000) * 2, Endian.little), 200);
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Export'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Audio clips (WAV)…'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose audio to export (2 clips)'), findsOneWidget);
+    final downloaded = await _export(
+      tester,
+      directory,
+      'Microphone · WAV 1',
+      'Design pilot – WAV 1 – 2026-02-07.wav',
+    );
+    expect(
+      downloaded.readAsBytesSync(),
+      File(p.join(capture.mediaRoot.path, 'clip-2.wav')).readAsBytesSync(),
+    );
   });
+
+  testWidgets(
+    'whole-meeting WAV splits into numbered parts at a segment boundary',
+    (tester) async {
+      final format = PcmFormat(sampleRate: 48000, channels: 1);
+      final clips = [
+        for (var i = 0; i < 3; i++)
+          RecoveryEntry(
+            SegmentSpec(
+              sessionId: meeting.id,
+              trackId: 'microphone',
+              epochId: 'initial',
+              segmentId: 'p$i',
+              relativePath: 'p$i.wav',
+              format: format,
+              startFrame: i * 480,
+              maxFrames: 480,
+            ),
+            RecoveryState.ready,
+            frames: 480,
+          ),
+      ];
+      final capture = (await tester.runAsync(() async {
+        await seedMeeting();
+        final capture = await DesktopCaptureHost.open(
+          directory,
+          capture: _CaptureBackend(),
+          companionWindowSupported: false,
+        );
+        await capture.mediaRoot.create(recursive: true);
+        for (final (i, clip) in clips.indexed) {
+          final data = ByteData(960);
+          for (var frame = 0; frame < 480; frame++) {
+            data.setInt16(frame * 2, i + 1, Endian.little);
+          }
+          await File(p.join(capture.mediaRoot.path, clip.spec.relativePath))
+              .writeAsBytes([
+                ...pcmWavHeader(format, data.lengthInBytes),
+                ...data.buffer.asUint8List(),
+              ]);
+        }
+        return capture;
+      }))!;
+      addTearDown(capture.close);
+      await tester.pumpWidget(
+        _app(
+          MeetingDetailWorkspace(
+            controller: controller,
+            meeting: meeting,
+            capture: capture,
+            recordingStatus: 'Saved',
+            savedAudioLoader: () async => clips,
+            maxExportWavBytes: 44 + 1200 * 2,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Export'));
+      await tester.pumpAndSettle();
+      final whole = find.text('Audio (WAV): whole meeting');
+      await tester.runAsync(() => tester.tap(whole));
+      final done = find.text('Exported 2 WAV parts');
+      final deadline = DateTime.now().add(const Duration(seconds: 2));
+      do {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 250));
+      } while (done.evaluate().isEmpty && DateTime.now().isBefore(deadline));
+      expect(done, findsOneWidget);
+      expect(picker.names, ['Design pilot – 2026-02-07.wav']);
+      for (final (part, frames, firstSample) in [(1, 960, 1), (2, 480, 3)]) {
+        final path = p.join(
+          directory.path,
+          'Design pilot – 2026-02-07 – part $part.wav',
+        );
+        final wav = ByteData.sublistView(File(path).readAsBytesSync());
+        expect(wav.lengthInBytes, 44 + frames * 2);
+        expect(wav.getInt16(44, Endian.little), firstSample);
+      }
+      expect(
+        File(p.join(directory.path, picker.names.single)).existsSync(),
+        isFalse,
+      );
+    },
+  );
 
   test('WAV mixes tracks at their shared capture timestamps', () async {
     final format = PcmFormat(sampleRate: 48000, channels: 1);
@@ -647,7 +822,10 @@ void main() {
     await tester.runAsync(
       () => tester.tap(find.widgetWithText(OutlinedButton, 'Export')),
     );
-    final wavItem = find.widgetWithText(MenuItemButton, 'Audio (WAV)');
+    final wavItem = find.widgetWithText(
+      MenuItemButton,
+      'Audio (WAV): whole meeting',
+    );
     final deadline = DateTime.now().add(const Duration(seconds: 2));
     do {
       await tester.runAsync(
@@ -682,21 +860,25 @@ void main() {
           'Transcript (Markdown)': Icons.description_outlined,
           'Summary report (PDF)': Icons.picture_as_pdf_outlined,
           'Summary report (Word)': Icons.description_outlined,
-          'Audio (WAV)': Icons.audio_file_outlined,
+          'Audio (WAV): whole meeting': Icons.audio_file_outlined,
+          'Audio clips (WAV)…': Icons.audio_file_outlined,
         });
         expect(
           tester
               .widget<MenuItemButton>(
-                find.widgetWithText(MenuItemButton, 'Audio (WAV)'),
+                find.widgetWithText(
+                  MenuItemButton,
+                  'Audio (WAV): whole meeting',
+                ),
               )
               .onPressed,
           isNull,
         );
         expect(
           find.byTooltip('No audio saved for this meeting'),
-          findsOneWidget,
+          findsNWidgets(2),
         );
-        expect(find.text('No audio saved for this meeting'), findsOneWidget);
+        expect(find.text('No audio saved for this meeting'), findsNWidgets(2));
         await _captureMenu(
           tester,
           'meeting-export-menu-${brightness.name}.png',
