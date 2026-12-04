@@ -33,6 +33,15 @@ enum SpeechOption {
 
   const SpeechOption(this.code, this.label);
   final String code, label;
+
+  /// The languages a recording with this option was configured for; empty
+  /// when the provider detects them.
+  List<String> get languages => switch (this) {
+    english => const ['en'],
+    arabic => const ['ar'],
+    bilingual => const ['ar', 'en'],
+    multilingual || detect => const [],
+  };
 }
 
 enum SpeechDispatch {
@@ -98,6 +107,9 @@ typedef SpeechWord = ({
   String text,
   String? speaker,
   bool overlap,
+
+  /// The language the provider reported for this word's result, if any.
+  String? language,
 });
 
 /// [until] is the end of the audio the result covers, in seconds, when the
@@ -612,6 +624,7 @@ List<SpeechWord> _speechmaticsWords(
           text: '${last.text}$text',
           speaker: last.speaker,
           overlap: last.overlap,
+          language: last.language,
         ));
       }
       continue;
@@ -627,6 +640,7 @@ List<SpeechWord> _speechmaticsWords(
         label == 'UU' || label == 'unknown' || label?.isEmpty == true
             ? null
             : label,
+        language: alternative['language'],
       ),
     );
     prefix = '';
@@ -648,6 +662,7 @@ List<SpeechWord> _deepgramWords(
         row['end'],
         row['punctuated_word'] ?? row['word'],
         row['speaker'] is int ? row['speaker'].toString() : null,
+        language: row['language'],
       ),
   ];
   if (out.isEmpty &&
@@ -680,6 +695,7 @@ SpeechWord speechWord(
   dynamic text,
   String? speaker, {
   bool overlap = false,
+  Object? language,
 }) {
   if (start is! num ||
       end is! num ||
@@ -699,7 +715,16 @@ SpeechWord speechWord(
     text: text.trim(),
     speaker: speaker,
     overlap: overlap,
+    language: speechLanguage(language),
   );
+}
+
+/// A provider's language code as a primary language tag ("en-US" is "en"),
+/// or null when it is not one.
+String? speechLanguage(Object? code) {
+  if (code is! String) return null;
+  final primary = code.trim().split(RegExp('[-_]')).first.toLowerCase();
+  return RegExp(r'^[a-z]{2,3}$').hasMatch(primary) ? primary : null;
 }
 
 bool _isAsciiAlphanumeric(int code) =>
