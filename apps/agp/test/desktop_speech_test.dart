@@ -56,12 +56,15 @@ void main() {
   var memoryClosed = false;
   final format = PcmFormat(sampleRate: rate, channels: 2);
 
-  SpeechProfile profile(SpeechProvider provider) {
+  SpeechProfile profile(
+    SpeechProvider provider, {
+    SpeechOption language = SpeechOption.bilingual,
+  }) {
     final p = profiles.profile(provider);
     return (
       provider: provider,
       model: p.model,
-      language: SpeechOption.bilingual,
+      language: language,
       python: '',
       whisper: '',
       diarizer: '',
@@ -168,9 +171,12 @@ void main() {
   Future<void> archiveDeepgram(
     List<SpeechWord> words, {
     int tailSeconds = 3,
+    SpeechOption language = SpeechOption.bilingual,
   }) async {
-    fixture.deepgramFinal = words;
-    final deepgram = profile(SpeechProvider.deepgram);
+    fixture
+      ..deepgramFinal = words
+      ..deepgramLanguage = language;
+    final deepgram = profile(SpeechProvider.deepgram, language: language);
     await profiles.validateAndSave(deepgram, 'fixture-dg');
     await saveAudio(tailSeconds: tailSeconds);
     await run.batch(id, deepgram);
@@ -202,6 +208,70 @@ void main() {
       captureClock.elapsed,
     );
     await _until(() => liveTurns.isNotEmpty);
+  }
+
+  test(
+    'a turn keeps a language reported for more than half of its words',
+    () async {
+      expect(speechLanguage('en-US'), 'en');
+      expect(speechLanguage('AR'), 'ar');
+      expect(speechLanguage('multi'), isNull);
+      expect(speechLanguage(7), isNull);
+      await archiveDeepgram([
+        speechWord(0.0, 0.5, 'Shipping', '0', language: 'en-US'),
+        speechWord(0.5, 1.0, 'yalla', '0', language: 'ar'),
+        speechWord(1.0, 1.5, 'invoice.', '0', language: 'en'),
+        // A tie is not more than half: the configured languages stand.
+        speechWord(25.0, 25.5, 'فاتورة', '1', language: 'ar'),
+        speechWord(25.5, 26.0, 'shipping.', '1', language: 'en'),
+        // A plurality without a majority is not enough either.
+        speechWord(26.0, 26.5, 'الشحن', '1', language: 'ar'),
+        speechWord(26.5, 27.0, 'وصلت.', '1'),
+      ]);
+      final sources = await memory.listSources(meetingId: id);
+      expect(
+        {for (final s in sources) s.input.speakerLabel: s.input.language},
+        {'Speaker 1': 'en', 'Speaker 2': null},
+      );
+      // Speaker 2 counts as the recording's configured Arabic + English.
+      expect(await memory.archiveLanguages(), [
+        (language: 'en', passages: 2),
+        (language: 'ar', passages: 1),
+      ]);
+    },
+  );
+
+  test('Speechmatics per-word languages are kept per turn', () async {
+    fixture.speechmaticsLanguages = ['en', 'ar', 'en'];
+    final p = profile(SpeechProvider.speechmatics);
+    await profiles.validateAndSave(p, 'fixture-sm');
+    await saveAudio();
+    await run.batch(id, p);
+    final sources = await memory.listSources(meetingId: id);
+    expect(
+      {for (final s in sources) s.input.content: s.input.language},
+      {'Orchard plan': 'en', 'Cedar budget': 'ar', 'Orchard returns': 'en'},
+    );
+  });
+
+  for (final (option, expected) in [
+    (SpeechOption.english, ['en']),
+    (SpeechOption.bilingual, ['ar', 'en']),
+    (SpeechOption.multilingual, <String>[]),
+  ]) {
+    test('unreported turns keep every configured language: $option', () async {
+      await archiveDeepgram([
+        speechWord(0.0, 0.5, 'Shipping', '0'),
+        speechWord(0.5, 1.0, 'invoice.', '0'),
+      ], language: option);
+      final source = (await memory.listSources(meetingId: id)).single.input;
+      expect(source.language, isNull);
+      expect(source.configuredLanguages, expected);
+      // No language is guessed from the text: unknown adds nothing.
+      expect(await memory.archiveLanguages(), [
+        for (final language in expected) (language: language, passages: 1),
+      ]);
+    });
   }
 
   test('the archive keeps a sentence crossing 12 s and 64 words', () async {

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:agp_memory/agp_memory.dart';
 import 'package:test/test.dart';
 
@@ -845,6 +847,303 @@ void main() {
         expect(freshSearch.passages.single.ref.revision, 2);
       },
     );
+
+    group('query variants', () {
+      setUp(() async {
+        final m = _meeting('mx', 60, 'Mixed');
+        for (var i = 0; i < 4; i++) {
+          await store.ingestMeetingSource(
+            m,
+            _source('en-$i', 'courier invoice batch $i', meetingId: 'mx'),
+          );
+          await store.ingestMeetingSource(
+            m,
+            _source('ar-$i', 'فاتورة الشحن رقم $i', meetingId: 'mx'),
+          );
+        }
+      });
+
+      ChunkSearchRequest request(
+        int limit, [
+        List<String> alternatives = const ['فاتورة الشحن'],
+      ]) => ChunkSearchRequest(
+        query: 'courier invoice',
+        meetingIds: {'mx'},
+        limit: limit,
+        alternatives: [for (final a in alternatives) QueryVariant(a)],
+      );
+
+      test(
+        'each wording counts equally, so one language cannot fill the list',
+        () async {
+          final onlyEnglish = await store.searchChunks(
+            ChunkSearchRequest(
+              query: 'courier invoice',
+              meetingIds: {'mx'},
+              limit: 4,
+            ),
+          );
+          expect(
+            onlyEnglish.passages.map((p) => p.ref.sourceId),
+            everyElement(startsWith('en-')),
+          );
+          final mixed = await store.searchChunks(request(4));
+          final ids = mixed.passages.map((p) => p.ref.sourceId).toList();
+          // Each wording's first and second hits.
+          expect(ids.where((id) => id.startsWith('ar-')), hasLength(2));
+          expect(ids.where((id) => id.startsWith('en-')), hasLength(2));
+        },
+      );
+
+      test('more wordings never lower the query\'s own scores', () async {
+        Future<double> top(List<String> alternatives) async =>
+            (await store.searchChunks(request(8, alternatives))).passages
+                .where((p) => p.ref.sourceId.startsWith('en-'))
+                .first
+                .score;
+        final one = await top(['فاتورة الشحن']);
+        expect(await top(['فاتورة الشحن', 'Rechnung', 'factura']), one);
+      });
+
+      test(
+        'a chunk several wordings found appears once, ranked first',
+        () async {
+          // A second wording that also finds the English chunks.
+          final result = await store.searchChunks(
+            request(8, ['فاتورة الشحن', 'courier invoice']),
+          );
+          final ids = [for (final p in result.passages) p.ref.sourceId];
+          expect(ids.toSet(), hasLength(8));
+          expect(ids.take(4), everyElement(startsWith('en-')));
+          expect(ids.skip(4), everyElement(startsWith('ar-')));
+          final scores = [for (final p in result.passages) p.score];
+          expect(
+            scores,
+            orderedEquals(
+              List<double>.of(scores)..sort((a, b) => b.compareTo(a)),
+            ),
+          );
+        },
+      );
+
+      test(
+        'a wording that finds nothing changes neither ranks nor scores',
+        () async {
+          List<(String, double)> view(ChunkSearchResult r) => [
+            for (final p in r.passages) (p.ref.sourceId, p.score),
+          ];
+          // Semantic scores make the query's own fused scores differ from
+          // a plain rank fusion of its ranking.
+          final vectors = {('en-1', 1, 0): 0.9, ('en-3', 1, 0): 0.8};
+          ChunkSearchRequest withVectors(List<QueryVariant> alternatives) =>
+              ChunkSearchRequest(
+                query: 'courier invoice',
+                meetingIds: {'mx'},
+                limit: 8,
+                vectorScores: vectors,
+                alternatives: alternatives,
+              );
+          final alone = await store.searchChunks(withVectors(const []));
+          expect(alone.passages, isNotEmpty);
+          // The query finds results; its translation finds none.
+          expect(
+            view(
+              await store.searchChunks(withVectors([QueryVariant('zzzqx')])),
+            ),
+            view(alone),
+          );
+          // Only the translation finds results: as if it had been searched alone.
+          final arabicAlone = await store.searchChunks(
+            ChunkSearchRequest(
+              query: 'فاتورة الشحن',
+              meetingIds: {'mx'},
+              limit: 8,
+            ),
+          );
+          expect(
+            view(
+              await store.searchChunks(
+                ChunkSearchRequest(
+                  query: 'zzzqx',
+                  meetingIds: {'mx'},
+                  limit: 8,
+                  alternatives: [QueryVariant('فاتورة الشحن')],
+                ),
+              ),
+            ),
+            view(arabicAlone),
+          );
+        },
+      );
+
+      test(
+        'a translation never puts an older equal-score passage first',
+        () async {
+          final archive = MemoryStore.inMemory();
+          addTearDown(archive.close);
+          final meeting = _meeting('inv', 70, 'Invoices');
+          Future<void> add(String id, String text, int minutes) =>
+              archive.ingestMeetingSource(
+                meeting,
+                SourceInput(
+                  eventId: 'e-$id',
+                  sourceId: id,
+                  revision: 1,
+                  kind: SourceKind.transcript,
+                  content: text,
+                  recordedAt: _t0.add(Duration(minutes: minutes)),
+                  ingestedAt: _t0.add(Duration(minutes: minutes)),
+                  finalized: true,
+                  meetingId: 'inv',
+                ),
+              );
+          // 198 older French passages the translation finds, then the older
+          // amount, then its revision.
+          for (var i = 0; i < 198; i++) {
+            await add('fr-$i', 'facture fournisseur numéro $i', i);
+          }
+          await add('old', 'invoice amount 28 approved', 300);
+          await add('new', 'invoice amount 47 approved', 400);
+          // Equal hybrid scores: equal BM25, and E5 slightly prefers the
+          // revision, so each is first in one branch.
+          final vectors = {('new', 1, 0): 0.9, ('old', 1, 0): 0.8};
+          Future<List<String>> top(List<QueryVariant> alternatives) async => [
+            for (final p in (await archive.searchChunks(
+              ChunkSearchRequest(
+                query: 'invoice amount',
+                meetingIds: {'inv'},
+                limit: 2,
+                vectorScores: vectors,
+                alternatives: alternatives,
+              ),
+            )).passages)
+              p.ref.sourceId,
+          ];
+          final alone = await top(const []);
+          expect(alone, ['new', 'old']);
+          // A French wording that finds neither amount.
+          final translated = await top([QueryVariant('facture fournisseur')]);
+          expect(translated.first, alone.first);
+          expect(translated, isNot(contains('old')));
+          // One that finds nothing at all leaves the result unchanged.
+          expect(await top([QueryVariant('zzzqx')]), alone);
+        },
+      );
+
+      test('each wording brings its own semantic scores', () async {
+        final result = await store.searchChunks(
+          ChunkSearchRequest(
+            query: 'zzzqx',
+            meetingIds: {'mx'},
+            limit: 2,
+            alternatives: [
+              QueryVariant('yyyqx', vectorScores: {('ar-2', 1, 0): 0.9}),
+            ],
+          ),
+        );
+        expect(result.semantic, isTrue);
+        expect(result.passages.single.ref.sourceId, 'ar-2');
+        expect(result.passages.single.matchedBy, {'semantic'});
+      });
+
+      test('time order keeps every wording\'s matches', () async {
+        final result = await store.searchChunks(
+          ChunkSearchRequest(
+            query: 'courier invoice',
+            meetingIds: {'mx'},
+            order: SearchOrder.newest,
+            limit: 8,
+            alternatives: [QueryVariant('فاتورة الشحن')],
+          ),
+        );
+        expect(result.passages, hasLength(8));
+      });
+    });
+
+    test('passages keep only known languages, never guessed ones', () async {
+      final store = MemoryStore.inMemory();
+      addTearDown(store.close);
+      for (final (id, text, reported, configured) in [
+        ('a', 'one two', 'en', const <String>[]),
+        // A reported language wins over the configured ones.
+        ('b', 'three four', 'en', ['fr', 'en']),
+        // Configured for French and English: both count.
+        ('c', 'cinq five', null, ['fr', 'en']),
+        // Unknown: Arabic script is not a language signal.
+        ('d', 'واحد اثنان', null, const <String>[]),
+        ('e', 'sept', 'de', const <String>[]),
+      ]) {
+        await store.ingest(
+          SourceInput(
+            eventId: 'e-$id',
+            sourceId: id,
+            revision: 1,
+            kind: SourceKind.userMessage,
+            content: text,
+            recordedAt: _t0,
+            ingestedAt: _t0,
+            finalized: true,
+            language: reported,
+            configuredLanguages: configured,
+          ),
+        );
+      }
+      // Regional tags count by their primary subtag, once per passage.
+      await store.ingest(
+        SourceInput(
+          eventId: 'e-f',
+          sourceId: 'f',
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: 'neuf',
+          recordedAt: _t0,
+          ingestedAt: _t0,
+          finalized: true,
+          configuredLanguages: ['fr-CA', 'fr', 'fr-FR'],
+        ),
+      );
+      await store.deleteSource('e', operationId: 'gone');
+      expect(await store.archiveLanguages(), [
+        (language: 'en', passages: 3),
+        (language: 'fr', passages: 2),
+      ]);
+      final c = (await store.readSource('c'))!.input;
+      expect(SourceInput.fromJson(c.toJson()).configuredLanguages, [
+        'fr',
+        'en',
+      ]);
+      expect(c.passageLanguages, ['fr', 'en']);
+      expect(
+        () => SourceInput(
+          eventId: 'x',
+          sourceId: 'x',
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: 'x',
+          recordedAt: _t0,
+          ingestedAt: _t0,
+          finalized: true,
+          configuredLanguages: ['English'],
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('benchmarks load story languages as configured languages', () async {
+      final cedar = await Benchmark.load(
+        Directory('../../eval/benchmarks/cedar'),
+      );
+      final byId = {for (final m in cedar.meetings) m.meeting.id: m.languages};
+      expect(byId['c01'], ['en']);
+      expect(byId['c04'], ['ar', 'en', 'fr']);
+      final store = await cedar.materialize();
+      addTearDown(store.close);
+      expect((await store.archiveLanguages()).map((e) => e.language).toSet(), {
+        'en',
+        'ar',
+        'fr',
+      });
+    });
 
     test('citation check flags corrected and withdrawn sources', () async {
       final m1 = SourceRef(sourceId: 'src-m1', revision: 1);

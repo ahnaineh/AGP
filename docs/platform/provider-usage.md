@@ -43,4 +43,4 @@ Deepgram live estimates use the regular pay-as-you-go rate plus its diarization 
 
 OpenRouter credit remaining comes from the authorized connection's key, so the figure can include usage outside this workspace. OpenAI and Anthropic show rate-limit values from their most recent response during this app session when available. Deepgram and Speechmatics show the workspace's audio minutes in the selected range. [OpenRouter key endpoint](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key), [OpenAI rate limits](https://developers.openai.com/api/docs/guides/rate-limits), and [Anthropic rate limits](https://platform.claude.com/docs/en/api/rate-limits)
 
-Query translation is still on a separate branch from this change's mainline base. Its provider call should pass `UsageFeature.translation` to `LiveModelRegistration.generate` or use a registration initialized with that feature. The reset page is separate and can call `DesktopController.clearUsageHistory()`.
+Query translation is tagged separately when the archive contains multiple search languages. The reset page can call `DesktopController.clearUsageHistory()`.

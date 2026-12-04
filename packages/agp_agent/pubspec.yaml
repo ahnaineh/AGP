@@ -21,3 +21,9 @@ dev_dependencies:
   lints: ^6.0.0
   sqlite3: ^3.9.1
   test: ^1.31.0
+hooks:
+  user_defines:
+    sqlite3:
+      source:
+        windows: sqlite3
+        default: system

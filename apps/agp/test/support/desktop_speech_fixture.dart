@@ -30,6 +30,13 @@ class SpeechFixture {
   bool failClose = false;
   bool omitDiarization = false;
   List<SpeechWord>? deepgramFinal;
+
+  /// Speechmatics batch words carry these per-word languages (by word
+  /// order) when set.
+  List<String>? speechmaticsLanguages;
+
+  /// The spoken-language option Deepgram requests must carry.
+  SpeechOption deepgramLanguage = SpeechOption.bilingual;
   int streams = 0;
   int audioBytes = 0;
   int batches = 0;
@@ -122,7 +129,13 @@ class SpeechFixture {
         request.uri.queryParameters['format'] == 'json-v2',
         'wrong transcript format',
       );
-      response = {'results': _smWords(omitDiarization, secondAt: 26.0)};
+      response = {
+        'results': _smWords(
+          omitDiarization,
+          secondAt: 26.0,
+          languages: speechmaticsLanguages,
+        ),
+      };
     }
     request.response.headers.contentType = ContentType.json;
     request.response.write(jsonEncode(response));
@@ -132,12 +145,16 @@ class SpeechFixture {
   void _checkDg(Uri uri, String version) {
     final query = uri.queryParameters;
     _check(
-      query['language'] == 'multi' &&
+      query['language'] ==
+              (deepgramLanguage == SpeechOption.bilingual
+                  ? 'multi'
+                  : deepgramLanguage.code) &&
           query['model'] == 'nova-3' &&
           query['mip_opt_out'] == 'true' &&
           query['diarize_model'] == version &&
           !query.containsKey('diarize') &&
-          uri.queryParametersAll['language_hint']!.join(',') == 'ar,en',
+          (uri.queryParametersAll['language_hint']?.join(',') ?? '') ==
+              (deepgramLanguage == SpeechOption.bilingual ? 'ar,en' : ''),
       'invalid Deepgram model, privacy or diarization query',
     );
   }
@@ -155,6 +172,7 @@ class SpeechFixture {
               'start': word.start,
               'end': word.end,
               if (word.speaker case final label?) 'speaker': int.parse(label),
+              'language': ?word.language,
             },
         ],
       },
@@ -333,7 +351,11 @@ class SpeechFixture {
   }
 }
 
-List<Map<String, Object>> _smWords(bool omit, {double secondAt = 0.5}) => [
+List<Map<String, Object>> _smWords(
+  bool omit, {
+  double secondAt = 0.5,
+  List<String>? languages,
+}) => [
   for (final (i, start, text, speaker) in [
     (0, 0.1, 'Orchard plan', 'S1'),
     (1, secondAt, 'Cedar budget', 'S2'),
@@ -344,7 +366,12 @@ List<Map<String, Object>> _smWords(bool omit, {double secondAt = 0.5}) => [
       'start_time': start,
       'end_time': start + 0.15,
       'alternatives': [
-        {'content': text, if (!omit) 'speaker': speaker, 'confidence': 0.99},
+        {
+          'content': text,
+          if (!omit) 'speaker': speaker,
+          'confidence': 0.99,
+          if (languages != null) 'language': languages[i],
+        },
       ],
       'index': i,
     },
