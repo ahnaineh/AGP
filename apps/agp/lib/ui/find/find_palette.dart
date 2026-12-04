@@ -222,6 +222,8 @@ class _FindPaletteState extends State<FindPalette> {
 
   void _changed(String _) {
     setState(() => _index = 0);
+    // The selection resets to the first row, so show it.
+    if (_scroll.hasClients) _scroll.jumpTo(0);
     _scheduleTranscripts();
   }
 

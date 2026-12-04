@@ -253,11 +253,17 @@ class ChatViewState extends State<ChatView> {
     scopeMeeting(null);
   }
 
+  /// Closes a report preview so the composer is visible again.
+  void showComposer() {
+    if (_reportPreview != null) setState(() => _reportPreview = null);
+  }
+
   /// Exits bookmarks mode and jumps to the latest message.
   void resetToLatest() {
     setState(() {
       _bookmarksOnly = false;
       _readingRunIds = null;
+      _reportPreview = null;
     });
     if (_chatScroll.hasClients) {
       _chatScroll.jumpTo(0);

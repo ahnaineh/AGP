@@ -650,7 +650,9 @@ class _DesktopShellState extends State<DesktopShell>
     );
     _selectDestination(AgpDestination.chat);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _questionFocus.requestFocus();
+      if (!mounted) return;
+      _chatKey.currentState?.showComposer();
+      _questionFocus.requestFocus();
     });
   }
 
