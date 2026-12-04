@@ -20,6 +20,7 @@ import 'desktop_note_suggestions.dart';
 import 'desktop_notes.dart';
 import 'desktop_notes_timeline.dart';
 import 'desktop_personal_memory.dart';
+import 'desktop_personal_memory_learner.dart';
 import 'desktop_provider_profiles.dart';
 import 'desktop_route_consent.dart';
 import 'desktop_synthesis.dart';
@@ -453,6 +454,10 @@ class DesktopController extends ChangeNotifier {
     if (role == ProviderRole.chat) return configuration;
     if (role == ProviderRole.headsUp) return headsUpProvider;
     final route = providerRoute(role);
+    if (route == null && role == ProviderRole.noteSuggestions) {
+      // Note suggestions default to the memory model.
+      return providerForRole(ProviderRole.memory);
+    }
     return route == null
         ? (role.inheritsChat ? configuration : null)
         : _resolveRoute(route);
@@ -566,7 +571,11 @@ class DesktopController extends ChangeNotifier {
           _resetMemoryConsent();
           // A new memory route asks again, as it does within one run.
           _personalMemoryConsent.clear();
-          _noteSuggestionConsent.clear();
+          if (providerRoute(ProviderRole.noteSuggestions) == null) {
+            _noteSuggestionConsent.clear();
+          }
+        } else if (role == ProviderRole.noteSuggestions) {
+          _noteSuggestions?.connectionChanged();
         }
       });
 
@@ -581,6 +590,9 @@ class DesktopController extends ChangeNotifier {
     if (providerRoute(ProviderRole.memory)?.connectionId == id) {
       _resetMemoryConsent();
     }
+    if (providerRoute(ProviderRole.noteSuggestions)?.connectionId == id) {
+      _noteSuggestions?.connectionChanged();
+    }
   }
 
   void _resetMemoryConsent() {
@@ -589,6 +601,7 @@ class DesktopController extends ChangeNotifier {
     personalMemoryError = null;
     _backgroundSynthesisError = null;
     _noteSuggestions?.connectionChanged();
+    _learner?.connectionChanged();
   }
 
   ({SessionProvider provider, http.Client? client})? _backgroundConsent;
@@ -634,7 +647,7 @@ class DesktopController extends ChangeNotifier {
         notes,
         memory,
         directory,
-        connection: () => providerForRole(ProviderRole.memory),
+        connection: () => providerForRole(ProviderRole.noteSuggestions),
         canStart: () => !_closing && !providerBusy,
         newId: newId,
         beginUsage: usage.begin,
@@ -959,6 +972,7 @@ class DesktopController extends ChangeNotifier {
     if (providerRoute(ProviderRole.memory) == null) _stopBackgroundSynthesis();
     _configuration = value;
     _noteSuggestions?.connectionChanged();
+    _learner?.connectionChanged();
     _personalMemoryEnabled = false;
     personalMemoryError = null;
     _connectedProfileId = profileId;
@@ -1818,11 +1832,16 @@ class DesktopController extends ChangeNotifier {
     personalMemoryError = null;
     final route = providerRoute(ProviderRole.chat);
     if (!enabled) {
+      _learner?.connectionChanged();
       _personalMemoryConsent.clear();
     } else if (route != null &&
         identical(_resolveRoute(route), configuration)) {
       // A direct connection without a saved route is shared for this run only.
-      _personalMemoryConsent.write(route, configuration!);
+      _personalMemoryConsent.write(
+        route,
+        configuration!,
+        extra: _memoryRouteBinding(),
+      );
     }
     notifyListeners();
   }
@@ -1847,28 +1866,37 @@ class DesktopController extends ChangeNotifier {
     final chatRoute = providerRoute(ProviderRole.chat);
     final chatConfig = chatRoute == null ? null : _resolveRoute(chatRoute);
     if (_personalMemoryConsent.read() case final saved?) {
-      switch (routeConsentState(
+      // Sharing also lets the memory model learn from chat, so the consent
+      // covers that route and key too.
+      final memoryRoute = _synthesisRoute;
+      final memory = routeBindingState(
+        saved.extra['memory'],
+        route: memoryRoute,
+        inherited: providerRoute(ProviderRole.memory) == null,
+        config: memoryRoute == null ? null : _resolveRoute(memoryRoute),
+      );
+      final chat = routeConsentState(
         saved,
         route: chatRoute,
         inherited: false,
         config: chatConfig,
-      )) {
-        case RouteConsentState.stale:
-          _personalMemoryConsent.clear();
-        case RouteConsentState.active when identical(chatConfig, configuration):
-          _personalMemoryEnabled = true;
-        default:
-          break;
+      );
+      if (chat == RouteConsentState.stale ||
+          memory == RouteConsentState.stale) {
+        _personalMemoryConsent.clear();
+      } else if (chat == RouteConsentState.active &&
+          identical(chatConfig, configuration)) {
+        _personalMemoryEnabled = true;
       }
     }
     if (_noteSuggestionConsent.read() case final saved?) {
-      final route = _synthesisRoute;
+      final route = _noteSuggestionRoute;
       final config = route == null ? null : _resolveRoute(route);
-      final current = providerForRole(ProviderRole.memory);
+      final current = providerForRole(ProviderRole.noteSuggestions);
       switch (routeConsentState(
         saved,
         route: route,
-        inherited: providerRoute(ProviderRole.memory) == null,
+        inherited: providerRoute(ProviderRole.noteSuggestions) == null,
         config: config,
       )) {
         case RouteConsentState.stale:
@@ -1891,6 +1919,22 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
+  /// Note suggestions use their own model, else the memory model, else chat.
+  ProviderRoute? get _noteSuggestionRoute =>
+      providerRoute(ProviderRole.noteSuggestions) ?? _synthesisRoute;
+
+  Map<String, Object?> _memoryRouteBinding() {
+    final route = _synthesisRoute;
+    if (route == null) return const {};
+    return {
+      'memory': routeBinding(
+        route,
+        _resolveRoute(route),
+        inherited: providerRoute(ProviderRole.memory) == null,
+      ),
+    };
+  }
+
   void _noteSuggestionConsentChanged() {
     final suggestions = _noteSuggestions;
     if (_applyingConsents || _closing || suggestions == null) return;
@@ -1898,15 +1942,15 @@ class DesktopController extends ChangeNotifier {
       _noteSuggestionConsent.clear();
       return;
     }
-    final route = _synthesisRoute;
-    final config = providerForRole(ProviderRole.memory);
+    final route = _noteSuggestionRoute;
+    final config = providerForRole(ProviderRole.noteSuggestions);
     // A direct connection without a saved route is allowed for this run only.
     if (route == null || config == null) return;
     if (!identical(_resolveRoute(route), config)) return;
     _noteSuggestionConsent.write(
       route,
       config,
-      inherited: providerRoute(ProviderRole.memory) == null,
+      inherited: providerRoute(ProviderRole.noteSuggestions) == null,
       extra: {
         'manual': suggestions.enabled,
         'automatic': suggestions.automaticEnabled,
@@ -2301,6 +2345,8 @@ class DesktopController extends ChangeNotifier {
                       note.revision,
             ),
             personalMemory: personal,
+            learnsPersonalMemory:
+                personal != null && personalMemoryLearner.active,
             hostTools: [
               if (_uiPreferences case final prefs?)
                 UiPreferencesTool(prefs).toHostTool(),
@@ -2523,8 +2569,126 @@ class DesktopController extends ChangeNotifier {
           embeddings.wake();
           if (!_closing) notifyListeners();
         }
+        if (started && !_closing) await _exchangeCompleted(id, client);
       }
     }
+  }
+
+  /// Hands a finished exchange to background personal memory learning.
+  Future<void> _exchangeCompleted(String runId, http.Client? client) async {
+    final sequence = turns
+        .where((turn) => turn.runId == runId)
+        .firstOrNull
+        ?.submissionSequence;
+    if (sequence == null) return;
+    try {
+      await personalMemoryLearner.exchangeCompleted(
+        branch,
+        sequence,
+        runId: runId,
+        client: client ?? defaultAskClient,
+      );
+    } on Object {
+      // Learning is best effort and never fails the answer.
+    }
+  }
+
+  PersonalMemoryLearner? _learner;
+
+  /// Learns lasting facts about the user from chat in the background.
+  PersonalMemoryLearner get personalMemoryLearner => _learner ??=
+      PersonalMemoryLearner(
+        personalMemory,
+        directory,
+        connection: () => providerForRole(ProviderRole.memory),
+        consented: () => _personalMemoryEnabled,
+        readTurns: _learnerTurns,
+        runExists: (branchId, runId) async {
+          try {
+            return (await chat.run(runId)).branchId == branchId;
+          } on ChatConflict {
+            return false;
+          }
+        },
+        chatIdle: () async {
+          while (busy && !_closing) {
+            final answer = _active;
+            if (answer == null) break;
+            await answer.future;
+          }
+        },
+        newId: newId,
+        beginUsage: usage.begin,
+      )..addListener(() {
+        if (!_closing) notifyListeners();
+      });
+
+  /// Raw stored turns after [after], read from the chat journal rather than
+  /// the compacted context, with whether each one is finished.
+  Future<List<LearnerTurn>> _learnerTurns(String branchId, int after) async {
+    final byRun =
+        <
+          String,
+          ({int sequence, String user, StringBuffer reply, RunStatus status})
+        >{};
+    var cursor = after;
+    while (true) {
+      final page = await chat.replay(
+        afterSequence: cursor,
+        limit: 1000,
+        branchId: branchId,
+      );
+      for (final event in page) {
+        switch (event.data) {
+          case UserSubmitted(:final runId, :final text):
+            byRun[runId] = (
+              sequence: event.sequence,
+              user: text,
+              reply: StringBuffer(),
+              status: RunStatus.queued,
+            );
+          case TextAppended(:final runId, :final text):
+            byRun[runId]?.reply.write(text);
+          case RunChanged(:final runId, :final status):
+            final turn = byRun[runId];
+            if (turn != null) {
+              byRun[runId] = (
+                sequence: turn.sequence,
+                user: turn.user,
+                reply: turn.reply,
+                status: status,
+              );
+            }
+          case TurnDeleted(:final runId):
+            byRun.remove(runId);
+          default:
+            break;
+        }
+      }
+      if (page.length < 1000) break;
+      cursor = page.last.sequence;
+    }
+    final ordered = byRun.entries.toList()
+      ..sort((a, b) => a.value.sequence.compareTo(b.value.sequence));
+    final result = <LearnerTurn>[];
+    for (final MapEntry(key: runId, value: turn) in ordered) {
+      String? reply;
+      try {
+        final decoded = jsonDecode(turn.reply.toString());
+        if (decoded case {'text': final String text}) reply = text;
+      } on FormatException {
+        reply = null;
+      }
+      result.add((
+        runId: runId,
+        sequence: turn.sequence,
+        user: turn.user,
+        assistant: reply,
+        succeeded: turn.status == RunStatus.succeeded,
+        terminal: turn.status.isTerminal,
+      ));
+    }
+    return result;
   }
 
   bool get canStopAnswer => busy && _cancellation != null;
@@ -2548,6 +2712,7 @@ class DesktopController extends ChangeNotifier {
     _stopBackgroundSynthesis();
     cancel();
     await _noteSuggestions?.close();
+    await _learner?.close();
     final saving = _sourceBatches == 0
         ? null
         : (_sourcesSaved = Completer<void>()).future;

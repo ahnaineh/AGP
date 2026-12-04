@@ -6,6 +6,7 @@ import 'desktop_speech_provider.dart';
 import 'desktop_speech_run.dart';
 import 'desktop_saved_recordings.dart';
 import 'ui/theme/agp_theme_tokens.dart';
+import 'ui/duo/duo_loader.dart';
 
 class SpeechSettingsPanel extends StatefulWidget {
   const SpeechSettingsPanel(this.profiles, {super.key});
@@ -435,7 +436,7 @@ class _SpeechBatchState extends State<_SpeechBatch> {
                 );
               }
               final recordings = snapshot.data;
-              if (recordings == null) return const LinearProgressIndicator();
+              if (recordings == null) return const DuoLoader.inline();
               if (recordings.isEmpty) {
                 return Text(
                   'There are no finalized WAV files to transcribe.',

@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'desktop_capture.dart';
 import 'desktop_capture_host.dart';
 import 'ui/theme/agp_theme_tokens.dart';
+import 'ui/duo/duo_loader.dart';
 
 /// In-app manual controls and the automatic-capture preference. Provides the
 /// same offer actions if a Linux compositor does not surface the overlay.
@@ -551,7 +552,7 @@ final class _MediaDialogState extends State<_MediaDialog> {
           if (snapshot.connectionState != ConnectionState.done) {
             return const Align(
               alignment: Alignment.topCenter,
-              child: LinearProgressIndicator(),
+              child: DuoLoader.inline(),
             );
           }
 

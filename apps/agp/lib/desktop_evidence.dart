@@ -8,6 +8,7 @@ import 'desktop_notes.dart';
 import 'desktop_meeting_picker.dart';
 import 'desktop_speech_run.dart';
 import 'ui/theme/agp_theme_tokens.dart';
+import 'ui/duo/duo_loader.dart';
 
 /// The exact text a saved citation points to.
 typedef SavedExcerpt = ({String text});
@@ -464,9 +465,10 @@ Future<Object?> showReplySources(
                     if (snapshot.connectionState != ConnectionState.done) {
                       return Padding(
                         padding: EdgeInsets.all(tokens.spaceXl),
-                        child: Center(
-                          child: CircularProgressIndicator(
-                            color: tokens.accent,
+                        child: const Center(
+                          child: DuoLoader(
+                            size: 40,
+                            semanticLabel: 'Loading sources',
                           ),
                         ),
                       );

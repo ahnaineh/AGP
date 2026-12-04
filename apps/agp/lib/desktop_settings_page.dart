@@ -282,6 +282,8 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
               children: [
                 ProviderRolePanel(c, ProviderRole.memory),
                 const Divider(height: 32),
+                ProviderRolePanel(c, ProviderRole.noteSuggestions),
+                const SizedBox(height: 8),
                 AutomaticNoteSuggestionConsent(service: c.noteSuggestions),
                 const Divider(height: 32),
                 Text(

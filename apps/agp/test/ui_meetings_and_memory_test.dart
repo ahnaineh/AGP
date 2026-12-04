@@ -6,6 +6,7 @@ import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_heads_up.dart';
 import 'package:agp/desktop_meeting_picker.dart' show meetingDisplayTitle;
 import 'package:agp/desktop_speech_run.dart';
+import 'package:agp/ui/duo/duo_mark.dart';
 import 'package:agp/ui/meetings/meeting_detail_workspace.dart';
 import 'package:agp/ui/meetings/meeting_import_sheet.dart';
 import 'package:agp/ui/meetings/meetings_workspace.dart';
@@ -668,7 +669,7 @@ void main() {
     );
 
     testWidgets(
-      'inline notes margin saves locally first, supports edit/delete, and preserves Terra consent',
+      'inline notes margin saves locally first, supports edit/delete, and preserves note suggestion consent',
       (tester) async {
         await tester.runAsync(seedTwoMeetings);
         await tester.runAsync(
@@ -698,10 +699,10 @@ void main() {
           'asr/meeting-aurora/microphone/initial/batch/mono/1-0',
         );
 
-        // Review wording opens the Terra consent dialog
+        // Review wording opens the note suggestion consent dialog
         await tester.tap(find.text('Review wording…'));
         await tester.pumpAndSettle();
-        expect(find.text('Allow Terra'), findsOneWidget);
+        expect(find.text('Allow note suggestions'), findsOneWidget);
         expect(
           tester
               .widget<FilledButton>(
@@ -833,6 +834,13 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(find.text('Meeting heads-up'));
           await tester.pumpAndSettle();
+          // Each open Heads Up item carries Duo raising its flag.
+          expect(
+            find.byWidgetPredicate(
+              (w) => w is DuoMark && w.pose == DuoPose.headsUp,
+            ),
+            findsWidgets,
+          );
           await tester.tap(find.text('Speaker 2 · 1.0–1.8 s'));
           await tester.pumpAndSettle();
 
@@ -1494,8 +1502,21 @@ void main() {
         expect(find.text('Personal memory'), findsOneWidget);
         expect(find.text('Prefer afternoon standups.'), findsOneWidget);
 
-        // Session toggle disabled when disconnected
-        final toggleFinder = find.byType(SwitchListTile);
+        // Sharing toggle disabled when disconnected
+        final toggleFinder = find.widgetWithText(
+          SwitchListTile,
+          'Share personal memory with chat',
+        );
+        // Learning from chat is a separate, persistent switch, on by default.
+        final learnFinder = find.widgetWithText(
+          SwitchListTile,
+          'Learn from chat automatically',
+        );
+        expect(tester.widget<SwitchListTile>(learnFinder).value, isTrue);
+        expect(
+          find.text('Connect a memory or chat model to learn from chat.'),
+          findsOneWidget,
+        );
         expect(tester.widget<SwitchListTile>(toggleFinder).onChanged, isNull);
         expect(tester.widget<SwitchListTile>(toggleFinder).value, isFalse);
 

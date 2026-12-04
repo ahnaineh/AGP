@@ -52,6 +52,52 @@ RouteConsentState routeConsentState(
   return RouteConsentState.active;
 }
 
+/// Records a second route a consent also covers, such as the memory model
+/// that learns from chat under personal memory sharing. The proof is null
+/// when that route was not connected when the consent was given.
+Map<String, Object?> routeBinding(
+  ProviderRoute route,
+  SessionProvider? config, {
+  required bool inherited,
+}) {
+  final random = Random.secure();
+  final nonce = base64Url.encode(List.generate(32, (_) => random.nextInt(256)));
+  return {
+    'connection': route.connectionId,
+    'model': route.model,
+    'upstream': route.upstream,
+    'inherited': inherited,
+    'nonce': nonce,
+    'proof': config == null
+        ? null
+        : routeConsentProof(config.credential, nonce),
+  };
+}
+
+/// Whether a [routeBinding] still matches. A route that is not connected now
+/// waits; a changed route, or a key the consent was not given for, is stale.
+RouteConsentState routeBindingState(
+  Object? binding, {
+  required ProviderRoute? route,
+  required bool inherited,
+  required SessionProvider? config,
+}) {
+  if (binding is! Map ||
+      route == null ||
+      binding['connection'] != route.connectionId ||
+      binding['model'] != route.model ||
+      binding['upstream'] != route.upstream ||
+      binding['inherited'] != inherited) {
+    return RouteConsentState.stale;
+  }
+  if (config == null) return RouteConsentState.waiting;
+  final nonce = binding['nonce'];
+  return nonce is String &&
+          binding['proof'] == routeConsentProof(config.credential, nonce)
+      ? RouteConsentState.active
+      : RouteConsentState.stale;
+}
+
 /// One small settings file per consent, so each data reset category can
 /// remove exactly the consents it covers.
 final class RouteConsentFile {

@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import '../../desktop_controller.dart';
 import '../../desktop_notes_dialog.dart';
 import '../../desktop_personal_memory.dart';
+import '../../desktop_personal_memory_dialog.dart'
+    show PersonalMemoryLearningTile;
 import '../theme/agp_theme_tokens.dart';
+import '../duo/duo_mark.dart';
 
 /// Top-level Personal Memory workspace promoted out of Settings.
 ///
@@ -508,6 +511,15 @@ class _MemoryViewState extends State<MemoryView> {
               onChanged: canToggle ? c.setPersonalMemoryEnabled : null,
             ),
           ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              tokens.spaceMd,
+              0,
+              tokens.spaceMd,
+              tokens.spaceXs,
+            ),
+            child: PersonalMemoryLearningTile(c),
+          ),
           Divider(height: 1, color: tokens.borderSubtle),
           DecoratedBox(
             decoration: BoxDecoration(
@@ -534,8 +546,9 @@ class _MemoryViewState extends State<MemoryView> {
                         Text(
                           'Local-first by default. Entries stay on this device. '
                           'When sharing is on, the assistant can look up '
-                          'relevant preferences and send them to your chat provider, '
-                          'and save lasting preferences you state in chat.',
+                          'relevant preferences and send them to your chat provider. '
+                          'Lasting facts you state in chat are learned in the '
+                          'background after each reply, unless you turn that off.',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: tokens.textSecondary,
                           ),
@@ -695,7 +708,11 @@ class _MemoryViewState extends State<MemoryView> {
         padding: EdgeInsets.all(tokens.spaceXl),
         child: Column(
           children: [
-            Icon(Icons.psychology_outlined, size: 32, color: tokens.textMuted),
+            const DuoMark(
+              key: ValueKey('duo-memory-empty'),
+              size: 72,
+              pose: DuoPose.waving,
+            ),
             SizedBox(height: tokens.spaceMd),
             Text(
               'Nothing saved yet',
@@ -704,7 +721,7 @@ class _MemoryViewState extends State<MemoryView> {
             ),
             SizedBox(height: tokens.spaceXs),
             Text(
-              'Add a lasting preference here or tell the assistant in chat when sharing is on.',
+              "Add a lasting preference here, or tell me in chat when sharing is on. I'll keep it in mind.",
               style: theme.textTheme.bodySmall?.copyWith(
                 color: tokens.textSecondary,
               ),

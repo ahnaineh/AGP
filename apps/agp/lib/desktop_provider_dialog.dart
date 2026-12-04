@@ -639,17 +639,21 @@ class ProviderRolePanel extends StatelessWidget {
     final effective = c.providerForRole(role);
     final choices = c.configuredRoutes(role);
     final inherited = role.inheritsChat && assigned == null;
+    // Note suggestions fall back to the memory model, which itself falls
+    // back to chat.
+    final parent = role == ProviderRole.noteSuggestions ? 'memory' : 'chat';
     final fallback = switch (role) {
       ProviderRole.chat => 'No chat model',
       ProviderRole.transcription => 'Local speech engine',
+      ProviderRole.noteSuggestions => 'Use memory model',
       _ => 'Inherit chat model',
     };
     final routeSummary = effective != null
-        ? '${inherited ? "Inherits chat · " : ""}${effective.routeLabel}'
+        ? '${inherited ? "Inherits $parent · " : ""}${effective.routeLabel}'
         : assigned != null
         ? '${c.routeLabel(assigned)} · Connect in Connections'
         : inherited
-        ? 'Inherits chat · no chat model connected'
+        ? 'Inherits $parent · no $parent model connected'
         : fallback;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

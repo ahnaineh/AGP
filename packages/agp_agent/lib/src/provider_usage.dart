@@ -1,6 +1,13 @@
 part of 'live_provider.dart';
 
-enum UsageFeature { chat, headsUp, summaries, translation, transcription }
+enum UsageFeature {
+  chat,
+  headsUp,
+  summaries,
+  translation,
+  transcription,
+  personalMemory,
+}
 
 typedef OpenRouterGenerationResult = ({
   ProviderUsage? usage,

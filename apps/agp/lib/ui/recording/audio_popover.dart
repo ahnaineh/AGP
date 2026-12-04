@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../../desktop_capture.dart';
 import '../../desktop_capture_host.dart';
 import '../theme/agp_theme_tokens.dart';
+import '../duo/duo_loader.dart';
 
 /// Formats a recording duration as `MM:SS` (or `H:MM:SS` once >= 1 hour).
 String formatRecordingDuration(Duration duration) {
@@ -630,13 +631,7 @@ class _AudioPopoverState extends State<AudioPopover> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              ),
+                              const DuoLoader(size: 18),
                               SizedBox(width: tokens.spaceSm),
                               Text(_statusLabel(state, offer)),
                             ],

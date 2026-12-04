@@ -4,6 +4,7 @@ import 'desktop_controller.dart';
 import 'desktop_personal_memory.dart';
 import 'desktop_settings_form.dart';
 import 'ui/theme/agp_theme_tokens.dart';
+import 'ui/duo/duo_mark.dart';
 
 /// Shows the personal memory entries an answer relied on.
 Future<void> showPersonalReplyEvidence(
@@ -120,6 +121,59 @@ Future<void> showPersonalReplyEvidence(
   );
 }
 
+/// "Learn from chat automatically": background learning on/off, its status,
+/// and Retry after a failure. The choice is kept across restarts.
+class PersonalMemoryLearningTile extends StatelessWidget {
+  const PersonalMemoryLearningTile(this.controller, {super.key});
+  final DesktopController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final learner = controller.personalMemoryLearner;
+    return ListenableBuilder(
+      listenable: learner,
+      builder: (context, _) {
+        final theme = Theme.of(context);
+        final tokens = AgpThemeTokens.of(context);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                'Learn from chat automatically',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: tokens.textPrimary,
+                ),
+              ),
+              subtitle: Text(
+                learner.status,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: learner.error != null
+                      ? tokens.warning
+                      : tokens.textSecondary,
+                ),
+              ),
+              value: learner.enabled,
+              onChanged: learner.setEnabled,
+            ),
+            if (learner.error != null && learner.active)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: learner.running ? null : learner.retry,
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: const Text('Retry now'),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 class PersonalMemorySettingsPanel extends StatelessWidget {
   const PersonalMemorySettingsPanel(this.controller, {super.key});
   final DesktopController controller;
@@ -197,12 +251,19 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
                 ),
               ),
               Padding(
+                padding: EdgeInsets.symmetric(horizontal: tokens.spaceMd),
+                child: PersonalMemoryLearningTile(controller),
+              ),
+              Padding(
                 padding: EdgeInsets.only(top: tokens.spaceSm + 2),
                 child: Text(
                   'Entries stay on this device. When you ask something that '
                   'depends on your preferences, the assistant can look them up '
                   'and send the relevant entries to your chat provider. While '
-                  'this is on, it saves lasting preferences you state in chat.',
+                  'this is on, lasting facts you state in chat are learned in '
+                  'the background with your memory model, unless you turn off '
+                  'learning from chat. The assistant saves directly only when '
+                  'you ask it to remember something.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: tokens.textSecondary,
                   ),
@@ -218,11 +279,19 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
                   ),
                   child: Padding(
                     padding: EdgeInsets.all(tokens.spaceMd),
-                    child: Text(
-                      'Nothing saved yet. Tell the assistant a lasting preference to get started.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: tokens.textMuted,
-                      ),
+                    child: Row(
+                      children: [
+                        const DuoMark(size: 32, pose: DuoPose.waving),
+                        SizedBox(width: tokens.spaceSm),
+                        Expanded(
+                          child: Text(
+                            "Nothing saved yet. Tell me a lasting preference and I'll keep it in mind.",
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: tokens.textMuted,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),

@@ -16,6 +16,8 @@ import '../../desktop_speech_run.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'meeting_detail_workspace.dart';
 import 'meeting_import_sheet.dart';
+import '../duo/duo_loader.dart';
+import '../duo/duo_mark.dart';
 
 /// Unified Meetings library and workspace.
 ///
@@ -609,15 +611,28 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
               ),
               Divider(height: 1, color: tokens.borderSubtle),
               if (_searching)
-                const LinearProgressIndicator()
+                Padding(
+                  padding: EdgeInsets.all(tokens.spaceSm),
+                  child: const DuoLoader.inline(
+                    semanticLabel: 'Searching transcripts',
+                  ),
+                )
               else if (hits.isEmpty)
                 Padding(
                   padding: EdgeInsets.all(tokens.spaceMd),
-                  child: Text(
-                    'No transcript matches for “$query”.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: tokens.textMuted,
-                    ),
+                  child: Row(
+                    children: [
+                      const DuoMark(size: 28, pose: DuoPose.notFound),
+                      SizedBox(width: tokens.spaceSm),
+                      Expanded(
+                        child: Text(
+                          'No transcript matches for “$query”.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: tokens.textMuted,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 )
               else
@@ -714,19 +729,10 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: tokens.accentSoft,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Icon(
-                        Icons.library_books_outlined,
-                        size: 28,
-                        color: tokens.accent,
-                      ),
-                    ),
+                  const DuoMark(
+                    key: ValueKey('duo-meetings-empty'),
+                    size: 88,
+                    pose: DuoPose.waving,
                   ),
                   SizedBox(height: tokens.spaceMd),
                   Text(
@@ -736,7 +742,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
                   ),
                   SizedBox(height: tokens.spaceSm),
                   Text(
-                    'Import a transcript or add an example to explore the library.',
+                    "Bring me a transcript and I'll remember what was said. Or add an example to look around.",
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: tokens.textSecondary,
                     ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'desktop_note_suggestions.dart';
 import 'desktop_notes.dart';
+import 'ui/duo/duo_loader.dart';
 
 Future<void> showNoteSuggestion(
   BuildContext context,
@@ -24,8 +25,8 @@ class AutomaticNoteSuggestionConsent extends StatelessWidget {
       title: const Text('Suggest note wording on save'),
       subtitle: Text(
         service.available
-            ? 'Send eligible saved notes and up to three nearby finalized transcript excerpts to OpenAI Terra. Remembered after restart; changing the model route turns it off.'
-            : 'Connect OpenAI to enable automatic note suggestions.',
+            ? 'Send eligible saved notes and up to three nearby finalized transcript excerpts to ${service.destination}. Remembered after restart; changing the model route turns it off.'
+            : 'Connect a provider to enable automatic note suggestions.',
       ),
       value: service.automaticEnabled,
       onChanged: service.available ? service.automaticConsent : null,
@@ -124,11 +125,11 @@ class _ReviewNoteState extends State<_ReviewNote> {
                 const Divider(height: 28),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Allow Terra'),
+                  title: const Text('Allow note suggestions'),
                   subtitle: Text(
                     service.available
-                        ? 'When you ask for a suggestion, send this note and up to three nearby finalized transcript excerpts to OpenAI. Remembered after restart until you turn it off here or change the model route.'
-                        : 'Connect OpenAI to use Terra for note suggestions.',
+                        ? 'When you ask for a suggestion, send this note and up to three nearby finalized transcript excerpts to ${service.destination}. Remembered after restart until you turn it off here or change the model route.'
+                        : 'Connect a provider to enable note suggestions.',
                   ),
                   value: service.enabled,
                   onChanged: !service.available || _saving
@@ -144,7 +145,7 @@ class _ReviewNoteState extends State<_ReviewNote> {
                 ),
                 if (service.running) ...[
                   const SizedBox(height: 12),
-                  const LinearProgressIndicator(),
+                  const DuoLoader.inline(),
                 ],
                 if (_status case final status?) ...[
                   const SizedBox(height: 12),

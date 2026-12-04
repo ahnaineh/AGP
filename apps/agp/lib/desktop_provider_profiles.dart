@@ -107,7 +107,8 @@ enum ProviderRole {
   memory('Memory synthesis'),
   transcription('Transcription'),
   compaction('Chat compaction'),
-  headsUp('Heads-up');
+  headsUp('Heads-up'),
+  noteSuggestions('Note suggestions');
 
   const ProviderRole(this.label);
   final String label;

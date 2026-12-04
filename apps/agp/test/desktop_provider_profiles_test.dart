@@ -706,5 +706,65 @@ void main() {
       await reopen();
       expect(desktop.noteSuggestions.enabled, isFalse);
     });
+
+    test('keys on the note suggestion model when one is assigned', () async {
+      final id = await connectedChat();
+      await desktop.assignProviderRole(
+        ProviderRole.noteSuggestions,
+        chatRoute(id),
+      );
+      desktop.noteSuggestions.consent(true);
+      await reopen();
+      expect(desktop.noteSuggestions.enabled, isTrue);
+
+      // A memory model change does not move the assigned note route.
+      await desktop.assignProviderRole(ProviderRole.memory, chatRoute(id));
+      expect(desktop.noteSuggestions.enabled, isTrue);
+
+      await desktop.assignProviderRole(ProviderRole.noteSuggestions, null);
+      await desktop.assignProviderRole(
+        ProviderRole.noteSuggestions,
+        chatRoute(id),
+      );
+      expect(desktop.noteSuggestions.enabled, isFalse);
+      await reopen();
+      expect(desktop.noteSuggestions.enabled, isFalse);
+    });
+  });
+
+  group('learning from chat', () {
+    test('its consent comes back with personal memory sharing', () async {
+      await connectedChat();
+      desktop.setPersonalMemoryEnabled(true);
+      expect(desktop.personalMemoryLearner.active, isTrue);
+      await reopen();
+      expect(desktop.personalMemoryLearner.active, isTrue);
+      desktop.setPersonalMemoryEnabled(false);
+      await reopen();
+      expect(desktop.personalMemoryLearner.active, isFalse);
+    });
+
+    test('a different memory model key resets sharing', () async {
+      final chat = await connectedChat();
+      await desktop.saveProviderProfile(
+        name: 'Synthetic memory',
+        provider: LiveProvider.openai,
+        model: 'offline-model',
+        keyChange: ProfileKeyChange.remember,
+        key: 'synthetic-memory-key',
+        authorizeForSession: true,
+      );
+      final memory = desktop.providerProfiles.last.id;
+      await desktop.assignProviderRole(ProviderRole.memory, chatRoute(memory));
+      desktop.setPersonalMemoryEnabled(true);
+      await reopen();
+      expect(desktop.personalMemoryEnabled, isTrue);
+
+      await desktop.authorizeConnection(memory, key: 'synthetic-other-memory');
+      expect(desktop.personalMemoryEnabled, isFalse);
+      await desktop.authorizeConnection(chat);
+      await reopen();
+      expect(desktop.personalMemoryEnabled, isFalse);
+    });
   });
 }
