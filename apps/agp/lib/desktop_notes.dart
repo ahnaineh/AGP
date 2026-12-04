@@ -850,8 +850,8 @@ final class DesktopNotes {
     } else {
       _db.execute('DELETE FROM retained_note_titles WHERE meeting_id=?', [id]);
     }
-    _db.execute('DELETE FROM retention_grace WHERE meeting_id=?', [id]);
     if (!keepAudio) {
+      _db.execute('DELETE FROM retention_grace WHERE meeting_id=?', [id]);
       _db.execute('DELETE FROM transcribed_wavs WHERE capture_id=?', [id]);
       _db.execute('DELETE FROM damaged_recordings WHERE capture_id=?', [id]);
     }

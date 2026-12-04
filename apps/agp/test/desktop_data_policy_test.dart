@@ -1100,6 +1100,59 @@ void main() {
   });
 
   test(
+    'rebuilt transcript keeps its seven-day grace across startup replay',
+    () async {
+      final (id, _) = await oldRecording();
+      await DesktopDataReset(workspace).stage(DataReset.meetings);
+      await controller.close();
+      controller = await DesktopController.open(workspace);
+
+      var wall = DateTime.now();
+      final before = await _service(controller, now: () => wall);
+      await finishBatch(before, id);
+      final rebuilt = (await controller.memory.rebuiltMeetingForRecording(id))!;
+      final deadline = controller.notes.retentionGrace(id)!;
+      await before.apply(monthOnly, await before.preview(monthOnly));
+      expect(
+        await controller.memory.listSources(meetingId: rebuilt.id),
+        isNotEmpty,
+      );
+      await before.stop();
+      await before.capture!.close();
+      await controller.close();
+
+      controller = await DesktopController.open(workspace);
+      final reopenedAt = wall;
+      final after = await _service(
+        controller,
+        now: () => wall,
+        elapsed: () => wall.difference(reopenedAt),
+      );
+      await after.start();
+      expect(after.policy, monthOnly);
+      expect(
+        await controller.memory.listSources(meetingId: rebuilt.id),
+        isNotEmpty,
+      );
+
+      wall = deadline.subtract(const Duration(milliseconds: 1));
+      await after.sweep();
+      expect(
+        await controller.memory.listSources(meetingId: rebuilt.id),
+        isNotEmpty,
+      );
+
+      wall = deadline;
+      await after.sweep();
+      expect(await controller.memory.isMeetingDeleted(rebuilt.id), isTrue);
+      expect(
+        await controller.memory.listSources(meetingId: rebuilt.id),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
     'expiry of an unrelated meeting lets the streaming answer finish',
     () async {
       final (id, _) = await oldRecording();
