@@ -135,6 +135,7 @@ class _AgentEvents {
   _AgentEvents(this.provider);
   final LiveProvider provider;
   bool finished = false;
+  bool _piStopped = false;
   String answer = '';
   String failure = 'agent_failed';
   ProviderUsage usage = const ProviderUsage();
@@ -196,12 +197,17 @@ class _AgentEvents {
         );
       }
     } else if (provider == LiveProvider.pi) {
+      if (t == 'agent_end') {
+        finished = _piStopped;
+        return;
+      }
       if (e['message'] case final Map<String, dynamic> msg
           when t == 'message_end') {
         if (msg['role'] != 'assistant') return;
         final reason = msg['stopReason'];
-        finished = reason == 'stop';
-        if (msg['content'] case final List<dynamic> blocks when finished) {
+        finished = false;
+        _piStopped = reason == 'stop';
+        if (msg['content'] case final List<dynamic> blocks when _piStopped) {
           answer = blocks
               .whereType<Map<String, dynamic>>()
               .where((b) => b['type'] == 'text')

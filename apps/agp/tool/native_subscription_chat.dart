@@ -1,7 +1,9 @@
 // Opt-in live acceptance target. Sends one question about a synthetic meeting
 // per invocation. Builds with the same native bridge and assets as the app.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_provider_profiles.dart';
@@ -25,6 +27,8 @@ class _EphemeralKeyring implements ProviderKeyring {
   }
 }
 
+bool interactiveMode() => Platform.environment['DUO_TEST_INTERACTIVE'] == '1';
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final code = Platform.environment['DUO_TEST_CONNECTION'];
@@ -38,7 +42,16 @@ Future<void> main() async {
   }
   final dir = await Directory.systemTemp.createTemp('duo-subscription-test-');
   final keyring = _EphemeralKeyring();
-  final interactive = Platform.environment['DUO_TEST_INTERACTIVE'] == '1';
+  final closed = Completer<void>();
+  final lifecycle = interactiveMode()
+      ? AppLifecycleListener(
+          onExitRequested: () async {
+            if (!closed.isCompleted) closed.complete();
+            return AppExitResponse.cancel;
+          },
+        )
+      : null;
+  final interactive = interactiveMode();
   final control = Platform.environment['DUO_TEST_CONTROL'];
   var c = await DesktopController.open(dir, providerKeyring: keyring);
   try {
@@ -66,19 +79,27 @@ Future<void> main() async {
         }
       });
       stdout.writeln(
-        'DUO_TEST_READY Open Settings > Connections in the synthetic workspace.',
+        'DUO_TEST_READY Open Settings > AI models in the synthetic workspace.',
       );
-      while (c.configuration?.provider != provider || c.changingProvider) {
+      while (!closed.isCompleted &&
+          (c.configuration?.provider != provider || c.changingProvider)) {
         await Future<void>.delayed(const Duration(milliseconds: 200));
       }
+      if (closed.isCompleted) return;
       stdout.writeln(
         'DUO_TEST_CONNECTED ${c.providerProfiles.firstWhere((p) => p.provider == provider).models.length} eligible models',
       );
-      while (c.turns.isEmpty ||
-          c.busy ||
-          c.turns.last.answer == null && c.turns.last.reason.isEmpty) {
+      // Exploratory greetings and other questions leave the window open.
+      // The evaluator grades only the announced room-booking question.
+      while (!closed.isCompleted &&
+          (c.busy ||
+              c.turns.isEmpty ||
+              !c.turns.last.question.toLowerCase().contains('book') ||
+              !c.turns.last.question.toLowerCase().contains('room') ||
+              c.turns.last.answer == null && c.turns.last.reason.isEmpty)) {
         await Future<void>.delayed(const Duration(milliseconds: 200));
       }
+      if (closed.isCompleted) return;
     } else {
       if (provider == LiveProvider.chatgpt) {
         await c.connectChatGpt();
@@ -96,8 +117,9 @@ Future<void> main() async {
         while (!await started.exists() && DateTime.now().isBefore(limit)) {
           await Future<void>.delayed(const Duration(milliseconds: 30));
         }
-        if (!await started.exists())
+        if (!await started.exists()) {
           throw StateError('The scripted agent did not start.');
+        }
         c.cancel();
       }
       await pending;
@@ -145,11 +167,16 @@ Future<void> main() async {
         );
       }
       if (interactive) {
+        if (provider == LiveProvider.chatgpt) {
+          await c.disconnectConnection(
+            c.providerProfiles.firstWhere((p) => p.provider == provider).id,
+          );
+        }
         runApp(AgpApp(key: UniqueKey(), controller: c));
         stdout.writeln(
           'DUO_TEST_REVIEW The answer and its citation are ready.',
         );
-        await Future<void>.delayed(const Duration(seconds: 45));
+        await closed.future;
       }
     }
   } catch (e) {
@@ -167,6 +194,7 @@ Future<void> main() async {
     }
     await c.close();
     await dir.delete(recursive: true);
+    lifecycle?.dispose();
+    exit(exitCode);
   }
-  exit(exitCode);
 }

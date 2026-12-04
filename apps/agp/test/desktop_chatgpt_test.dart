@@ -136,7 +136,7 @@ class _Issuer {
         }
         return json({
           'access_token': 'fixture-access-$refreshes',
-          'refresh_token': 'fixture-refresh-$refreshes',
+          if (plan) 'refresh_token': 'fixture-refresh-$refreshes',
           'expires_in': refresh ? 3600 : 1,
           'token_type': 'Bearer',
           if (!refresh)

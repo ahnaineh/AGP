@@ -693,8 +693,9 @@ class _Tools {
         ref.sourceId,
         revision: ref.revision,
       );
-      if (source == null || source.input.meetingId != limitedMeeting!.id)
+      if (source == null || source.input.meetingId != limitedMeeting!.id) {
         return false;
+      }
     }
     return true;
   }

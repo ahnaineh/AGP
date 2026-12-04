@@ -479,8 +479,9 @@ class AssistantAgent<C> {
     )..maxResultCharacters = maxToolResultCharacters;
     final names = toolbox.names;
     final activeHostTools = toolbox.activeHostTools;
-    if (!singleRetrieval && taskRunner == null)
+    if (!singleRetrieval && taskRunner == null) {
       _register(ai, names, hostTools: activeHostTools);
+    }
     final toolSize = singleRetrieval
         ? 0
         : jsonEncode([

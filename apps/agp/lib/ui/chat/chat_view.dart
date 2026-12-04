@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:agp_agent/agp_agent.dart'
-    show AnswerPresentationRow, NoteCitation;
+    show AnswerPresentationRow, LiveProvider, NoteCitation;
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
@@ -16,6 +16,7 @@ import '../../desktop_evidence.dart';
 import '../../desktop_meeting_picker.dart' show meetingDisplayTitle;
 import '../../desktop_notes.dart';
 import '../../desktop_notes_actions.dart';
+import '../../desktop_provider_profiles.dart' show providerName;
 import '../../desktop_personal_memory.dart' show PersonalEvidence;
 import '../../desktop_personal_memory_dialog.dart'
     show showPersonalReplyEvidence;
@@ -1871,7 +1872,15 @@ class _ReplyModelButtonState extends State<_ReplyModelButton> {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
     final answer = widget.answer;
-    final model = answer['model'] as String;
+    final id = answer['model'] as String;
+    final agent = LiveProvider.values
+        .where((p) => p.installed && p.name == answer['provider'])
+        .firstOrNull;
+    final model = agent == null
+        ? id
+        : id == 'default'
+        ? providerName(agent)
+        : '${providerName(agent)} · $id';
 
     String? count(String key, String label) {
       final value = answer[key];

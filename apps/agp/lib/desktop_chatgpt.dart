@@ -417,18 +417,25 @@ class ChatGptAccount {
           'Choose the original ChatGPT account or add another connection.',
         );
       }
-      await _save(
-        _tokens(grant, {
-          'client_id': result.clientId,
-          'sub': subject.sub,
-          'email': subject.email,
-        }),
-      );
-      if (!enabled) {
+      final identity = {
+        'client_id': result.clientId,
+        'sub': subject.sub,
+        'email': subject.email,
+      };
+      final scope = grant['scope'];
+      if (scope is! String || !scope.split(' ').contains(_planScope)) {
+        await _save({
+          ...identity,
+          'scope': scope is String ? scope : '',
+          if (grant['id_token'] is String) 'id_token': grant['id_token'],
+          if (grant['refresh_token'] is String)
+            'refresh_token': grant['refresh_token'],
+        });
         throw const ProviderProfileException(
           'Sign-in succeeded. Enable ChatGPT plan usage to use this connection.',
         );
       }
+      await _save(_tokens(grant, identity));
     } finally {
       await server.close(force: true);
     }
@@ -508,21 +515,28 @@ class ChatGptAccount {
       } catch (_) {}
     }
     var confirmed = true;
-    try {
-      if (_record['refresh_token'] case final String refresh) {
-        final reply = await owner._request(
-          'POST',
-          Uri.parse('$_issuer/api/accounts/oauth/revoke'),
-          form: {
-            'token': refresh,
-            'token_type_hint': 'refresh_token',
-            'client_id': _record['client_id'] as String,
-          },
-        );
-        confirmed = reply.status == 200;
-      }
-    } catch (_) {
+    if (_record['refresh_token'] case final String refresh) {
       confirmed = false;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          final reply = await owner._request(
+            'POST',
+            Uri.parse('$_issuer/api/accounts/oauth/revoke'),
+            form: {
+              'token': refresh,
+              'token_type_hint': 'refresh_token',
+              'client_id': _record['client_id'] as String,
+            },
+          );
+          confirmed = reply.status == 200;
+          if (confirmed || reply.status < 500) break;
+        } catch (_) {
+          /* Retry a transient transport failure once before local sign-out. */
+        }
+        if (attempt == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+        }
+      }
     }
     await _save({
       if (_record['client_id'] != null) 'client_id': _record['client_id'],

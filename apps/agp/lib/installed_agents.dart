@@ -62,8 +62,9 @@ class InstalledAgents {
             'claude.exe',
           ),
         );
-        if (await native.exists())
+        if (await native.exists()) {
           return (file: native.path, prefix: <String>[]);
+        }
       }
     }
     if (node == null) return null;
@@ -169,8 +170,9 @@ class InstalledAgents {
     Map<String, String> env, {
     CancellationToken? cancel,
   }) async {
-    if (provider != LiveProvider.codex && provider != LiveProvider.claudeCode)
+    if (provider != LiveProvider.codex && provider != LiveProvider.claudeCode) {
       return null;
+    }
     final (status, out, err) = await _probe(
       exe,
       provider == LiveProvider.codex
@@ -181,8 +183,9 @@ class InstalledAgents {
       cancel: cancel,
     );
     if (status != 0) return false;
-    if (provider == LiveProvider.codex)
+    if (provider == LiveProvider.codex) {
       return '$out$err'.toLowerCase().contains('logged in using chatgpt');
+    }
     try {
       return switch (jsonDecode(out)) {
         {'loggedIn': true, 'authMethod': 'claude.ai'} => true,
@@ -386,7 +389,9 @@ class InstalledAgents {
         if (Platform.isLinux && File('/usr/bin/setsid').existsSync()) {
           Process.killPid(-child.pid, ProcessSignal.sigkill);
         } else if (Platform.isWindows) {
-          final system = Platform.environment['SystemRoot'];
+          final system =
+              Platform.environment['SYSTEMROOT'] ??
+              Platform.environment['SystemRoot'];
           if (system != null) {
             await Process.run(p.join(system, 'System32', 'taskkill.exe'), [
               '/pid',

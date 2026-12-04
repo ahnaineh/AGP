@@ -523,8 +523,9 @@ class _ChatConnectionModel extends StatelessWidget {
             ),
             onChanged: (value) => update(() => id = value.trim()),
             onSubmitted: (_) {
-              if (validProviderModel(profile.provider, id))
+              if (validProviderModel(profile.provider, id)) {
                 Navigator.pop(dialog, id);
+              }
             },
           ),
           actions: [

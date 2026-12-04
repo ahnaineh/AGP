@@ -24,8 +24,9 @@ Future<Map<String, dynamic>> _readPlanResponse(Stream<List<int>> stream) async {
         items[index] = value['item'] as Map<String, dynamic>;
       case 'response.completed':
         final result = value['response'] as Map<String, dynamic>;
-        if (result['status'] != 'completed')
+        if (result['status'] != 'completed') {
           throw const AgentFailure('provider_status');
+        }
         if ((result['output'] as List?)?.isNotEmpty != true &&
             items.isNotEmpty) {
           result['output'] = [
@@ -52,8 +53,9 @@ Future<Map<String, dynamic>> _readPlanResponse(Stream<List<int>> stream) async {
 
   final bounded = stream.map((chunk) {
     received += chunk.length;
-    if (received > maxBytes)
+    if (received > maxBytes) {
       throw const AgentFailure('provider_response_budget');
+    }
     return chunk;
   });
   await for (final line
