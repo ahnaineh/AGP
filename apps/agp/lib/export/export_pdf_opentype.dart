@@ -1,10 +1,13 @@
 // The widget API exposes a custom Font hook, but its PDF dictionary types
 // are not all exported from package:pdf/pdf.dart.
 // ignore_for_file: implementation_imports
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:path/path.dart' as p;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/src/pdf/format/array.dart';
 import 'package:pdf/src/pdf/format/dict.dart';
@@ -13,11 +16,68 @@ import 'package:pdf/src/pdf/format/string.dart';
 import 'package:pdf/src/pdf/obj/object_stream.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-/// The PDF package's TrueType writer cannot subset CFF outlines. Embed the
-/// installed OpenType face and map the used characters to its CIDs.
+/// Subset CFF outlines with the HarfBuzz tool supplied by the Flutter SDK.
+Future<OpenTypePdfFont?> subsetOpenTypeFont(
+  TtfParser face,
+  List<int> runes,
+) async {
+  final name = Platform.isWindows ? 'font-subset.exe' : 'font-subset';
+  final runner = Platform.resolvedExecutable;
+  final directory = p.dirname(runner);
+  // Flutter tests run beside the SDK tool. Desktop builds install their copy.
+  final helper = p.basenameWithoutExtension(runner) == 'flutter_tester'
+      ? p.join(directory, name)
+      : p.join(directory, 'data', name);
+  if (!await File(helper).exists()) return null;
+
+  Directory? temp;
+  Process? process;
+  try {
+    temp = await Directory.systemTemp.createTemp('agp-pdf-font-');
+    final source = File(p.join(temp.path, 'source.otf'));
+    final output = File(p.join(temp.path, 'subset.otf'));
+    await source.writeAsBytes(
+      face.bytes.buffer.asUint8List(
+        face.bytes.offsetInBytes,
+        face.bytes.lengthInBytes,
+      ),
+    );
+    process = await Process.start(helper, [output.path, source.path]);
+    process.stdin.writeln(runes.join(' '));
+    final results = await Future.wait<Object?>([
+      process.exitCode,
+      process.stdout.drain<void>(),
+      process.stderr.drain<void>(),
+      process.stdin.close(),
+    ]).timeout(const Duration(seconds: 15));
+    if (results.first != 0) return null;
+    final subset = TtfParser(ByteData.sublistView(await output.readAsBytes()));
+    if (runes.any((rune) => (subset.charToGlyphIndexMap[rune] ?? 0) == 0)) {
+      return null;
+    }
+    return OpenTypePdfFont(subset, subset: true);
+  } on IOException {
+    return null;
+  } on TimeoutException {
+    return null;
+  } on FormatException {
+    return null;
+  } on RangeError {
+    return null;
+  } on AssertionError {
+    return null;
+  } finally {
+    if (process != null && process.kill()) await process.exitCode;
+    await temp?.delete(recursive: true);
+  }
+}
+
+/// Embed an OpenType face and map the used characters to its CIDs.
 final class OpenTypePdfFont extends pw.Font {
-  OpenTypePdfFont(this.face) : _program = _CffProgram(face);
+  OpenTypePdfFont(this.face, {this.subset = false})
+    : _program = _CffProgram(face);
   final TtfParser face;
+  final bool subset;
   final _CffProgram _program;
 
   @override
@@ -25,7 +85,7 @@ final class OpenTypePdfFont extends pw.Font {
 
   @override
   PdfFont buildFont(PdfDocument pdfDocument) =>
-      _PdfCffFont(pdfDocument, face, _program);
+      _PdfCffFont(pdfDocument, face, _program, subset);
 }
 
 typedef _Ros = ({String registry, String ordering, int supplement});
@@ -147,7 +207,7 @@ final class _CffIndex {
 }
 
 final class _PdfCffFont extends PdfFont {
-  _PdfCffFont(super.pdfDocument, this.face, this.program)
+  _PdfCffFont(super.pdfDocument, this.face, this.program, this.subset)
     : file = PdfObjectStream(pdfDocument, isBinary: true),
       encoding = PdfObjectStream(pdfDocument),
       unicode = PdfObjectStream(pdfDocument),
@@ -155,12 +215,26 @@ final class _PdfCffFont extends PdfFont {
 
   final TtfParser face;
   final _CffProgram program;
+  final bool subset;
   final PdfObjectStream file, encoding, unicode;
   final _codes = <int, int>{};
 
   @override
-  String get fontName =>
-      face.fontName.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '');
+  String get fontName {
+    final name = face.fontName.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '');
+    if (!subset) return name;
+    // The PDF subset tag is six letters and unique within this document.
+    var id = objser;
+    final tag = String.fromCharCodes(
+      List.generate(6, (_) {
+        final letter = 65 + id % 26;
+        id ~/= 26;
+        return letter;
+      }),
+    );
+    return '$tag+$name';
+  }
+
   @override
   int get unitsPerEm => face.unitsPerEm;
   @override

@@ -92,7 +92,7 @@ SavedTurn _turn(
     'evidence': [ref.toJson()],
   });
 
-Future<String?> _extractPdfText(Uint8List pdf, {String? embeddedFont}) async {
+Future<String?> _extractPdfText(Uint8List pdf, {String? subsetFont}) async {
   // Poppler is optional on developer machines and Windows CI.
   const tool = '/usr/bin/pdftotext';
   if (!Platform.isLinux || !File(tool).existsSync()) return null;
@@ -100,12 +100,12 @@ Future<String?> _extractPdfText(Uint8List pdf, {String? embeddedFont}) async {
   addTearDown(() => temp.delete(recursive: true));
   final file = await File(p.join(temp.path, 'report.pdf')).writeAsBytes(pdf);
   const fonts = '/usr/bin/pdffonts';
-  if (embeddedFont != null && File(fonts).existsSync()) {
+  if (subsetFont != null && File(fonts).existsSync()) {
     final listed = await Process.run(fonts, [file.path]);
     expect(listed.exitCode, 0, reason: '${listed.stderr}');
     expect(
       listed.stdout,
-      matches(RegExp('${RegExp.escape(embeddedFont)}.* yes +no +yes ')),
+      matches(RegExp('${RegExp.escape(subsetFont)}.* yes +yes +yes ')),
     );
   }
   final result = await Process.run(tool, ['-layout', file.path, '-']);
@@ -827,7 +827,7 @@ void main() {
   });
 
   test(
-    'PDF embeds and extracts Chinese, Japanese and Korean glyphs',
+    'PDF embeds and extracts Chinese, Japanese and Korean under 1 MB',
     () async {
       const line = '中文 日本語 한국어';
       final font = ByteData.sublistView(
@@ -836,11 +836,15 @@ void main() {
       final pdf = await renderPdf(
         ExportDocument('Languages', [const ExportParagraph(line)]),
         font,
+        fontPaths: const [
+          '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
+        ],
       );
-      if (await _extractPdfText(pdf, embeddedFont: 'NotoSansCJK')
+      if (await _extractPdfText(pdf, subsetFont: 'NotoSansCJK')
           case final text?) {
         expect(text, contains(line));
       }
+      expect(pdf.length, lessThan(1000000), reason: 'PDF size in bytes');
     },
     skip:
         !Platform.isLinux ||

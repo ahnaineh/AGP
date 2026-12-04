@@ -48,7 +48,14 @@ Future<List<pw.Font>> pdfFallbackFonts(
                               String.fromCharCode(rune).trim().isEmpty));
           }).toList();
           if (covered.isEmpty) continue;
-          result.add(kind ? OpenTypePdfFont(font) : pw.Font.ttf(face));
+          if (kind) {
+            final subset = (embedding & 0x100) == 0
+                ? await subsetOpenTypeFont(font, covered)
+                : null;
+            result.add(subset ?? OpenTypePdfFont(font));
+          } else {
+            result.add(pw.Font.ttf(face));
+          }
           missing.removeAll(covered);
           if (missing.isEmpty) return result;
         } on FormatException {
