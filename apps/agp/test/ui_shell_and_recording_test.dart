@@ -380,7 +380,7 @@ void main() {
         expect(find.text('Record'), findsOneWidget);
         expect(find.byType(AudioPopover), findsNothing);
 
-        await tester.tap(find.text('Record'));
+        await tester.tap(find.byTooltip('Recording options'));
         await tester.pumpAndSettle();
         expect(find.byType(AudioPopover), findsOneWidget);
         expect(find.text('Start recording'), findsOneWidget);
@@ -391,7 +391,7 @@ void main() {
         expect(find.byType(AudioPopover), findsNothing);
 
         // Reopen and dismiss via Escape key.
-        await tester.tap(find.text('Record'));
+        await tester.tap(find.byTooltip('Recording options'));
         await tester.pumpAndSettle();
         expect(find.byType(AudioPopover), findsOneWidget);
 
@@ -400,13 +400,58 @@ void main() {
         expect(find.byType(AudioPopover), findsNothing);
 
         // Reopen and dismiss via Close icon button.
-        await tester.tap(find.text('Record'));
+        await tester.tap(find.byTooltip('Recording options'));
         await tester.pumpAndSettle();
         expect(find.byType(AudioPopover), findsOneWidget);
 
         await tester.tap(find.byTooltip('Close audio controls'));
         await tester.pumpAndSettle();
         expect(find.byType(AudioPopover), findsNothing);
+      },
+    );
+    testWidgets(
+      'Record starts in one click when routes are ready, else opens options',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        for (final ready in const [true, false]) {
+          var starts = 0;
+          final controller = (await tester.runAsync(
+            () => openController(routesReady: ready, onStart: () => starts++),
+          ))!;
+          await tester.pumpWidget(
+            wrapViewport(
+              AgpShellLayout(
+                sidebar: AgpSidebar(
+                  key: ValueKey(ready),
+                  selected: AgpDestination.chat,
+                  onSelectDestination: (_) {},
+                  captureController: controller,
+                ),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.text('Record'));
+          await tester.pump();
+          await tester.pump();
+          if (ready) {
+            expect(starts, 1);
+            expect(find.byType(AudioPopover), findsNothing);
+            expect(find.text('Recording'), findsOneWidget);
+            await tester.runAsync(controller.stop);
+          } else {
+            expect(starts, 0);
+            expect(find.byType(AudioPopover), findsOneWidget);
+          }
+          await tester.pumpWidget(const SizedBox());
+          controller.dispose();
+        }
       },
     );
   });

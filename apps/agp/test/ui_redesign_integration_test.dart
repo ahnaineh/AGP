@@ -56,7 +56,7 @@ void main() {
 
       // Initial theme tokens reflect Warm Editorial light.
       final initialTokens = AgpThemeTokens.of(
-        tester.element(find.text('Chat').first),
+        tester.element(find.text('Ask').first),
       );
       expect(
         initialTokens.canvas,
@@ -111,7 +111,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Workspace settings'), findsNothing);
       final chatTokens = AgpThemeTokens.of(
-        tester.element(find.text('Chat').first),
+        tester.element(find.text('Ask').first),
       );
       expect(chatTokens.canvas, AgpPalettes.studioNeutral.lightTokens.canvas);
 
@@ -156,7 +156,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Chat destination
-        await tapNav('Chat');
+        await tapNav('Ask');
         expect(find.text('Import text'), findsOneWidget);
         expect(find.byType(AlertDialog), findsNothing);
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -62,6 +63,7 @@ class AgpSidebar extends StatefulWidget {
     this.recentMeetings = const <AgpRecentMeetingItem>[],
     this.onOpenMeeting,
     this.onImportText,
+    this.onAskOrFind,
     this.capture,
     this.captureController,
     this.audioPopoverOpen,
@@ -70,7 +72,7 @@ class AgpSidebar extends StatefulWidget {
     this.onThemeModeChanged,
   });
 
-  static const double expandedWidth = 248.0;
+  static const double expandedWidth = 252.0;
   static const double collapsedWidth = 68.0;
   static const double desktopBreakpoint = 760.0;
 
@@ -88,6 +90,9 @@ class AgpSidebar extends StatefulWidget {
   final List<AgpRecentMeetingItem> recentMeetings;
   final ValueChanged<String>? onOpenMeeting;
   final VoidCallback? onImportText;
+
+  /// Opens the Ask composer with focus (same as Ctrl+K). Hidden when null.
+  final VoidCallback? onAskOrFind;
 
   /// Optional desktop capture host. When both [capture] and [captureController]
   /// are `null`, the `Record ▾` button and audio popover are completely hidden.
@@ -227,9 +232,11 @@ class _AgpSidebarState extends State<AgpSidebar> {
         CompositedTransformFollower(
           link: _recordButtonLink,
           showWhenUnlinked: false,
-          targetAnchor: isCompact ? Alignment.bottomRight : Alignment.topLeft,
-          followerAnchor: isCompact ? Alignment.topRight : Alignment.bottomLeft,
-          offset: isCompact ? const Offset(0, 8) : const Offset(0, -8),
+          targetAnchor: isCompact
+              ? Alignment.bottomRight
+              : Alignment.bottomLeft,
+          followerAnchor: isCompact ? Alignment.topRight : Alignment.topLeft,
+          offset: const Offset(0, 8),
           child: AudioPopover(
             capture: widget.capture,
             controller: widget.captureController,
@@ -246,22 +253,54 @@ class _AgpSidebarState extends State<AgpSidebar> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const DuoMark(size: 26),
+        const DuoMark(key: ValueKey('duo-sidebar-brand'), size: 32),
         if (showWordmark) ...[
-          const SizedBox(width: 9),
+          const SizedBox(width: 10),
           Text(
             'Duo',
             style: TextStyle(
               color: tokens.textPrimary,
               fontWeight: FontWeight.w700,
-              fontSize: 15,
-              letterSpacing: -0.35,
+              fontSize: 18,
+              letterSpacing: -0.4,
             ),
           ),
         ],
       ],
     );
   }
+
+  ({String label, IconData icon, IconData selectedIcon}) _destinationSpec(
+    AgpDestination destination,
+  ) => switch (destination) {
+    AgpDestination.chat => (
+      label: 'Ask',
+      icon: Icons.chat_bubble_outline_rounded,
+      selectedIcon: Icons.chat_bubble_rounded,
+    ),
+    AgpDestination.meetings => (
+      label: 'Meetings',
+      icon: Icons.calendar_today_outlined,
+      selectedIcon: Icons.calendar_today_rounded,
+    ),
+    AgpDestination.memory => (
+      label: 'Memory',
+      icon: Icons.auto_awesome_outlined,
+      selectedIcon: Icons.auto_awesome_rounded,
+    ),
+    AgpDestination.settings => (
+      label: 'Settings',
+      icon: Icons.tune_rounded,
+      selectedIcon: Icons.tune_rounded,
+    ),
+  };
+
+  static const _shortcuts = {
+    AgpDestination.chat: 'Ctrl+1',
+    AgpDestination.meetings: 'Ctrl+2',
+    AgpDestination.memory: 'Ctrl+3',
+    AgpDestination.settings: 'Ctrl+,',
+  };
 
   Widget _buildCompactBar(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
@@ -283,6 +322,19 @@ class _AgpSidebarState extends State<AgpSidebar> {
                 children: [
                   _buildBrandMark(tokens, showWordmark: true),
                   const Spacer(),
+                  if (widget.onAskOrFind != null)
+                    ExcludeFocus(
+                      child: IconButton(
+                        tooltip: 'Ask or find (Ctrl+K)',
+                        onPressed: widget.onAskOrFind,
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          Icons.search_rounded,
+                          size: 19,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ),
                   if (widget.onThemeModeChanged != null)
                     _buildThemeCycleButton(tokens, compact: true),
                   if (_hasCapture) ...[
@@ -307,57 +359,22 @@ class _AgpSidebarState extends State<AgpSidebar> {
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
-                    _buildCompactNavChip(
-                      context,
-                      tokens: tokens,
-                      order: 1.0,
-                      label: 'Chat',
-                      icon: Icons.chat_bubble_outline_rounded,
-                      selectedIcon: Icons.chat_bubble_rounded,
-                      selected: widget.selected == AgpDestination.chat,
-                      shortcut: 'Ctrl+1',
-                      onTap: () =>
-                          widget.onSelectDestination(AgpDestination.chat),
-                    ),
-                    const SizedBox(width: 4),
-                    _buildCompactNavChip(
-                      context,
-                      tokens: tokens,
-                      order: 2.0,
-                      label: 'Meetings',
-                      icon: Icons.calendar_today_outlined,
-                      selectedIcon: Icons.calendar_today_rounded,
-                      selected: widget.selected == AgpDestination.meetings,
-                      shortcut: 'Ctrl+2',
-                      onTap: () =>
-                          widget.onSelectDestination(AgpDestination.meetings),
-                    ),
-                    const SizedBox(width: 4),
-                    _buildCompactNavChip(
-                      context,
-                      tokens: tokens,
-                      order: 3.0,
-                      label: 'Memory',
-                      icon: Icons.auto_awesome_outlined,
-                      selectedIcon: Icons.auto_awesome_rounded,
-                      selected: widget.selected == AgpDestination.memory,
-                      shortcut: 'Ctrl+3',
-                      onTap: () =>
-                          widget.onSelectDestination(AgpDestination.memory),
-                    ),
-                    const SizedBox(width: 4),
-                    _buildCompactNavChip(
-                      context,
-                      tokens: tokens,
-                      order: 4.0,
-                      label: 'Settings',
-                      icon: Icons.tune_rounded,
-                      selectedIcon: Icons.tune_rounded,
-                      selected: widget.selected == AgpDestination.settings,
-                      shortcut: 'Ctrl+,',
-                      onTap: () =>
-                          widget.onSelectDestination(AgpDestination.settings),
-                    ),
+                    for (final (i, destination)
+                        in AgpDestination.values.indexed) ...[
+                      if (i > 0) const SizedBox(width: 4),
+                      _buildCompactNavChip(
+                        context,
+                        tokens: tokens,
+                        order: i + 1.0,
+                        label: _destinationSpec(destination).label,
+                        icon: _destinationSpec(destination).icon,
+                        selectedIcon: _destinationSpec(destination)
+                            .selectedIcon,
+                        selected: widget.selected == destination,
+                        shortcut: _shortcuts[destination],
+                        onTap: () => widget.onSelectDestination(destination),
+                      ),
+                    ],
                     if (widget.onImportText != null) ...[
                       const SizedBox(width: 4),
                       _buildCompactNavChip(
@@ -387,6 +404,23 @@ class _AgpSidebarState extends State<AgpSidebar> {
     final targetWidth = collapsed
         ? AgpSidebar.collapsedWidth
         : AgpSidebar.expandedWidth;
+    final pad = collapsed ? 10.0 : 12.0;
+
+    Widget navItem(AgpDestination destination, double order) {
+      final spec = _destinationSpec(destination);
+      return _buildDesktopNavItem(
+        context,
+        tokens: tokens,
+        order: order,
+        label: spec.label,
+        icon: spec.icon,
+        selectedIcon: spec.selectedIcon,
+        selected: widget.selected == destination,
+        collapsed: collapsed,
+        shortcut: _shortcuts[destination],
+        onTap: () => widget.onSelectDestination(destination),
+      );
+    }
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 180),
@@ -401,21 +435,16 @@ class _AgpSidebarState extends State<AgpSidebar> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Top brand & collapse toggle
+            // Brand & collapse toggle
             Padding(
-              padding: EdgeInsets.fromLTRB(
-                collapsed ? 10 : 14,
-                14,
-                collapsed ? 10 : 10,
-                10,
-              ),
+              padding: EdgeInsets.fromLTRB(collapsed ? 10 : 14, 14, pad, 12),
               child: collapsed
                   ? Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         _buildBrandMark(tokens, showWordmark: false),
                         if (widget.onToggleCollapsed != null) ...[
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 6),
                           _buildCollapseButton(tokens, collapsed: true),
                         ],
                       ],
@@ -430,59 +459,41 @@ class _AgpSidebarState extends State<AgpSidebar> {
                     ),
             ),
 
-            // Primary destinations
+            // Primary actions: Record, then Ask or find.
             Padding(
-              padding: EdgeInsets.symmetric(horizontal: collapsed ? 10 : 10),
+              padding: EdgeInsets.symmetric(horizontal: pad),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildDesktopNavItem(
-                    context,
-                    tokens: tokens,
-                    order: 1.0,
-                    label: 'Chat',
-                    icon: Icons.chat_bubble_outline_rounded,
-                    selectedIcon: Icons.chat_bubble_rounded,
-                    selected: widget.selected == AgpDestination.chat,
-                    collapsed: collapsed,
-                    shortcut: 'Ctrl+1',
-                    onTap: () =>
-                        widget.onSelectDestination(AgpDestination.chat),
-                  ),
+                  if (_hasCapture) ...[
+                    CompositedTransformTarget(
+                      link: _recordButtonLink,
+                      child: FocusTraversalOrder(
+                        order: const NumericFocusOrder(60.0),
+                        child: _buildRecordButton(
+                          context,
+                          tokens,
+                          compact: false,
+                          collapsedRail: collapsed,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  if (widget.onAskOrFind != null) ...[
+                    _buildAskOrFind(context, tokens, collapsed: collapsed),
+                    const SizedBox(height: 10),
+                  ],
+                  navItem(AgpDestination.chat, 1.0),
                   const SizedBox(height: 2),
-                  _buildDesktopNavItem(
-                    context,
-                    tokens: tokens,
-                    order: 2.0,
-                    label: 'Meetings',
-                    icon: Icons.calendar_today_outlined,
-                    selectedIcon: Icons.calendar_today_rounded,
-                    selected: widget.selected == AgpDestination.meetings,
-                    collapsed: collapsed,
-                    shortcut: 'Ctrl+2',
-                    onTap: () =>
-                        widget.onSelectDestination(AgpDestination.meetings),
-                  ),
+                  navItem(AgpDestination.meetings, 2.0),
                   const SizedBox(height: 2),
-                  _buildDesktopNavItem(
-                    context,
-                    tokens: tokens,
-                    order: 3.0,
-                    label: 'Memory',
-                    icon: Icons.auto_awesome_outlined,
-                    selectedIcon: Icons.auto_awesome_rounded,
-                    selected: widget.selected == AgpDestination.memory,
-                    collapsed: collapsed,
-                    shortcut: 'Ctrl+3',
-                    onTap: () =>
-                        widget.onSelectDestination(AgpDestination.memory),
-                  ),
+                  navItem(AgpDestination.memory, 3.0),
                 ],
               ),
             ),
 
-            // Scrollable quick-access lists (expanded) or spacer (collapsed)
             if (collapsed) ...[
               if (widget.onImportText != null) ...[
                 Padding(
@@ -511,108 +522,180 @@ class _AgpSidebarState extends State<AgpSidebar> {
             ] else
               Expanded(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(10, 12, 10, 8),
+                  padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Divider(height: 1, color: tokens.borderSubtle),
-                      const SizedBox(height: 12),
-                      _buildBookmarksSection(context, tokens),
-                      const SizedBox(height: 16),
                       _buildRecentMeetingsSection(context, tokens),
+                      const SizedBox(height: 14),
+                      _buildBookmarksSection(context, tokens),
                     ],
                   ),
                 ),
               ),
 
-            // Bottom-left pinned utility bar
+            // Pinned bottom: Settings, theme, and where data lives.
             Container(
               decoration: BoxDecoration(
                 border: Border(
                   top: BorderSide(color: tokens.borderSubtle, width: 1),
                 ),
               ),
-              padding: EdgeInsets.fromLTRB(
-                collapsed ? 10 : 10,
-                10,
-                collapsed ? 10 : 10,
-                10,
-              ),
+              padding: EdgeInsets.fromLTRB(pad, 8, pad, 8),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (_hasCapture) ...[
-                    CompositedTransformTarget(
-                      link: _recordButtonLink,
-                      child: FocusTraversalOrder(
-                        order: const NumericFocusOrder(60.0),
-                        child: _buildRecordButton(
-                          context,
-                          tokens,
-                          compact: false,
-                          collapsedRail: collapsed,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                  ],
-                  if (collapsed)
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _buildDesktopNavItem(
-                          context,
-                          tokens: tokens,
-                          order: 4.0,
-                          label: 'Settings',
-                          icon: Icons.tune_rounded,
-                          selectedIcon: Icons.tune_rounded,
-                          selected: widget.selected == AgpDestination.settings,
-                          collapsed: true,
-                          shortcut: 'Ctrl+,',
-                          onTap: () => widget.onSelectDestination(
-                            AgpDestination.settings,
-                          ),
-                        ),
-                        if (widget.onThemeModeChanged != null) ...[
-                          const SizedBox(height: 4),
-                          _buildThemeCycleButton(tokens, compact: false),
-                        ],
-                      ],
-                    )
-                  else
+                  if (collapsed) ...[
+                    navItem(AgpDestination.settings, 4.0),
+                    if (widget.onThemeModeChanged != null) ...[
+                      const SizedBox(height: 4),
+                      _buildThemeCycleButton(tokens, compact: false),
+                    ],
+                  ] else
                     Row(
                       children: [
-                        Expanded(
-                          child: _buildDesktopNavItem(
-                            context,
-                            tokens: tokens,
-                            order: 4.0,
-                            label: 'Settings',
-                            icon: Icons.tune_rounded,
-                            selectedIcon: Icons.tune_rounded,
-                            selected:
-                                widget.selected == AgpDestination.settings,
-                            collapsed: false,
-                            shortcut: 'Ctrl+,',
-                            onTap: () => widget.onSelectDestination(
-                              AgpDestination.settings,
-                            ),
-                          ),
-                        ),
+                        Expanded(child: navItem(AgpDestination.settings, 4.0)),
                         if (widget.onThemeModeChanged != null) ...[
                           const SizedBox(width: 4),
                           _buildThemeCycleButton(tokens, compact: false),
                         ],
                       ],
                     ),
+                  const SizedBox(height: 4),
+                  _buildOnDeviceNote(context, tokens, collapsed: collapsed),
                 ],
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildOnDeviceNote(
+    BuildContext context,
+    AgpThemeTokens tokens, {
+    required bool collapsed,
+  }) {
+    final theme = Theme.of(context);
+    const message =
+        'Recordings, transcripts, notes and memory are stored on this '
+        'computer. Text is sent to your AI provider only when a feature needs '
+        'it, such as answering a question.';
+    return Tooltip(
+      message: message,
+      child: Semantics(
+        label: 'On this device. $message',
+        excludeSemantics: true,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: collapsed ? 0 : 10,
+            vertical: 4,
+          ),
+          child: Row(
+            mainAxisAlignment: collapsed
+                ? MainAxisAlignment.center
+                : MainAxisAlignment.start,
+            children: [
+              Icon(Icons.lock_outline_rounded, size: 14, color: tokens.success),
+              if (!collapsed) ...[
+                const SizedBox(width: 7),
+                Text(
+                  'On this device',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: tokens.textSecondary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAskOrFind(
+    BuildContext context,
+    AgpThemeTokens tokens, {
+    required bool collapsed,
+  }) {
+    final theme = Theme.of(context);
+    final child = Semantics(
+      button: true,
+      label: 'Ask or find (Ctrl+K)',
+      excludeSemantics: true,
+      child: Material(
+        color: tokens.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(tokens.radiusMd),
+          side: BorderSide(color: tokens.borderSubtle),
+        ),
+        child: InkWell(
+          onTap: widget.onAskOrFind,
+          borderRadius: BorderRadius.circular(tokens.radiusMd),
+          hoverColor: tokens.surfaceHover,
+          child: SizedBox(
+            height: 36,
+            child: collapsed
+                ? Center(
+                    child: Icon(
+                      Icons.search_rounded,
+                      size: 18,
+                      color: tokens.textSecondary,
+                    ),
+                  )
+                : Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.search_rounded,
+                          size: 17,
+                          color: tokens.textMuted,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Ask or find…',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: tokens.textMuted,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tokens.surfaceSubtle,
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(color: tokens.borderSubtle),
+                          ),
+                          child: Text(
+                            'Ctrl K',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: tokens.textSecondary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+        ),
+      ),
+    );
+    return FocusTraversalOrder(
+      order: const NumericFocusOrder(61.0),
+      child: collapsed
+          ? Tooltip(message: 'Ask or find (Ctrl+K)', child: child)
+          : child,
     );
   }
 
@@ -743,14 +826,23 @@ class _AgpSidebarState extends State<AgpSidebar> {
         child: Material(
           color: selected ? tokens.surfaceSelected : Colors.transparent,
           borderRadius: BorderRadius.circular(tokens.radiusMd),
+          clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
             borderRadius: BorderRadius.circular(tokens.radiusMd),
             hoverColor: tokens.surfaceHover,
-            child: SizedBox(
+            child: Container(
               height: (36.0 * tokens.densityScale).clamp(32.0, 42.0),
+              decoration: BoxDecoration(
+                border: BorderDirectional(
+                  start: BorderSide(
+                    color: selected ? tokens.accent : Colors.transparent,
+                    width: 3,
+                  ),
+                ),
+              ),
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: collapsed ? 0 : 10),
+                padding: EdgeInsets.symmetric(horizontal: collapsed ? 0 : 9),
                 child: collapsed
                     ? Center(
                         child: Icon(
@@ -804,6 +896,7 @@ class _AgpSidebarState extends State<AgpSidebar> {
   Widget _buildBookmarksSection(BuildContext context, AgpThemeTokens tokens) {
     final theme = Theme.of(context);
     final items = widget.bookmarks;
+    if (items.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -813,12 +906,8 @@ class _AgpSidebarState extends State<AgpSidebar> {
             children: [
               Expanded(
                 child: Text(
-                  'BOOKMARKS',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: tokens.textMuted,
-                    letterSpacing: 0.7,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  'Saved answers',
+                  style: _sectionStyle(theme, tokens),
                 ),
               ),
               if (items.isNotEmpty)
@@ -842,31 +931,20 @@ class _AgpSidebarState extends State<AgpSidebar> {
             ],
           ),
         ),
-        if (items.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: Text(
-              'Bookmarked answers appear here.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: tokens.textMuted,
-              ),
+        for (var i = 0; i < items.length; i++)
+          FocusTraversalOrder(
+            order: NumericFocusOrder(10.0 + i),
+            child: _buildQuickAccessRow(
+              context,
+              tokens: tokens,
+              icon: Icons.bookmark_outline_rounded,
+              title: items[i].title,
+              subtitle: items[i].subtitle,
+              onTap: widget.onOpenBookmark == null
+                  ? null
+                  : () => widget.onOpenBookmark!(items[i].turnId),
             ),
-          )
-        else
-          for (var i = 0; i < items.length; i++)
-            FocusTraversalOrder(
-              order: NumericFocusOrder(10.0 + i),
-              child: _buildQuickAccessRow(
-                context,
-                tokens: tokens,
-                icon: Icons.bookmark_outline_rounded,
-                title: items[i].title,
-                subtitle: items[i].subtitle,
-                onTap: widget.onOpenBookmark == null
-                    ? null
-                    : () => widget.onOpenBookmark!(items[i].turnId),
-              ),
-            ),
+          ),
       ],
     );
   }
@@ -882,14 +960,7 @@ class _AgpSidebarState extends State<AgpSidebar> {
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Text(
-            'RECENT MEETINGS',
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: tokens.textMuted,
-              letterSpacing: 0.7,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
+          child: Text('Recent meetings', style: _sectionStyle(theme, tokens)),
         ),
         if (recent.isEmpty)
           Padding(
@@ -898,7 +969,7 @@ class _AgpSidebarState extends State<AgpSidebar> {
               children: [
                 const DuoMark(
                   key: ValueKey('duo-sidebar-empty'),
-                  size: 24,
+                  size: 28,
                   pose: DuoPose.waving,
                 ),
                 const SizedBox(width: 8),
@@ -979,6 +1050,13 @@ class _AgpSidebarState extends State<AgpSidebar> {
     );
   }
 
+  TextStyle? _sectionStyle(ThemeData theme, AgpThemeTokens tokens) =>
+      theme.textTheme.labelMedium?.copyWith(
+        color: tokens.textMuted,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.1,
+      );
+
   Widget _buildQuickAccessRow(
     BuildContext context, {
     required AgpThemeTokens tokens,
@@ -1048,6 +1126,19 @@ class _AgpSidebarState extends State<AgpSidebar> {
     );
   }
 
+  /// One click starts recording when audio routes are ready; otherwise (or
+  /// while a session is active) it opens the recording controls.
+  void _handleRecordPrimary() {
+    final controls = _effectiveControls;
+    if (controls == null) return;
+    if (controls.state == DesktopCaptureState.idle && controls.canStart) {
+      if (_isPopoverOpen) _closePopover();
+      unawaited(controls.startManual());
+      return;
+    }
+    _handleRecordPressed();
+  }
+
   Widget _buildRecordButton(
     BuildContext context,
     AgpThemeTokens tokens, {
@@ -1061,29 +1152,34 @@ class _AgpSidebarState extends State<AgpSidebar> {
       listenable: Listenable.merge([controls, widget.capture]),
       builder: (context, _) {
         final state = controls.state;
+        final isIdle = state == DesktopCaptureState.idle;
         final isRecording = state == DesktopCaptureState.recording;
         final isPaused = state == DesktopCaptureState.paused;
-        final hasOffer =
-            controls.offer != null && state == DesktopCaptureState.idle;
+        final hasOffer = controls.offer != null && isIdle;
         final hasIssue = controls.captureError != null;
+        final ready = isIdle && controls.canStart;
 
         final background = isRecording
             ? tokens.recordingSoft
             : isPaused
             ? tokens.warningSoft
-            : _isPopoverOpen
-            ? tokens.surfaceSelected
+            : isIdle
+            ? tokens.accent
             : tokens.surfaceSubtle;
         final borderColor = isRecording
             ? tokens.recording.withValues(alpha: 0.45)
             : isPaused
             ? tokens.warning.withValues(alpha: 0.45)
+            : isIdle
+            ? tokens.accent
             : tokens.borderSubtle;
         final foreground = isRecording
             ? tokens.recording
             : isPaused
             ? tokens.warning
-            : tokens.textPrimary;
+            : isIdle
+            ? tokens.accentForeground
+            : tokens.textSecondary;
 
         final label = switch (state) {
           DesktopCaptureState.recording => 'Recording',
@@ -1098,92 +1194,154 @@ class _AgpSidebarState extends State<AgpSidebar> {
         final indicator = isRecording
             ? AgpLiveRecordingDot(
                 color: tokens.recording,
-                size: 7,
+                size: 8,
                 pulsing: true,
               )
             : isPaused
-            ? AgpLiveRecordingDot(
-                color: tokens.warning,
-                size: 7,
-                pulsing: false,
-              )
-            : Icon(
-                Icons.mic_none_rounded,
-                size: compact ? 15 : 16,
-                color: hasIssue
-                    ? tokens.danger
-                    : hasOffer
-                    ? tokens.accent
-                    : tokens.textSecondary,
-              );
-
-        final button = Semantics(
-          button: true,
-          label: label,
-          child: Material(
-            color: background,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(tokens.radiusMd),
-              side: BorderSide(color: borderColor, width: 1),
-            ),
-            child: InkWell(
-              onTap: _handleRecordPressed,
-              borderRadius: BorderRadius.circular(tokens.radiusMd),
-              hoverColor: tokens.surfaceHover,
-              child: collapsedRail
-                  ? SizedBox(height: 36, child: Center(child: indicator))
-                  : Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: compact ? 10 : 12,
-                        vertical: compact ? 6 : 8,
-                      ),
-                      child: Row(
-                        mainAxisSize: compact
-                            ? MainAxisSize.min
-                            : MainAxisSize.max,
-                        children: [
-                          indicator,
-                          const SizedBox(width: 7),
-                          if (compact)
-                            Text(
-                              label,
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: foreground,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            )
-                          else
-                            Expanded(
-                              child: Text(
-                                label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelLarge?.copyWith(
-                                  color: foreground,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          const SizedBox(width: 2),
-                          Icon(
-                            _isPopoverOpen
-                                ? Icons.keyboard_arrow_up_rounded
-                                : Icons.keyboard_arrow_down_rounded,
-                            size: 16,
-                            color: foreground.withValues(alpha: 0.78),
-                          ),
-                        ],
+            ? AgpLiveRecordingDot(color: tokens.warning, size: 8)
+            : isIdle
+            ? Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(
+                    Icons.fiber_manual_record_rounded,
+                    size: compact ? 13 : 14,
+                    color: foreground,
+                  ),
+                  if (hasIssue || hasOffer)
+                    PositionedDirectional(
+                      top: -3,
+                      end: -3,
+                      child: Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: hasIssue ? tokens.danger : tokens.warning,
+                          border: Border.all(color: background, width: 1.2),
+                        ),
                       ),
                     ),
+                ],
+              )
+            : SizedBox(
+                width: 12,
+                height: 12,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.6,
+                  color: foreground,
+                ),
+              );
+
+        final primaryTooltip = isIdle
+            ? ready
+                  ? 'Start recording'
+                  : 'Choose audio to record'
+            : 'Recording controls';
+        final shape = RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(tokens.radiusMd),
+          side: BorderSide(color: borderColor, width: 1),
+        );
+        final labelStyle =
+            (compact ? theme.textTheme.labelMedium : theme.textTheme.labelLarge)
+                ?.copyWith(color: foreground, fontWeight: FontWeight.w600);
+
+        if (collapsedRail) {
+          return Tooltip(
+            message: primaryTooltip,
+            child: Semantics(
+              button: true,
+              label: label,
+              child: Material(
+                color: background,
+                shape: shape,
+                child: InkWell(
+                  onTap: _handleRecordPrimary,
+                  onLongPress: _handleRecordPressed,
+                  customBorder: shape,
+                  child: SizedBox(height: 38, child: Center(child: indicator)),
+                ),
+              ),
+            ),
+          );
+        }
+
+        final primary = Tooltip(
+          message: primaryTooltip,
+          child: Semantics(
+            button: true,
+            label: label,
+            excludeSemantics: true,
+            child: InkWell(
+              onTap: _handleRecordPrimary,
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 10 : 12,
+                  vertical: compact ? 6 : 10,
+                ),
+                child: Row(
+                  mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+                  children: [
+                    indicator,
+                    const SizedBox(width: 8),
+                    if (compact)
+                      Text(label, style: labelStyle)
+                    else
+                      Expanded(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: labelStyle,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
         );
 
-        return Tooltip(
-          message: isRecording
-              ? 'Recording controls'
-              : 'Audio recording controls',
-          child: button,
+        final chevron = Tooltip(
+          message: 'Recording options',
+          child: InkWell(
+            onTap: _handleRecordPressed,
+            child: SizedBox(
+              width: compact ? 28 : 34,
+              child: Center(
+                child: Icon(
+                  _isPopoverOpen
+                      ? Icons.keyboard_arrow_up_rounded
+                      : Icons.keyboard_arrow_down_rounded,
+                  size: 18,
+                  color: foreground.withValues(alpha: 0.85),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        return Material(
+          color: background,
+          shape: shape,
+          clipBehavior: Clip.antiAlias,
+          child: IntrinsicHeight(
+            child: Row(
+              mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (compact) primary else Expanded(child: primary),
+                VerticalDivider(
+                  width: 1,
+                  thickness: 1,
+                  indent: 7,
+                  endIndent: 7,
+                  color: foreground.withValues(alpha: 0.25),
+                ),
+                chevron,
+              ],
+            ),
+          ),
         );
       },
     );

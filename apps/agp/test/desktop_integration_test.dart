@@ -358,7 +358,7 @@ void main() {
         ..status = RunStatus.cancelled;
       c.turns.add(newTurn);
       c.timeline.add(newTurn);
-      await tester.tap(find.text('Chat'));
+      await tester.tap(find.text('Ask'));
       await tester.pumpAndSettle();
       expect(list().controller!.offset, closeTo(offset, 0.01));
       await tester.tap(find.text('Latest'));
@@ -1532,7 +1532,7 @@ void main() {
     expect(c.readyRoutes(ProviderRole.chat).map((route) => route.model), [
       'offline-openai',
     ]);
-    await tester.tap(find.text('Chat'));
+    await tester.tap(find.text('Ask'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Choose a model'));
     await tester.pumpAndSettle();
@@ -1847,7 +1847,7 @@ void main() {
       expect(find.text('Office'), findsOneWidget);
       expect(c.providerProfiles.single.modelId, 'saved-model');
       expect(c.configuration, isNull);
-      await tap('Chat');
+      await tap('Ask');
       expect(find.text('Ask a question or follow up'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -1918,7 +1918,7 @@ void main() {
             .first,
       );
       expect(transcript, findsWidgets);
-      await tester.tap(find.text('Chat'));
+      await tester.tap(find.text('Ask'));
       await tester.pumpAndSettle();
       await tester.enterText(composer, 'Who owns the room booking?');
 

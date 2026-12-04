@@ -635,6 +635,13 @@ class _DesktopShellState extends State<DesktopShell>
     });
   }
 
+  void _askOrFind() {
+    _selectDestination(AgpDestination.chat);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _questionFocus.requestFocus();
+    });
+  }
+
   void _openSettings() {
     _chatKey.currentState?.closeEvidence();
     setState(() {
@@ -954,12 +961,7 @@ class _DesktopShellState extends State<DesktopShell>
               const SingleActivator(
                 LogicalKeyboardKey.keyK,
                 control: true,
-              ): () {
-                _selectDestination(AgpDestination.chat);
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted) _questionFocus.requestFocus();
-                });
-              },
+              ): _askOrFind,
               if (chatEvidenceOpen)
                 const SingleActivator(LogicalKeyboardKey.escape): () =>
                     _chatKey.currentState?.closeEvidence(),
@@ -991,6 +993,7 @@ class _DesktopShellState extends State<DesktopShell>
                   recentMeetings: _sidebarRecentMeetings(),
                   onOpenMeeting: (id) => unawaited(_openMeetingFromSidebar(id)),
                   onImportText: c.busy ? null : _import,
+                  onAskOrFind: _askOrFind,
                   capture: widget.capture,
                   themeMode: prefs.themeMode,
                   onThemeModeChanged: (mode) =>
