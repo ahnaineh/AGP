@@ -8,16 +8,21 @@ import '../../desktop_settings_form.dart';
 import '../../workspace_store_paths.dart'
     show countWorkspaceRows, hasWorkspaceTable, readWorkspaceStore;
 import '../theme/agp_theme_tokens.dart';
+import 'settings_kit.dart';
 
 class PrivacyDataSection extends StatefulWidget {
   const PrivacyDataSection({
     super.key,
     required this.retention,
     required this.resetWorkspace,
+    this.sharing,
   });
 
   final DesktopRetention retention;
   final Future<void> Function(DataReset) resetWorkspace;
+
+  /// Rows about data sent to AI providers, shown above Reset.
+  final Widget? sharing;
 
   @override
   State<PrivacyDataSection> createState() => _PrivacyDataSectionState();
@@ -78,106 +83,100 @@ class _PrivacyDataSectionState extends State<PrivacyDataSection> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _StorageCard(storage: _storage),
-          SizedBox(height: tokens.spaceMd),
-          _DataCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Retention',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                SizedBox(height: tokens.spaceSm),
-                _RetentionRow<AudioRetention>(
-                  title: 'Keep audio recordings',
-                  description: 'Transcripts stay. Recordings still being transcribed are never deleted.',
-                  selected: retention.policy.audio,
-                  options: {
-                    for (final value in AudioRetention.values)
-                      value: value.label,
-                  },
-                  onChanged: enabled
-                      ? (audio) {
-                          if (audio != null) {
-                            _change((
-                              audio: audio,
-                              meetings: retention.policy.meetings,
-                            ));
-                          }
+          const SettingsGroupTitle('Retention'),
+          SettingsGroup(
+            children: [
+              _RetentionRow<AudioRetention>(
+                title: 'Keep audio recordings',
+                description:
+                    'Transcripts stay. Audio still being transcribed is kept.',
+                selected: retention.policy.audio,
+                options: {
+                  for (final value in AudioRetention.values) value: value.label,
+                },
+                onChanged: enabled
+                    ? (audio) {
+                        if (audio != null) {
+                          _change((
+                            audio: audio,
+                            meetings: retention.policy.meetings,
+                          ));
                         }
-                      : null,
-                ),
-                const Divider(),
-                _RetentionRow<MeetingRetention>(
-                  title: 'Keep meetings and transcripts',
-                  description: 'Deletes the meeting, its transcript and its Heads Up items. Your notes are kept.',
-                  selected: retention.policy.meetings,
-                  options: {
-                    for (final value in MeetingRetention.values)
-                      value: value.label,
-                  },
-                  onChanged: enabled
-                      ? (meetings) {
-                          if (meetings != null) {
-                            _change((
-                              audio: retention.policy.audio,
-                              meetings: meetings,
-                            ));
-                          }
+                      }
+                    : null,
+              ),
+              _RetentionRow<MeetingRetention>(
+                title: 'Keep meetings and transcripts',
+                description: 'Your own notes are kept.',
+                info: 'Deletes the meeting, its transcript and its Heads Up items. Your notes are kept.',
+                selected: retention.policy.meetings,
+                options: {
+                  for (final value in MeetingRetention.values)
+                    value: value.label,
+                },
+                onChanged: enabled
+                    ? (meetings) {
+                        if (meetings != null) {
+                          _change((
+                            audio: retention.policy.audio,
+                            meetings: meetings,
+                          ));
                         }
-                      : null,
-                ),
-                if (retention.error case final message?) ...[
-                  SizedBox(height: tokens.spaceSm),
-                  Text(message, style: TextStyle(color: tokens.danger)),
-                ],
-                if (retention.keptRecordings.isNotEmpty)
-                  ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    title: Text(
-                      '${retention.keptRecordings.length} recordings kept',
-                    ),
-                    subtitle: const Text(
-                      'Some audio has no verified transcription.',
-                    ),
-                    children: [
-                      for (final date in retention.keptRecordings.values)
-                        ListTile(
-                          title: Text(
-                            MaterialLocalizations.of(context)
-                                .formatFullDate(date.toLocal()),
-                          ),
-                          subtitle: Text(
-                            TimeOfDay.fromDateTime(date.toLocal())
-                                .format(context),
-                          ),
+                      }
+                    : null,
+              ),
+              if (retention.error case final message?)
+                SettingsNotice(message, color: tokens.danger),
+              if (retention.keptRecordings.isNotEmpty)
+                ExpansionTile(
+                  dense: true,
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+                  title: Text(
+                    '${retention.keptRecordings.length} recordings kept',
+                  ),
+                  subtitle: const Text(
+                    'Some audio has no verified transcription.',
+                  ),
+                  children: [
+                    for (final date in retention.keptRecordings.values)
+                      ListTile(
+                        dense: true,
+                        title: Text(
+                          MaterialLocalizations.of(context)
+                              .formatFullDate(date.toLocal()),
                         ),
-                    ],
-                  ),
-              ],
-            ),
+                        subtitle: Text(
+                          TimeOfDay.fromDateTime(date.toLocal())
+                              .format(context),
+                        ),
+                      ),
+                  ],
+                ),
+            ],
           ),
-          SizedBox(height: tokens.spaceMd),
-          _DataCard(
-            child: ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Reset and delete data'),
-              subtitle: const Text(
-                'Delete specific kinds of data, or erase everything.',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).push<void>(
-                MaterialPageRoute(
-                  builder: (_) => SettingsScroll(
-                    maxWidth: 670,
-                    child: _ResetPage(
-                      controller: retention.controller,
-                      resetWorkspace: widget.resetWorkspace,
+          ?widget.sharing,
+          const SettingsGroupTitle('Reset'),
+          SettingsGroup(
+            children: [
+              SettingsRow(
+                label: 'Reset and delete data',
+                helper: 'Delete specific kinds of data, or erase everything.',
+                control: Icon(Icons.chevron_right, color: tokens.textMuted),
+                onTap: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => SettingsScroll(
+                      maxWidth: 670,
+                      child: _ResetPage(
+                        controller: retention.controller,
+                        resetWorkspace: widget.resetWorkspace,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
+            ],
           ),
         ],
       );
@@ -202,43 +201,83 @@ class _StorageCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
-    return _DataCard(
-      child: FutureBuilder<WorkspaceStorage>(
-        future: storage,
-        builder: (context, snapshot) {
-          final bytes = snapshot.data?.bytes;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Storage', style: theme.textTheme.titleMedium),
-              SizedBox(height: tokens.spaceXs),
-              Text(
+    return FutureBuilder<WorkspaceStorage>(
+      future: storage,
+      builder: (context, snapshot) {
+        final bytes = snapshot.data?.bytes;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SettingsGroupTitle(
+              'Storage',
+              trailing: Text(
                 bytes == null
                     ? (snapshot.hasError
                           ? 'Storage size unavailable'
                           : 'Measuring storage…')
-                    : 'AGP is using ${formatDataSize(bytes.values.fold(0, (total, size) => total + size))} on this computer',
+                    : 'Duo is using ${formatDataSize(bytes.values.fold(0, (total, size) => total + size))} on this computer',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.textSecondary,
+                ),
               ),
-              SizedBox(height: tokens.spaceSm),
-              for (final category in _storageLabels.entries)
+            ),
+            SettingsGroup(
+              children: [
                 Padding(
-                  padding: EdgeInsets.symmetric(vertical: tokens.spaceXs),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(category.value)),
-                      Text(
-                        bytes == null
-                            ? '—'
-                            : formatDataSize(bytes[category.key]!),
-                        style: TextStyle(color: tokens.textMuted),
-                      ),
-                    ],
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      // Two columns of compact rows when there is room.
+                      final columns = constraints.maxWidth >= 520 ? 2 : 1;
+                      final width =
+                          (constraints.maxWidth - (columns - 1) * 28) / columns;
+                      return Wrap(
+                        spacing: 28,
+                        children: [
+                          for (final category in _storageLabels.entries)
+                            SizedBox(
+                              width: width,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 5,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        category.value,
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                              color: tokens.textPrimary,
+                                            ),
+                                      ),
+                                    ),
+                                    Text(
+                                      bytes == null
+                                          ? '—'
+                                          : formatDataSize(
+                                              bytes[category.key]!,
+                                            ),
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(color: tokens.textMuted),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 ),
-            ],
-          );
-        },
-      ),
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -247,63 +286,34 @@ class _RetentionRow<T> extends StatelessWidget {
   const _RetentionRow({
     required this.title,
     required this.description,
+    this.info,
     required this.selected,
     required this.options,
     required this.onChanged,
   });
 
   final String title, description;
+  final String? info;
   final T selected;
   final Map<T, String> options;
   final ValueChanged<T?>? onChanged;
 
   @override
-  Widget build(BuildContext context) {
-    final tokens = AgpThemeTokens.of(context);
-    final label = _RowCopy(title: title, description: description);
-    final dropdown = Semantics(
-      label: title,
-      child: SizedBox(
-        width: 200,
-        child: InputDecorator(
-          decoration: const InputDecoration(isDense: true),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<T>(
-              isDense: true,
-              isExpanded: true,
-              value: selected,
-              items: [
-                for (final item in options.entries)
-                  DropdownMenuItem(value: item.key, child: Text(item.value)),
-              ],
-              onChanged: onChanged,
-            ),
-          ),
-        ),
-      ),
-    );
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: tokens.spaceXs),
-      child: LayoutBuilder(
-        builder: (context, constraints) => constraints.maxWidth < 430
-            ? Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  label,
-                  SizedBox(height: tokens.spaceSm),
-                  dropdown,
-                ],
-              )
-            : Row(
-                children: [
-                  Expanded(child: label),
-                  SizedBox(width: tokens.spaceMd),
-                  dropdown,
-                ],
-              ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SettingsRow(
+    label: title,
+    helper: description,
+    info: info,
+    control: SettingsSelect<T>(
+      semanticLabel: title,
+      width: 180,
+      value: selected,
+      items: [
+        for (final item in options.entries)
+          DropdownMenuItem(value: item.key, child: Text(item.value)),
+      ],
+      onChanged: onChanged,
+    ),
+  );
 }
 
 typedef _ResetCopy = ({
@@ -778,7 +788,7 @@ Future<bool> showDataConfirmation(
                     if (requireErase) ...[
                       const SizedBox(height: 8),
                       const Text(
-                        "You'll be signed out of connected accounts, and AGP will restart with an empty workspace.",
+                        "You'll be signed out of connected accounts, and Duo will restart with an empty workspace.",
                       ),
                     ],
                   ],

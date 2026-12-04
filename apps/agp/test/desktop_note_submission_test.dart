@@ -8,6 +8,7 @@ import 'package:agp/desktop_note_suggestions.dart';
 import 'package:agp/desktop_note_wording.dart';
 import 'package:agp/desktop_notes.dart';
 import 'package:agp/main.dart';
+import 'package:agp/ui/settings/settings_kit.dart';
 import 'package:agp_agent/agp_agent.dart' show LiveProvider;
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
@@ -140,21 +141,24 @@ void main() {
         await tester.pumpWidget(AgpApp(controller: desktop));
         await tester.tap(find.text('Settings'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Memory & notes'));
+        await tester.tap(find.text('Privacy & data'));
         await tester.pumpAndSettle();
-        final automatic = find.widgetWithText(
-          SwitchListTile,
-          'Suggest note wording on save',
+        final automatic = find.descendant(
+          of: find.widgetWithText(
+            SettingsSwitchRow,
+            'Suggest note wording on save',
+          ),
+          matching: find.byType(Switch),
         );
-        expect(tester.widget<SwitchListTile>(automatic).value, isFalse);
+        expect(tester.widget<Switch>(automatic).value, isFalse);
         // An earlier manual opt-in still cannot switch on Save dispatch.
         desktop.noteSuggestions.consent(true);
         await tester.pumpAndSettle();
-        expect(tester.widget<SwitchListTile>(automatic).value, isFalse);
+        expect(tester.widget<Switch>(automatic).value, isFalse);
         await tester.ensureVisible(automatic);
         await tester.tap(automatic);
         await tester.pumpAndSettle();
-        expect(tester.widget<SwitchListTile>(automatic).value, isTrue);
+        expect(tester.widget<Switch>(automatic).value, isTrue);
         // Settings is a modal over the whole window; close it to navigate.
         await tester.tap(find.byKey(SettingsOverlayHost.closeButtonKey));
         await tester.pumpAndSettle();

@@ -350,6 +350,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Privacy & data').first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Usage').first);
     await tester.pump();
     await tester.runAsync(

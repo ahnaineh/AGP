@@ -1557,6 +1557,9 @@ void main() {
     expect(c.backgroundSynthesisEnabled, isFalse);
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
+    // Settings reopens where it was scrolled; bring the button into view.
+    await tester.ensureVisible(find.text('Disconnect'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Disconnect'));
     await tester.pumpAndSettle();
     expect(c.configuration, isNull);
@@ -1836,16 +1839,16 @@ void main() {
       }
 
       await tap('Settings');
-      await tap('Connections');
+      await tap('AI models');
       await tap('Edit');
       expect(find.byType(AlertDialog), findsNothing);
       final field = find.widgetWithText(TextField, 'Connection name');
       await tester.enterText(field, 'Draft office');
-      await tap('Advanced');
+      await tap('Privacy & data');
       expect(find.text('Background synthesis'), findsOneWidget);
       tester.view.physicalSize = const Size(390, 640);
       await tester.pumpAndSettle();
-      await tap('Connections');
+      await tap('AI models');
       expect(find.text('Draft office'), findsOneWidget);
       await tester.tap(find.byKey(SettingsOverlayHost.closeButtonKey));
       await tester.pumpAndSettle();
@@ -1941,16 +1944,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.text('Workspace settings'), findsOneWidget);
-      await tester.tap(find.text('Connections'));
+      await tester.tap(find.text('AI models'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add connection'));
       await tester.pumpAndSettle();
       final name = find.widgetWithText(TextField, 'Connection name');
       await tester.enterText(name, 'Work draft');
-      await tester.tap(find.text('Memory & notes'));
+      await tester.tap(find.text('Privacy & data'));
       await tester.pumpAndSettle();
-      expect(find.text('Remember what I tell you'), findsOneWidget);
-      await tester.tap(find.text('Connections'));
+      // Personal memory toggles live on the Memory page; Settings links there.
+      expect(find.text('Personal memory'), findsOneWidget);
+      expect(find.text('Remember what I tell you'), findsNothing);
+      await tester.tap(find.text('AI models'));
       await tester.pumpAndSettle();
       expect(find.text('Work draft'), findsOneWidget);
       await tester.tap(name);

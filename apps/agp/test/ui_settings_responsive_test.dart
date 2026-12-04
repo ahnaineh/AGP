@@ -1,12 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:agp/desktop_agent_actions.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_settings_form.dart';
 import 'package:agp/desktop_settings_page.dart';
 import 'package:agp/ui/chat/chat_view.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
 import 'package:agp/ui/preferences/ui_preferences_store.dart';
+import 'package:agp/ui/settings/agent_tools_settings.dart';
 import 'package:agp/ui/settings/appearance_settings_section.dart';
 import 'package:agp/ui/settings/models_and_keys_section.dart';
 import 'package:agp/ui/settings/settings_overlay.dart';
@@ -210,7 +212,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Connections'));
+      await tester.tap(find.text('AI models').first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add connection'));
       await tester.pumpAndSettle();
@@ -240,7 +242,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Return to Connections at 390x640 -> draft is still intact!
-      await tester.tap(find.text('Connections'));
+      await tester.tap(find.text('AI models').first);
       await tester.pumpAndSettle();
       expect(find.text('Unsaved Acme Draft'), findsOneWidget);
 
@@ -539,7 +541,7 @@ void main() {
   });
 
   testWidgets(
-    'Models & keys quick-switch, openConnections(), and back() drill-in pop work cleanly',
+    'AI models, openConnections(), and back() drill-in pop work cleanly',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1100, 800);
@@ -562,34 +564,34 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Switch to Chat provider, then quick-switch to Connections.
-      await tester.tap(find.text('Chat provider'));
+      // Connections and role assignments share one page.
+      await tester.tap(find.text('AI models'));
       await tester.pumpAndSettle();
-      expect(find.text('Active chat model'), findsOneWidget);
-
-      await tester.tap(
-        find.byKey(ChatProviderSettingsSection.openConnectionsButtonKey),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Keys & saved models'), findsOneWidget);
+      expect(find.text('Connections'), findsOneWidget);
       expect(find.text('Add connection'), findsOneWidget);
-
-      // Quick-switch back from Connections to Chat provider.
-      await tester.tap(
-        find.byKey(ConnectionsSettingsSection.openChatProviderButtonKey),
+      expect(
+        find.byKey(AiModelsSettingsSection.useForGroupKey),
+        findsOneWidget,
       );
-      await tester.pumpAndSettle();
-      expect(find.text('Active chat model'), findsOneWidget);
+      for (final role in const [
+        'Chat',
+        'Memory synthesis',
+        'Note suggestions',
+        'Chat compaction',
+        'Heads-up',
+      ]) {
+        expect(find.text(role), findsOneWidget, reason: role);
+      }
 
-      // openConnections() method jumps directly to Connections.
+      // openConnections() jumps to AI models from another section.
+      await tester.tap(find.text('Appearance').first);
+      await tester.pumpAndSettle();
       settingsKey.currentState!.openConnections();
       await tester.pumpAndSettle();
-      expect(find.text('Keys & saved models'), findsOneWidget);
+      expect(find.text('Use for'), findsOneWidget);
 
       // Push a detail route inside SettingsSurface -> back() pops it first without leaving!
-      final connectionsContext = tester.element(
-        find.text('Keys & saved models'),
-      );
+      final connectionsContext = tester.element(find.text('Use for'));
       openSettingsDetail<void>(
         context: connectionsContext,
         builder: (_) => const Text('Nested detail sheet'),
@@ -614,8 +616,113 @@ void main() {
     },
   );
 
+  testWidgets('every moved setting is still reachable in its new section', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1360, 860);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    var openedMemory = 0;
+
+    await tester.pumpWidget(
+      buildApp(
+        child: DesktopSettingsPage(
+          controller: controller,
+          profiles: null,
+          capture: null,
+          uiPreferences: preferences,
+          headsUpSetting: const SwitchListTile(
+            value: false,
+            onChanged: null,
+            title: Text('Live Heads Up'),
+          ),
+          onOpenMemory: () => openedMemory++,
+          leave: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> open(String section) async {
+      await tester.tap(find.text(section).first);
+      await tester.pumpAndSettle();
+    }
+
+    // Old Chat provider, Memory & notes models and Advanced overrides.
+    await open('AI models');
+    for (final label in const [
+      'Chat',
+      'Memory synthesis',
+      'Note suggestions',
+      'Chat compaction',
+      'Heads-up',
+      'Add connection',
+    ]) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+
+    // The Ask me / Auto-accept approval setting from Chat lives here too.
+    expect(
+      find.byKey(AiModelsSettingsSection.agentActionsGroupKey),
+      findsOneWidget,
+    );
+    expect(find.text('Agent actions'), findsOneWidget);
+    expect(controller.agentActions.mode, AgentActionMode.ask);
+    await tester.ensureVisible(find.byKey(AgentActionsSetting.selectorKey));
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(AgentActionsSetting.selectorKey),
+        matching: find.text('Auto-accept'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(controller.agentActions.mode, AgentActionMode.auto);
+    expect(
+      find.text('Duo acts without asking and shows a receipt.'),
+      findsOneWidget,
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+
+    // Old Transcription section and the Live Heads Up toggle.
+    await open('Recording & transcription');
+    expect(find.text('Live Heads Up'), findsOneWidget);
+    expect(
+      find.text('Transcription requires a recording workspace.'),
+      findsOneWidget,
+    );
+
+    // Note wording, background synthesis consent and personal memory moved
+    // to Privacy & data; Usage is its second tab.
+    await open('Privacy & data');
+    expect(find.text('Suggest note wording on save'), findsOneWidget);
+    expect(find.text('Background synthesis'), findsOneWidget);
+    expect(find.text('Remember what I tell you'), findsNothing);
+    await tester.tap(find.byKey(DesktopSettingsPage.personalMemoryLinkKey));
+    await tester.pumpAndSettle();
+    expect(openedMemory, 1);
+    await tester.tap(find.text('Usage'));
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 500)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('All providers'), findsOneWidget);
+
+    await open('Integrations');
+    expect(find.text('Connected apps'), findsOneWidget);
+    expect(find.text('MCP servers'), findsOneWidget);
+
+    await open('Advanced');
+    expect(find.text('Workspace details'), findsOneWidget);
+    expect(find.text('Model overrides'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
-    'viewport sweep 360px to 1280px renders all 7 sections with zero overflows and preserves Advanced contracts',
+    'viewport sweep 360px to 1280px renders all 6 sections with zero overflows and preserves Advanced contracts',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -632,10 +739,9 @@ void main() {
       ];
       const sections = <String>[
         'Appearance',
-        'Chat provider',
-        'Connections',
-        'Transcription',
-        'Memory & notes',
+        'AI models',
+        'Recording & transcription',
+        'Privacy & data',
         'Integrations',
         'Advanced',
       ];
@@ -673,8 +779,7 @@ void main() {
         }
 
         // Verify Advanced section contracts.
-        expect(find.text('Model overrides'), findsOneWidget);
-        expect(find.text('Background synthesis'), findsOneWidget);
+        expect(find.text('Workspace details'), findsOneWidget);
         expect(find.text('Retry local indexing'), findsNothing);
         for (final forbidden in const [
           'Local embeddings',

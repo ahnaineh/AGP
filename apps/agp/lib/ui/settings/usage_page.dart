@@ -44,6 +44,7 @@ class UsagePage extends StatefulWidget {
     this.routerKeys = const [],
     this.loadLimit = _loadRouterLimit,
     this.now = DateTime.now,
+    this.showTitle = true,
   });
 
   static const double maxWidth = 960;
@@ -52,6 +53,9 @@ class UsagePage extends StatefulWidget {
   final List<UsageKey> routerKeys;
   final Future<OpenRouterKeyLimit> Function(ProviderCredential) loadLimit;
   final DateTime Function() now;
+
+  /// Settings shows Usage under its own page header, so it hides this one.
+  final bool showTitle;
 
   static Future<OpenRouterKeyLimit> _loadRouterLimit(ProviderCredential key) =>
       OpenRouterCatalog(key).keyLimit();
@@ -266,7 +270,9 @@ class _UsagePageState extends State<UsagePage> with WidgetsBindingObserver {
             _header(),
             SizedBox(
               height: _sectionGap,
-              child: _reading
+              // A refresh of what is already shown keeps a small mark; the
+              // first read of a range shows Duo in the chart area below.
+              child: _reading && matching
                   ? const DuoLoader.inline(
                       size: 18,
                       semanticLabel: 'Reading usage',
@@ -289,19 +295,35 @@ class _UsagePageState extends State<UsagePage> with WidgetsBindingObserver {
                 visible: _visible,
               )
             else if (!_loadFailed || matching)
-              ExcludeSemantics(
-                excluding: _reading && !matching,
-                child: IgnorePointer(
-                  ignoring: _reading && !matching,
-                  child: Opacity(
-                    opacity: _reading && !matching ? 0 : 1,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: _sectionGap,
-                      children: _reportSections(report, start, end),
+              Stack(
+                children: [
+                  ExcludeSemantics(
+                    excluding: _reading && !matching,
+                    child: IgnorePointer(
+                      ignoring: _reading && !matching,
+                      child: Opacity(
+                        opacity: _reading && !matching ? 0 : 1,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: _sectionGap,
+                          children: _reportSections(report, start, end),
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                  if (_reading && !matching)
+                    const Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 72,
+                      child: Center(
+                        child: DuoLoader(
+                          size: 56,
+                          semanticLabel: 'Reading usage',
+                        ),
+                      ),
+                    ),
+                ],
               ),
           ],
         ),
@@ -318,8 +340,10 @@ class _UsagePageState extends State<UsagePage> with WidgetsBindingObserver {
       _HeaderGroup(
         spacing: _tokens.spaceXs,
         children: [
-          Text('Usage', style: _text.headlineSmall),
-          Text('/', style: _muted),
+          if (widget.showTitle) ...[
+            Text('Usage', style: _text.headlineSmall),
+            Text('/', style: _muted),
+          ],
           PopupMenuButton<String>(
             tooltip: 'Filter by provider',
             onSelected: (name) => setState(() {

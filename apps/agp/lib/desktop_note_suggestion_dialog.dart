@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'desktop_note_suggestions.dart';
 import 'desktop_notes.dart';
 import 'ui/duo/duo_loader.dart';
+import 'ui/settings/settings_kit.dart';
 
 Future<void> showNoteSuggestion(
   BuildContext context,
@@ -21,13 +22,14 @@ class AutomaticNoteSuggestionConsent extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: service,
-    builder: (context, _) => SwitchListTile(
-      title: const Text('Suggest note wording on save'),
-      subtitle: Text(
-        service.available
-            ? 'Send eligible saved notes and up to three nearby finalized transcript excerpts to ${service.destination}. Remembered after restart; changing the model route turns it off.'
-            : 'Connect a provider to enable automatic note suggestions.',
-      ),
+    builder: (context, _) => SettingsSwitchRow(
+      label: 'Suggest note wording on save',
+      helper: service.available
+          ? 'Sends the saved note and nearby transcript to ${service.destination}.'
+          : 'Connect a provider to turn this on.',
+      info: service.available
+          ? 'Send eligible saved notes and up to three nearby finalized transcript excerpts to ${service.destination}. Remembered after restart; changing the model route turns it off.'
+          : null,
       value: service.automaticEnabled,
       onChanged: service.available ? service.automaticConsent : null,
     ),

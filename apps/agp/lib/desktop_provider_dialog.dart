@@ -11,6 +11,7 @@ import 'desktop_controller.dart';
 import 'desktop_openrouter.dart';
 import 'desktop_provider_profiles.dart';
 import 'desktop_speech_provider.dart';
+import 'ui/settings/settings_kit.dart';
 import 'ui/theme/agp_theme_tokens.dart';
 
 String _providerError(Object error) => switch (error) {
@@ -34,6 +35,8 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
   String? _editing;
   bool _adding = false;
   String? _newConnection;
+  // Keyed by provider too, so changing a connection's service resets it.
+  final Set<(String, LiveProvider)> _modelsOpen = {};
 
   DesktopController get c => widget.controller;
 
@@ -57,25 +60,16 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
     final theme = Theme.of(context);
     final enabled = !c.busy && !c.changingProvider;
     final writable = enabled && c.providerProfilesError == null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final compactButton = TextButton.styleFrom(
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      minimumSize: const Size(0, 32),
+    );
+    return SettingsGroup(
       children: [
-        Text(
-          'Connections',
-          style: theme.textTheme.titleLarge?.copyWith(
-            color: tokens.textPrimary,
-          ),
-        ),
-        SizedBox(height: tokens.spaceXs),
-        Text(
-          'Save keys and models here. Use a saved model in any compatible role.',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: tokens.textSecondary,
-          ),
-        ),
-        SizedBox(height: tokens.spaceMd),
-        if (_error case final message?) _Notice(message),
-        if (c.providerProfilesError case final message?) _Notice(message),
+        if (_error case final message?) SettingsNotice(message),
+        if (c.providerProfilesError case final message?)
+          SettingsNotice(message),
         for (final profile in c.providerProfiles)
           Builder(
             key: ValueKey(profile.id),
@@ -92,246 +86,278 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
                   : profile.remembersKey
                   ? 'Disconnected · key in system keyring'
                   : 'Disconnected';
-              final (Color statusBg, Color statusFg) = authorized
-                  ? (tokens.successSoft, tokens.success)
+              final statusColor = authorized
+                  ? tokens.success
                   : restoreError != null
-                  ? (tokens.warningSoft, tokens.warning)
+                  ? tokens.warning
                   : profile.remembersKey
-                  ? (tokens.infoSoft, tokens.info)
-                  : (tokens.surfaceSubtle, tokens.textMuted);
-              return Padding(
-                padding: EdgeInsets.only(bottom: tokens.spaceSm + 2),
-                child: Material(
-                  color: tokens.surfaceElevated,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(tokens.radiusLg),
-                    side: BorderSide(color: tokens.borderSubtle),
+                  ? tokens.info
+                  : tokens.textMuted;
+              final modelsKey = (profile.id, profile.provider);
+              final modelsOpen = _modelsOpen.contains(modelsKey);
+              final summary = Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: statusColor,
+                      ),
+                    ),
                   ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Padding(
-                    padding: EdgeInsets.all(tokens.spaceMd + 2),
+                  const SizedBox(width: 10),
+                  Expanded(
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Wrap(
-                          spacing: tokens.spaceSm,
-                          runSpacing: tokens.spaceXs,
-                          crossAxisAlignment: WrapCrossAlignment.center,
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
                           children: [
+                            Flexible(
+                              child: Text(
+                                profile.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: tokens.textPrimary,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
                             Text(
-                              profile.name,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                color: tokens.textPrimary,
-                              ),
-                            ),
-                            DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: tokens.surfaceSubtle,
-                                borderRadius: BorderRadius.circular(
-                                  tokens.radiusSm,
-                                ),
-                                border: Border.all(color: tokens.borderSubtle),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
-                                ),
-                                child: Text(
-                                  providerName(profile.provider),
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: tokens.textSecondary,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: statusBg,
-                                borderRadius: BorderRadius.circular(
-                                  tokens.radiusSm,
-                                ),
-                                border: Border.all(
-                                  color: statusFg.withValues(alpha: 0.3),
-                                ),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: 6,
-                                      height: 6,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: statusFg,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Text(
-                                      statusText,
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(color: statusFg),
-                                    ),
-                                  ],
-                                ),
+                              providerName(profile.provider),
+                              maxLines: 1,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: tokens.textMuted,
                               ),
                             ),
                           ],
                         ),
-                        SizedBox(height: tokens.spaceSm),
-                        if (restoreError != null && !authorized)
-                          _Notice(
-                            'Could not reconnect at startup. $restoreError',
+                        const SizedBox(height: 1),
+                        Text(
+                          statusText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: tokens.textSecondary,
                           ),
-                        if (c.connectionNotice(profile.id) case final notice?
-                            when authorized)
-                          _Notice(notice),
-                        if (_editing == profile.id)
-                          _ConnectionEditor(c, profile: profile, close: _close)
-                        else
-                          Wrap(
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            spacing: tokens.spaceSm,
-                            runSpacing: tokens.spaceXs,
-                            children: [
-                              ConnectionAuth(c, profile),
-                              TextButton(
-                                onPressed: !writable
-                                    ? null
-                                    : () => setState(() {
-                                        _adding = false;
-                                        _editing = profile.id;
-                                      }),
-                                child: const Text('Edit'),
-                              ),
-                              TextButton(
-                                style: TextButton.styleFrom(
-                                  foregroundColor: tokens.danger,
-                                ),
-                                onPressed: !writable
-                                    ? null
-                                    : () async {
-                                        final confirmed = await showDialog<bool>(
-                                          context: context,
-                                          builder: (context) => AlertDialog(
-                                            title: const Text(
-                                              'Remove connection?',
-                                            ),
-                                            content: Text(
-                                              profile.name,
-                                              style: theme.textTheme.bodyMedium
-                                                  ?.copyWith(
-                                                    color: tokens.textSecondary,
-                                                  ),
-                                            ),
-                                            actions: [
-                                              TextButton(
-                                                onPressed: () =>
-                                                    Navigator.pop(context),
-                                                child: const Text('Cancel'),
-                                              ),
-                                              FilledButton(
-                                                style: FilledButton.styleFrom(
-                                                  backgroundColor:
-                                                      tokens.danger,
-                                                  foregroundColor:
-                                                      AgpThemeTokens.contrastingForeground(
-                                                        tokens.danger,
-                                                      ),
-                                                ),
-                                                onPressed: () => Navigator.pop(
-                                                  context,
-                                                  true,
-                                                ),
-                                                child: const Text('Remove'),
-                                              ),
-                                            ],
-                                          ),
-                                        );
-                                        if (mounted && confirmed == true) {
-                                          await _run(
-                                            () => c.deleteProviderProfile(
-                                              profile.id,
-                                            ),
-                                          );
-                                        }
-                                      },
-                                child: const Text('Remove'),
-                              ),
-                            ],
-                          ),
-                        SizedBox(height: tokens.spaceXs),
-                        Divider(height: 1, color: tokens.borderSubtle),
-                        SizedBox(height: tokens.spaceXs),
-                        _ConnectionModels(
-                          key: ValueKey((profile.id, profile.provider)),
-                          c,
-                          profile,
-                          autofocus: _newConnection == profile.id,
-                          catalogClient: widget.catalogClient,
                         ),
                       ],
                     ),
                   ),
+                ],
+              );
+              final actions = Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 2,
+                runSpacing: 2,
+                children: [
+                  TextButton.icon(
+                    style: compactButton.copyWith(
+                      foregroundColor: WidgetStatePropertyAll(
+                        tokens.textSecondary,
+                      ),
+                    ),
+                    onPressed: () => setState(() {
+                      if (!_modelsOpen.remove(modelsKey)) {
+                        _modelsOpen.add(modelsKey);
+                      }
+                    }),
+                    iconAlignment: IconAlignment.end,
+                    icon: Icon(
+                      modelsOpen ? Icons.expand_less : Icons.expand_more,
+                      size: 16,
+                    ),
+                    label: Text('Models (${profile.models.length})'),
+                  ),
+                  if (_editing != profile.id) ...[
+                    ConnectionAuth(c, profile),
+                    TextButton(
+                      style: compactButton,
+                      onPressed: !writable
+                          ? null
+                          : () => setState(() {
+                              _adding = false;
+                              _editing = profile.id;
+                            }),
+                      child: const Text('Edit'),
+                    ),
+                    TextButton(
+                      style: compactButton.copyWith(
+                        foregroundColor: WidgetStatePropertyAll(tokens.danger),
+                      ),
+                      onPressed: !writable
+                          ? null
+                          : () => _remove(context, profile),
+                      child: const Text('Remove'),
+                    ),
+                  ],
+                ],
+              );
+              return Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 7,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    LayoutBuilder(
+                      builder: (context, constraints) =>
+                          constraints.maxWidth < 560
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                summary,
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 12),
+                                  child: actions,
+                                ),
+                              ],
+                            )
+                          : Row(
+                              children: [
+                                Expanded(child: summary),
+                                const SizedBox(width: 12),
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: constraints.maxWidth * 0.62,
+                                  ),
+                                  child: actions,
+                                ),
+                              ],
+                            ),
+                    ),
+                    if (restoreError != null && !authorized)
+                      _Notice('Could not reconnect at startup. $restoreError'),
+                    if (c.connectionNotice(profile.id) case final notice?
+                        when authorized)
+                      _Notice(notice),
+                    if (_editing == profile.id)
+                      _ConnectionEditor(c, profile: profile, close: _close),
+                    _ConnectionModels(
+                      key: ValueKey((profile.id, profile.provider)),
+                      c,
+                      profile,
+                      autofocus: _newConnection == profile.id,
+                      open: modelsOpen,
+                      catalogClient: widget.catalogClient,
+                    ),
+                  ],
                 ),
               );
             },
           ),
         if (_adding)
-          _ConnectionEditor(
-            c,
-            close: _close,
-            onCreated: (id) => setState(() => _newConnection = id),
-            recovery: c.providerProfilesError != null,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            child: _ConnectionEditor(
+              c,
+              close: _close,
+              onCreated: (id) => setState(() {
+                _newConnection = id;
+                for (final profile in c.providerProfiles) {
+                  if (profile.id == id) {
+                    _modelsOpen.add((id, profile.provider));
+                  }
+                }
+              }),
+              recovery: c.providerProfilesError != null,
+            ),
           )
         else if (c.providerProfilesError != null)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: enabled ? () => setState(() => _adding = true) : null,
-              child: const Text('Use a chat key until Duo closes'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: enabled
+                    ? () => setState(() => _adding = true)
+                    : null,
+                child: const Text('Use a chat key until Duo closes'),
+              ),
             ),
           )
         else
-          Align(
-            alignment: Alignment.centerLeft,
-            child: FilledButton.tonalIcon(
-              style: FilledButton.styleFrom(
-                backgroundColor: tokens.accentSoft,
-                foregroundColor: tokens.accent,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: tokens.accent),
+                onPressed: !writable
+                    ? null
+                    : () => setState(() {
+                        _editing = null;
+                        _adding = true;
+                      }),
+                icon: const Icon(Icons.add, size: 17),
+                label: const Text('Add connection'),
               ),
-              onPressed: !writable
-                  ? null
-                  : () => setState(() {
-                      _editing = null;
-                      _adding = true;
-                    }),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Add connection'),
             ),
           ),
-        if (c.providerKeyringCleanupPending) ...[
-          _Notice(
-            c.providerKeyringCleanupError ??
-                'A retired key is pending removal from the system keyring.',
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: enabled
-                  ? () => _run(c.retryProviderKeyringCleanup)
-                  : null,
-              child: const Text('Retry keyring cleanup'),
+        if (c.providerKeyringCleanupPending)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _Notice(
+                  c.providerKeyringCleanupError ?? 'A retired key is pending removal from the system keyring.',
+                ),
+                TextButton(
+                  onPressed: enabled
+                      ? () => _run(c.retryProviderKeyringCleanup)
+                      : null,
+                  child: const Text('Retry keyring cleanup'),
+                ),
+              ],
             ),
           ),
-        ],
       ],
     );
+  }
+
+  Future<void> _remove(BuildContext context, ProviderProfile profile) async {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove connection?'),
+        content: Text(
+          profile.name,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: tokens.textSecondary,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: tokens.danger,
+              foregroundColor: AgpThemeTokens.contrastingForeground(
+                tokens.danger,
+              ),
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirmed == true) {
+      await _run(() => c.deleteProviderProfile(profile.id));
+    }
   }
 }
 
@@ -417,10 +443,7 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
       padding: EdgeInsets.symmetric(vertical: tokens.spaceSm),
       child: Material(
         color: tokens.surfaceSubtle,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(tokens.radiusMd),
-          side: BorderSide(color: tokens.borderSubtle),
-        ),
+        borderRadius: BorderRadius.circular(tokens.radiusMd),
         clipBehavior: Clip.antiAlias,
         child: Padding(
           padding: EdgeInsets.all(tokens.spaceMd),
@@ -626,15 +649,17 @@ class _KeyField extends StatelessWidget {
   );
 }
 
-class ProviderRolePanel extends StatelessWidget {
-  const ProviderRolePanel(this.c, this.role, {super.key});
+/// One "Use for" row: the job on the left, the model it uses on the right.
+class ProviderRoleRow extends StatelessWidget {
+  const ProviderRoleRow(this.c, this.role, {super.key, this.label, this.info});
   final DesktopController c;
   final ProviderRole role;
+  final String? label;
+  final String? info;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
-    final theme = Theme.of(context);
     final assigned = c.providerRoute(role);
     final effective = c.providerForRole(role);
     final choices = c.configuredRoutes(role);
@@ -646,118 +671,64 @@ class ProviderRolePanel extends StatelessWidget {
       ProviderRole.chat => 'No chat model',
       ProviderRole.transcription ||
       ProviderRole.dictation => 'Local speech engine',
-      ProviderRole.noteSuggestions => 'Use memory model',
-      _ => 'Inherit chat model',
+      ProviderRole.noteSuggestions => 'Same as memory',
+      _ => 'Same as chat',
     };
-    final routeSummary = effective != null
-        ? '${inherited ? "Inherits $parent · " : ""}${effective.routeLabel}'
+    final (String helper, Color helperColor) = choices.isEmpty
+        ? ('Add a compatible model in Connections.', tokens.textMuted)
+        : effective != null
+        ? (
+            '${inherited ? "Same as $parent · " : ""}${effective.routeLabel}',
+            tokens.textSecondary,
+          )
         : assigned != null
-        ? '${c.routeLabel(assigned)} · Connect in Connections'
+        ? ('${c.routeLabel(assigned)} · Connect it above', tokens.warning)
         : inherited
-        ? 'Inherits $parent · no $parent model connected'
-        : fallback;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                role.label,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  color: tokens.textPrimary,
-                ),
-              ),
-            ),
-            if (effective != null)
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: tokens.successSoft,
-                  borderRadius: BorderRadius.circular(tokens.radiusSm),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 2,
-                  ),
-                  child: Text(
-                    'Active',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: tokens.success,
+        ? ('Same as $parent · no $parent model connected', tokens.textMuted)
+        : (fallback, tokens.textMuted);
+    return SettingsRow(
+      label: label ?? role.label,
+      info: info,
+      helper: helper,
+      helperColor: helperColor,
+      control: choices.isEmpty
+          ? null
+          : SettingsSelect<ProviderRoute?>(
+              key: ValueKey(('role-select', role)),
+              semanticLabel: '${label ?? role.label} model',
+              value: assigned,
+              items: [
+                DropdownMenuItem(child: Text(fallback)),
+                for (final route in [
+                  ...choices,
+                  if (assigned != null && !choices.contains(assigned)) assigned,
+                ])
+                  DropdownMenuItem(
+                    value: route,
+                    child: Text(
+                      c.routeLabel(route),
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                ),
-              ),
-          ],
-        ),
-        SizedBox(height: tokens.spaceXs),
-        Text(
-          routeSummary,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: effective != null
-                ? tokens.textSecondary
-                : assigned != null
-                ? tokens.warning
-                : tokens.textMuted,
-          ),
-        ),
-        if (choices.isEmpty) ...[
-          SizedBox(height: tokens.spaceXs),
-          Text(
-            'Add a compatible model in Connections.',
-            style: theme.textTheme.bodySmall?.copyWith(color: tokens.textMuted),
-          ),
-        ] else ...[
-          if (role == ProviderRole.chat) ...[
-            SizedBox(height: tokens.spaceXs),
-            Text(
-              'Sending may share recent chat and relevant meeting evidence with this model.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: tokens.textSecondary,
-              ),
-            ),
-          ],
-          SizedBox(height: tokens.spaceSm + 2),
-          DropdownButtonFormField<ProviderRoute>(
-            key: ValueKey((role, assigned)),
-            initialValue: assigned,
-            isExpanded: true,
-            decoration: InputDecoration(
-              labelText: role == ProviderRole.dictation
-                  ? 'Dictation model'
-                  : 'Use model',
-            ),
-            items: [
-              DropdownMenuItem(child: Text(fallback)),
-              for (final route in choices)
-                DropdownMenuItem(
-                  value: route,
-                  child: Text(
-                    c.routeLabel(route),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-            ],
-            onChanged: c.busy || c.changingProvider
-                ? null
-                : (route) async {
-                    try {
-                      await c.assignProviderRole(role, route);
-                      if (route == null &&
-                          role == ProviderRole.chat &&
-                          c.configuration != null) {
-                        c.configure(null);
+              ],
+              onChanged: c.busy || c.changingProvider
+                  ? null
+                  : (route) async {
+                      try {
+                        await c.assignProviderRole(role, route);
+                        if (route == null &&
+                            role == ProviderRole.chat &&
+                            c.configuration != null) {
+                          c.configure(null);
+                        }
+                      } catch (error) {
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(_providerError(error))),
+                        );
                       }
-                    } catch (error) {
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(_providerError(error))),
-                      );
-                    }
-                  },
-          ),
-        ],
-      ],
+                    },
+            ),
     );
   }
 }
@@ -768,11 +739,15 @@ class _ConnectionModels extends StatefulWidget {
     this.profile, {
     super.key,
     required this.autofocus,
+    required this.open,
     this.catalogClient,
   });
   final DesktopController c;
   final ProviderProfile profile;
   final bool autofocus;
+
+  /// The connection row owns the "Models (n)" toggle.
+  final bool open;
   final OpenRouterCatalog Function(ProviderCredential)? catalogClient;
 
   @override
@@ -782,7 +757,6 @@ class _ConnectionModels extends StatefulWidget {
 class _ConnectionModelsState extends State<_ConnectionModels> {
   final _model = TextEditingController();
   final _search = TextEditingController();
-  late bool _open = widget.autofocus;
   late ModelCapability _capability = widget.profile.provider.speechOnly
       ? ModelCapability.speech
       : ModelCapability.chat;
@@ -1003,21 +977,7 @@ class _ConnectionModelsState extends State<_ConnectionModels> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextButton.icon(
-          style: TextButton.styleFrom(
-            alignment: Alignment.centerLeft,
-            foregroundColor: tokens.textPrimary,
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-          ),
-          onPressed: () => setState(() => _open = !_open),
-          icon: Icon(
-            _open ? Icons.expand_less : Icons.expand_more,
-            size: 18,
-            color: tokens.textSecondary,
-          ),
-          label: Text('Models (${profile.models.length})'),
-        ),
-        if (_open) ...[
+        if (widget.open) ...[
           SizedBox(height: tokens.spaceXs),
           for (final model in profile.models)
             Padding(
