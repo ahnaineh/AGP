@@ -151,33 +151,50 @@ final class NoteCitation {
     required this.meetingId,
     required this.noteId,
     required this.revision,
+    this.endUtf16,
   }) : author = 'user';
 
   factory NoteCitation.fromJson(Map<String, dynamic> json) {
     final meetingId = json['meeting_id'], noteId = json['note_id'];
     final revision = json['note_revision'], author = json['author'];
+    final end = json['end_utf16'];
     if (meetingId is! String ||
         noteId is! String ||
         revision is! String ||
-        author != 'user') {
+        author != 'user' ||
+        (end != null && (end is! int || end < 0))) {
       throw const FormatException('Invalid note citation');
     }
     return NoteCitation(
       meetingId: meetingId,
       noteId: noteId,
       revision: revision,
+      endUtf16: end as int?,
     );
   }
 
   final String meetingId, noteId, revision, author;
+
+  /// End of the prefix delivered by the note tool. Older citations lack a span.
+  final int? endUtf16;
 
   Map<String, Object?> toJson() => {
     'meeting_id': meetingId,
     'note_id': noteId,
     'note_revision': revision,
     'author': author,
+    'end_utf16': ?endUtf16,
   };
 }
+
+final inlineCitationMarker = RegExp(r'[ \t]*\[([SNP]?[0-9]+)\](?!\()');
+
+String rewriteCitationMarkers(String text, int? Function(String) number) =>
+    text.replaceAllMapped(inlineCitationMarker, (match) {
+      final label = number(match[1]!);
+      if (label == null) return '';
+      return '${match[0]!.split('[').first}[$label]';
+    });
 
 bool isAsciiDigit(int c) => c >= 0x30 && c <= 0x39;
 bool isAsciiLowerAlnum(int c) => isAsciiDigit(c) || (c >= 0x61 && c <= 0x7A);

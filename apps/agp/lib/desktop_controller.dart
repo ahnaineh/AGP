@@ -64,7 +64,72 @@ class SavedTurn {
       if (item is String) item,
   ];
 
-  String? get meetingNoteText => answer?['text'] as String?;
+  String? get meetingNoteText => citationView.text;
+
+  int? citationNumber(Object ref) {
+    final index = citationView.sources.indexWhere(
+      (source) => switch ((source, ref)) {
+        (SourceRef a, SourceRef b) => sameReportPassage(a, b),
+        (NoteCitation a, NoteCitation b) =>
+          a.meetingId == b.meetingId &&
+              a.noteId == b.noteId &&
+              a.revision == b.revision,
+        _ => source == ref,
+      },
+    );
+    return index < 0 ? null : index + 1;
+  }
+
+  /// The same ordered sources and labels drive inline pills and exports.
+  ({String? text, List<Object> sources}) get citationView {
+    final saved = answer;
+    if (saved == null) return (text: null, sources: const []);
+    final refs = [
+      for (final json in saved['evidence'] as List)
+        SourceRef.fromJson(json as Map<String, dynamic>),
+    ];
+    final text = saved['text'] as String;
+    final notes = noteCitations;
+    final personal = personalEvidence;
+    if (saved['citationOrder'] case final List<Object?> order) {
+      final groups = {
+        'S': refs.iterator,
+        'N': notes.iterator,
+        'P': personal.iterator,
+      };
+      final sources = <Object>[];
+      final labels = <String, int>{};
+      for (final (index, value) in order.indexed) {
+        if (value is! String || value.isEmpty) continue;
+        final group = groups[value[0]];
+        if (group == null || !group.moveNext()) continue;
+        sources.add(group.current);
+        labels[value] = sources.length;
+        labels['${index + 1}'] = sources.length;
+      }
+      final numbered = <int, int>{};
+      int number(int index) =>
+          numbered.putIfAbsent(index, () => numbered.length + 1);
+      return (
+        text: rewriteCitationMarkers(text, (marker) {
+          final index = labels[marker];
+          return index == null ? null : number(index);
+        }),
+        sources: [
+          ...numbered.keys.map((index) => sources[index - 1]),
+          for (final (index, ref) in sources.indexed)
+            if (!numbered.containsKey(index + 1)) ref,
+        ],
+      );
+    }
+
+    // Older answers did not bind inline markers to verified source IDs.
+    // Preserve the reviewed sources without guessing which claim used them.
+    return (
+      text: rewriteCitationMarkers(text, (_) => null),
+      sources: [...refs, ...notes, ...personal],
+    );
+  }
 
   String encodedAnswer = '';
   RunStatus status = RunStatus.queued;
@@ -1943,6 +2008,8 @@ class DesktopController extends ChangeNotifier {
               'text': answer.text,
               'status': answerStatusName(answer.status),
               'evidence': answer.sources.map((e) => e.toJson()).toList(),
+              if (answer.citationOrder.isNotEmpty)
+                'citationOrder': answer.citationOrder,
               if (inheritedRefs.isNotEmpty)
                 'contextEvidence': [
                   for (final ref in inheritedRefs)

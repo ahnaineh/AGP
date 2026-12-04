@@ -13,10 +13,16 @@ typedef ReportEvidence = ({
 final class StoredReport {
   const StoredReport(this.draft, this.createdAt, this.evidence);
 
-  factory StoredReport.fromJson(Map<String, dynamic> json) => StoredReport(
-    ReportDraft.parse(json['document'], checked: true),
-    DateTime.parse(json['createdAt'] as String),
-    [
+  factory StoredReport.fromJson(Map<String, dynamic> json) {
+    final draft = ReportDraft.parse(json['document'], checked: true);
+    // Older reports could mix model-written numbers with host labels in prose.
+    final checked = json['verifiedMarkers'] == true
+        ? draft
+        : draft.mapText((value) {
+            final text = rewriteCitationMarkers(value, (_) => null);
+            return text.trim().isEmpty ? '(unverified)' : text;
+          }, (quote) => quote.source);
+    return StoredReport(checked, DateTime.parse(json['createdAt'] as String), [
       for (final value in json['evidence'] as List)
         switch (value) {
           {'source': final Map<String, dynamic> source} => (
@@ -40,8 +46,8 @@ final class StoredReport {
             ),
           _ => throw const FormatException('Invalid report evidence.'),
         },
-    ],
-  );
+    ]);
+  }
 
   final ReportDraft draft;
   final DateTime createdAt;
@@ -49,6 +55,7 @@ final class StoredReport {
 
   static Map<String, Object?> encode(AssistantReport report) => {
     'document': report.draft.toJson(),
+    'verifiedMarkers': true,
     'createdAt': report.createdAt.toIso8601String(),
     'evidence': [
       for (final ref in report.evidence)

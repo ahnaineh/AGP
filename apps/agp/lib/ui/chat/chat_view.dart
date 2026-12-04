@@ -15,6 +15,7 @@ import '../../desktop_evidence.dart';
 import '../../desktop_meeting_picker.dart' show meetingDisplayTitle;
 import '../../desktop_notes.dart';
 import '../../desktop_notes_actions.dart';
+import '../../desktop_personal_memory.dart' show PersonalEvidence;
 import '../../desktop_personal_memory_dialog.dart'
     show showPersonalReplyEvidence;
 import '../../desktop_workspace.dart';
@@ -309,7 +310,7 @@ class ChatViewState extends State<ChatView> {
       context,
       controller: c,
       ref: ref,
-      citationNumber: activeIndex == null ? null : activeIndex + 1,
+      citationNumber: activeIndex == null ? null : turn.citationNumber(ref),
       onSaveNote: meetingText == null
           ? null
           : (targetRef) => _saveCitedNote(turn, meetingText, targetRef),
@@ -345,6 +346,7 @@ class ChatViewState extends State<ChatView> {
         controller: c,
         evidence: evidence,
         notes: notes,
+        citationNumber: turn.citationNumber,
       );
       if (!mounted) return;
       switch (selected) {
@@ -475,6 +477,7 @@ class ChatViewState extends State<ChatView> {
                       entry: session.entry,
                       sources: session.sources,
                       noteCitations: session.noteCitations,
+                      citationNumber: session.turn.citationNumber,
                       activeSourceIndex: session.activeIndex,
                       onClose: closeEvidence,
                       onSelectSource: (index) {
@@ -771,11 +774,9 @@ class ChatViewState extends State<ChatView> {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
     final savedAnswer = turn.answer;
-    final evidence = [
-      for (final value in savedAnswer?['evidence'] as List? ?? const [])
-        SourceRef.fromJson(value as Map<String, dynamic>),
-    ];
-    final notes = turn.noteCitations;
+    final citations = turn.citationView;
+    final evidence = citations.sources.whereType<SourceRef>().toList();
+    final notes = citations.sources.whereType<NoteCitation>().toList();
 
     return Padding(
       padding: EdgeInsets.only(bottom: tokens.spaceXl + 4),
@@ -824,29 +825,52 @@ class ChatViewState extends State<ChatView> {
             children: [
               if (savedAnswer case final answer?) ...[
                 AnswerBlocksView(
-                  blocks: parseAnswerBlocks(answer['text'] as String),
+                  blocks: parseAnswerBlocks(citations.text!),
                   answerId: turn.runId,
-                  citationCount: evidence.isEmpty ? null : evidence.length,
-                  citationLabel: (index) => index < evidence.length
-                      ? (evidence[index].startUtf16 == null
-                            ? 'Full transcript ${index + 1}'
-                            : 'Excerpt ${index + 1}')
-                      : null,
-                  onCitationTap: evidence.isEmpty
+                  citationCount: citations.sources.length,
+                  citationLabel: (index) =>
+                      switch (citations.sources.elementAtOrNull(index)) {
+                        SourceRef ref =>
+                          ref.startUtf16 == null
+                              ? 'Full transcript ${index + 1}'
+                              : 'Excerpt ${index + 1}',
+                        NoteCitation _ => 'Note ${index + 1}',
+                        PersonalEvidence _ => 'Personal memory ${index + 1}',
+                        _ => null,
+                      },
+                  onCitationTap: citations.sources.isEmpty
                       ? null
                       : (index) {
-                          if (index < 0 || index >= evidence.length) return;
+                          if (index < 0 || index >= citations.sources.length) {
+                            return;
+                          }
+                          final source = citations.sources[index];
                           unawaited(
-                            widget.onAct(
-                              () => _openVerifiedSource(
-                                turn: turn,
-                                ref: evidence[index],
-                                allSources: evidence,
-                                allNotes: notes,
-                                desk: desk,
-                                activeIndex: index,
-                              ),
-                            ),
+                            widget.onAct(() async {
+                              switch (source) {
+                                case SourceRef ref:
+                                  await _openVerifiedSource(
+                                    turn: turn,
+                                    ref: ref,
+                                    allSources: evidence,
+                                    allNotes: notes,
+                                    desk: desk,
+                                    activeIndex: evidence.indexOf(ref),
+                                  );
+                                case NoteCitation note:
+                                  await showSavedNoteEvidence(
+                                    context,
+                                    c.notes,
+                                    note,
+                                  );
+                                case PersonalEvidence item:
+                                  await showPersonalReplyEvidence(
+                                    context,
+                                    c.personalMemory,
+                                    [item],
+                                  );
+                              }
+                            }),
                           );
                         },
                   visualCanvasBuilder: widget.visualCanvasBuilder,
@@ -1111,7 +1135,7 @@ class ChatViewState extends State<ChatView> {
     required bool desk,
   }) {
     final tokens = AgpThemeTokens.of(context);
-    final text = answer?['text'] as String?;
+    final text = turn.meetingNoteText;
     final busy = c.providerBusy;
     final sourceCount = evidence.length + notes.length;
     final preferences = turn.personalEvidence;

@@ -360,6 +360,7 @@ Future<Object?> showReplySources(
   required DesktopController controller,
   required List<SourceRef> evidence,
   required List<NoteCitation> notes,
+  int? Function(Object)? citationNumber,
 }) {
   // Only resolve display metadata here. Opening a row rechecks its saved
   // identity and revision through the appropriate evidence viewer.
@@ -485,8 +486,8 @@ Future<Object?> showReplySources(
                             ),
                             subtitle: Text(
                               ref.startUtf16 == null
-                                  ? 'Full transcript ${index + 1}'
-                                  : 'Excerpt ${index + 1}',
+                                  ? 'Full transcript ${citationNumber?.call(ref) ?? index + 1}'
+                                  : 'Excerpt ${citationNumber?.call(ref) ?? index + 1}',
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: tokens.textSecondary,
                               ),
@@ -515,9 +516,9 @@ Future<Object?> showReplySources(
                               ),
                             ),
                             title: Text(
-                              notes.length == 1
+                              notes.length == 1 && citationNumber == null
                                   ? 'User note'
-                                  : 'User note ${index + 1}',
+                                  : 'User note ${citationNumber?.call(citation) ?? index + 1}',
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: tokens.textPrimary,
                                 fontWeight: FontWeight.w600,

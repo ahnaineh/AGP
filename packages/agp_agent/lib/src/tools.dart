@@ -630,12 +630,14 @@ class _Tools {
     var used = 200, next = offset;
     while (next < found.length) {
       final n = found[next];
-      final text = n.text.length > perNote
-          ? '${n.text.substring(0, perNote)}…'
+      var end = n.text.length.clamp(0, perNote);
+      if (!isScalarBoundary(n.text, end)) end--;
+      final text = end < n.text.length
+          ? '${n.text.substring(0, end)}…'
           : n.text;
       final cost = text.length + 80;
       if (page.isNotEmpty && used + cost > maxResultCharacters) break;
-      final handle = _noteHandle(n);
+      final handle = _noteHandle(n, endUtf16: end);
       _noteTexts[handle] = text;
       page.add({
         'cite': handle,
@@ -687,11 +689,12 @@ class _Tools {
   }
 
   /// One handle per note; revising a note keeps its handle current.
-  String _noteHandle(UserNote n) {
+  String _noteHandle(UserNote n, {int? endUtf16}) {
     final citation = NoteCitation(
       meetingId: n.meetingId,
       noteId: n.noteId,
       revision: n.revision,
+      endUtf16: endUtf16,
     );
     for (final e in notes.entries) {
       if (e.value.meetingId == n.meetingId && e.value.noteId == n.noteId) {

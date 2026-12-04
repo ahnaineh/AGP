@@ -216,8 +216,30 @@ String _visualLines(
   double width,
 ) {
   final directionMark = rtl ? '\u200f' : '\u200e';
-  String visual(String line) =>
-      String.fromCharCodes(bidi.logicalToVisual('$directionMark$line'));
+  String visual(String line) {
+    // The PDF shaper predates Unicode isolates. Embed each LTR run in its
+    // own even bidi level, then paint the resulting visual text left-to-right.
+    final logical = StringBuffer(directionMark);
+    final pending = StringBuffer();
+    var rightToLeft = false;
+    void flush() {
+      final run = pending.toString();
+      logical.write(
+        rightToLeft ? run : isolateLtrRun(run, open: '\u202a', close: '\u202c'),
+      );
+      pending.clear();
+    }
+
+    for (final rune in line.runes) {
+      final nextRtl = isRtlLetter(rune) || rightToLeft && continuesRtlRun(rune);
+      if (nextRtl != rightToLeft) flush();
+      rightToLeft = nextRtl;
+      pending.writeCharCode(rune);
+    }
+    flush();
+    return String.fromCharCodes(bidi.logicalToVisual(logical.toString()));
+  }
+
   return _wrap(
     text,
     (value) => measure(visual(value)),

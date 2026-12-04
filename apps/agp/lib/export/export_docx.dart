@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
-import 'package:bidi/bidi.dart' as bidi;
 
 import 'export_direction.dart';
 import 'export_document.dart';
@@ -128,7 +127,7 @@ String _paragraph(
       '<w:jc w:val="left"/>'
       '${heading == null ? '' : '<w:outlineLvl w:val="${heading - 1}"/>'}'
       '</w:pPr>'
-      '${_runs(text, size: size, bold: bold, quote: quote)}'
+      '${_runs(text, size: size, bold: bold, quote: quote, rtlParagraph: rtl)}'
       '</w:p>';
 }
 
@@ -137,30 +136,27 @@ String _runs(
   required int size,
   required bool bold,
   required bool quote,
+  required bool rtlParagraph,
 }) {
-  String run(String value, bool rtl) =>
-      '<w:r><w:rPr>'
-      '<w:rFonts w:ascii="$_fontName" w:hAnsi="$_fontName" w:cs="$_fontName"/>'
-      '${bold ? '<w:b/><w:bCs/>' : ''}'
-      '${quote ? '<w:color w:val="465465"/>' : ''}'
-      '<w:sz w:val="$size"/><w:szCs w:val="$size"/>'
-      '${rtl ? '<w:rtl/><w:lang w:bidi="ar"/>' : ''}'
-      '</w:rPr>'
-      '${value.split('\t').map((part) => '<w:t xml:space="preserve">'
-          '${const HtmlEscape(HtmlEscapeMode.element).convert(part)}</w:t>').join('<w:tab/>')}'
-      '</w:r>';
+  String run(String value, bool rtl) {
+    final text = !rtl && rtlParagraph ? isolateLtrRun(value) : value;
+    return '<w:r><w:rPr>'
+        '<w:rFonts w:ascii="$_fontName" w:hAnsi="$_fontName" w:cs="$_fontName"/>'
+        '${bold ? '<w:b/><w:bCs/>' : ''}'
+        '${quote ? '<w:color w:val="465465"/>' : ''}'
+        '<w:sz w:val="$size"/><w:szCs w:val="$size"/>'
+        '${rtl ? '<w:rtl/><w:lang w:bidi="ar"/>' : ''}'
+        '</w:rPr>'
+        '${text.split('\t').map((part) => '<w:t xml:space="preserve">'
+            '${const HtmlEscape(HtmlEscapeMode.element).convert(part)}</w:t>').join('<w:tab/>')}'
+        '</w:r>';
+  }
 
   final runs = StringBuffer();
   final pending = StringBuffer();
   var rtl = false;
   for (final rune in text.runes) {
-    final type = bidi.getCharacterType(rune);
-    final nextRtl =
-        isRtlLetter(rune) ||
-        rtl &&
-            (type == bidi.CharacterType.nonspacingMark ||
-                rune == 0x200c ||
-                rune == 0x200d);
+    final nextRtl = isRtlLetter(rune) || rtl && continuesRtlRun(rune);
     if (rtl != nextRtl && pending.isNotEmpty) {
       runs.write(run(pending.toString(), rtl));
       pending.clear();

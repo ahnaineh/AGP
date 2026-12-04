@@ -92,6 +92,7 @@ class AssistantAnswer {
     List<NoteCitation> notes = const [],
     List<PersonalMemoryItem> personal = const [],
     List<String> limitations = const [],
+    this.citationOrder = const [],
     this.presentation,
     this.reports = const [],
   }) : sources = List.unmodifiable(sources),
@@ -107,6 +108,9 @@ class AssistantAnswer {
   final List<PersonalMemoryItem> personal;
   final List<AssistantReport> reports;
 
+  /// Tool handles in the order of the host-numbered inline citations.
+  final List<String> citationOrder;
+
   List<SourceRef> get publicationSources => [
     ...sources,
     for (final report in reports) ...report.sources,
@@ -118,14 +122,27 @@ class AssistantAnswer {
   /// Apply the classification from the latest archive fence.
   AssistantAnswer withCheckedSources(ReleaseReport report) {
     final checked = _checkedRefs(report);
+    SourceRef? recheck(SourceRef original) =>
+        checked.where((ref) => sameReportPassage(ref, original)).firstOrNull;
+
+    final byOriginalSource = sources.map(recheck).toList();
+    final order = <String>[];
+    final numbers = <String, int>{};
+    var nextSource = 0;
+    for (final (index, handle) in citationOrder.indexed) {
+      if (handle.startsWith('S') && byOriginalSource[nextSource++] == null) {
+        continue;
+      }
+      order.add(handle);
+      numbers['${index + 1}'] = order.length;
+    }
     return AssistantAnswer(
-      text,
+      citationOrder.isEmpty
+          ? text
+          : rewriteCitationMarkers(text, (marker) => numbers[marker]),
       status: status,
-      sources: {
-        for (final ref in checked)
-          if (sources.any((s) => sameReportPassage(ref, s)))
-            (ref.sourceId, ref.revision, ref.startUtf16, ref.endUtf16): ref,
-      }.values.toList(),
+      sources: byOriginalSource.whereType<SourceRef>().toList(),
+      citationOrder: List.unmodifiable(order),
       reports: [
         for (final report in reports) report.withCheckedSources(checked),
       ],
@@ -745,7 +762,21 @@ class AssistantAgent<C> {
     List<String> limitations, {
     Object? presentation,
   }) async {
-    final refs = [for (final h in handles) ?tools.sources[h]];
+    final declared = handles.where(tools.shownHandles.contains).toSet();
+    final ordered =
+        {
+              for (final match in inlineCitationMarker.allMatches(text))
+                if (declared.contains(match[1])) match[1]!,
+              ...declared,
+            }
+            .where(
+              (handle) =>
+                  tools.sources.containsKey(handle) ||
+                  tools.shownNotes.containsKey(handle) ||
+                  tools.personal.containsKey(handle),
+            )
+            .toList();
+    final refs = [for (final h in ordered) ?tools.sources[h]];
     final report = await run.release([
       ...refs,
       for (final (draft, _) in tools.reports)
@@ -764,16 +795,20 @@ class AssistantAgent<C> {
         'A cited passage could not be read from the archive and was left out.',
       ];
     }
+    final labels = {
+      for (final (index, handle) in ordered.indexed) handle: index + 1,
+    };
     return AssistantAnswer(
-      text,
+      rewriteCitationMarkers(text, (marker) => labels[marker]),
       status: status,
       sources: refs,
+      citationOrder: List.unmodifiable(ordered),
       reports: [
         for (final (draft, date) in tools.reports)
           _checkReport(draft, date, tools, _checkedRefs(report)),
       ],
-      notes: [for (final h in handles) ?tools.notes[h]],
-      personal: [for (final h in handles) ?tools.personal[h]],
+      notes: [for (final h in ordered) ?tools.shownNotes[h]],
+      personal: [for (final h in ordered) ?tools.personal[h]],
       limitations: limitations,
       presentation: _presentation(presentation, tools, handles.toSet()),
     ).withCheckedSources(report);
@@ -813,8 +848,14 @@ class AssistantAgent<C> {
     }
 
     final content = draft.mapText(
-      (value) =>
-          value.replaceAllMapped(reportCitationPattern, (m) => cite(m[1]!)),
+      (value) {
+        final clean = value.replaceAllMapped(inlineCitationMarker, (match) {
+          final handle = match[1]!;
+          if (isAsciiDigit(handle.codeUnitAt(0))) return '';
+          return '${match[0]!.split('[').first}${cite(handle)}';
+        });
+        return clean.trim().isEmpty ? unverified : clean;
+      },
       (quote) => tools.shownQuote(quote.source)?.contains(quote.value) == true
           ? cite(quote.source)
           : unverified,

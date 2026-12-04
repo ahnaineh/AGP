@@ -1070,6 +1070,7 @@ Followed by a summary line.
             ..encodedAnswer = jsonEncode({
               'version': 2,
               'text': 'Jon reserved the room [1] and Mia approved Friday [2].',
+              'citationOrder': ['S1', 'S2'],
               'provider': 'openai',
               'model': 'offline-model',
               'modelCalls': 2,

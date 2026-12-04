@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_heads_up.dart';
 import 'package:agp/export/desktop_export.dart';
+import 'package:agp/export/desktop_report.dart';
 import 'package:agp/export/export_content.dart';
 import 'package:agp/export/export_document.dart';
 import 'package:agp/export/export_docx.dart';
@@ -81,6 +82,7 @@ SavedTurn _turn(
   ..encodedAnswer = jsonEncode({
     'version': 2,
     'text': text,
+    'citationOrder': ['S1'],
     'provider': 'offline',
     'model': 'fixture',
     'modelCalls': 1,
@@ -151,6 +153,286 @@ ExportMeeting _fixture() {
 }
 
 void main() {
+  test('long notes export only the passage delivered to the model', () async {
+    final directory = await Directory.systemTemp.createTemp('agp-long-note-');
+    addTearDown(() => directory.delete(recursive: true));
+    final controller = await DesktopController.open(directory);
+    addTearDown(controller.close);
+    await controller.memory.ingestMeetingSource(_meeting, _source());
+    await controller.refresh();
+    controller.configure(offlineProvider());
+    const appendix = 'PRIVATE APPENDIX FOR LAYLA ONLY';
+    final body =
+        ('Public budget notes. ' * 380).substring(0, 7402 - appendix.length) +
+        appendix;
+    controller.notes.addUser(_meeting.id, 'long-note', body);
+    var step = 0;
+    await controller.ask(
+      'What does my note say?',
+      client: MockClient((request) async {
+        if (step++ == 0) {
+          return _response(
+            call('agp_user_notes', {'meeting_id': _meeting.id}, 'notes'),
+          );
+        }
+        expect(request.body, contains('Public budget notes.'));
+        expect(request.body, isNot(contains(appendix)));
+        return _response(
+          message(
+            '{"answer":"The note discusses the budget [N1].","status":"answered","citations":["N1"]}',
+          ),
+        );
+      }),
+    );
+    expect(controller.turns.single.status, RunStatus.succeeded);
+    final report = await loadChatReport(
+      controller,
+      controller.turns,
+      answerOnly: true,
+    );
+    final quote = report.blocks.whereType<ExportFootnote>().single.quote!;
+    expect(quote, startsWith('Public budget notes.'));
+    expect(quote, isNot(contains(appendix)));
+    expect(quote, endsWith('…'));
+    expect(quote.length, lessThanOrEqualTo(501));
+    expect(body[quote.length - 1], ' ');
+    expect(renderMarkdown(report).contains(appendix), isFalse);
+    final font = ByteData.sublistView(
+      File('assets/fonts/DejaVuSans.ttf').readAsBytesSync(),
+    );
+    final word = ZipDecoder().decodeBytes(renderDocx(report, font));
+    final wordText = utf8.decode(word.findFile('word/document.xml')!.content);
+    expect(wordText.contains(appendix), isFalse);
+    if (await _extractPdfText(await renderPdf(report, font)) case final text?) {
+      expect(text.contains(appendix), isFalse);
+    }
+  });
+
+  Future<ExportDocument> citedAnswer({
+    required String answer,
+    required List<String> citations,
+    bool correctFirst = false,
+  }) async {
+    final directory = await Directory.systemTemp.createTemp('agp-cite-export-');
+    addTearDown(() => directory.delete(recursive: true));
+    final controller = await DesktopController.open(directory);
+    addTearDown(controller.close);
+    final budget = SourceInput(
+      eventId: 'budget-event',
+      sourceId: 'budget-source',
+      revision: 1,
+      kind: SourceKind.transcript,
+      content: 'The budget was approved.',
+      recordedAt: _meeting.startedAt,
+      ingestedAt: _meeting.startedAt,
+      finalized: true,
+      meetingId: _meeting.id,
+    );
+    await controller.memory.ingestMeetingSource(_meeting, _source());
+    await controller.memory.ingestMeetingSource(_meeting, budget);
+    await controller.refresh();
+    controller.configure(offlineProvider());
+    var step = 0;
+    await controller.ask(
+      'What did the meeting say?',
+      client: MockClient((request) async {
+        switch (step++) {
+          case 0:
+            return _response(
+              call('agp_read_source', {
+                'source_id': _source().sourceId,
+              }, 'first'),
+            );
+          case 1:
+            return _response(
+              call('agp_read_source', {'source_id': budget.sourceId}, 'second'),
+            );
+          default:
+            if (correctFirst) {
+              await controller.memory.ingestMeetingSource(
+                _meeting,
+                _source(revision: 2, content: 'The pilot starts on Friday.'),
+              );
+            }
+            return _response(
+              message(
+                jsonEncode({
+                  'answer': answer,
+                  'status': 'answered',
+                  'citations': citations,
+                }),
+              ),
+            );
+        }
+      }),
+    );
+    expect(
+      controller.turns.single.status,
+      RunStatus.succeeded,
+      reason: controller.turns.single.reason,
+    );
+    final report = await loadChatReport(
+      controller,
+      controller.turns,
+      answerOnly: true,
+    );
+    expect(
+      report.blocks.whereType<ExportParagraph>().first.text,
+      controller.turns.single.meetingNoteText,
+    );
+    return report;
+  }
+
+  test('an unchecked claim cannot inherit the budget citation', () async {
+    final report = await citedAnswer(
+      answer: 'The launch was cancelled [1]. The budget was approved [S2].',
+      citations: ['S2'],
+    );
+    expect(
+      report.blocks.whereType<ExportParagraph>().first.text,
+      'The launch was cancelled. The budget was approved [1].',
+    );
+    expect(
+      report.blocks.whereType<ExportFootnote>().single.quote,
+      'The budget was approved.',
+    );
+  });
+
+  test(
+    'corrected and current sources follow first marker appearance',
+    () async {
+      final report = await citedAnswer(
+        answer: 'Tuesday [S1]. The budget was approved [S2].',
+        citations: ['S2', 'S1'],
+        correctFirst: true,
+      );
+      expect(
+        report.blocks.whereType<ExportParagraph>().first.text,
+        'Tuesday [1]. The budget was approved [2].',
+      );
+      final sources = report.blocks.whereType<ExportFootnote>().toList();
+      expect(sources.first.attribution, contains('Historical revision 1'));
+      expect(sources.last.quote, 'The budget was approved.');
+    },
+  );
+
+  test(
+    'a verified S2 becomes the single footnote and stray handles disappear',
+    () async {
+      final report = await citedAnswer(
+        answer: 'Budget approved [S2]. Unchecked [S77].',
+        citations: ['S2'],
+      );
+      expect(
+        report.blocks.whereType<ExportParagraph>().first.text,
+        'Budget approved [1]. Unchecked.',
+      );
+      expect(report.blocks.whereType<ExportFootnote>().single.label, '[1]');
+    },
+  );
+
+  test(
+    'answer exports include verified personal memory in citation order',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'agp-personal-export-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final controller = await DesktopController.open(directory);
+      addTearDown(controller.close);
+      controller.configure(offlineProvider());
+      controller.setPersonalMemoryEnabled(true);
+      final entry = controller.personalMemory.save(
+        statement: 'I travel by tram.',
+      );
+      var step = 0;
+      await controller.ask(
+        'How do I travel?',
+        client: MockClient(
+          (_) async => step++ == 0
+              ? _response(
+                  call('agp_personal_search', {'query': 'travel'}, 'personal'),
+                )
+              : _response(
+                  message(
+                    '{"answer":"By tram [P1].","status":"answered","citations":["P1"]}',
+                  ),
+                ),
+        ),
+      );
+      final report = await loadChatReport(
+        controller,
+        controller.turns,
+        answerOnly: true,
+      );
+      expect(
+        report.blocks.whereType<ExportParagraph>().first.text,
+        'By tram [1].',
+      );
+      expect(
+        report.blocks.whereType<ExportFootnote>().single.quote,
+        'I travel by tram.',
+      );
+      controller.personalMemory.edit(entry.id, statement: 'I travel by ferry.');
+      final edited = await loadChatReport(
+        controller,
+        controller.turns,
+        answerOnly: true,
+      );
+      expect(edited.blocks.whereType<ExportFootnote>().single.quote, isNull);
+    },
+  );
+
+  test('stored numeric and tool handles retain their bound sources', () {
+    final turn = _turn(SourceRef(sourceId: 'first', revision: 1));
+    turn.encodedAnswer = jsonEncode({
+      ...turn.answer!,
+      'text': 'Second [S2], then first [1], then second [2].',
+      'evidence': [
+        SourceRef(sourceId: 'first', revision: 1).toJson(),
+        SourceRef(sourceId: 'second', revision: 1).toJson(),
+      ],
+      'citationOrder': ['S1', 'S2'],
+    });
+    expect(
+      turn.meetingNoteText,
+      'Second [1], then first [2], then second [1].',
+    );
+    expect(
+      turn.citationView.sources.whereType<SourceRef>().map(
+        (ref) => ref.sourceId,
+      ),
+      ['second', 'first'],
+    );
+    turn.encodedAnswer = jsonEncode({...turn.answer!}..remove('citationOrder'));
+    expect(turn.meetingNoteText, 'Second, then first, then second.');
+    expect(turn.citationView.sources, hasLength(2));
+  });
+
+  test(
+    'mixed Arabic and English citations keep balanced brackets in PDF and Word',
+    () async {
+      const line = 'أقر الاجتماع مبلغ 250 USD [1].';
+      final report = ExportDocument('Budget', [const ExportParagraph(line)]);
+      final font = ByteData.sublistView(
+        File('assets/fonts/DejaVuSans.ttf').readAsBytesSync(),
+      );
+      if (await _extractPdfText(await renderPdf(report, font))
+          case final text?) {
+        expect(text, contains('250 USD [1]'));
+      }
+      final archive = ZipDecoder().decodeBytes(renderDocx(report, font));
+      final word = XmlDocument.parse(
+        utf8.decode(archive.findFile('word/document.xml')!.content),
+      );
+      final run = word
+          .findAllElements('w:r')
+          .singleWhere((node) => node.innerText.contains('250 USD'));
+      expect(run.innerText, contains('250 USD [1]'));
+      expect(run.findAllElements('w:rtl'), isEmpty);
+    },
+  );
+
   test(
     'assistant creates a checked report, restores it, and deletes it with chat',
     () async {
@@ -187,8 +469,7 @@ void main() {
             return _response(
               call('create_report', {
                 'title': 'Pilot follow-up',
-                'summary':
-                    'The pilot starts Tuesday [S1]. Launch is free [S99].',
+                'summary': 'Cancelled [1]. The pilot starts Tuesday [S1]. Launch is free [S99].',
                 'sections': [
                   {
                     'heading': 'Decisions',
@@ -238,7 +519,7 @@ void main() {
       final saved = controller.turns.single.reports.single;
       expect(
         saved.draft.summary,
-        'The pilot starts Tuesday [1]. Launch is free (unverified).',
+        'Cancelled. The pilot starts Tuesday [1]. Launch is free (unverified).',
       );
       expect(saved.evidence.single.source?.sourceId, _source().sourceId);
       final report = await loadGeneratedReport(controller, saved);
@@ -259,6 +540,15 @@ void main() {
       final payload = (await controller.chat.readReports(
         DesktopController.branch,
       ))[runId]!;
+      final legacy = StoredReport.fromJson(
+        (jsonDecode(payload) as List).single as Map<String, dynamic>
+          ..remove('verifiedMarkers'),
+      );
+      expect(
+        legacy.draft.summary,
+        'Cancelled. The pilot starts Tuesday. Launch is free (unverified).',
+      );
+      expect(legacy.evidence, hasLength(1));
       await controller.deleteReports();
       expect(controller.turns.single.answer, isNotNull);
       expect(controller.turns.single.reports, isEmpty);
@@ -583,7 +873,8 @@ void main() {
       String textOf(XmlElement paragraph) => paragraph
           .findAllElements('t', namespaceUri: namespace)
           .map((n) => n.innerText)
-          .join();
+          .join()
+          .replaceAll(RegExp(r'[\u2066\u2069]'), '');
       final arabic = paragraphs.firstWhere((p) => textOf(p) == _arabic);
       final mixed = paragraphs.firstWhere((p) => textOf(p) == _englishFirst);
       expect(

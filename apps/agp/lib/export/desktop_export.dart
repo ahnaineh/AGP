@@ -26,22 +26,11 @@ Future<ExportDocument> loadGeneratedReport(
       } else if (ref.note case final note?) {
         sources.add(await _noteCitation(controller, meetings, note, label));
       } else {
-        final entry = controller.personalMemory.entry(ref.personalId!);
-        final current =
-            entry != null &&
-            personalFingerprint(entry.toItem()) == ref.fingerprint;
         sources.add(
-          current
-              ? ExportFootnote(
-                  label,
-                  'Personal memory · ${exportLocalDate(entry.toItem().recordedAt)} · User',
-                  entry.toItem().statement,
-                )
-              : ExportFootnote(
-                  label,
-                  'Cited personal memory unavailable.',
-                  null,
-                ),
+          _personalCitation(controller, (
+            id: ref.personalId!,
+            fingerprint: ref.fingerprint,
+          ), label),
         );
       }
     }
@@ -111,20 +100,25 @@ Future<ExportDocument> loadChatReport(
   final snapshot = await memory.observeRun(() async {
     final result = <ExportChatTurn>[];
     for (final turn in turns) {
-      final refs = turn.answer?['evidence'] as List<dynamic>? ?? const [];
-      final sources = <ExportFootnote>[
-        for (final (i, json) in refs.indexed)
-          await _transcriptCitation(
+      final sources = <ExportFootnote>[];
+      for (final (i, ref) in turn.citationView.sources.indexed) {
+        final label = '[${i + 1}]';
+        sources.add(switch (ref) {
+          SourceRef source => await _transcriptCitation(
             memory,
             meetings,
-            SourceRef.fromJson(json as Map<String, dynamic>),
-            '[${i + 1}]',
+            source,
+            label,
           ),
-      ];
-      for (final (i, note) in turn.noteCitations.indexed) {
-        sources.add(
-          await _noteCitation(controller, meetings, note, 'Note ${i + 1}'),
-        );
+          NoteCitation note => await _noteCitation(
+            controller,
+            meetings,
+            note,
+            label,
+          ),
+          PersonalEvidence item => _personalCitation(controller, item, label),
+          _ => throw StateError('Unknown citation type.'),
+        });
       }
       result.add((turn: turn, sources: sources));
     }
@@ -150,7 +144,7 @@ Future<ExportFootnote> _noteCitation(
     '${meeting?.title ?? 'Meeting note'}'
     '${meeting == null ? '' : ' · ${exportLocalDate(meeting.startedAt)}'}'
     ' · User note',
-    quote,
+    _passageQuote(quote, 0, note.endUtf16),
   );
 }
 
@@ -172,15 +166,6 @@ Future<ExportFootnote> _transcriptCitation(
     return ExportFootnote(label, 'Cited source unavailable.', null);
   }
 
-  final content = source.content;
-  final start = ref.startUtf16 ?? 0;
-  final end = ref.endUtf16 ?? content.length;
-  if (end > content.length ||
-      !isScalarBoundary(content, start) ||
-      !isScalarBoundary(content, end)) {
-    return ExportFootnote(label, 'Cited passage unavailable.', null);
-  }
-
   final meeting = meetings[source.meetingId];
   final speaker = source.speakerLabel?.trim();
   final historical = ref.historical || head.input.revision != ref.revision;
@@ -190,6 +175,38 @@ Future<ExportFootnote> _transcriptCitation(
     '${exportLocalDate(meeting?.startedAt ?? source.recordedAt)} · '
     '${speaker == null || speaker.isEmpty ? 'Unknown speaker' : speaker}'
     '${historical ? ' · Historical revision ${ref.revision}' : ''}',
-    content.substring(start, end),
+    _passageQuote(source.content, ref.startUtf16, ref.endUtf16),
   );
+}
+
+ExportFootnote _personalCitation(
+  DesktopController controller,
+  PersonalEvidence ref,
+  String label,
+) {
+  final entry = controller.personalMemory.entry(ref.id)?.toItem();
+  if (entry == null || personalFingerprint(entry) != ref.fingerprint) {
+    return ExportFootnote(label, 'Cited personal memory unavailable.', null);
+  }
+  return ExportFootnote(
+    label,
+    'Personal memory · ${exportLocalDate(entry.recordedAt)} · User',
+    _passageQuote(entry.statement, 0, entry.statement.length),
+  );
+}
+
+String? _passageQuote(String content, int? start, int? end) {
+  if (start == null ||
+      end == null ||
+      start >= end ||
+      end > content.length ||
+      !isScalarBoundary(content, start) ||
+      !isScalarBoundary(content, end)) {
+    return null;
+  }
+  final quote = content.substring(start, end);
+  final prefix = String.fromCharCodes(quote.runes.take(500));
+  if (prefix.length == quote.length) return quote;
+  final boundary = prefix.lastIndexOf(RegExp(r'\s'));
+  return '${(boundary > 0 ? prefix.substring(0, boundary) : prefix).trimRight()}…';
 }

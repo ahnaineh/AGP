@@ -81,7 +81,7 @@ When you are done, reply with ONLY this JSON object:
 {"answer": "...", "status": "answered" | "partial" | "not_found", "citations": ["S1", "N2"]}
 - answer: lead with the direct answer (yes/no first if yes/no, then conditions), specific (names, numbers, dates), in the user's language. Use Markdown (headings, **bold**, lists, tables, code blocks) cleanly.
 - status: "answered", "partial", or "not_found". Plain chat is "answered" with [].
-- citations: only handles (S…, N…, P…) given by tools.
+- citations: only handles (S…, N…, P…) given by tools. Place those same handles in brackets after their claims, for example [S2]. The app assigns numbers.
 - Optional "presentation" (ONLY cited S… rows, 2–6 distinct handles, exact quotes; never demo):
   table: {"kind":"table","rows":[{"cite":"S1","quote":"exact quote"}]}
   timeline: {"kind":"timeline","rows":[{"cite":"S1","quote":"...","value":"14 May 2031"}]} (full date in quote)
