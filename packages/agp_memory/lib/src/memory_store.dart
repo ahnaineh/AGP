@@ -482,6 +482,19 @@ class MemoryStore {
       row.read<String>('id'),
   };
 
+  Future<bool> sourceDeletedByRetention(String id) async {
+    if (!await _hasMeetingDeletionReasons()) return false;
+    return (await _rows(
+      "SELECT 1 FROM source_heads h JOIN meeting_deletion_reasons d "
+      "ON d.id=h.meeting_id WHERE h.id=? AND d.reason='retention'",
+      [id],
+    )).isNotEmpty;
+  }
+
+  Future<bool> _hasMeetingDeletionReasons() async => (await _rows(
+    "SELECT 1 FROM sqlite_master WHERE name='meeting_deletion_reasons' AND type='table'",
+  )).isNotEmpty;
+
   Future<void> _requireLiveMeeting(String id) async {
     if (await isMeetingDeleted(id)) {
       _fail('meeting_deleted', 'This meeting was permanently deleted');

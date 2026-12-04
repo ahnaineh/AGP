@@ -20,6 +20,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart';
 import 'package:xml/xml.dart';
 
 import 'desktop_integration_test.dart' show call, message, offlineProvider;
@@ -214,6 +215,105 @@ void main() {
     expect(wordText.contains(appendix), isFalse);
     if (await _extractPdfText(await renderPdf(report, font)) case final text?) {
       expect(text.contains(appendix), isFalse);
+    }
+  });
+
+  test('exports keep retained notes and label retention tombstones', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'agp-retained-export-',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    var controller = await DesktopController.open(directory);
+    addTearDown(() => controller.close());
+    final source = _source();
+    await controller.memory.ingestMeetingSource(_meeting, source);
+    await controller.close();
+    // Feed the same persisted deletion reason as the retention workflow in
+    // PR #94. The export branch has no retention writer.
+    final archive = sqlite3.open(p.join(directory.path, 'memory.sqlite'));
+    try {
+      archive.execute('''
+        CREATE TABLE meeting_deletion_reasons (
+          id TEXT PRIMARY KEY REFERENCES meeting_records(id),
+          reason TEXT NOT NULL
+        )
+      ''');
+      archive.execute('INSERT INTO meeting_deletion_reasons VALUES (?, ?)', [
+        _meeting.id,
+        'retention',
+      ]);
+    } finally {
+      archive.close();
+    }
+    controller = await DesktopController.open(directory);
+    final memory = controller.memory;
+    const passage = 'The retained note.';
+    controller.notes.addUser(
+      _meeting.id,
+      'retained',
+      '$passage Private appendix.',
+    );
+    final current = controller.notes.readNote((
+      meetingId: _meeting.id,
+      noteId: 'retained',
+    ))!;
+    final note = NoteCitation(
+      meetingId: current.meetingId,
+      noteId: current.id,
+      revision: current.revision,
+      endUtf16: passage.length,
+    );
+    final ref = SourceRef(
+      sourceId: source.sourceId,
+      revision: source.revision,
+      startUtf16: 0,
+      endUtf16: _quote.length,
+    );
+    final turn = _turn(ref);
+    turn.encodedAnswer = jsonEncode({
+      ...turn.answer!,
+      'citationOrder': ['N1', 'S1'],
+      'noteEvidence': [note.toJson()],
+    });
+    await memory.deleteMeeting(_meeting.id);
+    await controller.refresh();
+    expect(
+      controller.notes.readNote((meetingId: _meeting.id, noteId: 'retained')),
+      isNotNull,
+    );
+
+    final generated = StoredReport.fromJson({
+      'createdAt': _meeting.startedAt.toIso8601String(),
+      'document': {
+        'title': 'Retained notes',
+        'sections': [
+          {
+            'heading': 'Findings',
+            'blocks': [
+              {'type': 'paragraph', 'text': 'A finding.'},
+            ],
+          },
+        ],
+      },
+      'evidence': [
+        {'note': note.toJson()},
+        {'source': ref.toJson()},
+      ],
+    });
+    final reports = [
+      await loadChatReport(controller, [turn]),
+      await loadGeneratedReport(controller, generated),
+    ];
+    for (final report in reports) {
+      expect(
+        report.blocks.whereType<ExportFootnote>().map(
+          (footnote) => (footnote.attribution, footnote.quote),
+        ),
+        [
+          ('Meeting note · User note', passage),
+          ('This source was deleted by retention.', null),
+        ],
+      );
     }
   });
 
@@ -1047,7 +1147,9 @@ void main() {
 
       await controller.memory.deleteMeeting(_meeting.id);
       final removed = await loadChatReport(controller, [turn]);
-      expect(removed.blocks.whereType<ExportFootnote>().single.quote, isNull);
+      final unavailable = removed.blocks.whereType<ExportFootnote>().single;
+      expect(unavailable.attribution, 'Cited source unavailable.');
+      expect(unavailable.quote, isNull);
     },
   );
 

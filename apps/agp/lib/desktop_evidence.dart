@@ -567,6 +567,8 @@ class _SourceSection extends StatelessWidget {
   }
 }
 
+const deletedByRetention = 'This source was deleted by retention.';
+
 Future<void> showSavedNoteEvidence(
   BuildContext context,
   DesktopNotes notes,

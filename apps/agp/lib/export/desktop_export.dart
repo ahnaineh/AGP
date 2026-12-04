@@ -2,6 +2,7 @@ import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_memory/agp_memory.dart';
 
 import '../desktop_controller.dart';
+import '../desktop_evidence.dart' show deletedByRetention;
 import '../desktop_heads_up.dart';
 import '../desktop_note_evidence.dart';
 import '../desktop_personal_memory.dart';
@@ -24,7 +25,7 @@ Future<ExportDocument> loadGeneratedReport(
       if (ref.source case final source?) {
         sources.add(await _transcriptCitation(memory, meetings, source, label));
       } else if (ref.note case final note?) {
-        sources.add(await _noteCitation(controller, meetings, note, label));
+        sources.add(_noteCitation(controller, meetings, note, label));
       } else {
         sources.add(
           _personalCitation(controller, (
@@ -110,12 +111,7 @@ Future<ExportDocument> loadChatReport(
             source,
             label,
           ),
-          NoteCitation note => await _noteCitation(
-            controller,
-            meetings,
-            note,
-            label,
-          ),
+          NoteCitation note => _noteCitation(controller, meetings, note, label),
           PersonalEvidence item => _personalCitation(controller, item, label),
           _ => throw StateError('Unknown citation type.'),
         });
@@ -127,16 +123,15 @@ Future<ExportDocument> loadChatReport(
   return chatReport(snapshot.value, answerOnly: answerOnly);
 }
 
-Future<ExportFootnote> _noteCitation(
+ExportFootnote _noteCitation(
   DesktopController controller,
   Map<String, Meeting> meetings,
   NoteCitation note,
   String label,
-) async {
+) {
   final meeting = meetings[note.meetingId];
   final quote = readSavedNote(controller.notes, note).text;
-  if (quote == null ||
-      await controller.memory.isMeetingDeleted(note.meetingId)) {
+  if (quote == null) {
     return ExportFootnote(label, 'Cited note unavailable.', null);
   }
   return ExportFootnote(
@@ -155,17 +150,22 @@ Future<ExportFootnote> _transcriptCitation(
   String label,
 ) async {
   final head = await memory.readSource(ref.sourceId);
-  if (head == null || head.state != SourceState.active) {
-    return ExportFootnote(label, 'Cited source unavailable.', null);
-  }
-  final exact = head.input.revision == ref.revision
+  final exact = head?.state != SourceState.active
+      ? null
+      : head!.input.revision == ref.revision
       ? head
       : await memory.readSource(ref.sourceId, revision: ref.revision);
-  final source = exact?.input;
-  if (source == null || exact?.state != SourceState.active) {
-    return ExportFootnote(label, 'Cited source unavailable.', null);
+  if (head == null || exact == null || exact.state != SourceState.active) {
+    return ExportFootnote(
+      label,
+      await memory.sourceDeletedByRetention(ref.sourceId)
+          ? deletedByRetention
+          : 'Cited source unavailable.',
+      null,
+    );
   }
 
+  final source = exact.input;
   final meeting = meetings[source.meetingId];
   final speaker = source.speakerLabel?.trim();
   final historical = ref.historical || head.input.revision != ref.revision;
