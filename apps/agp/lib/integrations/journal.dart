@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
+import '../workspace_store_paths.dart';
 import 'extensions.dart';
 
 class IntegrationJournal {
@@ -13,6 +14,9 @@ class IntegrationJournal {
   File get _file => File(p.join(directory.path, 'integrations-v1.sqlite3'));
 
   Database get _database {
+    requireUnlinkedWorkspaceStores(directory, const [
+      'integrations-v1.sqlite3',
+    ]);
     if (_db case final db?) return db;
     final db = sqlite3.open(_file.path);
     try {
@@ -75,12 +79,11 @@ class IntegrationJournal {
       ),
   ];
 
-  int get extensionCount => _db == null && !_file.existsSync()
-      ? 0
-      : _database
-                .select('SELECT count(*) AS n FROM integration_extension')
-                .single['n']
-            as int;
+  int get extensionCount => countWorkspaceRows(
+    directory,
+    'integrations-v1.sqlite3',
+    'integration_extension',
+  );
 
   void install(IntegrationExtension extension) => _database.execute(
     'INSERT INTO integration_extension(id, manifest, origin) VALUES (?, ?, ?)',

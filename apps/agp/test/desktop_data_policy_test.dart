@@ -15,11 +15,14 @@ import 'package:agp/desktop_settings_page.dart';
 import 'package:agp/desktop_speech_profiles.dart';
 import 'package:agp/desktop_speech_provider.dart';
 import 'package:agp/desktop_speech_run.dart';
-import 'package:agp/main.dart' show EraseRecoveryPage;
+import 'package:agp/main.dart' show EraseRecoveryPage, launchDesktop;
+import 'package:agp/ui/meetings/meeting_import_sheet.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:agp/ui/chat/evidence_inspector.dart';
 import 'package:agp/ui/meetings/meetings_workspace.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
-import 'package:agp/ui/settings/privacy_data_section.dart' show formatDataSize;
+import 'package:agp/ui/settings/privacy_data_section.dart'
+    show PrivacyDataSection, formatDataSize;
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
@@ -29,7 +32,8 @@ import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
 import 'desktop_evidence_integrity_test.dart' show readSource, reply, source;
-import 'desktop_integration_test.dart' show offlineProvider;
+import 'desktop_integration_test.dart'
+    show call, offlineProvider, openAiResponse;
 
 final _now = DateTime.utc(2026, 11, 22, 12);
 final _old = _now.subtract(const Duration(days: 370));
@@ -396,11 +400,15 @@ void main() {
     return (id, File(p.join(root.path, wav)));
   }
 
-  Future<void> finishBatch(DesktopRetention retention, String id) async {
+  Future<void> finishBatch(
+    DesktopRetention retention,
+    String id, {
+    bool failing = false,
+  }) async {
     final capture = retention.capture!;
     final profiles = DesktopSpeechProfiles(
       workspace,
-      cloud: _RetrySpeechCloud()..failing = false,
+      cloud: _RetrySpeechCloud()..failing = failing,
     );
     final profile = profiles.profile(SpeechProvider.deepgram);
     await profiles.validateAndSave(profile, 'fixture-key');
@@ -560,7 +568,7 @@ void main() {
 
   test('recheck C1 local models survive startup and every reset', () async {
     final model = File(
-      p.join(workspace.path, 'local-speech-models', 'whisper', 'weights'),
+      p.join(workspace.path, 'Local-Speech-Models', 'whisper', 'weights'),
     );
     await model.parent.create(recursive: true);
     await model.writeAsString('installed weights');
@@ -808,30 +816,28 @@ void main() {
     },
   );
 
-  test(
-    'recheck G2 a backward clock correction lets expired meetings expire',
-    () async {
-      var wall = _now;
-      var elapsed = Duration.zero;
-      await _meeting(controller, 'clock-correction', wall);
-      await controller.refresh();
-      final retention = await _service(
-        controller,
-        now: () => wall,
-        elapsed: () => elapsed,
-      );
-      await retention.apply(monthOnly, await retention.preview(monthOnly));
-      wall = wall.subtract(const Duration(days: 365));
-      await retention.sweep();
-      elapsed = const Duration(days: 31);
-      wall = _now.add(elapsed);
-      await retention.sweep();
-      expect(
-        await controller.memory.isMeetingDeleted('clock-correction'),
-        isTrue,
-      );
-    },
-  );
+  test('recheck G2 expiry resumes after the clock agrees with the corrected anchor', () async {
+    var wall = _now;
+    var elapsed = Duration.zero;
+    await _meeting(controller, 'clock-correction', wall);
+    await controller.refresh();
+    final retention = await _service(
+      controller,
+      now: () => wall,
+      elapsed: () => elapsed,
+    );
+    await retention.apply(monthOnly, await retention.preview(monthOnly));
+    final corrected = wall.subtract(const Duration(days: 365));
+    wall = corrected;
+    await retention.sweep();
+    elapsed = const Duration(days: 396);
+    wall = corrected.add(elapsed);
+    await retention.sweep();
+    expect(
+      await controller.memory.isMeetingDeleted('clock-correction'),
+      isTrue,
+    );
+  });
 
   test(
     'a permanent capture gap expires under the 30-day meeting policy',
@@ -1623,6 +1629,440 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  test('round 3 P1-1 chat reset never replays into linked notes', () async {
+    if (Platform.isWindows) return;
+    const meeting = 'foreign-note';
+    await _meeting(controller, meeting, _old);
+    await controller.memory.deleteMeeting(meeting);
+    await controller.close();
+    final outside = await Directory.systemTemp.createTemp('agp-foreign-notes-');
+    addTearDown(() => outside.delete(recursive: true));
+    final foreign = DesktopNotes.open(outside);
+    foreign.addUser(meeting, 'preserve', 'Other workspace');
+    foreign.close();
+    final path = p.join(workspace.path, 'meeting-notes.sqlite');
+    await File(path).delete();
+    await Link(path).create(p.join(outside.path, 'meeting-notes.sqlite'));
+    await DesktopDataReset(workspace).stage(DataReset.chat);
+    Object? failure;
+    try {
+      controller = await DesktopController.open(workspace);
+      await controller.close();
+    } catch (error) {
+      failure = error;
+    }
+    final verify = DesktopNotes.open(outside);
+    try {
+      expect(verify.list(meeting).map((note) => note.text), [
+        'Other workspace',
+      ]);
+    } finally {
+      verify.close();
+    }
+    expect(failure, isA<UnsafeWorkspacePath>());
+    expect(
+      await File(p.join(workspace.path, '.pending-data-reset')).exists(),
+      isTrue,
+    );
+  });
+
+  Future<void> waitUi(
+    WidgetTester tester,
+    Finder finder, {
+    bool gone = false,
+  }) async {
+    final clock = Stopwatch()..start();
+    while (finder.evaluate().isEmpty != gone &&
+        clock.elapsed < const Duration(seconds: 5)) {
+      await tester.pump(const Duration(milliseconds: 100));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(finder, gone ? findsNothing : findsWidgets);
+  }
+
+  testWidgets(
+    'round 3 P1-2 reset preview never creates schema in an integration store',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final path = await tester.runAsync(() async {
+        final outside = await Directory.systemTemp.createTemp(
+          'agp-foreign-integrations-',
+        );
+        addTearDown(() => outside.delete(recursive: true));
+        final file = p.join(workspace.path, 'integrations-v1.sqlite3');
+        final target = Platform.isWindows
+            ? file
+            : p.join(outside.path, 'empty.sqlite');
+        sqlite3.open(target).close();
+        if (!Platform.isWindows) await Link(file).create(target);
+        return (target, await _service(controller));
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UiPreferences.defaults.themeDataFor(Brightness.light),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: PrivacyDataSection(
+                retention: path!.$2,
+                resetWorkspace: (_) async {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(() async {
+        await waitUi(tester, find.text('Reset and delete data'));
+        await tester.ensureVisible(find.text('Reset and delete data'));
+        await tester.tap(find.text('Reset and delete data'));
+        await waitUi(tester, find.text('Empty'));
+      });
+      final db = sqlite3.open(path.$1, mode: OpenMode.readOnly);
+      try {
+        expect(db.select('SELECT name FROM sqlite_schema'), isEmpty);
+      } finally {
+        db.close();
+      }
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('round 3 E linked store after staging shows the Retry banner', (
+    tester,
+  ) async {
+    if (Platform.isWindows) return;
+    final support = Directory.systemTemp.createTempSync('agp-linked-recovery-');
+    addTearDown(() => support.deleteSync(recursive: true));
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      (_) async => support.path,
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    await tester.runAsync(() async {
+      final dir = await Directory(p.join(support.path, 'workspace-v1'))
+          .create();
+      final target = await File(p.join(support.path, 'outside.sqlite'))
+          .create();
+      await DesktopDataReset(dir).stage(DataReset.chat);
+      await Link(p.join(dir.path, 'chat.sqlite')).create(target.path);
+      await launchDesktop();
+      expect(
+        await File(p.join(dir.path, '.pending-data-reset')).exists(),
+        isTrue,
+      );
+    });
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining(
+        "chat.sqlite is stored outside AGP's folder through a link.",
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Retry'), findsOneWidget);
+  });
+
+  test(
+    'round 3 P1-3 legacy note ownership is recovered from the digest',
+    () async {
+      controller.notes.addUser('legacy', 'unchanged', 'Original body');
+      final ref = SourceRef(
+        sourceId: 'anchor',
+        revision: 1,
+        startUtf16: 0,
+        endUtf16: 5,
+      );
+      controller.notes.addAssistant(
+        'legacy',
+        'assistant',
+        'Copied passage',
+        passage: ref,
+      );
+      final edited = controller.notes.findAssistant(
+        'legacy',
+        'assistant',
+        passage: ref,
+      )!;
+      controller.notes.edit('legacy', edited.id, 'Replaced by the user');
+      controller.notes.addUser('legacy', 'unknown', 'No digest remains');
+      await controller.close();
+      final db = sqlite3.open(p.join(workspace.path, 'meeting-notes.sqlite'));
+      db.execute("UPDATE notes SET original='' WHERE id='unknown'");
+      db.execute('ALTER TABLE notes DROP COLUMN user_written');
+      db.close();
+      controller = await DesktopController.open(workspace);
+      expect(
+        {
+          for (final note in controller.notes.list('legacy'))
+            note.id: note.userWritten,
+        },
+        {'unchanged': false, edited.id: true, 'unknown': true},
+      );
+    },
+  );
+
+  test(
+    'round 3 P1-4 chat-created quotes are assistant-owned and expire',
+    () async {
+      const meeting = 'assistant-quote';
+      await _meeting(controller, meeting, _old);
+      await controller.memory.ingest(
+        source('assistant-quote-source', meeting: meeting),
+      );
+      await controller.refresh();
+      controller.configure(offlineProvider());
+      var calls = 0;
+      await controller.ask(
+        'Save that phrase as a note',
+        client: MockClient((_) async {
+          if (calls++ == 0) {
+            return openAiResponse(
+              call('agp_note_add', {
+                'meeting_id': meeting,
+                'text': _spoken,
+              }, 'add'),
+            );
+          }
+          return reply('Saved.');
+        }),
+      );
+      final note = controller.notes.list(meeting).single;
+      final retention = await _service(controller);
+      await retention.apply(monthOnly, await retention.preview(monthOnly));
+      expect(
+        (note.author, note.userWritten, controller.notes.list(meeting).length),
+        ('assistant', false, 0),
+      );
+    },
+  );
+
+  test('round 3 P1-5 transcript deletion scrubs quotes but keeps appended comments', () async {
+    const meeting = 'appended-comment';
+    await _meeting(controller, meeting, _old);
+    await controller.memory.ingest(source('appended-quote', meeting: meeting));
+    await _meeting(controller, 'another-meeting', _now);
+    controller.notes.addUser(
+      meeting,
+      'append',
+      'THE RED SHUTTLE leaves  at nine! Check the next bus.',
+    );
+    controller.notes.addUser('another-meeting', 'copy', _spoken);
+    await controller.refresh();
+    final retention = await _service(controller);
+    await retention.apply(monthOnly, await retention.preview(monthOnly));
+    expect(controller.notes.list(meeting).single.text, 'Check the next bus.');
+    expect(controller.notes.list('another-meeting'), isEmpty);
+  });
+
+  test('round 3 P1-6 repair carries excluded ranges to new passages', () async {
+    final (id, _) = await oldRecording();
+    final retention = await _service(controller);
+    await finishBatch(retention, id);
+    final original = (await controller.memory.listSources(meetingId: id))
+        .single;
+    await controller.memory.excludeSource(
+      original.input.sourceId,
+      operationId: 'exclude-original',
+    );
+    controller.notes.resetRecordingTranscription(id);
+    controller.notes.recordAudioDamage(id, DateTime.now());
+    await finishBatch(retention, id);
+    expect(await controller.memory.listSources(meetingId: id), isEmpty);
+  });
+
+  test(
+    'round 3 P1-7 a restored live WAV can transcribe with a batch binding',
+    () async {
+      final (id, wav) = await oldRecording();
+      final audio = await wav.readAsBytes();
+      await controller.memory.commitCaptureWindow(
+        meeting: controller.meetings.single,
+        decoder: 'diarized-live-v1',
+        windowId: '$id/diarized',
+        fingerprint: 'live-before-damage',
+        segments: [],
+      );
+      controller.notes.setTranscriptionState(
+        id,
+        RecordingTranscription.complete,
+      );
+      await wav.delete();
+      final retention = await _service(controller, now: DateTime.now);
+      final picker = DesktopSavedRecordings(
+        memory: controller.memory,
+        inspectMedia: retention.capture!.inspectMedia,
+        notes: controller.notes,
+      );
+      expect(
+        (await picker.recordings()).single.status,
+        RecordingTranscription.damaged,
+      );
+      await wav.writeAsBytes(audio);
+      await finishBatch(retention, id);
+      expect(
+        controller.notes.transcriptionState(id),
+        RecordingTranscription.complete,
+      );
+      expect(await controller.memory.listSources(meetingId: id), isNotEmpty);
+    },
+  );
+
+  test(
+    'round 3 P1-7 healthy audio in retry cannot defer expiry past thirty days',
+    () async {
+      final (id, _) = await oldRecording();
+      controller.notes.setTranscriptionState(id, RecordingTranscription.retry);
+      var elapsed = Duration.zero;
+      final retention = await _service(
+        controller,
+        now: () => _now.add(elapsed),
+        elapsed: () => elapsed,
+      );
+      await retention.apply(monthOnly, await retention.preview(monthOnly));
+      expect(await controller.memory.isMeetingDeleted(id), isFalse);
+      elapsed = const Duration(days: 40);
+      await retention.sweep();
+      expect(await controller.memory.isMeetingDeleted(id), isTrue);
+    },
+  );
+
+  test(
+    'round 3 P1-7 three provider retry failures mark healthy audio incomplete',
+    () async {
+      final (id, _) = await oldRecording();
+      controller.notes.setTranscriptionState(id, RecordingTranscription.retry);
+      final retention = await _service(controller, now: DateTime.now);
+      for (var i = 0; i < 3; i++) {
+        await expectLater(
+          finishBatch(retention, id, failing: true),
+          throwsA(isA<SpeechFailure>()),
+        );
+      }
+      expect(controller.notes.transcriptionState(id)?.name, 'incomplete');
+      await retention.apply(monthOnly, await retention.preview(monthOnly));
+      expect(await controller.memory.isMeetingDeleted(id), isTrue);
+    },
+  );
+
+  test(
+    'round 3 P1-6 excluded ranges survive Meetings reset and rebuild',
+    () async {
+      final (id, _) = await oldRecording();
+      final first = await _service(controller);
+      await finishBatch(first, id);
+      final original = (await controller.memory.listSources(meetingId: id))
+          .single;
+      await controller.memory.excludeSource(
+        original.input.sourceId,
+        operationId: 'exclude-before-reset',
+      );
+      await first.stop();
+      await first.capture!.close();
+      await DesktopDataReset(workspace).stage(DataReset.meetings);
+      await controller.close();
+      controller = await DesktopController.open(workspace);
+      final second = await _service(controller);
+      await finishBatch(second, id);
+      final rebuilt = (await controller.memory.rebuiltMeetingForRecording(id))!;
+      expect(
+        await controller.memory.listSources(meetingId: rebuilt.id),
+        isEmpty,
+      );
+    },
+  );
+
+  for (final sequence in [
+    (
+      'Astra',
+      [DateTime.utc(2026, 12), DateTime.utc(2026, 10), DateTime.utc(2026, 11)],
+    ),
+    (
+      'forward-back-forward',
+      [
+        DateTime.utc(2026, 10),
+        DateTime.utc(2026, 12),
+        DateTime.utc(2026, 11),
+        DateTime.utc(2026, 12),
+      ],
+    ),
+    (
+      'back-forward',
+      [DateTime.utc(2026, 3), DateTime.utc(2026, 1), DateTime.utc(2026, 2)],
+    ),
+  ]) {
+    test('round 3 P1-8 clock detects ${sequence.$1} sequence', () {
+      var index = 0;
+      final clock = RetentionClock(
+        now: () => sequence.$2[index],
+        elapsed: () => Duration(minutes: index),
+      );
+      for (; index < sequence.$2.length - 1; index++) {
+        clock.sample();
+      }
+      expect(clock.sample().jumped, isTrue);
+    });
+  }
+
+  testWidgets(
+    'round 3 attach import keeps the rebuilt meeting recording link',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final meeting = await tester.runAsync(() async {
+        final (id, _) = await oldRecording();
+        await controller.memory.deleteMeeting(id, keepAudio: true);
+        await finishBatch(await _service(controller), id);
+        final rebuilt = controller.meetings.single;
+        await controller.selectMeeting(rebuilt);
+        return rebuilt;
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UiPreferences.defaults.themeDataFor(Brightness.light),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showMeetingImportDialog(context, controller),
+                child: const Text('Open import'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open import'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add to current meeting'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Transcript text'),
+        'A separate imported passage.',
+      );
+      await tester.runAsync(() async {
+        await tester.tap(find.widgetWithText(FilledButton, 'Import'));
+        final clock = Stopwatch()..start();
+        Future<List<SourceSnapshot>> sources() =>
+            controller.memory.listSources(meetingId: meeting!.id);
+        while ((await sources()).length < 2 &&
+            clock.elapsed < const Duration(seconds: 2)) {
+          await tester.pump(const Duration(milliseconds: 100));
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        expect(await sources(), hasLength(2));
+      });
+      expect(controller.meetings.single.recordingId, meeting!.recordingId);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   test('storage sizes use decimal units with one decimal place', () {
     expect(formatDataSize(0), '0 B');
     expect(formatDataSize(440100), '440.1 KB');

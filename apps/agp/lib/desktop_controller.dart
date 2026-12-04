@@ -13,6 +13,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import 'desktop_data_reset.dart';
+import 'workspace_store_paths.dart' show requireUnlinkedWorkspaceStores;
 import 'desktop_embeddings.dart';
 import 'desktop_integrations.dart';
 import 'desktop_note_suggestions.dart';
@@ -590,6 +591,21 @@ class DesktopController extends ChangeNotifier {
     }
     late final DesktopPersonalMemory personalMemory;
     try {
+      requireUnlinkedWorkspaceStores(directory, const [
+        'memory.sqlite',
+        'chat.sqlite',
+        'meeting-notes.sqlite',
+        'personal-memory.sqlite',
+        'heads-up-v1.sqlite',
+        'media',
+        'media/.agp-media.sqlite',
+        'provider-profiles-v1.json',
+        'ui-preferences.json',
+        'background-synthesis.json',
+        'embeddings.json',
+        'transcription-profiles-v1.json',
+        'capture-routes-v1.json',
+      ]);
       await reset.recover(providerKeyring);
       await reset.cleanOrphanedSpeech();
       personalMemory = DesktopPersonalMemory.open(
@@ -673,6 +689,8 @@ class DesktopController extends ChangeNotifier {
     return events;
   }
 
+  int transcriptPassageCount = 0;
+
   Future<void> refresh({bool notify = true}) async {
     final all = <Meeting>[];
     while (true) {
@@ -681,6 +699,7 @@ class DesktopController extends ChangeNotifier {
       if (page.length < 100) break;
     }
     meetings = all;
+    transcriptPassageCount = await memory.liveMeetingSourceCount();
     final byRun = <String, SavedTurn>{};
     final items = <Object>[];
     for (final event in await _events()) {
@@ -1122,6 +1141,11 @@ class DesktopController extends ChangeNotifier {
         notes.captures.any((capture) => capture.id == id && capture.open)) {
       throw StateError('Stop recording and wait for workspace changes first.');
     }
+    requireUnlinkedWorkspaceStores(directory, const [
+      'memory.sqlite',
+      'chat.sqlite',
+      'meeting-notes.sqlite',
+    ]);
     final operation = _meetingDeletion = Completer<void>();
     final drain = _backgroundDrain;
     _backgroundWake = false;
@@ -1154,7 +1178,11 @@ class DesktopController extends ChangeNotifier {
           [meeting?.title ?? 'Meeting notes', ?date].join(' · '),
         );
       }
-      await memory.deleteMeeting(id, byRetention: byRetention);
+      await memory.deleteMeeting(
+        id,
+        byRetention: byRetention,
+        beforePurgingTranscripts: notes.scrubTranscriptQuotes,
+      );
       _deletedMeetings.add(id);
       if (byRetention) _retentionDeletedMeetings.add(id);
       notes.deleteMeeting(
@@ -1284,6 +1312,13 @@ class DesktopController extends ChangeNotifier {
       );
     }
     if (text == null) {
+      requireUnlinkedWorkspaceStores(directory, const [
+        'memory.sqlite',
+        'meeting-notes.sqlite',
+      ]);
+      notes.scrubTranscriptQuotes(
+        await memory.transcriptTexts(sourceId: source.sourceId),
+      );
       await memory.deleteSource(
         source.sourceId,
         operationId: newId(),
@@ -1879,7 +1914,9 @@ class DesktopController extends ChangeNotifier {
             ),
             userNotes: (meetingId) async => [
               for (final note in notes.list(meetingId))
-                if (note.author == 'user')
+                if (note.author == 'user' ||
+                    note.userWritten ||
+                    note.correctionRunId != null)
                   UserNote(
                     meetingId: note.meetingId,
                     noteId: note.id,
@@ -2270,10 +2307,13 @@ final class _NotesWriter implements MeetingNotesWriter {
     final current = notes.readNote((meetingId: meetingId, noteId: noteId));
     return withEvidence(current?.citation, () {
       final current = notes.readNote((meetingId: meetingId, noteId: noteId));
-      if (current?.author != 'user') {
+      if (current == null ||
+          (current.author != 'user' &&
+              !current.userWritten &&
+              current.correctionRunId == null)) {
         throw FormatException('No user note $noteId on meeting $meetingId.');
       }
-      if (current!.revision != expectedRevision) {
+      if (current.revision != expectedRevision) {
         throw const FormatException(
           'The note changed since you read it. Read it again before revising.',
         );

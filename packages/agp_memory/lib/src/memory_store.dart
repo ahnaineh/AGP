@@ -500,7 +500,20 @@ class MemoryStore {
     "WHERE (meeting_id IS NOT NULL OR kind='transcript') AND state<>'deleted'",
   )).single.read<int>('n');
 
-  Future<void> deleteUnassignedTranscripts() => _write(() async {
+  Future<List<String>> transcriptTexts({String? meetingId, String? sourceId}) async => [
+    for (final row in await _rows(
+      "SELECT DISTINCT v.content FROM source_versions v JOIN source_heads h ON h.id=v.source_id "
+      "WHERE h.kind='transcript' AND "
+      "${sourceId != null ? 'h.id=?' : meetingId != null ? 'h.meeting_id=?' : 'h.meeting_id IS NULL'}",
+      [?(sourceId ?? meetingId)],
+    ))
+      row.read<String>('content'),
+  ];
+
+  Future<void> deleteUnassignedTranscripts({
+    void Function(List<String>)? beforePurgingTranscripts,
+  }) => _write(() async {
+    beforePurgingTranscripts?.call(await transcriptTexts());
     for (final row in await _rows(
       "SELECT id FROM source_heads WHERE kind='transcript' "
       "AND meeting_id IS NULL AND state<>'deleted'",
@@ -562,13 +575,18 @@ class MemoryStore {
     String id, {
     bool byRetention = false,
     bool keepAudio = false,
+    void Function(List<String>)? beforePurgingTranscripts,
   }) => _write(() async {
     if (id.trim().isEmpty) throw ArgumentError('Meeting ID is empty');
     if (await isMeetingDeleted(id)) return;
+    beforePurgingTranscripts?.call(await transcriptTexts(meetingId: id));
     final linkedRecording = (await _rows(
       "SELECT json_extract(payload,'\$.recording_id') AS recording_id FROM meeting_records WHERE id=?",
       [id],
     )).firstOrNull?.readNullable<String>('recording_id');
+    if (byRetention || keepAudio) {
+      await _preserveCaptureExclusions(id, linkedRecording ?? id);
+    }
     await _sql(
       "INSERT INTO meeting_records (id,payload) VALUES (?,'null') "
       "ON CONFLICT(id) DO UPDATE SET payload='null'",

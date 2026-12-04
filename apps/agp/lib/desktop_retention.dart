@@ -13,6 +13,7 @@ import 'desktop_heads_up.dart';
 import 'desktop_notes.dart';
 import 'desktop_retention_clock.dart';
 import 'desktop_saved_recordings.dart';
+import 'workspace_store_paths.dart' show requireUnlinkedWorkspaceStores;
 
 export 'desktop_retention_clock.dart' show RetentionClock;
 
@@ -80,6 +81,7 @@ final class DesktopRetention extends ChangeNotifier {
   bool _stopped = false;
   RetentionPolicy policy = defaultRetention;
   String? error;
+  UnsafeWorkspacePath? blockedStore;
   Map<String, DateTime> keptRecordings = const {};
 
   File _file(String name) => File(p.join(controller.directory.path, name));
@@ -94,7 +96,9 @@ final class DesktopRetention extends ChangeNotifier {
       (capture?.canConfigure ?? true);
 
   Future<void> start() async {
+    _timer?.cancel();
     try {
+      _requireUnlinkedStores();
       if (await _settings.exists()) {
         final json = jsonDecode(await _settings.readAsString()) as Map;
         policy = (
@@ -103,8 +107,11 @@ final class DesktopRetention extends ChangeNotifier {
         );
       }
       await sweep();
-    } catch (_) {
-      error = 'Saved retention settings could not be read.';
+    } catch (failure) {
+      blockedStore = failure is UnsafeWorkspacePath ? failure : null;
+      error = failure is UnsafeWorkspacePath
+          ? failure.message
+          : 'Saved retention settings could not be read.';
     }
     if (_stopped) return;
     _timer = Timer.periodic(
@@ -173,7 +180,7 @@ final class DesktopRetention extends ChangeNotifier {
       if (damagedTranscriptionWav(entry)) damaged.add(id);
       if (playableTranscriptionWav(entry)) available.add(id);
     }
-    for (final id in {...recordings.keys, ...damaged}) {
+    for (final id in {...recordings.keys, ...damaged, ...available}) {
       final date = dates[id] ?? captureStartedAt(id);
       if (open.contains(id) || date == null) continue;
       final audioExpired = expired(date, now, selection.audio.days);
@@ -183,7 +190,10 @@ final class DesktopRetention extends ChangeNotifier {
       } else if (available.contains(id)) {
         controller.notes.seeRestoredAudio(id, now);
       }
-      final state = controller.notes.transcriptionState(id);
+      var state = controller.notes.transcriptionState(id);
+      if (!damaged.contains(id) && state?.finished != true) {
+        state = controller.notes.recordRetry(id, now);
+      }
       if (state?.finished != true) {
         final previousCount = meetings.length;
         meetings.removeWhere((meeting) => recording(meeting) == id);
@@ -267,6 +277,17 @@ final class DesktopRetention extends ChangeNotifier {
         (session.key, file.key, file.value),
   };
 
+  void _requireUnlinkedStores() =>
+      requireUnlinkedWorkspaceStores(controller.directory, const [
+        'memory.sqlite',
+        'chat.sqlite',
+        'meeting-notes.sqlite',
+        'heads-up-v1.sqlite',
+        'media',
+        'retention.json',
+        'retention-pending.json',
+      ]);
+
   Future<T> _exclusive<T>(Future<T> Function() operation) async {
     if (!available) {
       throw StateError('Finish recording or transcription first.');
@@ -274,11 +295,16 @@ final class DesktopRetention extends ChangeNotifier {
     final done = Completer<void>();
     _operation = done.future;
     error = null;
+    blockedStore = null;
     notifyListeners();
     try {
+      _requireUnlinkedStores();
       return await operation();
-    } catch (_) {
-      error = 'Some workspace cleanup is pending. AGP will retry.';
+    } catch (failure) {
+      blockedStore = failure is UnsafeWorkspacePath ? failure : null;
+      error = failure is UnsafeWorkspacePath
+          ? failure.message
+          : 'Some workspace cleanup is pending. AGP will retry.';
       rethrow;
     } finally {
       _operation = null;

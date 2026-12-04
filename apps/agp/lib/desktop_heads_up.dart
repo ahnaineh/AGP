@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
+import 'workspace_store_paths.dart' show requireUnlinkedWorkspaceStores;
 import 'desktop_heads_up_actions.dart';
 import 'desktop_provider_profiles.dart';
 import 'desktop_saved_recordings.dart' show captureStartedAt;
@@ -83,6 +84,9 @@ class DesktopHeadsUp extends ChangeNotifier {
   Database get _db => _database ??= _open();
 
   Database _open() {
+    requireUnlinkedWorkspaceStores(Directory(p.dirname(_path)), [
+      p.basename(_path),
+    ]);
     final db = sqlite3.open(_path);
     try {
       db.execute('''

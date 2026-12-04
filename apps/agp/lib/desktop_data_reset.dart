@@ -12,6 +12,9 @@ import 'desktop_retention_clock.dart';
 import 'desktop_saved_recordings.dart'
     show captureStartedAt, recordingIdForMeeting;
 import 'desktop_speech_scratch.dart';
+import 'workspace_store_paths.dart';
+
+export 'workspace_store_paths.dart' show UnsafeWorkspacePath;
 
 enum DataReset {
   audio,
@@ -37,13 +40,6 @@ typedef WorkspaceStorage = ({
 typedef DataUsage = ({int files, int bytes});
 typedef ResetUsage = ({DataUsage affected, DataUsage removed, DataUsage audio});
 typedef _DiskEntry = ({String path, int bytes});
-
-final class UnsafeWorkspacePath implements Exception {
-  const UnsafeWorkspacePath(this.message);
-  final String message;
-  @override
-  String toString() => message;
-}
 
 final class PendingErase implements Exception {
   const PendingErase();
@@ -160,7 +156,7 @@ final class DesktopDataReset {
       final name = p.basename(entity.path);
       if (_inScope(action, name) &&
           await _lstat(entity.path) == FileSystemEntityType.link) {
-        throw _linked(name);
+        throw UnsafeWorkspacePath.linked(name);
       }
       if (_removes(action, name)) paths.add(entity.path);
     }
@@ -334,13 +330,23 @@ final class DesktopDataReset {
           if (captureStartedAt(recordingId) != null) {
             notes.resetRecordingTranscription(recordingId);
           }
-          await archive.deleteMeeting(meeting.id, keepAudio: true);
+          await archive.deleteMeeting(
+            meeting.id,
+            keepAudio: true,
+            beforePurgingTranscripts: notes.scrubTranscriptQuotes,
+          );
         }
       }
       for (final id in {...notes.meetingIds, ...headsUp.meetings}) {
-        await archive.deleteMeeting(id, keepAudio: true);
+        await archive.deleteMeeting(
+          id,
+          keepAudio: true,
+          beforePurgingTranscripts: notes.scrubTranscriptQuotes,
+        );
       }
-      await archive.deleteUnassignedTranscripts();
+      await archive.deleteUnassignedTranscripts(
+        beforePurgingTranscripts: notes.scrubTranscriptQuotes,
+      );
     } finally {
       headsUp.dispose();
       notes.close();
@@ -359,7 +365,7 @@ final class DesktopDataReset {
       final name = p.basename(entity.path);
       for (final action in DataReset.values) {
         if (_inScope(action, name)) {
-          blocked.putIfAbsent(action, () => _linked(name));
+          blocked.putIfAbsent(action, () => UnsafeWorkspacePath.linked(name));
         }
       }
     }
@@ -479,10 +485,6 @@ final class DesktopDataReset {
       name == '$base-wal' ||
       name == '$base-shm' ||
       name == '$base-journal';
-
-  static UnsafeWorkspacePath _linked(String name) => UnsafeWorkspacePath(
-    "$name is stored outside AGP's folder through a link. Remove the link and try again.",
-  );
 
   static bool _inScope(DataReset action, String name) =>
       (_removes(action, name) && name != '$_markerName.tmp') ||

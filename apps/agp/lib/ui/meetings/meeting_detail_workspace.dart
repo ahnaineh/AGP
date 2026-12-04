@@ -1547,20 +1547,18 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                       );
                       final damaged =
                           transcription == RecordingTranscription.damaged;
-                      final finalDamage =
-                          transcription ==
-                          RecordingTranscription.incompleteDamaged;
+                      final finalDamage = transcription?.isIncomplete == true;
                       final busy = widget.speech?.busy ?? false;
                       if (entries.isEmpty) {
                         return Wrap(
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Text(
-                              finalDamage
-                                  ? 'Incomplete — audio damaged'
-                                  : 'No saved audio is available.',
-                              style: theme.textTheme.bodySmall,
-                            ),
+                            Text(switch (transcription) {
+                              RecordingTranscription.incompleteDamaged =>
+                                'Incomplete — audio damaged',
+                              RecordingTranscription.incomplete => 'Incomplete',
+                              _ => 'No saved audio is available.',
+                            }, style: theme.textTheme.bodySmall),
                             if (damaged &&
                                 widget.speech != null &&
                                 widget.recordings != null)

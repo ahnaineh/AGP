@@ -494,6 +494,9 @@ class _SpeechBatchState extends State<_SpeechBatch> {
                               RecordingTranscription.incompleteDamaged)
                             const Text('Incomplete — audio damaged')
                           else if (capture.status ==
+                              RecordingTranscription.incomplete)
+                            const Text('Incomplete')
+                          else if (capture.status ==
                               RecordingTranscription.damaged)
                             const Text(
                               'Missing or damaged audio. Restore the WAVs and retry.',
@@ -526,8 +529,7 @@ class _SpeechBatchState extends State<_SpeechBatch> {
                         onPressed:
                             !ready ||
                                 run.busy ||
-                                capture.status ==
-                                    RecordingTranscription.incompleteDamaged
+                                capture.status?.isIncomplete == true
                             ? null
                             : () => _transcribe(profile!, capture.id),
                         child: const Text('Transcribe with speaker labels'),

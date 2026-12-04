@@ -7,6 +7,9 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
+import 'desktop_note_privacy.dart';
+import 'workspace_store_paths.dart' show requireUnlinkedWorkspaceStores;
+
 const maxMeetingNoteLength = 8000;
 
 final class RecordingNoteAnchor {
@@ -87,10 +90,12 @@ enum RecordingTranscription {
   completeWithGaps,
   damaged,
   incompleteDamaged,
+  incomplete,
   retry;
 
   bool get finished =>
-      this == complete || this == completeWithGaps || this == incompleteDamaged;
+      this == complete || this == completeWithGaps || isIncomplete;
+  bool get isIncomplete => this == incomplete || this == incompleteDamaged;
 }
 
 typedef PendingMeetingEvent = ({
@@ -103,8 +108,7 @@ typedef PendingMeetingEvent = ({
 
 /// Local notes and a durable outbox containing recording metadata only.
 final class DesktopNotes {
-  DesktopNotes.open(Directory workspace)
-    : _db = sqlite3.open(p.join(workspace.path, 'meeting-notes.sqlite')) {
+  DesktopNotes.open(Directory workspace) : _db = _openNotes(workspace) {
     try {
       _db.execute('''
         CREATE TABLE IF NOT EXISTS captures (
@@ -121,6 +125,14 @@ final class DesktopNotes {
           capture_id TEXT PRIMARY KEY, since_at TEXT NOT NULL,
           failures INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS recording_retries (
+          capture_id TEXT PRIMARY KEY, since_at TEXT NOT NULL,
+          failures INTEGER NOT NULL DEFAULT 0
+        );
+        INSERT OR IGNORE INTO recording_retries
+          SELECT d.capture_id, d.since_at, d.failures
+          FROM damaged_recordings d JOIN recording_transcription t USING(capture_id)
+          WHERE t.state IN ('damaged', 'retry', 'running');
         CREATE TABLE IF NOT EXISTS retention_grace (
           meeting_id TEXT PRIMARY KEY, until_at TEXT NOT NULL
         );
@@ -189,13 +201,46 @@ final class DesktopNotes {
           _db.execute(
             'ALTER TABLE notes ADD COLUMN user_written INTEGER NOT NULL DEFAULT 0',
           );
-          _db.execute("UPDATE notes SET user_written=1 WHERE author='user'");
+          for (final row in _db.select(
+            'SELECT id, body, author, frame, citation, original FROM notes',
+          )) {
+            final body = row['body'];
+            final original = row['original'];
+            final hasDigest =
+                original is String &&
+                RegExp(r'^[0-9a-f]{64}$').hasMatch(original);
+            var unchanged = false;
+            if (hasDigest && row['frame'] == null) {
+              try {
+                final pieces = [
+                  body,
+                  if (row['author'] == 'user') null,
+                  if (row['author'] == 'user')
+                    if (row['citation'] case final String citation)
+                      jsonDecode(citation),
+                ];
+                unchanged = original == _digest(pieces);
+              } on FormatException {
+                // Unverifiable historical metadata is treated as user writing.
+              }
+            }
+            if (!unchanged) {
+              _db.execute('UPDATE notes SET user_written=1 WHERE id=?', [
+                row['id'],
+              ]);
+            }
+          }
         }
       });
     } catch (_) {
       _db.close();
       rethrow;
     }
+  }
+
+  static Database _openNotes(Directory workspace) {
+    requireUnlinkedWorkspaceStores(workspace, const ['meeting-notes.sqlite']);
+    return sqlite3.open(p.join(workspace.path, 'meeting-notes.sqlite'));
   }
 
   final Database _db;
@@ -230,6 +275,9 @@ final class DesktopNotes {
       'ON CONFLICT(capture_id) DO UPDATE SET state=excluded.state',
       [id, state.name],
     );
+    if (state.finished) {
+      _db.execute('DELETE FROM recording_retries WHERE capture_id=?', [id]);
+    }
   }
 
   bool hasAudioDamage(String id) => _db.select(
@@ -241,41 +289,54 @@ final class DesktopNotes {
     String id,
     DateTime now, {
     bool failedRetry = false,
+  }) => recordRetry(id, now, damaged: true, failedRetry: failedRetry);
+
+  RecordingTranscription recordRetry(
+    String id,
+    DateTime now, {
+    bool damaged = false,
+    bool failedRetry = false,
   }) => _transaction(() {
-    if (transcriptionState(id) == RecordingTranscription.incompleteDamaged) {
-      return RecordingTranscription.incompleteDamaged;
+    final current = transcriptionState(id);
+    if (current?.isIncomplete == true) return current!;
+    if (damaged) {
+      _db.execute(
+        'INSERT OR IGNORE INTO damaged_recordings(capture_id,since_at) VALUES (?,?)',
+        [id, _iso(now)],
+      );
     }
     _db.execute(
-      'INSERT OR IGNORE INTO damaged_recordings(capture_id,since_at) VALUES (?,?)',
+      'INSERT OR IGNORE INTO recording_retries(capture_id,since_at) VALUES (?,?)',
       [id, _iso(now)],
     );
     if (failedRetry) {
       _db.execute(
-        'UPDATE damaged_recordings SET failures=failures+1 WHERE capture_id=?',
+        'UPDATE recording_retries SET failures=failures+1 WHERE capture_id=?',
         [id],
       );
     }
-    final row = _db.select(
-      'SELECT * FROM damaged_recordings WHERE capture_id=?',
+    final retry = _db.select(
+      'SELECT * FROM recording_retries WHERE capture_id=?',
       [id],
     ).single;
-    final since = DateTime.parse(row['since_at'] as String);
-    final state =
-        (row['failures'] as int) >= 3 ||
-            !since.add(const Duration(days: 30)).isAfter(now)
-        ? RecordingTranscription.incompleteDamaged
-        : RecordingTranscription.damaged;
+    final since = DateTime.parse(retry['since_at'] as String);
+    final exhausted =
+        (retry['failures'] as int) >= 3 ||
+        !since.add(const Duration(days: 30)).isAfter(now);
+    final state = exhausted
+        ? damaged
+              ? RecordingTranscription.incompleteDamaged
+              : RecordingTranscription.incomplete
+        : damaged
+        ? RecordingTranscription.damaged
+        : RecordingTranscription.retry;
     setTranscriptionState(id, state);
     return state;
   });
 
   void seeRestoredAudio(String id, DateTime now) {
     if (transcriptionState(id) == RecordingTranscription.damaged) {
-      _db.execute(
-        'UPDATE damaged_recordings SET since_at=?,failures=0 WHERE capture_id=?',
-        [_iso(now), id],
-      );
-      setTranscriptionState(id, RecordingTranscription.retry);
+      recordRetry(id, now);
     }
   }
 
@@ -299,7 +360,7 @@ final class DesktopNotes {
 
   void resetRecordingTranscription(String id) => _transaction(() {
     _db.execute('DELETE FROM transcribed_wavs WHERE capture_id=?', [id]);
-    if (transcriptionState(id) != RecordingTranscription.incompleteDamaged) {
+    if (transcriptionState(id)?.isIncomplete != true) {
       setTranscriptionState(id, RecordingTranscription.retry);
     }
   });
@@ -425,7 +486,7 @@ final class DesktopNotes {
         _db.select('SELECT lower(hex(randomblob(16))) AS token').single['token']
             as String;
     _db.execute(
-      'UPDATE notes SET body=?, revision=? WHERE id=? AND meeting_id=?',
+      'UPDATE notes SET body=?, revision=?, user_written=1 WHERE id=? AND meeting_id=?',
       [body, revision, expected.id, expected.meetingId],
     );
     _db.execute(
@@ -539,7 +600,7 @@ final class DesktopNotes {
         id,
         meetingId,
         body,
-        'user',
+        'assistant',
         citation: passage,
         passageMs: passageMs,
       );
@@ -548,7 +609,7 @@ final class DesktopNotes {
       if (existing.text == body && existing.correctionRunId != null) {
         return link;
       }
-      edit(meetingId, id, body);
+      _edit(meetingId, id, body, userWriting: false);
     }
     _db.execute('INSERT INTO note_corrections VALUES (?, ?, ?, ?, ?, ?)', [
       runId,
@@ -812,18 +873,68 @@ final class DesktopNotes {
     );
   }
 
-  void edit(String meetingId, String id, String text) {
+  void edit(String meetingId, String id, String text) =>
+      _edit(meetingId, id, text, userWriting: true);
+
+  void _edit(
+    String meetingId,
+    String id,
+    String text, {
+    required bool userWriting,
+  }) {
     final body = _text(text);
     _db.execute(
       '''
       UPDATE notes SET body=?,
         revision=CASE WHEN body=? THEN revision ELSE lower(hex(randomblob(16))) END,
-        user_written=CASE WHEN body=? THEN user_written ELSE 1 END
+        user_written=CASE WHEN body<>? AND ? THEN 1 ELSE user_written END
       WHERE id=? AND meeting_id=?
       ''',
-      [body, body, body, id, meetingId],
+      [body, body, body, userWriting ? 1 : 0, id, meetingId],
     );
     if (_db.updatedRows != 1) throw StateError('Note is unavailable.');
+  }
+
+  void scrubTranscriptQuotes(List<String> transcripts) {
+    if (transcripts.isEmpty) return;
+    final scrubber = TranscriptQuoteScrubber(transcripts);
+    _db.execute('PRAGMA secure_delete = ON');
+    _transaction(() {
+      for (final row in _db.select('SELECT id, meeting_id, body FROM notes')) {
+        final body = row['body'] as String;
+        final cleaned = scrubber.scrub(body);
+        if (cleaned == body) continue;
+        if (cleaned.isEmpty) {
+          _db.execute(
+            'DELETE FROM note_suggestion_revisions WHERE meeting_id=? AND note_id=?',
+            [row['meeting_id'], row['id']],
+          );
+          _db.execute('DELETE FROM notes WHERE id=?', [row['id']]);
+        } else {
+          _db.execute(
+            'UPDATE notes SET body=?, revision=lower(hex(randomblob(16))) WHERE id=?',
+            [cleaned, row['id']],
+          );
+        }
+      }
+      for (final row in _db.select(
+        'SELECT rowid, previous_body FROM note_suggestion_revisions',
+      )) {
+        final body = row['previous_body'] as String;
+        final cleaned = scrubber.scrub(body);
+        if (cleaned == body) continue;
+        if (cleaned.isEmpty) {
+          _db.execute('DELETE FROM note_suggestion_revisions WHERE rowid=?', [
+            row['rowid'],
+          ]);
+        } else {
+          _db.execute(
+            'UPDATE note_suggestion_revisions SET previous_body=? WHERE rowid=?',
+            [cleaned, row['rowid']],
+          );
+        }
+      }
+    });
   }
 
   static const _meetingTables = [
@@ -854,6 +965,7 @@ final class DesktopNotes {
       _db.execute('DELETE FROM retention_grace WHERE meeting_id=?', [id]);
       _db.execute('DELETE FROM transcribed_wavs WHERE capture_id=?', [id]);
       _db.execute('DELETE FROM damaged_recordings WHERE capture_id=?', [id]);
+      _db.execute('DELETE FROM recording_retries WHERE capture_id=?', [id]);
     }
     for (final (table, column) in _meetingTables) {
       if (retainUserNotes && table == 'notes') {

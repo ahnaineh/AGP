@@ -30,7 +30,7 @@ String _name(String path) => p.basename(_normalized(path));
 bool protectedSpeechPath(String path) {
   final name = _name(path);
   return name == speechScratchFolder ||
-      name == 'local-speech-models' ||
+      name.toLowerCase() == 'local-speech-models' ||
       _legacyId.hasMatch(name);
 }
 

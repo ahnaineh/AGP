@@ -6,10 +6,14 @@ extension CaptureTranscription on MemoryStore {
   /// Validate the original decoding configuration before a resumed run starts.
   Future<bool> checkCaptureTranscription(
     String captureId,
-    String decoder,
-  ) async {
+    String decoder, {
+    bool repairLive = false,
+  }) async {
     await _requireLiveMeeting(captureId);
-    return await _replay('asr-binding/$captureId', _decoderRequest(decoder)) !=
+    return await _replay(
+          _captureBinding(captureId, repairLive),
+          _decoderRequest(decoder),
+        ) !=
         null;
   }
 
@@ -28,9 +32,10 @@ extension CaptureTranscription on MemoryStore {
     required String windowId,
     required String fingerprint,
     required List<SourceInput> segments,
+    bool repairLive = false,
   }) => _write(() async {
     await _requireLiveMeeting(meeting.id);
-    final bindingId = 'asr-binding/${meeting.id}';
+    final bindingId = _captureBinding(meeting.id, repairLive);
     final binding = _decoderRequest(decoder);
     final existingBinding = await _replay(bindingId, binding);
     final operationId = 'asr-window/$windowId';
@@ -52,9 +57,22 @@ extension CaptureTranscription on MemoryStore {
     final revisions = <String, int>{};
     if (segments.isNotEmpty || meeting.recordingId != null) {
       await putMeeting(meeting);
+      final excludedRanges = await _captureExcludedRanges(
+        meeting.id,
+        meeting.recordingId ?? meeting.id,
+      );
       for (final segment in segments) {
         final receipt = await ingest(segment);
-        revisions.addAll(receipt.changedRevisions);
+        if (excludedRanges.any(
+          (range) => segment.startMs! < range.$2 && segment.endMs! > range.$1,
+        )) {
+          await excludeSource(
+            segment.sourceId,
+            operationId: _hash(['capture-exclusion', segment.sourceId]),
+          );
+        } else {
+          revisions.addAll(receipt.changedRevisions);
+        }
       }
     }
     final sequence = segments.isEmpty ? await _advance() : await this.sequence;
@@ -78,7 +96,57 @@ extension CaptureTranscription on MemoryStore {
       request,
     );
   });
+
+  Future<Set<(int, int)>> _captureExcludedRanges(
+    String meetingId,
+    String recordingId,
+  ) async => {
+    for (final row in await _rows(
+      "SELECT DISTINCT json_extract(v.payload,'\$.start_ms') AS first_ms, "
+      "json_extract(v.payload,'\$.end_ms') AS last_ms, h.id AS source_id, "
+      "e.operation_id AS exclusion "
+      "FROM source_versions v JOIN source_heads h ON h.id=v.source_id "
+      "LEFT JOIN lifecycle_events e ON e.source_id=h.id AND e.generation=h.generation "
+      "WHERE h.meeting_id=? AND h.kind='transcript' AND h.state='excluded' "
+      "AND json_extract(v.payload,'\$.start_ms') IS NOT NULL",
+      [meetingId],
+    ))
+      if (row.readNullable<String>('exclusion') !=
+          _hash(['capture-exclusion', row.read<String>('source_id')]))
+        (row.read<int>('first_ms'), row.read<int>('last_ms')),
+    if ((await _rows(
+      "SELECT 1 FROM sqlite_master WHERE name='retired_capture_exclusions'",
+    )).isNotEmpty)
+      for (final row in await _rows(
+        'SELECT first_ms,last_ms FROM retired_capture_exclusions WHERE recording_id=?',
+        [recordingId],
+      ))
+        (row.read<int>('first_ms'), row.read<int>('last_ms')),
+  };
+
+  Future<void> _preserveCaptureExclusions(
+    String meetingId,
+    String recordingId,
+  ) async {
+    final ranges = await _captureExcludedRanges(meetingId, recordingId);
+    if (ranges.isEmpty) return;
+    await _sql('''
+      CREATE TABLE IF NOT EXISTS retired_capture_exclusions (
+        recording_id TEXT NOT NULL, first_ms INTEGER NOT NULL, last_ms INTEGER NOT NULL,
+        PRIMARY KEY(recording_id, first_ms, last_ms)
+      )
+    ''');
+    for (final (first, last) in ranges) {
+      await _sql(
+        'INSERT OR IGNORE INTO retired_capture_exclusions VALUES (?,?,?)',
+        [recordingId, first, last],
+      );
+    }
+  }
 }
+
+String _captureBinding(String id, bool repairLive) =>
+    repairLive ? 'asr-live-repair-binding/$id' : 'asr-binding/$id';
 
 Map<String, String> _decoderRequest(String decoder) => {
   'kind': 'capture_transcription_binding',

@@ -387,7 +387,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     if (config == null) return;
     if (config.mode == SpeechDispatch.automatic) {
       if (captureInterrupted) {
-        onRecordingState?.call(id, RecordingTranscription.retry);
+        _recordRetry(id);
         _report(
           'Recording was interrupted. Review the saved audio before transcribing manually.',
         );
@@ -493,8 +493,12 @@ class DesktopSpeechRun extends ChangeNotifier {
       throw const SpeechFailure('Wait for workspace cleanup to finish.');
     }
     final before = recordingNotes?.transcriptionState(id);
-    if (before == RecordingTranscription.incompleteDamaged) {
-      throw const SpeechFailure('Incomplete — audio damaged');
+    if (before?.isIncomplete == true) {
+      throw SpeechFailure(
+        before == RecordingTranscription.incompleteDamaged
+            ? 'Incomplete — audio damaged'
+            : 'Incomplete',
+      );
     }
     _jobRecording = id;
     _jobCancelled = false;
@@ -502,12 +506,16 @@ class DesktopSpeechRun extends ChangeNotifier {
     _jobHasGaps = false;
     _jobDamaged = false;
     _jobRebuilt = false;
+    _jobWasRetry =
+        before == RecordingTranscription.retry ||
+        before == RecordingTranscription.damaged ||
+        before == RecordingTranscription.running;
     final run = Future<void>.microtask(() async {
       try {
         onRecordingState?.call(id, RecordingTranscription.running);
         await work();
         if (_jobDamaged) {
-          _recordDamaged(id);
+          _recordRetry(id, damaged: true);
           return;
         }
         if (_jobRebuilt ||
@@ -526,20 +534,22 @@ class DesktopSpeechRun extends ChangeNotifier {
                 .add(const Duration(days: 7)),
           );
         }
-        onRecordingState?.call(
-          id,
-          _jobNeedsRetry
-              ? RecordingTranscription.retry
-              : _jobHasGaps
-              ? RecordingTranscription.completeWithGaps
-              : RecordingTranscription.complete,
-        );
-      } catch (_) {
-        if (_jobDamaged) {
-          _recordDamaged(id, failedRetry: manualRetry);
+        if (_jobNeedsRetry) {
+          _recordRetry(id);
         } else {
-          onRecordingState?.call(id, RecordingTranscription.retry);
+          onRecordingState?.call(
+            id,
+            _jobHasGaps
+                ? RecordingTranscription.completeWithGaps
+                : RecordingTranscription.complete,
+          );
         }
+      } catch (_) {
+        _recordRetry(
+          id,
+          damaged: _jobDamaged,
+          failedRetry: manualRetry && !_jobCancelled,
+        );
         rethrow;
       } finally {
         _job = null;
@@ -554,15 +564,23 @@ class DesktopSpeechRun extends ChangeNotifier {
 
   bool _jobDamaged = false;
   bool _jobRebuilt = false;
+  bool _jobWasRetry = false;
 
-  void _recordDamaged(String id, {bool failedRetry = false}) {
+  void _recordRetry(
+    String id, {
+    bool damaged = false,
+    bool failedRetry = false,
+  }) {
     final state =
-        recordingNotes?.recordAudioDamage(
+        recordingNotes?.recordRetry(
           id,
           processRetentionClock.sample(preview: true).time,
           failedRetry: failedRetry,
+          damaged: damaged,
         ) ??
-        RecordingTranscription.damaged;
+        (damaged
+            ? RecordingTranscription.damaged
+            : RecordingTranscription.retry);
     onRecordingState?.call(id, state);
   }
 
@@ -616,22 +634,42 @@ class DesktopSpeechRun extends ChangeNotifier {
     _report(
       automatic ? 'Automatic transcription started.' : 'Preparing saved audio…',
     );
-    try {
-      await memory.checkCaptureTranscription(meetingId, decoder);
-    } on MemoryException catch (error) {
-      if (error.code != 'idempotency_conflict') rethrow;
-      throw const SpeechFailure(
-        'A transcript already exists for this recording under a different provider or mode.',
-      );
-    }
     final catalog = await inspectMedia();
     final captured = [
       for (final entry in catalog?.segments ?? <RecoveryEntry>[])
         if (entry.spec.sessionId == id) entry,
     ];
     _jobDamaged = captured.any(damagedTranscriptionWav);
-    final repair = _jobDamaged || (recordingNotes?.hasAudioDamage(id) ?? false);
-    final proofs = repair
+    final repairingDamage =
+        _jobDamaged || (recordingNotes?.hasAudioDamage(id) ?? false);
+    var repairLive = false;
+    try {
+      await memory.checkCaptureTranscription(meetingId, decoder);
+    } on MemoryException catch (error) {
+      if (error.code != 'idempotency_conflict') rethrow;
+      if (!automatic && (repairingDamage || _jobWasRetry)) {
+        try {
+          repairLive = await memory.checkCaptureTranscription(
+            meetingId,
+            'diarized-live-v1',
+          );
+        } on MemoryException catch (mismatch) {
+          if (mismatch.code != 'idempotency_conflict') rethrow;
+        }
+      }
+      if (!repairLive) {
+        throw const SpeechFailure(
+          'A transcript already exists for this recording under a different provider or mode.',
+        );
+      }
+      await memory.checkCaptureTranscription(
+        meetingId,
+        decoder,
+        repairLive: true,
+      );
+    }
+    final repair = repairingDamage || repairLive;
+    final proofs = repair && !repairLive
         ? recordingNotes?.transcribedWavs(id) ?? const <String, String>{}
         : const <String, String>{};
     final playable = captured.where(playableTranscriptionWav).toList();
@@ -776,6 +814,7 @@ class DesktopSpeechRun extends ChangeNotifier {
         focus: !automatic,
         recordingId: id,
         window: window,
+        repairLive: repairLive,
       );
       recordingNotes?.markTranscribedWavs(id, {
         for (final entry in entries) entry.spec.relativePath: entry.sha256!,
@@ -801,6 +840,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     bool focus = false,
     String? recordingId,
     String? window,
+    bool repairLive = false,
   }) async {
     _checkJob();
     final started = _recordedAt(recordingId ?? id);
@@ -820,6 +860,7 @@ class DesktopSpeechRun extends ChangeNotifier {
         windowId: window ?? '$id/diarized',
         fingerprint: fingerprint,
         segments: sources,
+        repairLive: repairLive,
       );
       first = receipt.changedRevisions.keys.firstOrNull;
     });

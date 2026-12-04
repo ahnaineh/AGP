@@ -81,22 +81,26 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
         reopenWorkspace: () => launchDesktop(speechCloud: speechCloud),
       ),
     );
-  } on PendingErase {
-    runApp(
-      MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: UiPreferences.defaults.themeDataFor(Brightness.light),
-        darkTheme: UiPreferences.defaults.themeDataFor(Brightness.dark),
-        home: EraseRecoveryPage(
-          retry: () => launchDesktop(speechCloud: speechCloud),
-        ),
-      ),
-    );
   } catch (error) {
+    if (error is PendingErase || error is UnsafeWorkspacePath) {
+      runApp(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: UiPreferences.defaults.themeDataFor(Brightness.light),
+          darkTheme: UiPreferences.defaults.themeDataFor(Brightness.dark),
+          home: EraseRecoveryPage(
+            retry: () => launchDesktop(speechCloud: speechCloud),
+            message: error is UnsafeWorkspacePath
+                ? error.message
+                : PendingErase.message,
+          ),
+        ),
+      );
+      return;
+    }
     final message = switch (error) {
       MemoryException(code: 'unsupported_archive_format', :final message) =>
         message,
-      UnsafeWorkspacePath(:final message) => message,
       _ => 'Close any other AGP window and reopen the app. If this continues, check disk space, workspace permissions and the system keyring. A confirmed reset resumes when the workspace opens.',
     };
     runApp(
@@ -136,9 +140,14 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
 }
 
 class EraseRecoveryPage extends StatefulWidget {
-  const EraseRecoveryPage({super.key, required this.retry});
+  const EraseRecoveryPage({
+    super.key,
+    required this.retry,
+    this.message = PendingErase.message,
+  });
 
   final Future<void> Function() retry;
+  final String message;
 
   @override
   State<EraseRecoveryPage> createState() => _EraseRecoveryPageState();
@@ -161,7 +170,7 @@ class _EraseRecoveryPageState extends State<EraseRecoveryPage> {
     body: Align(
       alignment: Alignment.topCenter,
       child: MaterialBanner(
-        content: const Text(PendingErase.message),
+        content: Text(widget.message),
         actions: [
           TextButton(
             onPressed: _retrying ? null : _retry,
@@ -967,6 +976,25 @@ class _DesktopShellState extends State<DesktopShell>
                       ),
                 child: Column(
                   children: [
+                    if (_retention case final retention?)
+                      ListenableBuilder(
+                        listenable: retention,
+                        builder: (context, _) {
+                          final blocked = retention.blockedStore;
+                          if (blocked == null) return const SizedBox.shrink();
+                          return MaterialBanner(
+                            content: Text(blocked.message),
+                            actions: [
+                              TextButton(
+                                onPressed: retention.running
+                                    ? null
+                                    : () => unawaited(retention.start()),
+                                child: const Text('Retry'),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
                     if (_speech case final speech? when speech.liveCaptioning)
                       LiveTranscriptPanel(
                         captions: speech.liveCaptions,

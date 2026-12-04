@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
+import 'workspace_store_paths.dart' show requireUnlinkedWorkspaceStores;
 import 'desktop_capture.dart';
 import 'desktop_notes.dart';
 import 'desktop_meeting_records_controller.dart';
@@ -465,6 +466,10 @@ final class DesktopCaptureHost extends ChangeNotifier {
   }
 
   Future<MediaLibrary> _openLibrary() async {
+    requireUnlinkedWorkspaceStores(mediaRoot.parent, const [
+      'media',
+      'media/.agp-media.sqlite',
+    ]);
     if (_library case final library?) return library;
     final library = await MediaLibrary.open(libraryRoot: mediaRoot);
     _library = library;

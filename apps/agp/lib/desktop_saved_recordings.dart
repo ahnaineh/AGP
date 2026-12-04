@@ -47,7 +47,7 @@ final class DesktopSavedRecordings {
       final status = notes?.transcriptionState(session);
       if (await memory.isMeetingDeleted(session) &&
           !await memory.audioKeptByMeetingReset(session) &&
-          !(status == RecordingTranscription.incompleteDamaged &&
+          !(status?.isIncomplete == true &&
               await memory.meetingDeletedByRetention(session))) {
         continue;
       }

@@ -153,6 +153,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
       RecordingTranscription.complete => 'Transcript ready',
       RecordingTranscription.completeWithGaps => 'Transcript ready with gaps',
       RecordingTranscription.damaged => 'Missing or damaged audio · Retry',
+      RecordingTranscription.incomplete => 'Incomplete',
       RecordingTranscription.incompleteDamaged => 'Incomplete — audio damaged',
       RecordingTranscription.running ||
       RecordingTranscription.retry => 'Transcription needs retry',

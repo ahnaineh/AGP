@@ -1,14 +1,12 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:path/path.dart' as p;
-import 'package:sqlite3/sqlite3.dart' show OpenMode, sqlite3;
 
 import '../../desktop_controller.dart';
 import '../../desktop_data_reset.dart';
 import '../../desktop_retention.dart';
 import '../../desktop_settings_form.dart';
+import '../../workspace_store_paths.dart'
+    show countWorkspaceRows, hasWorkspaceTable, readWorkspaceStore;
 import '../theme/agp_theme_tokens.dart';
 
 class PrivacyDataSection extends StatefulWidget {
@@ -382,25 +380,33 @@ class _ResetPageState extends State<_ResetPage> {
   Future<_ResetPreview> _load() async {
     final c = widget.controller;
     final storage = await _store.storage();
-    final meetingsBlocked = storage.blocked.containsKey(DataReset.meetings);
+    bool blocked(DataReset action) => storage.blocked.containsKey(action);
     final ids = {
-      if (!meetingsBlocked) ...c.meetings.map((meeting) => meeting.id),
-      if (!meetingsBlocked) ...c.notes.meetingIds,
+      if (!blocked(DataReset.meetings))
+        ...c.meetings.map((meeting) => meeting.id),
+      if (!blocked(DataReset.meetings))
+        ...readWorkspaceStore(
+          c.directory,
+          'meeting-notes.sqlite',
+          const <String>{},
+          (db) => {
+            if (hasWorkspaceTable(db, 'captures'))
+              for (final row in db.select('SELECT id FROM captures'))
+                row['id'] as String,
+            if (hasWorkspaceTable(db, 'notes'))
+              for (final row in db.select(
+                'SELECT DISTINCT meeting_id FROM notes'
+                "${hasWorkspaceTable(db, 'deleted_meetings') ? ' WHERE meeting_id NOT IN (SELECT id FROM deleted_meetings)' : ''}",
+              ))
+                row['meeting_id'] as String,
+          },
+        ),
     };
-    var organized = 0;
-    final organizer = p.join(c.directory.path, 'meeting-records-v1.sqlite');
-    if (!meetingsBlocked &&
-        await FileSystemEntity.type(organizer, followLinks: false) ==
-            FileSystemEntityType.file) {
-      final db = sqlite3.open(organizer, mode: OpenMode.readOnly);
-      try {
-        organized =
-            db.select('SELECT count(*) AS total FROM meetings').single['total']
-                as int;
-      } finally {
-        db.close();
-      }
-    }
+    int count(String file, String table, {String? where}) =>
+        countWorkspaceRows(c.directory, file, table, where: where);
+    final organized = blocked(DataReset.meetings)
+        ? 0
+        : count('meeting-records-v1.sqlite', 'meetings');
 
     _StoredItem item(int count, String label, [int? bytes]) =>
         (count: count, label: label, bytes: bytes);
@@ -412,30 +418,54 @@ class _ResetPageState extends State<_ResetPage> {
       DataReset.meetings: [
         item(ids.length + organized, 'meeting'),
         item(
-          meetingsBlocked ? 0 : await c.memory.liveMeetingSourceCount(),
+          blocked(DataReset.meetings) ? 0 : c.transcriptPassageCount,
           'transcript passage',
         ),
       ],
       DataReset.chat: [
         item(
-          c.turns.length + c.turns.where((turn) => turn.answer != null).length,
+          blocked(DataReset.chat)
+              ? 0
+              : c.turns.length +
+                    c.turns.where((turn) => turn.answer != null).length,
           'chat message',
         ),
       ],
       DataReset.assistant: [
-        if (!storage.blocked.containsKey(DataReset.assistant)) ...[
-          item(c.notes.assistantNoteCount, 'assistant note'),
-          item(c.personalMemory.entries().length, 'saved memory'),
+        if (!blocked(DataReset.assistant)) ...[
+          item(
+            count('meeting-notes.sqlite', 'notes', where: 'user_written=0'),
+            'assistant note',
+          ),
+          item(
+            count(
+              'personal-memory.sqlite',
+              'memories',
+              where: "status='current'",
+            ),
+            'saved memory',
+          ),
         ] else
           item(0, 'assistant note'),
       ],
       DataReset.integrations: [
-        item(c.integrations.connectedCount, 'connected account'),
-        item(c.integrations.extensionCount, 'installed extension'),
+        item(
+          blocked(DataReset.integrations) ? 0 : c.integrations.connectedCount,
+          'connected account',
+        ),
+        item(
+          blocked(DataReset.integrations)
+              ? 0
+              : count('integrations-v1.sqlite3', 'integration_extension'),
+          'installed extension',
+        ),
       ],
       DataReset.settings: [
         item(storage.reset[DataReset.settings]!.removed.files, 'settings file'),
-        item(c.providerProfiles.length, 'saved provider connection'),
+        item(
+          blocked(DataReset.settings) ? 0 : c.providerProfiles.length,
+          'saved provider connection',
+        ),
       ],
     };
     items[DataReset.everything] = [
