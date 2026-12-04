@@ -33,6 +33,7 @@ import 'ui/preferences/ui_preferences.dart';
 import 'ui/preferences/ui_preferences_store.dart';
 import 'ui/recording/floating_recording_pill.dart';
 import 'ui/settings/settings_overlay.dart';
+import 'ui/motion/destination_fade.dart';
 import 'ui/shell/agp_sidebar.dart';
 import 'workspace_store_paths.dart' show requireUnlinkedWorkspaceStores;
 
@@ -1033,83 +1034,89 @@ class _DesktopShellState extends State<DesktopShell>
                             setState(() => _announceCaptions = value),
                       ),
                     Expanded(
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Visibility(
-                            visible:
-                                !_settingsOpen &&
-                                _destination == AgpDestination.chat,
-                            maintainState: true,
-                            child: ChatView(
-                              key: _chatKey,
-                              controller: c,
-                              questionController: _questionController,
-                              questionFocus: _questionFocus,
-                              onAct: act,
-                              onOpenConnections: _openConnections,
-                              capture: widget.capture,
-                              uiPreferences: prefs,
-                              onOpenMeetings: () =>
-                                  _selectDestination(AgpDestination.meetings),
-                              onOpenMeeting: _openMeetingFromChat,
-                              onOpenNotes: _openNotes,
-                              onImportTranscript: _import,
-                              onEvidenceOpenChanged: (open) {
-                                if (_evidenceOpen != open && mounted) {
-                                  setState(() => _evidenceOpen = open);
-                                }
-                              },
-                            ),
-                          ),
-                          if (!_settingsOpen &&
-                              _destination == AgpDestination.meetings)
-                            MeetingsWorkspace(
-                              controller: c,
-                              capture: widget.capture,
-                              speech: _speech,
-                              recordings: _recordings,
-                              headsUp: _headsUp,
-                              onCalendarDraft: widget.onCalendarDraft,
-                              onScopeInChat: _scopeMeetingInChat,
-                              onOpenConnections: _openConnections,
-                              onImportTranscript: _import,
-                              onAct: act,
-                              showImportButton: false,
-                              highlightedSourceId: _highlightedSourceId,
-                              highlightedRevision: _highlightedRevision,
-                              highlightNonce: _highlightNonce,
-                            ),
-                          if (!_settingsOpen &&
-                              _destination == AgpDestination.memory)
-                            MemoryView(
-                              controller: c,
-                              onOpenConnections: _openConnections,
-                            ),
-                          if (_settingsVisited)
+                      child: DestinationFade(
+                        destination: _settingsOpen
+                            ? AgpDestination.settings
+                            : _destination,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
                             Visibility(
-                              visible: _settingsOpen,
+                              visible:
+                                  !_settingsOpen &&
+                                  _destination == AgpDestination.chat,
                               maintainState: true,
-                              child: SettingsOverlayHost(
-                                onClose: () =>
-                                    setState(() => _settingsOpen = false),
-                                child: DesktopSettingsPage(
-                                  key: _settingsKey,
-                                  controller: c,
-                                  profiles: _speech?.profiles,
-                                  capture: widget.capture,
-                                  headsUpSetting: _headsUpSetting(),
-                                  uiPreferences: widget.uiPreferences,
-                                  retention: _retention,
-                                  resetWorkspace: widget.reopenWorkspace == null
-                                      ? null
-                                      : _resetWorkspace,
-                                  leave: () =>
-                                      setState(() => _settingsOpen = false),
-                                ),
+                              child: ChatView(
+                                key: _chatKey,
+                                controller: c,
+                                questionController: _questionController,
+                                questionFocus: _questionFocus,
+                                onAct: act,
+                                onOpenConnections: _openConnections,
+                                capture: widget.capture,
+                                uiPreferences: prefs,
+                                onOpenMeetings: () =>
+                                    _selectDestination(AgpDestination.meetings),
+                                onOpenMeeting: _openMeetingFromChat,
+                                onOpenNotes: _openNotes,
+                                onImportTranscript: _import,
+                                onEvidenceOpenChanged: (open) {
+                                  if (_evidenceOpen != open && mounted) {
+                                    setState(() => _evidenceOpen = open);
+                                  }
+                                },
                               ),
                             ),
-                        ],
+                            if (!_settingsOpen &&
+                                _destination == AgpDestination.meetings)
+                              MeetingsWorkspace(
+                                controller: c,
+                                capture: widget.capture,
+                                speech: _speech,
+                                recordings: _recordings,
+                                headsUp: _headsUp,
+                                onCalendarDraft: widget.onCalendarDraft,
+                                onScopeInChat: _scopeMeetingInChat,
+                                onOpenConnections: _openConnections,
+                                onImportTranscript: _import,
+                                onAct: act,
+                                showImportButton: false,
+                                highlightedSourceId: _highlightedSourceId,
+                                highlightedRevision: _highlightedRevision,
+                                highlightNonce: _highlightNonce,
+                              ),
+                            if (!_settingsOpen &&
+                                _destination == AgpDestination.memory)
+                              MemoryView(
+                                controller: c,
+                                onOpenConnections: _openConnections,
+                              ),
+                            if (_settingsVisited)
+                              Visibility(
+                                visible: _settingsOpen,
+                                maintainState: true,
+                                child: SettingsOverlayHost(
+                                  onClose: () =>
+                                      setState(() => _settingsOpen = false),
+                                  child: DesktopSettingsPage(
+                                    key: _settingsKey,
+                                    controller: c,
+                                    profiles: _speech?.profiles,
+                                    capture: widget.capture,
+                                    headsUpSetting: _headsUpSetting(),
+                                    uiPreferences: widget.uiPreferences,
+                                    retention: _retention,
+                                    resetWorkspace:
+                                        widget.reopenWorkspace == null
+                                        ? null
+                                        : _resetWorkspace,
+                                    leave: () =>
+                                        setState(() => _settingsOpen = false),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
