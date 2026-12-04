@@ -301,7 +301,7 @@ void main() {
       expect(find.text('Themes'), findsOneWidget);
       expect(find.text('Interface'), findsOneWidget);
 
-      // All 7 curated palettes are shown in a 3-column desktop grid.
+      // All 11 curated palettes are shown in a 3-column desktop grid.
       for (final palette in AgpPalettes.all) {
         expect(
           find.byKey(AppearanceSettingsSection.themeCardKey(palette.id)),

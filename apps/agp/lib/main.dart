@@ -287,7 +287,7 @@ class _AgpAppState extends State<AgpApp> {
     builder: (context, _) {
       final prefs = _store.preferences;
       return MaterialApp(
-        title: 'AGP',
+        title: 'Duo',
         debugShowCheckedModeBanner: false,
         themeMode: prefs.themeMode,
         theme: prefs.themeDataFor(Brightness.light),

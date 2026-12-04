@@ -14,7 +14,7 @@
 namespace {
 
 constexpr wchar_t kWindowClass[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
-constexpr wchar_t kWindowTitle[] = L"AGP Meeting notebook";
+constexpr wchar_t kWindowTitle[] = L"Duo";
 
 constexpr wchar_t kMutexName[] = L"Local\\AGPMeetingNotebook.SingleInstance";
 
