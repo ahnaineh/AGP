@@ -2,12 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:math';
 
 import 'package:file_selector/file_selector.dart';
-import 'package:file_selector_platform_interface/file_selector_platform_interface.dart'
-    show FileSelectorPlatform;
-import 'package:file_selector_windows/file_selector_windows.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
@@ -16,6 +12,8 @@ import '../../export/export_docx.dart';
 import '../../export/export_document.dart';
 import '../../export/export_markdown.dart';
 import '../../export/export_pdf.dart';
+
+import '../../export/export_staging.dart';
 
 enum ExportFormat {
   markdown('Markdown', 'md'),
@@ -126,28 +124,6 @@ Future<void> _withExportPaths(
   }
 }
 
-final _reservationRandom = Random.secure();
-
-Future<bool> _ownsReservation(
-  File file,
-  String token, {
-  bool incomplete = false,
-}) async {
-  try {
-    if (await FileSystemEntity.type(file.path, followLinks: false) !=
-            FileSystemEntityType.file ||
-        await file.length() > token.length) {
-      return false;
-    }
-    final actual = await file.readAsString();
-    return incomplete ? token.startsWith(actual) : actual == token;
-  } on FileSystemException {
-    return false;
-  } on FormatException {
-    return false;
-  }
-}
-
 Future<bool> _confirmReplace(BuildContext context, String path) async =>
     await showDialog<bool>(
       context: context,
@@ -202,74 +178,31 @@ Future<void> saveExportParts(
         for (var i = 1; i <= count; i++)
           p.join(directory, _partFileName(path, i, format)),
     ];
-    // Windows confirms existing files in the native picker. A queued writer
-    // can still publish a new file after this picker has accepted the name.
-    final nativeConfirmed =
-        count == 1 &&
-        FileSelectorPlatform.instance is FileSelectorWindows &&
-        !_exportsByPath.containsKey(_pathKey(path)) &&
-        await FileSystemEntity.type(path, followLinks: false) !=
-            FileSystemEntityType.notFound;
-
     await _withExportPaths(paths, () async {
       if (!context.mounted) return;
-      final reserved = <String, String>{};
-      String? stamping;
-      Directory? temp;
+      final staging = await ExportStaging.create(directory);
       try {
-        for (final target in paths) {
-          final file = File(target);
-          try {
-            await file.create(exclusive: true);
-          } on FileSystemException {
-            if (await FileSystemEntity.type(target, followLinks: false) ==
-                FileSystemEntityType.notFound) {
-              rethrow;
-            }
-            if (!nativeConfirmed) {
-              if (!context.mounted || !await _confirmReplace(context, target)) {
-                return;
-              }
-            }
-            continue;
-          }
-          final token = List.generate(
-            16,
-            (_) => _reservationRandom.nextInt(256),
-          ).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
-          reserved[target] = token;
-          stamping = target;
-          await file.writeAsString(token, flush: true);
-          stamping = null;
+        for (final (index, target) in paths.indexed) {
+          await write(staging.fileFor(target), index);
         }
 
-        temp = await Directory(directory).createTemp('.agp-export-');
-        for (final (index, target) in paths.indexed) {
-          await write(File(p.join(temp.path, p.basename(target))), index);
-        }
-        for (final reservation in reserved.entries) {
-          if (!await _ownsReservation(
-            File(reservation.key),
-            reservation.value,
-          )) {
-            throw StateError('The export destination changed.');
-          }
-        }
+        final replacing = <String>{};
         for (final target in paths) {
-          await File(p.join(temp.path, p.basename(target))).rename(target);
-          reserved.remove(target);
-        }
-      } finally {
-        for (final reservation in reserved.entries) {
-          if (await _ownsReservation(
-            File(reservation.key),
-            reservation.value,
-            incomplete: reservation.key == stamping,
-          )) {
-            await File(reservation.key).delete();
+          final type = await FileSystemEntity.type(target, followLinks: false);
+          if (type == FileSystemEntityType.notFound) continue;
+          if (type == FileSystemEntityType.directory) {
+            throw FileSystemException('Expected a file', target);
           }
+          // The native picker returns a path, without approval for any file
+          // that may have been published while this save waited for its lock.
+          if (!context.mounted || !await _confirmReplace(context, target)) {
+            return;
+          }
+          replacing.add(target);
         }
-        await temp?.delete(recursive: true);
+        await staging.publish(paths, replacing);
+      } finally {
+        await staging.dispose();
       }
       if (context.mounted) {
         final messenger = ScaffoldMessenger.of(context);

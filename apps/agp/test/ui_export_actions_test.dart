@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_controller.dart';
+import 'package:agp/export/export_staging.dart';
 import 'package:agp/export/export_wav.dart';
 import 'package:agp/ui/chat/answer_blocks.dart';
 import 'package:agp/ui/chat/chat_view.dart';
@@ -20,6 +21,7 @@ import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:archive/archive.dart';
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
+import 'package:file_selector_windows/file_selector_windows.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -44,6 +46,36 @@ class _SavePicker extends FileSelectorPlatform {
     ]);
     return FileSaveLocation(p.join(directory.path, name));
   }
+}
+
+class _WindowsPicker extends FileSelectorWindows {
+  _WindowsPicker(this.path);
+  final String path;
+  @override
+  Future<FileSaveLocation?> getSaveLocation({
+    List<XTypeGroup>? acceptedTypeGroups,
+    SaveDialogOptions options = const SaveDialogOptions(),
+  }) async {
+    expect(File(path).existsSync(), isFalse);
+    return FileSaveLocation(path);
+  }
+}
+
+class _LockedStagedFile implements File {
+  _LockedStagedFile(this.path);
+  @override
+  final String path;
+  @override
+  Future<File> rename(String newPath) async {
+    throw FileSystemException(
+      'Sharing violation',
+      newPath,
+      const OSError('locked', 32),
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _CaptureBackend implements CaptureBackend {
@@ -367,6 +399,178 @@ void main() {
     await tester.runAsync(() => Future.wait(pending));
     expect(beforeCancel, 'First');
     expect(saved.readAsStringSync(), 'First');
+  });
+
+  testWidgets(
+    'Windows picker cannot approve a file that appears after selection',
+    (tester) async {
+      final path = p.join(directory.path, 'race.md');
+      FileSelectorPlatform.instance = _WindowsPicker(path);
+      await tester.pumpWidget(_app(const Text('Anchor')));
+      final context = tester.element(find.text('Anchor'));
+      var arrived = false;
+      late Future<void> save;
+      await tester.runAsync(() async {
+        save = IOOverrides.runZoned(
+          () => saveExportFile(
+            context,
+            title: 'Race',
+            date: DateTime(2026),
+            format: ExportFormat.markdown,
+            write: (file) async => file.writeAsString('second'),
+          ),
+          fseGetType: (candidate, followLinks) async {
+            if (candidate == path && !arrived) {
+              arrived = true;
+              await File(path).writeAsString('first');
+            }
+            return Zone.root.run(
+              () => FileSystemEntity.type(candidate, followLinks: followLinks),
+            );
+          },
+        );
+      });
+      final prompt = find.text('Replace "race.md"?');
+      final deadline = DateTime.now().add(const Duration(seconds: 2));
+      while (prompt.evaluate().isEmpty && DateTime.now().isBefore(deadline)) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pumpAndSettle();
+      }
+      expect(prompt, findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => save);
+      expect(File(path).readAsStringSync(), 'first');
+    },
+  );
+
+  testWidgets(
+    'failed export only cleans the staged file and keeps a later destination',
+    (tester) async {
+      final path = p.join(directory.path, 'Race – 2026-01-01.md');
+      await tester.pumpWidget(_app(const Text('Anchor')));
+      final context = tester.element(find.text('Anchor'));
+      var destinationDuringWrite = false;
+      await tester.runAsync(
+        () => saveExportFile(
+          context,
+          title: 'Race',
+          date: DateTime(2026),
+          format: ExportFormat.markdown,
+          write: (stage) async {
+            destinationDuringWrite = File(path).existsSync();
+            await stage.writeAsString('incomplete');
+            await File(path).writeAsString('another save');
+            throw StateError('Interrupted writing');
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(destinationDuringWrite, isFalse);
+      expect(File(path).readAsStringSync(), 'another save');
+      expect(
+        directory.listSync().where(
+          (e) => p.basename(e.path).startsWith('.agp-export-'),
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  testWidgets(
+    'multipart publish rolls back both parts after a sharing violation',
+    (tester) async {
+      const stem = 'Pilot – 2026-01-01';
+      final part1 = File(p.join(directory.path, '$stem – part 1.wav'))
+        ..writeAsStringSync('original 1');
+      final part2 = File(p.join(directory.path, '$stem – part 2.wav'))
+        ..writeAsStringSync('original 2');
+      await tester.pumpWidget(_app(const Text('Anchor')));
+      final context = tester.element(find.text('Anchor'));
+      late Future<void> saving;
+      await tester.runAsync(() async {
+        saving = IOOverrides.runZoned(
+          () => saveExportParts(
+            context,
+            title: 'Pilot',
+            date: DateTime(2026),
+            format: ExportFormat.wav,
+            count: 2,
+            write: (file, index) async {
+              await Zone.root.run(
+                () => File(file.path).writeAsString('new $index'),
+              );
+            },
+          ),
+          createFile: (path) {
+            final file = Zone.root.run(() => File(path));
+            return p.basename(p.dirname(path)).startsWith('.agp-export-') &&
+                    p.basename(path) == p.basename(part2.path)
+                ? _LockedStagedFile(path)
+                : file;
+          },
+        );
+      });
+      for (final part in [part1, part2]) {
+        final prompt = find.text('Replace "${p.basename(part.path)}"?');
+        final deadline = DateTime.now().add(const Duration(seconds: 2));
+        while (prompt.evaluate().isEmpty && DateTime.now().isBefore(deadline)) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pumpAndSettle();
+        }
+        expect(prompt, findsOneWidget);
+        await tester.runAsync(() => tester.tap(find.text('Replace')));
+        await tester.pumpAndSettle();
+      }
+      await tester.runAsync(() => saving.timeout(const Duration(seconds: 3)));
+      expect(part1.readAsStringSync(), 'original 1');
+      expect(part2.readAsStringSync(), 'original 2');
+    },
+  );
+
+  test('startup sweeps only stale export work directories', () async {
+    final workspace = Directory(p.join(directory.path, 'workspace'))
+      ..createSync();
+    File(p.join(workspace.path, 'export-folders.jsonl'))
+        .writeAsStringSync('${jsonEncode(directory.path)}\n');
+    final stale = [
+      for (final suffix in [
+        'ABCDEF',
+        '1a2b3c4d',
+        '01234567-0123-0123-0123-0123456789ab',
+      ])
+        Directory(p.join(directory.path, '.agp-export-$suffix'))..createSync(),
+    ];
+    for (final stage in stale) {
+      File(p.join(stage.path, 'meeting.wav')).writeAsStringSync('incomplete');
+    }
+    final other = Directory(p.join(directory.path, '.agp-export-personal'))
+      ..createSync();
+    final interrupted = Directory(p.join(directory.path, '.agp-export-KLMNOP'))
+      ..createSync();
+    final originalName = 'Meeting – part 1.wav';
+    File(p.join(interrupted.path, '.agp-multipart.json'))
+        .writeAsStringSync(jsonEncode({'.agp-backup-0': originalName}));
+    File(p.join(interrupted.path, '.agp-backup-0'))
+        .writeAsStringSync('original audio');
+
+    await sweepExportStaging(workspace);
+    expect(stale.every((stage) => stage.existsSync()), isTrue);
+    await sweepExportStaging(
+      workspace,
+      now: DateTime.now().add(const Duration(hours: 2)),
+    );
+    expect(stale.any((stage) => stage.existsSync()), isFalse);
+    expect(interrupted.existsSync(), isFalse);
+    expect(
+      File(p.join(directory.path, originalName)).readAsStringSync(),
+      'original audio',
+    );
+    expect(other.existsSync(), isTrue);
   });
 
   testWidgets('meeting exports an intact retained WAV', (tester) async {
