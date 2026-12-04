@@ -24,7 +24,9 @@ import '../../desktop_provider_profiles.dart';
 import '../../desktop_saved_recordings.dart';
 import '../../desktop_speech_dialog.dart';
 import '../../desktop_speech_run.dart';
+import '../../export/desktop_export.dart';
 import '../../iana_time_zones.dart';
+import '../export/export_file.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'meeting_import_sheet.dart';
 
@@ -697,16 +699,22 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   // Inline audio playback & transcription actions
   // ---------------------------------------------------------------------------
 
+  Future<File> _retainedWav(
+    DesktopCaptureHost capture,
+    RecoveryEntry entry,
+  ) async {
+    final root = await capture.mediaRoot.resolveSymbolicLinks();
+    final file = await File(p.join(root, entry.spec.relativePath))
+        .resolveSymbolicLinks();
+    if (!p.isWithin(root, file)) throw StateError('Audio unavailable');
+    return File(file);
+  }
+
   Future<void> _playSavedAudio(
     DesktopCaptureHost capture,
     RecoveryEntry entry,
   ) => _act(() async {
-    final root = await capture.mediaRoot.resolveSymbolicLinks();
-    final file = await File(p.join(root, entry.spec.relativePath))
-        .resolveSymbolicLinks();
-    if (!p.isWithin(root, file)) {
-      throw StateError('Audio unavailable');
-    }
+    final file = (await _retainedWav(capture, entry)).path;
     // rundll32's FileProtocolHandler exits 0 even when the open fails; a
     // shell-executed Process.Start throws, so PowerShell exits nonzero.
     final quoted = file.replaceAll("'", "''");
@@ -723,11 +731,35 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     }
   });
 
-  Future<void> _showSavedAudioPicker(
-    BuildContext context,
+  Future<void> _exportAudio(
     DesktopCaptureHost capture,
     List<RecoveryEntry> entries,
   ) async {
+    final meeting = widget.meeting;
+    final title = meetingDisplayTitle(context, meeting);
+    Future<void> save(RecoveryEntry entry, int index) => saveExportFile(
+      context,
+      title: entries.length == 1 ? title : '$title – WAV ${index + 1}',
+      date: meeting.startedAt,
+      format: ExportFormat.wav,
+      write: (file) async {
+        final source = await _retainedWav(capture, entry);
+        await source.copy(file.path);
+      },
+    );
+    if (entries.length == 1) {
+      await save(entries.single, 0);
+    } else {
+      await _showSavedAudioPicker(context, capture, entries, onExport: save);
+    }
+  }
+
+  Future<void> _showSavedAudioPicker(
+    BuildContext context,
+    DesktopCaptureHost capture,
+    List<RecoveryEntry> entries, {
+    Future<void> Function(RecoveryEntry, int)? onExport,
+  }) async {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
     await showDialog<void>(
@@ -739,7 +771,8 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         );
         return AlertDialog(
           title: Text(
-            'Saved audio (${entries.length} ${entries.length == 1 ? 'clip' : 'clips'})',
+            '${onExport == null ? 'Saved audio' : 'Choose audio to export'} '
+            '(${entries.length} ${entries.length == 1 ? 'clip' : 'clips'})',
           ),
           content: SizedBox(
             width: 460,
@@ -786,11 +819,18 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                     ),
                   ),
                   trailing: Icon(
-                    Icons.play_arrow_rounded,
+                    onExport == null
+                        ? Icons.play_arrow_rounded
+                        : Icons.file_download_outlined,
                     size: 20,
                     color: tokens.accent,
                   ),
-                  onTap: () => _playSavedAudio(capture, entry),
+                  onTap: onExport == null
+                      ? () => _playSavedAudio(capture, entry)
+                      : () {
+                          Navigator.pop(dialogContext);
+                          unawaited(onExport(entry, index));
+                        },
                 );
               },
             ),
@@ -1254,6 +1294,83 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     );
   }
 
+  Widget _meetingExportMenu() {
+    final meeting = widget.meeting;
+    final capture = widget.capture;
+    final available =
+        capture != null &&
+        widget.recordingStatus != null &&
+        capture.canConfigure &&
+        capture.activeMeetingId == null;
+
+    Future<void> export(ExportFormat format) => downloadDocument(
+      context,
+      title: meetingDisplayTitle(context, meeting),
+      date: meeting.startedAt,
+      format: format,
+      load: () => format == ExportFormat.markdown
+          ? loadTranscript(c, meeting)
+          : loadMeetingNotes(c, meeting, headsUp: widget.headsUp),
+    );
+
+    return FutureBuilder<List<RecoveryEntry>>(
+      future: available ? _savedAudio(capture) : null,
+      builder: (context, snapshot) {
+        final entries = snapshot.data ?? const <RecoveryEntry>[];
+        return MenuAnchor(
+          onOpen: available
+              ? () => setState(() => _loadAudioFor(capture))
+              : null,
+          builder: (context, menu, _) => OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+            ),
+            icon: const Icon(Icons.file_download_outlined, size: 16),
+            label: const Text('Export'),
+            onPressed: menu.isOpen ? menu.close : menu.open,
+          ),
+          menuChildren: [
+            MenuItemButton(
+              onPressed: () => export(ExportFormat.markdown),
+              child: const Text('Transcript (Markdown)'),
+            ),
+            MenuItemButton(
+              onPressed: () => export(ExportFormat.pdf),
+              child: const Text('Summary report (PDF)'),
+            ),
+            MenuItemButton(
+              onPressed: () => export(ExportFormat.docx),
+              child: const Text('Summary report (Word)'),
+            ),
+            if (available && entries.isNotEmpty)
+              MenuItemButton(
+                onPressed: () async {
+                  final current = await _loadSavedAudio(capture)
+                      .catchError((Object _) => <RecoveryEntry>[]);
+                  if (!mounted || widget.meeting.id != meeting.id) return;
+                  if (current.isEmpty) {
+                    ScaffoldMessenger.of(this.context).showSnackBar(
+                      const SnackBar(
+                        content: Text('No audio saved for this meeting'),
+                      ),
+                    );
+                    return;
+                  }
+                  await _exportAudio(capture, current);
+                },
+                child: const Text('Audio (WAV)'),
+              )
+            else
+              const Tooltip(
+                message: 'No audio saved for this meeting',
+                child: MenuItemButton(child: Text('Audio (WAV)')),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
   Widget _buildHeader(
     BuildContext context, {
     required List<SourceSnapshot> rows,
@@ -1348,6 +1465,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
               runSpacing: tokens.spaceXs,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
+                _meetingExportMenu(),
                 _WorkspaceTabButton(
                   icon: Icons.subject_outlined,
                   label: 'Transcript',
@@ -1454,16 +1572,29 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     if (widget.savedAudioLoader case final loader?) {
       return loader();
     }
+    final meetingId = widget.meeting.id;
     final catalog = await capture.inspectMedia();
     return catalog?.segments
             .where(
               (entry) =>
-                  entry.spec.sessionId == widget.meeting.id &&
+                  entry.spec.sessionId == meetingId &&
                   entry.isPlayable &&
                   (entry.frames ?? 0) > 0,
             )
             .toList() ??
         <RecoveryEntry>[];
+  }
+
+  Future<List<RecoveryEntry>> _savedAudio(DesktopCaptureHost capture) {
+    if (_recordedAudioFor != widget.meeting.id) _loadAudioFor(capture);
+    return _recordedAudio!;
+  }
+
+  void _loadAudioFor(DesktopCaptureHost capture) {
+    _recordedAudioFor = widget.meeting.id;
+    _recordedAudio = Future<List<RecoveryEntry>>.microtask(
+      () => _loadSavedAudio(capture),
+    );
   }
 
   Widget _buildInlineAudioStrip(BuildContext context) {
@@ -1480,10 +1611,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         if (!active &&
             _recordedAudioFor != widget.meeting.id &&
             capture.canConfigure) {
-          _recordedAudioFor = widget.meeting.id;
-          _recordedAudio = Future<List<RecoveryEntry>>.microtask(
-            () => _loadSavedAudio(capture),
-          );
+          _loadAudioFor(capture);
         }
         return DecoratedBox(
           decoration: BoxDecoration(

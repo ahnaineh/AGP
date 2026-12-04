@@ -12,13 +12,12 @@ Reports list numbered sources with the meeting title, local date, speaker and qu
 
 | Content | Export | Purpose |
 | --- | --- | --- |
-| Meeting notes, including the account, decisions, action items and Heads Up | PDF, Word, or Copy as Markdown | Share and print the PDF, edit in Word, or paste Markdown into a note app. |
-| Transcript with speaker labels and local offsets | PDF, Word, or TXT | Read or edit the document, or feed the text into another tool. |
-| Retained recording | WAV | Save retained audio. The action is disabled when retention has deleted the recording. |
-| Chat conversation with citations | PDF or Word | Share a conversation or edit a copy while preserving its sources. |
-| Mermaid diagram | PNG or SVG | Share the diagram as an image or retain a scalable vector copy. |
-| Visual HTML canvas | PNG from the sandboxed preview | Share the visible result as an image. |
+| Meeting summary, decisions, action items and Heads Up | PDF or Word | Share and print the PDF or edit a copy in Word. |
+| Transcript with speaker labels and offsets | Markdown | Paste into a note app or use the text in other tools. |
+| Retained recording | WAV | Save one retained clip at a time. The action is disabled when no audio is saved. |
+| Individual assistant answer with citations | Markdown, PDF or Word | Take a cited answer into a note app, share it, or edit a copy. |
+| Visual answer | PNG, plus SVG for standalone SVG visuals | Share the rendered result as an image or save a scalable declarative graphic. |
 
-Existing content actions belong in the relevant overflow menus in the meeting view, transcript view, conversation header, and visual card. The assistant creates reports that span multiple meetings.
+Use **Export** in the meeting header or **Export answer** beside the copy and bookmark actions. Visual cards have **Save as PNG** and, where applicable, **Save as SVG**. Downloads use the native save dialog and offer **Show in folder** after writing. The assistant creates reports that span multiple meetings.
 
 HTML export is excluded for safety. Databases, embeddings, integration tokens and settings are excluded for privacy. Full backup is a separate feature.

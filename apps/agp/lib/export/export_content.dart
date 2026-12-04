@@ -82,21 +82,27 @@ String renderTranscriptText(ExportDocument transcript) => transcript.blocks
     .join();
 
 ExportDocument chatReport(
-  List<ExportChatTurn> turns,
-) => ExportDocument('Chat conversation', [
+  List<ExportChatTurn> turns, {
+  bool answerOnly = false,
+}) => ExportDocument(answerOnly ? 'Chat answer' : 'Chat conversation', [
   for (final (:turn, :sources) in turns) ...[
-    const ExportHeading(2, 'Question'),
-    ExportParagraph(turn.question),
-    const ExportHeading(2, 'Answer'),
+    if (!answerOnly) ...[
+      const ExportHeading(2, 'Question'),
+      ExportParagraph(turn.question),
+      const ExportHeading(2, 'Answer'),
+    ],
     if (turn.meetingNoteText case final text?)
-      ..._prose(text, 3)
+      ..._prose(text, answerOnly ? 2 : 3)
     else
       const ExportParagraph('No completed answer.'),
     if (turn.limitations.isNotEmpty) ...[
-      const ExportHeading(3, 'Limitations'),
+      ExportHeading(answerOnly ? 2 : 3, 'Limitations'),
       ExportList(turn.limitations),
     ],
-    if (sources.isNotEmpty) ...[const ExportHeading(3, 'Sources'), ...sources],
+    if (sources.isNotEmpty) ...[
+      ExportHeading(answerOnly ? 2 : 3, 'Sources'),
+      ...sources,
+    ],
   ],
 ]);
 

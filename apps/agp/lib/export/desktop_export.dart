@@ -101,8 +101,9 @@ Future<ExportDocument> loadTranscript(
 
 Future<ExportDocument> loadChatReport(
   DesktopController controller,
-  List<SavedTurn> turns,
-) async {
+  List<SavedTurn> turns, {
+  bool answerOnly = false,
+}) async {
   final memory = controller.memory;
   final meetings = {
     for (final meeting in controller.meetings) meeting.id: meeting,
@@ -129,7 +130,7 @@ Future<ExportDocument> loadChatReport(
     }
     return result;
   });
-  return chatReport(snapshot.value);
+  return chatReport(snapshot.value, answerOnly: answerOnly);
 }
 
 Future<ExportFootnote> _noteCitation(

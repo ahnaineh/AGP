@@ -1,0 +1,369 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:agp/desktop_capture_host.dart';
+import 'package:agp/desktop_controller.dart';
+import 'package:agp/ui/chat/answer_blocks.dart';
+import 'package:agp/ui/chat/chat_view.dart';
+import 'package:agp/ui/meetings/meeting_detail_workspace.dart';
+import 'package:agp/ui/theme/agp_palettes.dart';
+import 'package:agp/ui/theme/agp_theme_tokens.dart';
+import 'package:agp_capture/agp_capture.dart';
+import 'package:agp_chat/agp_chat.dart';
+import 'package:agp_media/agp_media.dart';
+import 'package:agp_memory/agp_memory.dart';
+import 'package:archive/archive.dart';
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:xml/xml.dart';
+
+class _SavePicker extends FileSelectorPlatform {
+  _SavePicker(this.directory);
+  final Directory directory;
+  final names = <String>[];
+
+  @override
+  Future<FileSaveLocation?> getSaveLocation({
+    List<XTypeGroup>? acceptedTypeGroups,
+    SaveDialogOptions options = const SaveDialogOptions(),
+  }) async {
+    final name = options.suggestedName!;
+    names.add(name);
+    expect(acceptedTypeGroups!.single.extensions, [
+      p.extension(name).substring(1),
+    ]);
+    return FileSaveLocation(p.join(directory.path, name));
+  }
+}
+
+class _CaptureBackend implements CaptureBackend {
+  @override
+  Future<CaptureDiscovery> discover() async =>
+      const CaptureDiscovery(true, [], []);
+
+  @override
+  Future<CaptureRecording> startRolling({
+    required MediaLibrary library,
+    required CaptureTarget target,
+    required String sessionId,
+    required String trackId,
+    required PcmFormat format,
+    required int segmentFrames,
+    int startFrame = 0,
+    CapturePcmTap? onPcm,
+    String epochId = 'initial',
+  }) => throw UnsupportedError('The test uses a retained WAV.');
+}
+
+Widget _app(Widget child) => MaterialApp(
+  theme: buildAgpThemeData(
+    tokens: AgpPalettes.warmEditorial.tokensFor(Brightness.light),
+  ),
+  home: Scaffold(body: child),
+);
+
+Future<File> _export(
+  WidgetTester tester,
+  Directory directory,
+  String action,
+  String filename,
+) async {
+  final output = File(p.join(directory.path, filename));
+  await tester.runAsync(() => tester.tap(find.text(action)));
+  final deadline = DateTime.now().add(const Duration(seconds: 10));
+  while (!output.existsSync() && DateTime.now().isBefore(deadline)) {
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+  }
+  expect(
+    output.existsSync(),
+    isTrue,
+    reason: 'Expected $filename from $action',
+  );
+  await tester.pump(const Duration(milliseconds: 250));
+  expect(find.text('Show in folder'), findsOneWidget);
+  return output;
+}
+
+void main() {
+  late Directory directory;
+  late DesktopController controller;
+  late _SavePicker picker;
+  final meeting = Meeting(
+    id: 'budget',
+    title: 'Design: pilot',
+    startedAt: DateTime(2026, 2, 7, 11),
+    timezone: 'UTC',
+  );
+  final source = SourceInput(
+    eventId: 'turn',
+    sourceId: 'pilot-transcript',
+    revision: 1,
+    kind: SourceKind.transcript,
+    content: 'Launch on Tuesday.',
+    recordedAt: meeting.startedAt,
+    ingestedAt: meeting.startedAt,
+    finalized: true,
+    meetingId: meeting.id,
+    speakerLabel: 'Layla',
+    startMs: 1000,
+    endMs: 3000,
+  );
+
+  setUp(() async {
+    directory = await Directory.systemTemp.createTemp('agp-export-actions-');
+    controller = await DesktopController.open(directory);
+    final previous = FileSelectorPlatform.instance;
+    picker = _SavePicker(directory);
+    FileSelectorPlatform.instance = picker;
+    addTearDown(() async {
+      FileSelectorPlatform.instance = previous;
+      await controller.close();
+      await directory.delete(recursive: true);
+    });
+  });
+
+  Future<void> seedMeeting() async {
+    await controller.memory.ingestMeetingSource(meeting, source);
+    await controller.refresh();
+    await controller.selectMeeting(meeting);
+  }
+
+  testWidgets(
+    'meeting Export menu disables missing audio and saves all document formats',
+    (tester) async {
+      await tester.runAsync(seedMeeting);
+      await tester.pumpWidget(
+        _app(MeetingDetailWorkspace(controller: controller, meeting: meeting)),
+      );
+      Future<void> openMenu() async {
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Export'));
+        await tester.pumpAndSettle();
+      }
+
+      await openMenu();
+      for (final label in [
+        'Transcript (Markdown)',
+        'Summary report (PDF)',
+        'Summary report (Word)',
+        'Audio (WAV)',
+      ]) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(
+        tester
+            .widget<MenuItemButton>(
+              find.widgetWithText(MenuItemButton, 'Audio (WAV)'),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(find.byTooltip('No audio saved for this meeting'), findsOneWidget);
+      final transcript = await _export(
+        tester,
+        directory,
+        'Transcript (Markdown)',
+        'Design pilot – 2026-02-07.md',
+      );
+      expect(
+        transcript.readAsStringSync(),
+        contains('Layla · 00:00:01.000–00:00:03.000 · Launch on Tuesday.'),
+      );
+      await openMenu();
+      final pdf = await _export(
+        tester,
+        directory,
+        'Summary report (PDF)',
+        'Design pilot – 2026-02-07.pdf',
+      );
+      expect(latin1.decode(pdf.readAsBytesSync()), startsWith('%PDF-'));
+      await openMenu();
+      final word = await _export(
+        tester,
+        directory,
+        'Summary report (Word)',
+        'Design pilot – 2026-02-07.docx',
+      );
+      final archive = ZipDecoder().decodeBytes(
+        word.readAsBytesSync(),
+        verify: true,
+      );
+      final content = XmlDocument.parse(
+        utf8.decode(archive.findFile('word/document.xml')!.content),
+      );
+      expect(content.innerText, contains('Meeting account'));
+    },
+  );
+
+  testWidgets('meeting exports an intact retained WAV', (tester) async {
+    // A PCM16 mono WAV with one silent sample.
+    final original = base64.decode(
+      'UklGRiYAAABXQVZFZm10IBAAAAABAAEAgLsAAAB3AQACABAAZGF0YQIAAAAAAA==',
+    );
+    final saved = RecoveryEntry(
+      SegmentSpec(
+        sessionId: meeting.id,
+        trackId: 'microphone',
+        epochId: 'initial',
+        segmentId: 'clip',
+        relativePath: 'clip.wav',
+        format: PcmFormat(sampleRate: 48000, channels: 1),
+        startFrame: 0,
+        maxFrames: 1,
+      ),
+      RecoveryState.ready,
+      frames: 1,
+    );
+    final capture = (await tester.runAsync(() async {
+      await seedMeeting();
+      final capture = await DesktopCaptureHost.open(
+        directory,
+        capture: _CaptureBackend(),
+        companionWindowSupported: false,
+      );
+      await capture.mediaRoot.create(recursive: true);
+      await File(p.join(capture.mediaRoot.path, 'clip.wav'))
+          .writeAsBytes(original);
+      return capture;
+    }))!;
+    addTearDown(capture.close);
+    await tester.pumpWidget(
+      _app(
+        MeetingDetailWorkspace(
+          controller: controller,
+          meeting: meeting,
+          capture: capture,
+          recordingStatus: 'Audio saved',
+          savedAudioLoader: () async => [saved],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Export'));
+    await tester.pumpAndSettle();
+    final wav = await _export(
+      tester,
+      directory,
+      'Audio (WAV)',
+      'Design pilot – 2026-02-07.wav',
+    );
+    expect(wav.readAsBytesSync(), original);
+  });
+
+  testWidgets(
+    'answer action offers document formats and preserves numbered sources',
+    (tester) async {
+      await tester.runAsync(seedMeeting);
+      controller.turns = [
+        SavedTurn('answer', 'When is the launch?')
+          ..status = RunStatus.succeeded
+          ..encodedAnswer = jsonEncode({
+            'version': 2,
+            'status': 'answered',
+            'text': 'Launch on Tuesday [1].',
+            'provider': 'fixture',
+            'model': 'offline',
+            'modelCalls': 1,
+            'toolCalls': 1,
+            'sourceSequence': 1,
+            'evidence': [
+              SourceRef(sourceId: source.sourceId, revision: 1).toJson(),
+            ],
+          }),
+      ];
+      final question = TextEditingController();
+      final focus = FocusNode();
+      addTearDown(question.dispose);
+      addTearDown(focus.dispose);
+      await tester.pumpWidget(
+        _app(
+          ChatView(
+            controller: controller,
+            questionController: question,
+            questionFocus: focus,
+            onAct: (action) => action(),
+            onOpenConnections: () {},
+          ),
+        ),
+      );
+      await tester.tap(find.byTooltip('Export answer'));
+      await tester.pumpAndSettle();
+      for (final label in ['Markdown', 'PDF', 'Word']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      final date = DateTime.now().toIso8601String().split('T').first;
+      final markdown = await _export(
+        tester,
+        directory,
+        'Markdown',
+        'When is the launch – $date.md',
+      );
+      expect(
+        markdown.readAsStringSync(),
+        allOf(
+          contains(r'Launch on Tuesday \[1\].'),
+          contains('## Sources'),
+          contains('Design: pilot'),
+          contains('Layla'),
+          contains('> Launch on Tuesday.'),
+        ),
+      );
+    },
+  );
+
+  testWidgets('visual card saves PNG and a local declarative SVG', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        const Align(
+          alignment: Alignment.topCenter,
+          child: SizedBox(
+            width: 600,
+            child: VisualCanvasBlockView(
+              block: VisualCanvasBlock(
+                title: 'Pilot flow',
+                format: 'SVG',
+                source:
+                    '<svg viewBox="0 0 100 30"><style>rect{fill:var(--accent)}</style>'
+                    '<rect width="50" height="20" onclick="go()"/><script>go()</script>'
+                    '<image href="https://example.invalid/load.png"/></svg>',
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final date = DateTime.now().toIso8601String().split('T').first;
+    final png = await _export(
+      tester,
+      directory,
+      'Save as PNG',
+      'Pilot flow – $date.png',
+    );
+    expect(png.readAsBytesSync().take(8), [137, 80, 78, 71, 13, 10, 26, 10]);
+    final svg = await _export(
+      tester,
+      directory,
+      'Save as SVG',
+      'Pilot flow – $date.svg',
+    );
+    final xml = XmlDocument.parse(svg.readAsStringSync());
+    expect(xml.rootElement.namespaceUri, 'http://www.w3.org/2000/svg');
+    expect(xml.rootElement.getAttribute('viewBox'), '0 0 100 30');
+    expect(xml.rootElement.childElements.map((e) => e.localName), ['rect']);
+    expect(
+      xml.rootElement.childElements.single.getAttribute('fill'),
+      startsWith('#'),
+    );
+    expect(
+      svg.readAsStringSync(),
+      isNot(contains(RegExp(r'onclick|<script|example\.invalid'))),
+    );
+  });
+}

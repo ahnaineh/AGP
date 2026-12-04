@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:xml/xml.dart';
 
+import '../export/export_file.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'answer_blocks.dart';
 import 'mermaid_renderer.dart';
@@ -3750,6 +3754,130 @@ class AgpVisualCanvasCard extends StatefulWidget {
   State<AgpVisualCanvasCard> createState() => _AgpVisualCanvasCardState();
 }
 
+String _standaloneSvg(ParsedCanvasDocument document, AgpThemeTokens tokens) {
+  final root = document.rootSvg;
+  if (root == null) throw StateError('No SVG available.');
+  const tags = {
+    'svg',
+    'g',
+    'defs',
+    'rect',
+    'circle',
+    'ellipse',
+    'line',
+    'polyline',
+    'polygon',
+    'path',
+    'text',
+    'tspan',
+    'lineargradient',
+    'radialgradient',
+    'stop',
+    'title',
+    'desc',
+  };
+  const caseSensitive = {
+    'viewbox': 'viewBox',
+    'preserveaspectratio': 'preserveAspectRatio',
+    'lineargradient': 'linearGradient',
+    'radialgradient': 'radialGradient',
+    'gradientunits': 'gradientUnits',
+    'gradienttransform': 'gradientTransform',
+  };
+  const attributes = {
+    'id',
+    'viewbox',
+    'preserveaspectratio',
+    'width',
+    'height',
+    'x',
+    'y',
+    'cx',
+    'cy',
+    'r',
+    'rx',
+    'ry',
+    'd',
+    'points',
+    'x1',
+    'y1',
+    'x2',
+    'y2',
+    'fx',
+    'fy',
+    'dx',
+    'dy',
+    'transform',
+    'gradientunits',
+    'gradienttransform',
+    'offset',
+    'fill',
+    'stroke',
+    'color',
+    'stroke-width',
+    'fill-opacity',
+    'stroke-opacity',
+    'opacity',
+    'stop-color',
+    'stop-opacity',
+    'stroke-linecap',
+    'stroke-linejoin',
+    'stroke-dasharray',
+    'fill-rule',
+    'font-size',
+    'font-weight',
+    'font-style',
+    'font-family',
+    'text-anchor',
+    'dominant-baseline',
+    'display',
+    'visibility',
+  };
+  const paints = {'fill', 'stroke', 'color', 'stop-color'};
+  final localPaint = RegExp(r'^url\(#[a-zA-Z0-9_.-]+\)$');
+  final xml = XmlBuilder();
+  void visit(CanvasNode node, {bool isRoot = false}) {
+    switch (node) {
+      case CanvasText(:final text):
+        xml.text(text);
+      case CanvasElement(:final tag, :final children) when tags.contains(tag):
+        final values = {...node.attributes, ...document.computeStyle(node)};
+        xml.element(
+          caseSensitive[tag] ?? tag,
+          nest: () {
+            if (isRoot) xml.attribute('xmlns', 'http://www.w3.org/2000/svg');
+            for (final name in attributes) {
+              var value = values[name]?.trim();
+              if (value == null || value.contains(RegExp(r'[\;]'))) continue;
+              if (paints.contains(name)) {
+                if (value.startsWith('var(')) {
+                  final color = resolveCanvasColor(value, tokens);
+                  if (color == null) continue;
+                  value =
+                      '#${(color.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, '0')}';
+                }
+                if (value.contains('(') &&
+                    !localPaint.hasMatch(value) &&
+                    resolveCanvasColor(value, tokens) == null) {
+                  continue;
+                }
+              }
+              xml.attribute(caseSensitive[name] ?? name, value);
+            }
+            for (final child in children) {
+              visit(child);
+            }
+          },
+        );
+      default:
+        break;
+    }
+  }
+
+  visit(root, isRoot: true);
+  return xml.buildDocument().toXmlString();
+}
+
 class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
   static const _emptyDoc = ParsedCanvasDocument(
     sanitized: SanitizedCanvasResult(source: '', strippedCount: 0),
@@ -3774,6 +3902,7 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
     }
   }
 
+  final _visualBoundary = GlobalKey();
   late ParsedCanvasDocument _doc;
   bool _showSource = false;
   bool _copied = false;
@@ -4003,6 +4132,53 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
     });
   }
 
+  Future<Uint8List> _visualPng() async {
+    final restoreSource = _showSource;
+    if (restoreSource) setState(() => _showSource = false);
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) throw StateError('Visual closed.');
+      if (_canUseWebView && _snapshotBytes != null) {
+        return _snapshotBytes!;
+      }
+      final boundary = _visualBoundary.currentContext?.findRenderObject();
+      if (boundary is! RenderRepaintBoundary || boundary.size.isEmpty) {
+        throw StateError('Visual unavailable.');
+      }
+      final ratio = math.min(2.0, 2048 / boundary.size.longestSide);
+      final image = await boundary.toImage(pixelRatio: ratio);
+      try {
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        if (bytes == null) throw StateError('PNG encoding failed.');
+        return bytes.buffer.asUint8List(
+          bytes.offsetInBytes,
+          bytes.lengthInBytes,
+        );
+      } finally {
+        image.dispose();
+      }
+    } finally {
+      if (mounted && restoreSource) setState(() => _showSource = true);
+    }
+  }
+
+  Future<void> _saveVisual(ExportFormat format) {
+    final document = _doc;
+    final tokens = AgpThemeTokens.of(context);
+    return saveExportFile(
+      context,
+      title: widget.block.title,
+      date: DateTime.now(),
+      format: format,
+      write: (file) async {
+        final bytes = format == ExportFormat.png
+            ? await _visualPng()
+            : utf8.encode(_standaloneSvg(document, tokens));
+        await file.writeAsBytes(bytes, flush: true);
+      },
+    );
+  }
+
   Future<void> _openExpandedPreview() async {
     await showDialog<void>(
       context: context,
@@ -4155,6 +4331,17 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
                         label: Text(_copied ? 'Copied' : 'Copy'),
                       ),
                     ),
+                    TextButton(
+                      onPressed: () => _saveVisual(ExportFormat.png),
+                      style: actionButtonStyle,
+                      child: const Text('Save as PNG'),
+                    ),
+                    if (_isSvg && _doc.rootSvg != null)
+                      TextButton(
+                        onPressed: () => _saveVisual(ExportFormat.svg),
+                        style: actionButtonStyle,
+                        child: const Text('Save as SVG'),
+                      ),
                     Tooltip(
                       message: 'Expand interactive preview',
                       child: TextButton.icon(
@@ -4194,44 +4381,51 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
                 ),
               ),
             )
-          else if (widget.customBuilder case final builder?)
-            builder(context, block)
-          else if (usingWebViewSnapshot)
-            Padding(
-              padding: EdgeInsets.all(tokens.spaceLg),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(tokens.radiusMd),
-                child: Container(
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: tokens.surface,
-                    borderRadius: BorderRadius.circular(tokens.radiusMd),
-                    border: Border.all(color: tokens.borderSubtle),
+          else
+            RepaintBoundary(
+              key: _visualBoundary,
+              child: ColoredBox(
+                color: tokens.surfaceElevated,
+                child: switch (widget.customBuilder) {
+                  final builder? => builder(context, block),
+                  null when usingWebViewSnapshot => Padding(
+                    padding: EdgeInsets.all(tokens.spaceLg),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(tokens.radiusMd),
+                      child: Container(
+                        width: double.infinity,
+                        decoration: BoxDecoration(
+                          color: tokens.surface,
+                          borderRadius: BorderRadius.circular(tokens.radiusMd),
+                          border: Border.all(color: tokens.borderSubtle),
+                        ),
+                        child: Image.memory(
+                          _snapshotBytes!,
+                          fit: BoxFit.contain,
+                          filterQuality: FilterQuality.medium,
+                          gaplessPlayback: true,
+                          semanticLabel: '${block.title} visual preview',
+                          errorBuilder: (context, _, _) =>
+                              AgpVisualCanvasContent(
+                                source: block.source,
+                                isSvgHint: _isSvg,
+                                isMermaidHint: _isMermaid,
+                                document: _doc,
+                              ),
+                        ),
+                      ),
+                    ),
                   ),
-                  child: Image.memory(
-                    _snapshotBytes!,
-                    fit: BoxFit.contain,
-                    filterQuality: FilterQuality.medium,
-                    gaplessPlayback: true,
-                    semanticLabel: '${block.title} visual preview',
-                    errorBuilder: (context, _, _) => AgpVisualCanvasContent(
+                  null => Padding(
+                    padding: EdgeInsets.all(tokens.spaceLg),
+                    child: AgpVisualCanvasContent(
                       source: block.source,
                       isSvgHint: _isSvg,
                       isMermaidHint: _isMermaid,
-                      document: _doc,
+                      document: _isMermaid ? null : _doc,
                     ),
                   ),
-                ),
-              ),
-            )
-          else
-            Padding(
-              padding: EdgeInsets.all(tokens.spaceLg),
-              child: AgpVisualCanvasContent(
-                source: block.source,
-                isSvgHint: _isSvg,
-                isMermaidHint: _isMermaid,
-                document: _isMermaid ? null : _doc,
+                },
               ),
             ),
 

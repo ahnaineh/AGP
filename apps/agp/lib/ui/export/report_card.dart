@@ -45,6 +45,8 @@ class _ReportCardState extends State<ReportCard> {
       TimeOfDay.fromDateTime(date),
       alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
     );
+    final sections = report.draft.sections.length;
+    final sources = report.evidence.length;
     return Card.outlined(
       margin: EdgeInsets.zero,
       color: tokens.surface,
@@ -71,8 +73,8 @@ class _ReportCardState extends State<ReportCard> {
             ),
             SizedBox(height: tokens.spaceXs),
             Text(
-              'Report · ${report.draft.sections.length} sections · '
-              '${report.evidence.length} sources · ${locales.formatMediumDate(date)} $time',
+              'Report · $sections ${sections == 1 ? 'section' : 'sections'} · '
+              '$sources ${sources == 1 ? 'source' : 'sources'} · ${locales.formatMediumDate(date)} $time',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: tokens.textMuted,
               ),

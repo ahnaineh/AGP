@@ -1140,6 +1140,31 @@ class ChatViewState extends State<ChatView> {
                     () => c.setTurnBookmarked(turn.runId, !turn.bookmarked),
                   ),
           ),
+        if (text != null)
+          PopupMenuButton<ExportFormat>(
+            tooltip: 'Export answer',
+            padding: EdgeInsets.zero,
+            icon: Icon(
+              Icons.file_download_outlined,
+              size: 18,
+              color: tokens.textMuted,
+            ),
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: ExportFormat.markdown,
+                child: Text('Markdown'),
+              ),
+              PopupMenuItem(value: ExportFormat.pdf, child: Text('PDF')),
+              PopupMenuItem(value: ExportFormat.docx, child: Text('Word')),
+            ],
+            onSelected: (format) => downloadDocument(
+              context,
+              title: turn.question,
+              date: DateTime.now(),
+              format: format,
+              load: () => loadChatReport(c, [turn], answerOnly: true),
+            ),
+          ),
         if (sourceCount > 0)
           TextButton.icon(
             onPressed: () => widget.onAct(
