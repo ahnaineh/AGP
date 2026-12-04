@@ -34,9 +34,18 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - run: dart format --output=none --set-exit-if-changed lib test tool
       - run: flutter analyze --fatal-infos
+      # Hosted Windows runners sync slowly on C: and scan every SQLite write,
+      # which made reopen tests hit 30 s timeouts. Test workspaces live on D:.
+      - name: Speed up test storage
+        shell: pwsh
+        run: |
+          Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+          Add-MpPreference -ExclusionPath '${{ runner.temp }}', '${{ github.workspace }}' -ErrorAction SilentlyContinue
       - run: flutter test --concurrency 1 --reporter expanded
         env:
           AGP_TEST_PYTHON: ${{ steps.python.outputs.python-path }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
   build-windows:
     name: Windows x64 release and semantic search
     runs-on: windows-latest
