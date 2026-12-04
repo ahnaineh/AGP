@@ -1318,7 +1318,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       builder: (context, snapshot) {
         final entries = snapshot.data ?? const <RecoveryEntry>[];
         return MenuAnchor(
-          onOpen: available
+          onOpen: available && snapshot.connectionState == ConnectionState.done
               ? () => setState(() => _loadAudioFor(capture))
               : null,
           builder: (context, menu, _) => OutlinedButton.icon(

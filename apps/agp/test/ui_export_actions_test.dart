@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_controller.dart';
@@ -15,6 +16,8 @@ import 'package:agp_memory/agp_memory.dart';
 import 'package:archive/archive.dart';
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:xml/xml.dart';
@@ -57,12 +60,37 @@ class _CaptureBackend implements CaptureBackend {
   }) => throw UnsupportedError('The test uses a retained WAV.');
 }
 
-Widget _app(Widget child) => MaterialApp(
-  theme: buildAgpThemeData(
-    tokens: AgpPalettes.warmEditorial.tokensFor(Brightness.light),
+const _exportSurface = ValueKey('export-test-surface');
+
+Widget _app(Widget child) => RepaintBoundary(
+  key: _exportSurface,
+  child: MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: buildAgpThemeData(
+      tokens: AgpPalettes.warmEditorial.tokensFor(Brightness.light),
+    ),
+    home: Scaffold(body: child),
   ),
-  home: Scaffold(body: child),
 );
+
+Future<void> _captureMenu(WidgetTester tester, String name) async {
+  final directory = Platform.environment['AGP_EXPORT_SCREENSHOTS'];
+  if (directory == null) return;
+  final surface = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(_exportSurface),
+  );
+  await tester.runAsync(() async {
+    final image = await surface.toImage(pixelRatio: 1.5);
+    try {
+      final data = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+      await File(p.join(directory, name)).writeAsBytes(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      );
+    } finally {
+      image.dispose();
+    }
+  });
+}
 
 Future<File> _export(
   WidgetTester tester,
@@ -71,9 +99,14 @@ Future<File> _export(
   String filename,
 ) async {
   final output = File(p.join(directory.path, filename));
+  final messenger = ScaffoldMessenger.of(tester.element(find.byType(Scaffold)));
+  messenger.removeCurrentSnackBar();
+  await tester.pump();
   await tester.runAsync(() => tester.tap(find.text(action)));
+  final notice = find.text('Exported $filename');
   final deadline = DateTime.now().add(const Duration(seconds: 10));
-  while (!output.existsSync() && DateTime.now().isBefore(deadline)) {
+  while ((!output.existsSync() || notice.evaluate().isEmpty) &&
+      DateTime.now().isBefore(deadline)) {
     await tester.pump();
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 20)),
@@ -85,11 +118,25 @@ Future<File> _export(
     reason: 'Expected $filename from $action',
   );
   await tester.pump(const Duration(milliseconds: 250));
+  expect(notice, findsOneWidget);
   expect(find.text('Show in folder'), findsOneWidget);
   return output;
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    if (Platform.environment['AGP_EXPORT_SCREENSHOTS'] == null) return;
+    final lato = FontLoader('Lato');
+    for (final style in ['Regular', 'Semibold', 'Bold']) {
+      lato.addFont(rootBundle.load('assets/fonts/Lato-$style.ttf'));
+    }
+    await lato.load();
+    await (FontLoader(
+      'MaterialIcons',
+    )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+  });
+
   late Directory directory;
   late DesktopController controller;
   late _SavePicker picker;
@@ -163,6 +210,7 @@ void main() {
         isNull,
       );
       expect(find.byTooltip('No audio saved for this meeting'), findsOneWidget);
+      await _captureMenu(tester, 'meeting-export-menu.png');
       final transcript = await _export(
         tester,
         directory,
@@ -295,6 +343,7 @@ void main() {
       for (final label in ['Markdown', 'PDF', 'Word']) {
         expect(find.text(label), findsOneWidget);
       }
+      await _captureMenu(tester, 'answer-export-menu.png');
       final date = DateTime.now().toIso8601String().split('T').first;
       final markdown = await _export(
         tester,

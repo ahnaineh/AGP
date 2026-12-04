@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:xml/xml.dart';
 
+import '../../export/export_document.dart' show exportText;
 import '../export/export_file.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'answer_blocks.dart';
@@ -3877,7 +3878,7 @@ String _standaloneSvg(ParsedCanvasDocument document, AgpThemeTokens tokens) {
   void visit(CanvasNode node, {bool isRoot = false}) {
     switch (node) {
       case CanvasText(:final text):
-        xml.text(text);
+        xml.text(exportText(text));
       case CanvasElement(:final tag, :final children) when tags.contains(tag):
         final values = {...node.attributes, ...document.computeStyle(node)};
         xml.element(
@@ -3900,7 +3901,7 @@ String _standaloneSvg(ParsedCanvasDocument document, AgpThemeTokens tokens) {
                   continue;
                 }
               }
-              xml.attribute(caseSensitive[name] ?? name, value);
+              xml.attribute(caseSensitive[name] ?? name, exportText(value));
             }
             for (final child in children) {
               visit(child);
