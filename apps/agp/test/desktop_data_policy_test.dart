@@ -953,7 +953,14 @@ void main() {
           controller.notes.transcriptionState(id),
           RecordingTranscription.retry,
         );
-        final after = await _service(controller);
+        final retryStarted = DateTime.now();
+        var wall = retryStarted;
+        final after = await _service(
+          controller,
+          now: () => wall,
+          elapsed: () => wall.difference(retryStarted),
+        );
+        await after.apply(monthOnly, await after.preview(monthOnly));
         var sends = 0;
         await finishBatch(
           after,
@@ -970,17 +977,38 @@ void main() {
             state: controller.notes.transcriptionState(id),
             proven: controller.notes.transcribedWavs(id).values.singleOrNull,
             eligibleAudio: plan.audio.containsKey(id),
-            eligibleMeeting: plan.meetings.contains(id),
             sends: sends,
           ),
           (
             state: RecordingTranscription.complete,
             proven: replaceAudio ? null : original.digest,
             eligibleAudio: !replaceAudio,
-            eligibleMeeting: true,
             sends: 0,
           ),
         );
+
+        final retryEnded = DateTime.now();
+        await after.sweep();
+        expect(
+          await controller.memory.listSources(meetingId: id),
+          hasLength(1),
+        );
+        const grace = Duration(days: 7);
+        final deadline = controller.notes.retentionGrace(id)!;
+        expect(deadline.isBefore(retryStarted.add(grace)), isFalse);
+        expect(deadline.isAfter(retryEnded.add(grace)), isFalse);
+
+        wall = deadline.subtract(const Duration(milliseconds: 1));
+        await after.sweep();
+        expect(
+          await controller.memory.listSources(meetingId: id),
+          hasLength(1),
+        );
+
+        wall = deadline;
+        await after.sweep();
+        expect(await controller.memory.isMeetingDeleted(id), isTrue);
+        expect(await controller.memory.listSources(meetingId: id), isEmpty);
       },
     );
   }

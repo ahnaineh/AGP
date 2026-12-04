@@ -678,15 +678,10 @@ class DesktopSpeechRun extends ChangeNotifier {
       try {
         onRecordingState?.call(id, RecordingTranscription.running);
         await work();
-        if (_jobNoOp) {
-          onRecordingState?.call(id, switch (before) {
-            RecordingTranscription.complete ||
-            RecordingTranscription.completeWithGaps => before!,
-            _ =>
-              _jobHasGaps
-                  ? RecordingTranscription.completeWithGaps
-                  : RecordingTranscription.complete,
-          });
+        if (_jobNoOp &&
+            (before == RecordingTranscription.complete ||
+                before == RecordingTranscription.completeWithGaps)) {
+          onRecordingState?.call(id, before!);
           return;
         }
         if (_jobDamaged) {
@@ -705,7 +700,8 @@ class DesktopSpeechRun extends ChangeNotifier {
             alreadyIncomplete: before?.isIncomplete == true,
           );
         } else {
-          if (_jobRepair ||
+          if (_jobNoOp ||
+              _jobRepair ||
               (manualRetry &&
                   (before?.isIncomplete == true ||
                       before == RecordingTranscription.retry ||
