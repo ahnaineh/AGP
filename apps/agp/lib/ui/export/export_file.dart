@@ -183,56 +183,66 @@ Future<void> saveExportParts(
     }
     final directory = await Directory(p.dirname(chosen)).resolveSymbolicLinks();
     final path = p.join(directory, p.basename(chosen));
-    final paths = [
-      if (count == 1)
-        path
-      else
-        for (var i = 1; i <= count; i++)
-          p.join(directory, _partFileName(path, i, format)),
-    ];
-    await _withExportPaths(paths, () async {
-      if (!context.mounted) return;
-      final staging = await ExportStaging.create(directory);
+    var exportedPath = path;
+    if (count > 1) {
+      final stem = _fileStem(p.basenameWithoutExtension(path), 170);
+      final staging = await ExportStaging.create(
+        directory,
+        multipartStem: stem,
+      );
       try {
-        for (final (index, target) in paths.indexed) {
-          await write(staging.fileFor(target), index);
+        for (var i = 0; i < count; i++) {
+          await write(staging.fileFor(_partFileName(path, i + 1, format)), i);
         }
-
-        final replacing = <String>{};
-        for (final target in paths) {
-          final type = await FileSystemEntity.type(target, followLinks: false);
-          if (type == FileSystemEntityType.notFound) continue;
-          if (type == FileSystemEntityType.directory) {
-            throw FileSystemException('Expected a file', target);
-          }
-          // The native picker returns a path, without approval for any file
-          // that may have been published while this save waited for its lock.
-          if (!context.mounted || !await _confirmReplace(context, target)) {
-            return;
-          }
-          replacing.add(target);
-        }
-        await staging.publish(paths, replacing);
+        await staging.publishParts();
+        exportedPath = staging.parts.path;
       } finally {
         await staging.dispose();
       }
-      if (context.mounted) {
-        final messenger = ScaffoldMessenger.of(context);
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(
-              count == 1
-                  ? 'Exported ${p.basename(path)}'
-                  : 'Exported $count WAV parts',
-            ),
-            action: SnackBarAction(
-              label: 'Show in folder',
-              onPressed: () => unawaited(_showInFolder(messenger, path)),
+    } else {
+      var saved = false;
+      await _withExportPaths([path], () async {
+        if (!context.mounted) return;
+        final staging = await ExportStaging.create(directory);
+        try {
+          await write(staging.fileFor(path), 0);
+          final type = await FileSystemEntity.type(path, followLinks: false);
+          if (type == FileSystemEntityType.directory) {
+            throw FileSystemException('Expected a file', path);
+          }
+          if (type != FileSystemEntityType.notFound &&
+              (!context.mounted || !await _confirmReplace(context, path))) {
+            return;
+          }
+          await staging.publishFile(path);
+          saved = true;
+        } finally {
+          await staging.dispose();
+        }
+      });
+      if (!saved) return;
+    }
+    if (context.mounted) {
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            count == 1
+                ? 'Exported ${p.basename(path)}'
+                : 'Exported $count WAV parts',
+          ),
+          action: SnackBarAction(
+            label: 'Show in folder',
+            onPressed: () => unawaited(
+              _showInFolder(
+                messenger,
+                count == 1 ? p.dirname(path) : exportedPath,
+              ),
             ),
           ),
-        );
-      }
-    });
+        ),
+      );
+    }
   } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -249,10 +259,9 @@ String _partFileName(String path, int part, ExportFormat format) {
 
 Future<void> _showInFolder(
   ScaffoldMessengerState messenger,
-  String path,
+  String directory,
 ) async {
   try {
-    final directory = p.dirname(path);
     if (Platform.isWindows) {
       await Process.start('explorer.exe', [
         directory,

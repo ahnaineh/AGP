@@ -1,189 +1,188 @@
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
+import 'dart:math';
 
+import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
 
-// Directory.createTemp uses letters on Linux and hex or a UUID on Windows.
-final _stageName = RegExp(
-  r'^\.agp-export-(?:[A-Z]{6}|[0-9a-f]{1,8}|'
-  r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$',
-);
-File? _folderRegistry;
-final _knownFolders = <String>{};
+const _registryName = 'export-staging';
+const _ownerName = '.agp-export-owner';
+final _uuidPattern = RegExp(r'^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$');
+final _random = Random.secure();
+Directory? _registry;
 
-/// Remembers export folders for the next launch and sweeps interrupted saves.
 Future<void> initializeExportCleanup(Directory workspace) async {
-  final registry = File(p.join(workspace.path, 'export-folders.jsonl'));
-  _folderRegistry = registry;
-  _knownFolders
-    ..clear()
-    ..addAll(await _readFolders(registry));
-  await _sweepFolders({workspace.path, ..._knownFolders}, DateTime.now());
+  _registry = await Directory(p.join(workspace.path, _registryName)).create();
+  await sweepExportStaging(workspace);
 }
 
-Future<Set<String>> _readFolders(File registry) async {
-  final folders = <String>{};
-  try {
-    for (final line in await registry.readAsLines()) {
-      try {
-        final path = jsonDecode(line);
-        if (path is String && p.isAbsolute(path)) folders.add(path);
-      } on FormatException {
-        // An interrupted append does not invalidate earlier entries.
-      }
-    }
-  } on FileSystemException {
-    // The first export will create the registry.
-  }
-  return folders;
-}
-
-Future<void> sweepExportStaging(Directory workspace, {DateTime? now}) async {
-  final folders = await _readFolders(
-    File(p.join(workspace.path, 'export-folders.jsonl')),
-  );
-  await _sweepFolders({workspace.path, ...folders}, now ?? DateTime.now());
-}
-
-Future<void> _sweepFolders(Set<String> folders, DateTime now) async {
-  final cutoff = now.subtract(const Duration(hours: 1));
-  for (final folder in folders) {
+Future<void> sweepExportStaging(Directory workspace) async {
+  final registry = Directory(p.join(workspace.path, _registryName));
+  if (!await registry.exists()) return;
+  await for (final file in registry.list(followLinks: false)) {
+    if (file is! File || p.extension(file.path) != '.json') continue;
+    final id = p.basenameWithoutExtension(file.path);
+    if (!_uuidPattern.hasMatch(id)) continue;
     try {
-      await for (final entry in Directory(folder).list(followLinks: false)) {
-        if (entry is Directory &&
-            _stageName.hasMatch(p.basename(entry.path)) &&
-            (await entry.stat()).modified.isBefore(cutoff)) {
-          await ExportStaging._(entry)._recover();
-        }
+      final Object? entry = jsonDecode(await file.readAsString());
+      if (entry
+          case {
+            'id': final String recordedId,
+            'path': final String path,
+            'multipart': final bool multipart,
+          }
+          when recordedId == id && p.isAbsolute(path)) {
+        final stage = ExportStaging._(Directory(path), file, id, multipart);
+        if (entry['working'] == stage._working.path) await stage.dispose();
       }
+    } on FormatException {
+      // Entry files are independent. A corrupt entry has no cleanup authority.
     } on FileSystemException {
-      // A removable drive or open file may be available at the next launch.
+      // Retry an inaccessible export at the next startup.
     }
   }
 }
 
 final class ExportStaging {
-  ExportStaging._(this._directory);
+  ExportStaging._(this._root, this._record, this._id, this._multipart);
 
-  static Future<ExportStaging> create(String folder) async {
-    final registry = _folderRegistry;
-    if (registry != null && _knownFolders.add(folder)) {
+  static Future<ExportStaging> create(
+    String folder, {
+    String? multipartStem,
+  }) async {
+    final registry =
+        _registry ?? (throw StateError('Export staging is unavailable.'));
+    final multipart = multipartStem != null;
+    for (var attempt = 1; ; attempt++) {
+      final id = _uuid();
+      final name = multipart
+          ? '$multipartStem – audio parts${attempt == 1 ? '' : ' ($attempt)'}'
+          : '.agp-export-$id';
+      final root = Directory(p.absolute(p.join(folder, name)));
+      final record = File(p.join(registry.path, '$id.json'));
+      final pending = File(p.join(registry.path, '$id.tmp'));
+      final stage = ExportStaging._(root, record, id, multipart);
       try {
-        registry.writeAsStringSync(
-          '${jsonEncode(folder)}\n',
-          mode: FileMode.append,
+        await pending.writeAsString(
+          jsonEncode({
+            'id': id,
+            'path': root.path,
+            'working': stage._working.path,
+            'multipart': multipart,
+          }),
           flush: true,
         );
-      } on FileSystemException {
-        _knownFolders.remove(folder);
+        await pending.rename(record.path);
+      } finally {
+        if (await pending.exists()) await pending.delete();
+      }
+
+      if (!_createDirectoryExclusively(root.path)) {
+        await record.delete();
+        if (await FileSystemEntity.type(root.path, followLinks: false) ==
+            FileSystemEntityType.notFound) {
+          throw FileSystemException(
+            'Could not create export directory',
+            root.path,
+          );
+        }
+        continue;
+      }
+      try {
+        await stage._owner.writeAsString(id, flush: true);
+        if (multipart) await stage._working.create();
+        return stage;
+      } catch (_) {
+        // This invocation created the directory exclusively.
+        await root.delete(recursive: true);
+        await record.delete();
+        rethrow;
       }
     }
-    return ExportStaging._(await Directory(folder).createTemp('.agp-export-'));
   }
 
-  final Directory _directory;
-  bool _keepForRecovery = false;
+  final Directory _root;
+  final File _record;
+  final String _id;
+  final bool _multipart;
+  File get _owner => File(p.join(_root.path, _ownerName));
+  Directory get _working =>
+      _multipart ? Directory(p.join(_root.path, '.staging-$_id')) : _root;
+  Directory get parts => Directory(p.join(_root.path, 'parts'));
 
   File fileFor(String target) =>
-      File(p.join(_directory.path, p.basename(target)));
-  File get _journal => fileFor('.agp-multipart.json');
-  File get _committed => fileFor('.agp-committed');
+      File(p.join(_working.path, p.basename(target)));
 
-  /// Called with the locks for every target held.
-  Future<void> publish(List<String> targets, Set<String> replacing) async {
-    if (targets.length == 1) {
-      final target = targets.single;
-      await fileFor(target).rename(target);
-      return;
-    }
+  Future<void> publishFile(String target) async =>
+      fileFor(target).rename(target);
 
-    final originals = {
-      for (final (index, target) in targets.indexed)
-        if (replacing.contains(target))
-          '.agp-backup-$index': p.basename(target),
-    };
-    if (originals.isNotEmpty) {
-      await _journal.writeAsString(jsonEncode(originals), flush: true);
-    }
-    final parent = _directory.parent.path;
-    final backups = <(File, String)>[];
-    final installed = <String>[];
-    try {
-      for (final entry in originals.entries) {
-        final target = p.join(parent, entry.value);
-        final backup = await File(target).rename(fileFor(entry.key).path);
-        backups.add((backup, target));
-      }
-      for (final target in targets) {
-        await fileFor(target).rename(target);
-        installed.add(target);
-      }
-      if (backups.isNotEmpty) await _committed.create(exclusive: true);
-    } catch (_) {
-      for (final target in installed.reversed) {
-        try {
-          await File(target).rename(fileFor(target).path);
-        } on FileSystemException {
-          _keepForRecovery = true;
-        }
-      }
-      for (final (backup, target) in backups.reversed) {
-        try {
-          if (await _missing(target)) {
-            await backup.rename(target);
-          } else {
-            _keepForRecovery = true;
-          }
-        } on FileSystemException {
-          _keepForRecovery = true;
-        }
-      }
-      rethrow;
-    }
+  Future<void> publishParts() async {
+    // The parent belongs to this export. Publishing the directory exposes all
+    // completed parts at once.
+    await _working.rename(parts.path);
   }
 
   Future<void> dispose() async {
-    if (!_keepForRecovery) await _directory.delete(recursive: true);
-  }
-
-  Future<void> _recover() async {
-    if (await _journal.exists() && !await _committed.exists()) {
-      // A crash can leave original parts in staging. Restore missing parts
-      // and keep both copies when a file already occupies the original path.
-      final Object? journal;
-      try {
-        journal = jsonDecode(await _journal.readAsString());
-      } on FormatException {
-        return;
-      }
-      if (journal is! Map<String, dynamic>) return;
-      for (final entry in journal.entries) {
-        final name = entry.value;
-        if (!RegExp(r'^\.agp-backup-\d+$').hasMatch(entry.key) ||
-            name is! String ||
-            name != p.basename(name) ||
-            name == '..' ||
-            name.isEmpty ||
-            name == '.') {
-          return;
-        }
-        final backup = fileFor(entry.key);
-        if (await _missing(backup.path)) continue;
-        final parent = _directory.parent.path;
-        final target = p.join(parent, name);
-        if (await _missing(target)) {
-          await backup.rename(target);
-        } else {
-          final recovered = await Directory(parent)
-              .createTemp('AGP recovered ');
-          await backup.rename(p.join(recovered.path, name));
-        }
+    if (await FileSystemEntity.type(_root.path, followLinks: false) ==
+            FileSystemEntityType.directory &&
+        await FileSystemEntity.type(_owner.path, followLinks: false) ==
+            FileSystemEntityType.file &&
+        await _owner.readAsString() == _id) {
+      if (_multipart && await parts.exists()) {
+        // A crash after publish may leave the entry behind. Keep the export.
+        await _owner.delete();
+      } else {
+        await _root.delete(recursive: true);
       }
     }
-    await dispose();
+    await _record.delete();
   }
 }
 
-Future<bool> _missing(String path) async =>
-    await FileSystemEntity.type(path, followLinks: false) ==
-    FileSystemEntityType.notFound;
+String _uuid() {
+  final bytes = List.generate(16, (_) => _random.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = bytes
+      .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+      .join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+      '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+}
+
+// Directory.create succeeds for existing directories, so use the native
+// exclusive operations to claim a name without touching an existing folder.
+bool _createDirectoryExclusively(String path) {
+  if (Platform.isWindows) {
+    final nativePath = switch (p.windows.normalize(path)) {
+      final value when value.startsWith(r'\\?\') => value,
+      final value when value.startsWith(r'\\') =>
+        r'\\?\UNC\' + value.substring(2),
+      final value => r'\\?\' + value,
+    };
+    final name = nativePath.toNativeUtf16();
+    try {
+      return _createDirectoryW(name, nullptr) != 0;
+    } finally {
+      malloc.free(name);
+    }
+  }
+  final name = path.toNativeUtf8();
+  try {
+    return _mkdir(name, 0x1c0) == 0; // 0700
+  } finally {
+    malloc.free(name);
+  }
+}
+
+final _createDirectoryW = DynamicLibrary.open('kernel32.dll')
+    .lookupFunction<
+      Int32 Function(Pointer<Utf16>, Pointer<Void>),
+      int Function(Pointer<Utf16>, Pointer<Void>)
+    >('CreateDirectoryW');
+final _mkdir = DynamicLibrary.process()
+    .lookupFunction<
+      Int32 Function(Pointer<Utf8>, Uint32),
+      int Function(Pointer<Utf8>, int)
+    >('mkdir');
