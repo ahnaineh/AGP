@@ -1,0 +1,54 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,600..800,100&display=swap');
+.wrap{display:flex;flex-direction:column;gap:14px;font-family:var(--font-sans)}
+.hero{border-radius:var(--radius);padding:28px 16px 22px;background:#FBFCF5;display:flex;flex-direction:column;align-items:center;gap:6px}
+.hero .lock{display:flex;align-items:center;gap:18px}
+.hero .lock svg.mark{width:132px;height:132px}
+.word{font-family:'Fraunces',Georgia,serif;font-weight:750;font-variation-settings:'SOFT' 100,'opsz' 144;letter-spacing:-.04em;line-height:.9}
+.hero .word{font-size:118px;color:#3B2415}
+.hero .tag{font-size:14px;color:#5E6650;letter-spacing:.02em;margin-top:4px}
+.talk-l{animation:l 4.8s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}
+.talk-r{animation:r 4.8s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}
+@keyframes l{0%,8%,46%,100%{transform:none}18%,36%{transform:translate(1.5px,-3px) rotate(3deg)}}
+@keyframes r{0%,52%,94%,100%{transform:none}62%,84%{transform:translate(-1.5px,-3px) rotate(-3deg)}}
+@media (prefers-reduced-motion:reduce){.talk-l,.talk-r{animation:none}}
+.row{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.tile{border-radius:var(--radius);padding:14px 10px 10px;display:flex;flex-direction:column;align-items:center;gap:8px}
+.tile .l{display:flex;align-items:center;gap:6px}
+.tile svg{width:44px;height:44px}
+.tile .word{font-size:40px}
+.tile small{font-size:11px;opacity:.75}
+.cap{font-size:13px;color:var(--muted-foreground);margin:2px 2px 0}
+.icons{display:flex;gap:18px;align-items:flex-end;flex-wrap:wrap;padding:16px;border-radius:var(--radius);background:var(--card);border:1px solid var(--border)}
+.icons figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;color:var(--muted-foreground)}
+.app{display:block}
+@media (max-width:560px){.row{grid-template-columns:repeat(2,1fr)}.hero .word{font-size:84px}.hero .lock svg.mark{width:96px;height:96px}}
+</style>
+<svg width="0" height="0" style="position:absolute"><defs>
+<path id="q" d="M -15 0 A 15 15 0 1 1 15 0 C 15 22 2 38 -17 45 C -6 35 1 25 0 15 A 15 15 0 0 1 -15 0 Z"/>
+<symbol id="pair" viewBox="0 0 100 100"><g class="talk-l"><use href="#q" transform="translate(33 36) scale(-1 1)" fill="var(--a)"/></g><g class="talk-r"><use href="#q" transform="translate(67 36)" fill="var(--b)"/></g></symbol>
+<symbol id="still" viewBox="0 0 100 100"><use href="#q" transform="translate(33 36) scale(-1 1)" fill="var(--a)"/><use href="#q" transform="translate(67 36)" fill="var(--b)"/></symbol>
+</defs></svg>
+<div class="wrap">
+  <div class="hero">
+    <div class="lock"><svg class="mark" style="--a:#6B3E23;--b:#9DB84A"><use href="#pair"/></svg><span class="word">duo</span></div>
+    <div class="tag">Two voices meet. Duo brings back their exact words.</div>
+  </div>
+  <div class="row">
+    <div class="tile" style="background:#FCF9FB;color:#2E1A2A"><div class="l"><svg style="--a:#6E2F5E;--b:#D9668C"><use href="#still"/></svg><span class="word">duo</span></div><small>Figs · light</small></div>
+    <div class="tile" style="background:#0B171C;color:#E6F2F5"><div class="l"><svg style="--a:#5CC6D3;--b:#E6F2F5"><use href="#still"/></svg><span class="word">duo</span></div><small>Sea · dark</small></div>
+    <div class="tile" style="background:#121211;color:#F7F3E6"><div class="l"><svg style="--a:#F7F3E6;--b:#F2C230"><use href="#still"/></svg><span class="word">duo</span></div><small>Sunflower · dark</small></div>
+    <div class="tile" style="background:#141810;color:#EEF2E2"><div class="l"><svg style="--a:#C08A5C;--b:#A9C45A"><use href="#still"/></svg><span class="word">duo</span></div><small>Avocado · dark</small></div>
+  </div>
+  <p class="cap">App icon and small sizes. The shape stays readable at 16 px.</p>
+  <div class="icons">
+    <figure><svg class="app" width="112" height="112" viewBox="0 0 112 112"><rect width="112" height="112" rx="26" fill="#6B3E23"/><svg x="10" y="12" width="92" height="92" style="--a:#FBFCF5;--b:#A9C45A"><use href="#still"/></svg></svg>Windows / macOS</figure>
+    <figure><svg width="64" height="64" viewBox="0 0 112 112"><rect width="112" height="112" rx="26" fill="#9DB84A"/><svg x="10" y="12" width="92" height="92" style="--a:#3B2415;--b:#FBFCF5"><use href="#still"/></svg></svg>64</figure>
+    <figure><svg width="48" height="48" viewBox="0 0 112 112"><rect width="112" height="112" rx="26" fill="#6B3E23"/><svg x="10" y="12" width="92" height="92" style="--a:#FBFCF5;--b:#A9C45A"><use href="#still"/></svg></svg>48</figure>
+    <figure><svg width="32" height="32" viewBox="0 0 112 112"><rect width="112" height="112" rx="26" fill="#6B3E23"/><svg x="6" y="8" width="100" height="100" style="--a:#FBFCF5;--b:#A9C45A"><use href="#still"/></svg></svg>32</figure>
+    <figure><svg width="16" height="16" viewBox="0 0 112 112"><rect width="112" height="112" rx="22" fill="#6B3E23"/><svg x="2" y="4" width="108" height="108" style="--a:#FBFCF5;--b:#A9C45A"><use href="#still"/></svg></svg>16</figure>
+    <figure><svg width="20" height="20" viewBox="0 0 100 100" style="--a:var(--foreground);--b:var(--foreground)"><use href="#still"/></svg>Tray (mono)</figure>
+  </div>
+</div>
+</body></html>
