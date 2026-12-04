@@ -178,8 +178,10 @@ class _MeetingListState extends State<_MeetingList> {
 }
 
 String meetingDisplayTitle(BuildContext context, Meeting meeting) {
+  // Only the generated title is reformatted. A user's own title stays.
   if (!meeting.id.startsWith('capture-') ||
-      !meeting.title.startsWith('Recording • ')) {
+      meeting.title !=
+          'Recording • ${meeting.startedAt.toUtc().toIso8601String()}') {
     return meeting.title;
   }
   final local = meeting.startedAt.toLocal();

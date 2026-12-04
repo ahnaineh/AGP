@@ -1,8 +1,8 @@
-import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:agp/ui/chat/answer_blocks.dart';
 import 'package:agp/ui/chat/mermaid_renderer.dart';
+import 'package:agp/ui/chat/markdown_block_view.dart';
 import 'package:agp/ui/chat/visual_canvas_renderer.dart';
 import 'package:agp/ui/chat/visual_webview_host.dart';
 import 'package:agp/ui/theme/agp_palettes.dart';
@@ -11,21 +11,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-final Uint8List _samplePngBytes = base64Decode(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-);
-
 class _MockVisualWebViewHost extends VisualWebViewHost {
-  _MockVisualWebViewHost({required this.available, this.snapshotBytes});
+  _MockVisualWebViewHost({required this.available, this.opens = true});
 
   final bool available;
-  final Uint8List? snapshotBytes;
+  final bool opens;
 
   int availabilityChecks = 0;
   int snapshotCalls = 0;
   int openInteractiveCalls = 0;
-  String? lastSnapshotHtml;
-  AgpThemeTokens? lastSnapshotTokens;
   String? lastInteractiveTitle;
   String? lastInteractiveHtml;
   AgpThemeTokens? lastInteractiveTokens;
@@ -42,12 +36,10 @@ class _MockVisualWebViewHost extends VisualWebViewHost {
     required AgpThemeTokens tokens,
     int width = 760,
     int height = 440,
-    bool allowScripts = true,
+    bool allowScripts = false,
   }) async {
     snapshotCalls++;
-    lastSnapshotHtml = html;
-    lastSnapshotTokens = tokens;
-    return snapshotBytes;
+    fail("Automatic previews must never request a WebView snapshot.");
   }
 
   @override
@@ -63,7 +55,7 @@ class _MockVisualWebViewHost extends VisualWebViewHost {
     lastInteractiveTitle = title;
     lastInteractiveHtml = html;
     lastInteractiveTokens = tokens;
-    return available;
+    return opens;
   }
 }
 
@@ -371,6 +363,7 @@ void main() {
         expect(find.text('92%'), findsOneWidget);
         expect(find.text('Jon'), findsOneWidget);
         expect(find.text('Shipped'), findsOneWidget);
+        expect(find.text('Table truncated'), findsNothing);
         expect(find.text('status=ok'), findsOneWidget);
         expect(find.text('Graceful fallback text'), findsOneWidget);
         expect(find.byType(AgpSvgCanvas), findsOneWidget);
@@ -378,6 +371,38 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets('caps HTML tables before padding earlier rows', (tester) async {
+      const tokens = AgpThemeTokens.warmEditorialLight();
+      final wideRow = List.generate(
+        75,
+        (index) => '<td>Cell $index</td>',
+      ).join();
+      final narrowRows = List.generate(
+        45,
+        (index) => '<tr><td>Row $index</td></tr>',
+      ).join();
+      final source =
+          '<table><thead><tr><th>Header</th></tr></thead>'
+          '<tbody><tr>$wideRow</tr>$narrowRows</tbody></table>';
+      await tester.pumpWidget(
+        _wrapWithTokens(AgpVisualCanvasContent(source: source), tokens),
+      );
+
+      final table = tester.widget<Table>(find.byType(Table));
+      expect(table.children, hasLength(40));
+      expect(
+        table.children.map((row) => row.children.length),
+        everyElement(50),
+      );
+      expect(find.text('Header'), findsOneWidget);
+      expect(find.text('Cell 49'), findsOneWidget);
+      expect(find.text('Cell 50'), findsNothing);
+      expect(find.text('Row 37'), findsOneWidget);
+      expect(find.text('Row 38'), findsNothing);
+      expect(find.text('Table truncated'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('AgpVisualCanvasCard interactive controls', () {
@@ -999,8 +1024,6 @@ stateDiagram-v2
   });
 
   group('AgpVisualCanvasCard VisualWebViewHost integration', () {
-    setUp(AgpVisualCanvasCard.clearSnapshotCache);
-
     const interactiveHtmlBlock = VisualCanvasBlock(
       title: 'Interactive Counter',
       format: 'html',
@@ -1013,85 +1036,125 @@ stateDiagram-v2
 ''',
     );
 
-    testWidgets(
-      'shows Interact button, triggers openInteractive, renders inline Image.memory snapshot, and caches per theme',
-      (tester) async {
-        tester.view.physicalSize = const Size(1024, 768);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-
-        final host = _MockVisualWebViewHost(
-          available: true,
-          snapshotBytes: _samplePngBytes,
-        );
-
-        await tester.pumpWidget(
-          _wrapWithTokens(
-            AgpVisualCanvasCard(block: interactiveHtmlBlock, webViewHost: host),
-            const AgpThemeTokens.warmEditorialLight(),
+    Future<void> pumpVisual(
+      WidgetTester tester,
+      _MockVisualWebViewHost host, {
+      required Object visualId,
+      VisualCanvasBlock block = interactiveHtmlBlock,
+    }) async {
+      await tester.pumpWidget(
+        _wrapWithTokens(
+          AgpVisualCanvasCard(
+            block: block,
+            webViewHost: host,
+            visualId: visualId,
           ),
-        );
-        await tester.pumpAndSettle();
+          const AgpThemeTokens.warmEditorialLight(),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
 
-        expect(host.availabilityChecks, 1);
-        expect(host.snapshotCalls, 1);
-        expect(host.lastSnapshotHtml, interactiveHtmlBlock.source);
-        expect(find.text('HTML'), findsOneWidget);
-        expect(find.text('Interact'), findsOneWidget);
-        expect(find.byTooltip('Open interactive visual'), findsOneWidget);
-        expect(find.byType(Image), findsOneWidget);
-        expect(find.byType(AgpHtmlVisualView), findsNothing);
-        // Live WebView executes scripts in its offline CSP sandbox; do not warn about pure-Dart stripping.
-        expect(find.textContaining('Sanitized'), findsNothing);
+    testWidgets('inline and expanded previews create no WebView', (
+      tester,
+    ) async {
+      final host = _MockVisualWebViewHost(available: true);
+      await pumpVisual(tester, host, visualId: 'preview');
 
-        // Tap Interact -> calls openInteractive with raw HTML and active theme tokens
-        await tester.tap(find.text('Interact'));
-        await tester.pump();
-        expect(host.openInteractiveCalls, 1);
-        expect(host.lastInteractiveTitle, 'Interactive Counter');
-        expect(host.lastInteractiveHtml, interactiveHtmlBlock.source);
-        expect(host.lastInteractiveTokens?.brightness, Brightness.light);
+      expect(host.availabilityChecks, 1);
+      expect(find.byType(AgpHtmlVisualView), findsOneWidget);
+      expect(find.text('Counter Widget'), findsOneWidget);
+      expect(find.text('Interact'), findsOneWidget);
+      await tester.tap(find.text('Expand'));
+      await tester.pumpAndSettle();
 
-        // Toggle Inspect -> hides Interact and Image, shows raw source including <script>
-        await tester.tap(find.text('Inspect'));
-        await tester.pumpAndSettle();
-        expect(find.text('Interact'), findsNothing);
-        expect(find.byType(Image), findsNothing);
-        expect(find.textContaining('<script>'), findsOneWidget);
+      expect(find.byType(AgpHtmlVisualView), findsNWidgets(2));
+      expect(find.byType(Image), findsNothing);
+      expect(host.snapshotCalls, 0);
+      expect(host.openInteractiveCalls, 0);
+    });
 
-        // Toggle back to Rendered -> uses cached snapshot without calling renderSnapshot again
-        await tester.tap(find.text('Rendered'));
-        await tester.pumpAndSettle();
-        expect(host.snapshotCalls, 1);
-        expect(find.text('Interact'), findsOneWidget);
-        expect(find.byType(Image), findsOneWidget);
+    testWidgets('Interact requires consent and remembers each visual', (
+      tester,
+    ) async {
+      final host = _MockVisualWebViewHost(available: true);
+      await pumpVisual(tester, host, visualId: 'first');
 
-        // Switching theme brightness invalidates cache key and renders a fresh themed snapshot once
-        await tester.pumpWidget(
-          _wrapWithTokens(
-            AgpVisualCanvasCard(block: interactiveHtmlBlock, webViewHost: host),
-            const AgpThemeTokens.warmEditorialDark(),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(host.snapshotCalls, 2);
-        expect(host.lastSnapshotTokens?.brightness, Brightness.dark);
-        expect(find.byType(Image), findsOneWidget);
+      await tester.tap(find.text('Interact'));
+      await tester.pumpAndSettle();
+      expect(host.openInteractiveCalls, 0);
+      expect(find.text('Run interactive content?'), findsOneWidget);
+      expect(
+        find.text(
+          'This visual includes interactive content from the assistant. Run it?',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Run'));
+      await tester.pumpAndSettle();
 
-        // Switching back to light hits the cache without re-rendering
-        await tester.pumpWidget(
-          _wrapWithTokens(
-            AgpVisualCanvasCard(block: interactiveHtmlBlock, webViewHost: host),
-            const AgpThemeTokens.warmEditorialLight(),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(host.snapshotCalls, 2);
-        expect(find.byType(Image), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
+      expect(host.openInteractiveCalls, 1);
+      expect(host.lastInteractiveTitle, 'Interactive Counter');
+      expect(host.lastInteractiveHtml, interactiveHtmlBlock.source);
+      expect(host.lastInteractiveTokens?.brightness, Brightness.light);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpVisual(tester, host, visualId: 'first');
+      await tester.tap(find.text('Interact'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(host.openInteractiveCalls, 2);
+
+      await pumpVisual(tester, host, visualId: 'second');
+      await tester.tap(find.text('Interact'));
+      await tester.pumpAndSettle();
+      expect(find.text('Run interactive content?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpVisual(tester, host, visualId: 'second');
+      final button = tester.widget<TextButton>(
+        find.widgetWithText(TextButton, 'Interact'),
+      );
+      expect(button.onPressed, isNull);
+      expect(host.openInteractiveCalls, 2);
+      expect(host.snapshotCalls, 0);
+    });
+
+    testWidgets('a title-only edit requires new Interact consent', (
+      tester,
+    ) async {
+      final host = _MockVisualWebViewHost(available: true);
+      const visualId = 'title edit';
+      await pumpVisual(tester, host, visualId: visualId);
+      await tester.tap(find.text('Interact'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Run'));
+      await tester.pumpAndSettle();
+      expect(host.openInteractiveCalls, 1);
+
+      const newTitle = 'Renamed counter';
+      await pumpVisual(
+        tester,
+        host,
+        visualId: visualId,
+        block: VisualCanvasBlock(
+          title: newTitle,
+          format: interactiveHtmlBlock.format,
+          source: interactiveHtmlBlock.source,
+        ),
+      );
+      await tester.tap(find.text('Interact'));
+      await tester.pumpAndSettle();
+      expect(find.text('Run interactive content?'), findsOneWidget);
+      expect(host.openInteractiveCalls, 1);
+      await tester.tap(find.text('Run'));
+      await tester.pumpAndSettle();
+      expect(host.openInteractiveCalls, 2);
+      expect(host.lastInteractiveTitle, newTitle);
+      expect(host.lastInteractiveHtml, interactiveHtmlBlock.source);
+    });
 
     testWidgets(
       'hides Interact button and renders pure-Dart AgpHtmlVisualView cleanly with zero pending timers when unavailable',
@@ -1118,29 +1181,99 @@ stateDiagram-v2
       },
     );
 
-    testWidgets(
-      'falls back to pure-Dart AgpHtmlVisualView if renderSnapshot returns null while keeping Interact button',
-      (tester) async {
-        final host = _MockVisualWebViewHost(
-          available: true,
-          snapshotBytes: null,
-        );
+    testWidgets('shows source if Interact cannot start', (tester) async {
+      final host = _MockVisualWebViewHost(available: true, opens: false);
+      await pumpVisual(tester, host, visualId: 'sandbox unavailable');
+      await tester.tap(find.text('Interact'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Run'));
+      await tester.pumpAndSettle();
 
+      expect(host.openInteractiveCalls, 1);
+      expect(find.text(interactiveHtmlBlock.source), findsOneWidget);
+      expect(find.byType(AgpHtmlVisualView), findsNothing);
+    });
+  });
+
+  group('native render budgets', () {
+    test('Mermaid checks grouped edges before expansion and bounds all kinds', () {
+      final groupA = List.generate(50, (index) => 'a$index').join(' & ');
+      final groupB = List.generate(41, (index) => 'b$index').join(' & ');
+      final atLimit = List.generate(40, (index) => 'b$index').join(' & ');
+      final nodeNames = List.generate(501, (index) => 'n$index');
+      expect(
+        (parseMermaidDiagram(
+          'flowchart TD\n$groupA --> $atLimit',
+        ) as MermaidFlowchartDiagram).edges,
+        hasLength(2000),
+      );
+
+      for (final source in [
+        'flowchart TD\n$groupA --> $groupB',
+        'flowchart TD\n${nodeNames.join('\n')}',
+        'sequenceDiagram\n${nodeNames.map((n) => 'participant $n').join('\n')}',
+        'stateDiagram-v2\n${List.filled(2001, 'A --> B').join('\n')}',
+      ]) {
+        final result = parseMermaidDiagram(source) as MermaidUnsupportedDiagram;
+        expect(result.reason, 'Too large to render.');
+        expect(result.rawSource, source);
+      }
+    });
+
+    testWidgets('bounds Markdown columns and padded table cells', (
+      tester,
+    ) async {
+      const tokens = AgpThemeTokens.warmEditorialLight();
+      String markdownTable(int columns, int rows) {
+        final header = List.filled(columns, 'Column').join('|');
+        final rule = List.filled(columns, '---').join('|');
+        return [
+          '|$header|',
+          '|$rule|',
+          ...List.filled(rows, '|A|B|'),
+        ].join('\n');
+      }
+
+      for (final markdown in [markdownTable(51, 1), markdownTable(50, 40)]) {
         await tester.pumpWidget(
-          _wrapWithTokens(
-            AgpVisualCanvasCard(block: interactiveHtmlBlock, webViewHost: host),
-            const AgpThemeTokens.warmEditorialLight(),
-          ),
+          _wrapWithTokens(MarkdownBlockView(markdown: markdown), tokens),
         );
-        await tester.pumpAndSettle();
+        expect(find.byType(Table), findsNothing);
+        expect(find.text('Too large to render.'), findsOneWidget);
+        expect(find.text(markdown), findsOneWidget);
+      }
 
-        expect(host.snapshotCalls, 1);
-        expect(find.text('Interact'), findsOneWidget);
-        expect(find.byType(Image), findsNothing);
-        expect(find.byType(AgpHtmlVisualView), findsOneWidget);
-        expect(find.text('Counter Widget'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
+      await tester.pumpWidget(
+        _wrapWithTokens(
+          MarkdownBlockView(markdown: markdownTable(50, 39)),
+          tokens,
+        ),
+      );
+      expect(find.byType(Table), findsOneWidget);
+    });
+
+    testWidgets('bounds SVG dash work before painting and shows source', (
+      tester,
+    ) async {
+      const tokens = AgpThemeTokens.warmEditorialLight();
+      for (final dash in ['.01 .01', '1 1e-100']) {
+        final source =
+            '<svg width="200" height="100">'
+            '<line x2="200" stroke="red" stroke-dasharray="$dash"/>'
+            '</svg>';
+        await tester.pumpWidget(
+          _wrapWithTokens(AgpVisualCanvasContent(source: source), tokens),
+        );
+        expect(find.text('Too large to render.'), findsOneWidget);
+        expect(find.text(source), findsOneWidget);
+        expect(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is CustomPaint && widget.painter is AgpSvgPainter,
+          ),
+          findsNothing,
+        );
+      }
+    });
   });
 }

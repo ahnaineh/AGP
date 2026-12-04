@@ -3,11 +3,13 @@
 #include <cairo.h>
 #include <dlfcn.h>
 #include <gtk/gtk.h>
+#include <glib/gstdio.h>
 
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
 #include <cstring>
+#include <deque>
 #include <memory>
 #include <string>
 #include <vector>
@@ -25,7 +27,14 @@ constexpr int kDefaultInteractiveHeight = 680;
 constexpr int kDefaultSnapshotWidth = 760;
 constexpr int kDefaultSnapshotHeight = 440;
 constexpr guint kSnapshotSettleDelayMs = 120;
-constexpr guint kSnapshotDeadlineMs = 4000;
+constexpr guint kRenderDeadlineMs = 10000;
+constexpr size_t kMaxActiveSnapshots = 2;
+constexpr size_t kMaxQueuedSnapshots = 8;
+constexpr char kContentFilterRules[] = R"([
+  {"trigger":{"url-filter":".*"},"action":{"type":"block"}},
+  {"trigger":{"url-filter":"^about:blank$"},"action":{"type":"ignore-previous-rules"}},
+  {"trigger":{"url-filter":"^data:"},"action":{"type":"ignore-previous-rules"}}
+])";
 
 // Verified WebKit2GTK 4.1 enum values (from WebKit2-4.1.typelib).
 constexpr int kWebKitLoadFinished = 3;
@@ -54,10 +63,7 @@ struct WebKitApi {
   using NavigationActionGetRequestFn = void* (*)(void*);
   using ResponseDecisionGetRequestFn = void* (*)(void*);
   using UriRequestGetUriFn = const gchar* (*)(void*);
-  using UriRequestSetUriFn = void (*)(void*, const gchar*);
-  using WebViewGetUriFn = const gchar* (*)(void*);
   using WebViewStopLoadingFn = void (*)(void*);
-  using GetTypeFn = GType (*)();
   using WebContextGetWebsiteDataManagerFn = void* (*)(void*);
   using NetworkProxySettingsNewFn = void* (*)(const gchar*,
                                               const gchar* const*);
@@ -70,9 +76,25 @@ struct WebKitApi {
 
   // Required symbols.
   WebContextNewEphemeralFn web_context_new_ephemeral = nullptr;
+  void (*web_context_set_sandbox_enabled)(void*, gboolean) = nullptr;
+  gboolean (*web_context_get_sandbox_enabled)(void*) = nullptr;
+  void* (*filter_store_new)(const gchar*) = nullptr;
+  void (*filter_store_save)(void*, const gchar*, GBytes*, GCancellable*,
+                            GAsyncReadyCallback, gpointer) = nullptr;
+  void* (*filter_store_save_finish)(void*, GAsyncResult*, GError**) = nullptr;
+  void (*filter_unref)(void*) = nullptr;
+  void* (*web_view_get_user_content_manager)(void*) = nullptr;
+  void (*user_content_manager_add_filter)(void*, void*) = nullptr;
+  void (*evaluate_javascript)(void*, const gchar*, gssize, const gchar*,
+                              const gchar*, GCancellable*, GAsyncReadyCallback,
+                              gpointer) = nullptr;
+  void* (*evaluate_javascript_finish)(void*, GAsyncResult*, GError**) = nullptr;
+  gboolean (*web_view_get_is_web_process_responsive)(void*) = nullptr;
+  void (*web_view_terminate_web_process)(void*) = nullptr;
   WebViewNewWithContextFn web_view_new_with_context = nullptr;
   WebViewGetSettingsFn web_view_get_settings = nullptr;
   SettingsSetBoolFn settings_set_enable_javascript = nullptr;
+  SettingsSetBoolFn settings_set_enable_webrtc = nullptr;
   SettingsSetBoolFn settings_set_enable_write_console_messages_to_stdout =
       nullptr;
   SettingsSetBoolFn settings_set_allow_file_access_from_file_urls = nullptr;
@@ -88,7 +110,6 @@ struct WebKitApi {
       navigation_policy_decision_get_navigation_action = nullptr;
   NavigationActionGetRequestFn navigation_action_get_request = nullptr;
   UriRequestGetUriFn uri_request_get_uri = nullptr;
-  WebViewGetUriFn web_view_get_uri = nullptr;
   WebViewStopLoadingFn web_view_stop_loading = nullptr;
 
   // Optional hardening symbols.
@@ -100,19 +121,16 @@ struct WebKitApi {
   SetNetworkProxySettingsFn website_data_manager_set_network_proxy_settings =
       nullptr;
   SetNetworkProxySettingsFn web_context_set_network_proxy_settings = nullptr;
-  UriRequestSetUriFn uri_request_set_uri = nullptr;
   SettingsSetBoolFn settings_set_javascript_can_open_windows_automatically =
       nullptr;
   SettingsSetBoolFn settings_set_enable_dns_prefetching = nullptr;
-  SettingsSetBoolFn settings_set_enable_hyperlink_auditing = nullptr;
   SettingsSetBoolFn settings_set_enable_html5_database = nullptr;
   SettingsSetBoolFn settings_set_enable_html5_local_storage = nullptr;
   SettingsSetBoolFn settings_set_enable_offline_web_application_cache = nullptr;
   SettingsSetBoolFn settings_set_enable_media = nullptr;
   SettingsSetBoolFn settings_set_enable_media_stream = nullptr;
-  GetTypeFn navigation_policy_decision_get_type = nullptr;
-  GetTypeFn response_policy_decision_get_type = nullptr;
   ResponseDecisionGetRequestFn response_policy_decision_get_request = nullptr;
+  gboolean (*response_is_main_frame_main_resource)(void*) = nullptr;
 };
 
 template <typename Fn>
@@ -144,6 +162,32 @@ const WebKitApi& GetWebKitApi() {
   bool ok = true;
   ok &= LoadSymbol(api.handle, "webkit_web_context_new_ephemeral",
                    &api.web_context_new_ephemeral);
+  ok &= LoadSymbol(api.handle, "webkit_web_context_set_sandbox_enabled",
+                   &api.web_context_set_sandbox_enabled);
+  ok &= LoadSymbol(api.handle, "webkit_web_context_get_sandbox_enabled",
+                   &api.web_context_get_sandbox_enabled);
+  ok &= LoadSymbol(api.handle, "webkit_user_content_filter_store_new",
+                   &api.filter_store_new);
+  ok &= LoadSymbol(api.handle, "webkit_user_content_filter_store_save",
+                   &api.filter_store_save);
+  ok &= LoadSymbol(api.handle, "webkit_user_content_filter_store_save_finish",
+                   &api.filter_store_save_finish);
+  ok &= LoadSymbol(api.handle, "webkit_user_content_filter_unref",
+                   &api.filter_unref);
+  ok &= LoadSymbol(api.handle, "webkit_web_view_get_user_content_manager",
+                   &api.web_view_get_user_content_manager);
+  ok &= LoadSymbol(api.handle, "webkit_user_content_manager_add_filter",
+                   &api.user_content_manager_add_filter);
+  ok &= LoadSymbol(api.handle, "webkit_settings_set_enable_webrtc",
+                   &api.settings_set_enable_webrtc);
+  ok &= LoadSymbol(api.handle, "webkit_web_view_evaluate_javascript",
+                   &api.evaluate_javascript);
+  ok &= LoadSymbol(api.handle, "webkit_web_view_evaluate_javascript_finish",
+                   &api.evaluate_javascript_finish);
+  ok &= LoadSymbol(api.handle, "webkit_web_view_get_is_web_process_responsive",
+                   &api.web_view_get_is_web_process_responsive);
+  ok &= LoadSymbol(api.handle, "webkit_web_view_terminate_web_process",
+                   &api.web_view_terminate_web_process);
   ok &= LoadSymbol(api.handle, "webkit_web_view_new_with_context",
                    &api.web_view_new_with_context);
   ok &= LoadSymbol(api.handle, "webkit_web_view_get_settings",
@@ -180,8 +224,6 @@ const WebKitApi& GetWebKitApi() {
                    &api.navigation_action_get_request);
   ok &= LoadSymbol(api.handle, "webkit_uri_request_get_uri",
                    &api.uri_request_get_uri);
-  ok &= LoadSymbol(api.handle, "webkit_web_view_get_uri",
-                   &api.web_view_get_uri);
   ok &= LoadSymbol(api.handle, "webkit_web_view_stop_loading",
                    &api.web_view_stop_loading);
 
@@ -199,15 +241,11 @@ const WebKitApi& GetWebKitApi() {
              &api.website_data_manager_set_network_proxy_settings);
   LoadSymbol(api.handle, "webkit_web_context_set_network_proxy_settings",
              &api.web_context_set_network_proxy_settings);
-  LoadSymbol(api.handle, "webkit_uri_request_set_uri",
-             &api.uri_request_set_uri);
   LoadSymbol(api.handle,
              "webkit_settings_set_javascript_can_open_windows_automatically",
              &api.settings_set_javascript_can_open_windows_automatically);
   LoadSymbol(api.handle, "webkit_settings_set_enable_dns_prefetching",
              &api.settings_set_enable_dns_prefetching);
-  LoadSymbol(api.handle, "webkit_settings_set_enable_hyperlink_auditing",
-             &api.settings_set_enable_hyperlink_auditing);
   LoadSymbol(api.handle, "webkit_settings_set_enable_html5_database",
              &api.settings_set_enable_html5_database);
   LoadSymbol(api.handle, "webkit_settings_set_enable_html5_local_storage",
@@ -219,12 +257,11 @@ const WebKitApi& GetWebKitApi() {
              &api.settings_set_enable_media);
   LoadSymbol(api.handle, "webkit_settings_set_enable_media_stream",
              &api.settings_set_enable_media_stream);
-  LoadSymbol(api.handle, "webkit_navigation_policy_decision_get_type",
-             &api.navigation_policy_decision_get_type);
-  LoadSymbol(api.handle, "webkit_response_policy_decision_get_type",
-             &api.response_policy_decision_get_type);
-  LoadSymbol(api.handle, "webkit_response_policy_decision_get_request",
-             &api.response_policy_decision_get_request);
+  ok &= LoadSymbol(api.handle, "webkit_response_policy_decision_get_request",
+                   &api.response_policy_decision_get_request);
+  ok &= LoadSymbol(api.handle,
+                   "webkit_response_policy_decision_is_main_frame_main_resource",
+                   &api.response_is_main_frame_main_resource);
 
   api.available = ok;
   return api;
@@ -238,90 +275,81 @@ bool IsAllowedSandboxUri(const gchar* uri) {
          g_str_has_prefix(uri, "about:blank#");
 }
 
-bool IsAllowedSubresourceUri(const gchar* uri) {
-  if (IsAllowedSandboxUri(uri)) {
-    return true;
-  }
-  if (uri == nullptr) {
-    return false;
-  }
-  return g_ascii_strncasecmp(uri, "data:", 5) == 0;
-}
+constexpr char kLoadingAppDocument[] = "agp-loading-app-document";
 
-void OnResourceLoadStarted(void* /*web_view*/,
-                           void* /*resource*/,
-                           void* request,
-                           gpointer user_data) {
-  const auto* api = static_cast<const WebKitApi*>(user_data);
-  if (api == nullptr || request == nullptr) {
-    return;
-  }
-  const gchar* uri = api->uri_request_get_uri(request);
-  if (!IsAllowedSubresourceUri(uri) && api->uri_request_set_uri != nullptr) {
-    // Defense-in-depth: rewrite any external/file subresource request so it
-    // cannot target remote hosts or local files even if CSP were bypassed.
-    api->uri_request_set_uri(request, kAllowedBaseUri);
-  }
+void LoadAppDocument(const WebKitApi& api, GtkWidget* view, const char* html) {
+  g_object_set_data(G_OBJECT(view), kLoadingAppDocument, GINT_TO_POINTER(1));
+  api.web_view_load_html(view, html, kAllowedBaseUri);
 }
 
 gboolean OnDecidePolicy(void* web_view,
                         void* decision,
                         int decision_type,
                         gpointer user_data) {
-  const auto* api = static_cast<const WebKitApi*>(user_data);
-  if (api == nullptr || decision == nullptr) {
-    return FALSE;
+  const auto& api = *static_cast<const WebKitApi*>(user_data);
+  void* request = nullptr;
+  if (decision_type == kWebKitPolicyDecisionNavigationAction &&
+      g_object_get_data(G_OBJECT(web_view), kLoadingAppDocument) != nullptr) {
+    g_object_set_data(G_OBJECT(web_view), kLoadingAppDocument, nullptr);
+    if (void* action =
+            api.navigation_policy_decision_get_navigation_action(decision)) {
+      request = api.navigation_action_get_request(action);
+    }
+  } else if (decision_type == kWebKitPolicyDecisionResponse &&
+             api.response_is_main_frame_main_resource(decision)) {
+    request = api.response_policy_decision_get_request(decision);
   }
 
-  if (decision_type == kWebKitPolicyDecisionNavigationAction) {
-    if (api->navigation_policy_decision_get_type == nullptr ||
-        G_TYPE_CHECK_INSTANCE_TYPE(
-            decision, api->navigation_policy_decision_get_type())) {
-      void* action =
-          api->navigation_policy_decision_get_navigation_action(decision);
-      void* request =
-          action != nullptr ? api->navigation_action_get_request(action)
-                            : nullptr;
-      const gchar* uri =
-          request != nullptr ? api->uri_request_get_uri(request) : nullptr;
-      if (IsAllowedSandboxUri(uri)) {
-        api->policy_decision_use(decision);
-        return TRUE;
-      }
-    }
-    api->policy_decision_ignore(decision);
-    return TRUE;
+  if (request != nullptr && IsAllowedSandboxUri(api.uri_request_get_uri(request))) {
+    api.policy_decision_use(decision);
+  } else {
+    api.policy_decision_ignore(decision);
   }
-
-  if (decision_type == kWebKitPolicyDecisionResponse) {
-    const gchar* uri = nullptr;
-    if (api->response_policy_decision_get_request != nullptr &&
-        (api->response_policy_decision_get_type == nullptr ||
-         G_TYPE_CHECK_INSTANCE_TYPE(
-             decision, api->response_policy_decision_get_type()))) {
-      void* request = api->response_policy_decision_get_request(decision);
-      if (request != nullptr) {
-        uri = api->uri_request_get_uri(request);
-      }
-    } else if (web_view != nullptr) {
-      uri = api->web_view_get_uri(web_view);
-    }
-    if (IsAllowedSandboxUri(uri)) {
-      api->policy_decision_use(decision);
-    } else {
-      api->policy_decision_ignore(decision);
-    }
-    return TRUE;
-  }
-
-  // Reject NEW_WINDOW_ACTION and any unknown decision types.
-  api->policy_decision_ignore(decision);
   return TRUE;
 }
 
 GtkWidget* OnCreateWebView(void*, void*, gpointer) {
   // Never allow window.open() / target="_blank" popup windows.
   return nullptr;
+}
+
+gboolean DenyFileChooser(void*, void*, gpointer) {
+  return TRUE;
+}
+
+void CompileContentFilter(const WebKitApi& api,
+                          GAsyncReadyCallback callback,
+                          gpointer data) {
+  g_autofree gchar* directory = g_dir_make_tmp("agp-visual-filter-XXXXXX", nullptr);
+  if (directory == nullptr) {
+    callback(nullptr, nullptr, data);
+    return;
+  }
+  g_autoptr(GObject) store = G_OBJECT(api.filter_store_new(directory));
+  g_object_set_data_full(store, "agp-filter-directory",
+                         g_steal_pointer(&directory), g_free);
+  g_autoptr(GBytes) rules =
+      g_bytes_new_static(kContentFilterRules, sizeof(kContentFilterRules) - 1);
+  api.filter_store_save(store, "agp-offline", rules, nullptr, callback, data);
+}
+
+void* FinishContentFilter(const WebKitApi& api,
+                          GObject* store,
+                          GAsyncResult* result) {
+  if (store == nullptr) return nullptr;
+  void* filter = api.filter_store_save_finish(store, result, nullptr);
+  const auto* path = static_cast<const char*>(
+      g_object_get_data(store, "agp-filter-directory"));
+  // WebKit maps the compiled rules; the temporary store can now be removed.
+  if (GDir* directory = g_dir_open(path, 0, nullptr)) {
+    while (const char* name = g_dir_read_name(directory)) {
+      g_autofree gchar* file = g_build_filename(path, name, nullptr);
+      g_remove(file);
+    }
+    g_dir_close(directory);
+  }
+  g_rmdir(path);
+  return filter;
 }
 
 bool ParseHexColor(const char* raw, std::string* normalized_out) {
@@ -398,6 +426,13 @@ const char* ReadOptionalString(FlValue* args, const char* key) {
   return fl_value_get_string(value);
 }
 
+bool ReadBool(FlValue* args, const char* key, bool default_value) {
+  FlValue* value = fl_value_lookup_string(args, key);
+  return value != nullptr && fl_value_get_type(value) == FL_VALUE_TYPE_BOOL
+             ? fl_value_get_bool(value)
+             : default_value;
+}
+
 int ReadClampedInt(FlValue* args,
                    const char* key,
                    int default_value,
@@ -433,14 +468,25 @@ cairo_status_t WritePngChunk(void* closure,
 
 GtkWidget* CreateSandboxedWebView(const WebKitApi& api,
                                   void* context,
+                                  void* filter,
                                   bool enable_js) {
+  if (filter == nullptr) return nullptr;
   GtkWidget* webview = api.web_view_new_with_context(context);
   if (webview == nullptr) {
     return nullptr;
   }
 
+  void* manager = api.web_view_get_user_content_manager(webview);
   void* settings = api.web_view_get_settings(webview);
-  if (settings != nullptr) {
+  if (manager == nullptr || settings == nullptr) {
+    g_object_ref_sink(webview);
+    gtk_widget_destroy(webview);
+    g_object_unref(webview);
+    return nullptr;
+  }
+  api.user_content_manager_add_filter(manager, filter);
+  {
+    api.settings_set_enable_webrtc(settings, FALSE);
     api.settings_set_enable_javascript(settings, enable_js ? TRUE : FALSE);
     api.settings_set_enable_write_console_messages_to_stdout(settings, FALSE);
     api.settings_set_allow_file_access_from_file_urls(settings, FALSE);
@@ -452,9 +498,6 @@ GtkWidget* CreateSandboxedWebView(const WebKitApi& api,
     }
     if (api.settings_set_enable_dns_prefetching != nullptr) {
       api.settings_set_enable_dns_prefetching(settings, FALSE);
-    }
-    if (api.settings_set_enable_hyperlink_auditing != nullptr) {
-      api.settings_set_enable_hyperlink_auditing(settings, FALSE);
     }
     if (api.settings_set_enable_html5_database != nullptr) {
       api.settings_set_enable_html5_database(settings, FALSE);
@@ -475,9 +518,8 @@ GtkWidget* CreateSandboxedWebView(const WebKitApi& api,
 
   g_signal_connect(webview, "decide-policy", G_CALLBACK(OnDecidePolicy),
                    const_cast<WebKitApi*>(&api));
-  g_signal_connect(webview, "resource-load-started",
-                   G_CALLBACK(OnResourceLoadStarted),
-                   const_cast<WebKitApi*>(&api));
+  g_signal_connect(webview, "run-file-chooser", G_CALLBACK(DenyFileChooser),
+                   nullptr);
   g_signal_connect(webview, "create", G_CALLBACK(OnCreateWebView), nullptr);
   return webview;
 }
@@ -487,6 +529,7 @@ struct SnapshotJob {
   const WebKitApi* api = nullptr;
   FlMethodCall* call = nullptr;
   GCancellable* cancellable = nullptr;
+  gint64 deadline = 0;
   GtkWidget* offscreen_window = nullptr;
   GtkWidget* webview = nullptr;
   guint timeout_id = 0;
@@ -522,17 +565,38 @@ struct VisualWebViewHost {
   GtkWindow* parent = nullptr;
   FlMethodChannel* channel = nullptr;
   void* web_context = nullptr;
+  void* content_filter = nullptr;
+  bool filter_loading = false;
+  bool filter_attempted = false;
+  std::shared_ptr<VisualWebViewHost*> lifetime =
+      std::make_shared<VisualWebViewHost*>(this);
+  FlMethodCall* pending_interactive = nullptr;
   GtkWindow* interactive_window = nullptr;
   GtkWidget* interactive_webview = nullptr;
   GtkCssProvider* interactive_css = nullptr;
+  guint interactive_watchdog = 0;
+  bool shutting_down = false;
   std::vector<std::shared_ptr<SnapshotJob>> active_jobs;
+  std::deque<std::shared_ptr<SnapshotJob>> queued_jobs;
 };
 
 namespace {
 
 void* EnsureEphemeralContext(VisualWebViewHost* host, const WebKitApi& api) {
   if (host->web_context == nullptr) {
+    // Do not start a process when WebKit's sandbox is disabled explicitly.
+    if (g_getenv("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS") != nullptr) {
+      return nullptr;
+    }
     host->web_context = api.web_context_new_ephemeral();
+    if (host->web_context != nullptr) {
+      api.web_context_set_sandbox_enabled(host->web_context, TRUE);
+      if (!api.web_context_get_sandbox_enabled(host->web_context)) {
+        g_object_unref(host->web_context);
+        host->web_context = nullptr;
+        return nullptr;
+      }
+    }
     if (host->web_context != nullptr &&
         api.web_context_set_cache_model != nullptr) {
       api.web_context_set_cache_model(host->web_context,
@@ -586,16 +650,97 @@ void ApplyInteractiveWindowBackground(VisualWebViewHost* host,
                                   &error);
 }
 
-void HideInteractiveWindow(VisualWebViewHost* host) {
-  if (host->interactive_window == nullptr) {
-    return;
+void ShowInteractiveFailure(GtkWindow* parent) {
+  GtkWidget* dialog = gtk_message_dialog_new(
+      parent, GTK_DIALOG_DESTROY_WITH_PARENT, GTK_MESSAGE_ERROR,
+      GTK_BUTTONS_CLOSE, "%s", "Interactive content stopped responding");
+  g_signal_connect_swapped(dialog, "response", G_CALLBACK(gtk_widget_destroy),
+                           dialog);
+  gtk_widget_show(dialog);
+}
+
+void CloseInteractiveWindow(VisualWebViewHost* host) {
+  if (host->interactive_watchdog != 0) {
+    g_source_remove(host->interactive_watchdog);
+    host->interactive_watchdog = 0;
   }
-  const WebKitApi& api = GetWebKitApi();
-  if (host->interactive_webview != nullptr && api.available) {
-    api.web_view_stop_loading(host->interactive_webview);
-    api.web_view_load_html(host->interactive_webview, "", kAllowedBaseUri);
+  if (host->interactive_window != nullptr) {
+    gtk_widget_destroy(GTK_WIDGET(host->interactive_window));
   }
-  gtk_widget_hide(GTK_WIDGET(host->interactive_window));
+}
+
+struct InteractiveHeartbeat {
+  gint64 waiting_since = 0;
+};
+
+constexpr char kInteractiveHeartbeat[] = "agp-interactive-heartbeat";
+
+gboolean CheckInteractiveHeartbeat(gpointer data) {
+  auto* host = static_cast<VisualWebViewHost*>(data);
+  const auto& api = GetWebKitApi();
+  auto* view = host->interactive_webview;
+  auto* heartbeat = static_cast<InteractiveHeartbeat*>(
+      g_object_get_data(G_OBJECT(view), kInteractiveHeartbeat));
+  const auto now = g_get_monotonic_time();
+  if (heartbeat->waiting_since != 0) {
+    if (now - heartbeat->waiting_since >= kRenderDeadlineMs * 1000) {
+      host->interactive_watchdog = 0;
+      api.web_view_terminate_web_process(view);
+      CloseInteractiveWindow(host);
+      ShowInteractiveFailure(host->parent);
+      return G_SOURCE_REMOVE;
+    }
+    return G_SOURCE_CONTINUE;
+  }
+
+  heartbeat->waiting_since = now;
+  api.evaluate_javascript(
+      view, "1", -1, "agp-watchdog", nullptr, nullptr,
+      +[](GObject* source, GAsyncResult* result, gpointer) {
+        const auto& webkit = GetWebKitApi();
+        void* value = webkit.evaluate_javascript_finish(source, result, nullptr);
+        if (value != nullptr ||
+            webkit.web_view_get_is_web_process_responsive(source)) {
+          auto* current = static_cast<InteractiveHeartbeat*>(
+              g_object_get_data(source, kInteractiveHeartbeat));
+          current->waiting_since = 0;
+        }
+        if (value != nullptr) g_object_unref(value);
+      },
+      nullptr);
+  return G_SOURCE_CONTINUE;
+}
+
+void StartQueuedSnapshots(VisualWebViewHost* host);
+void HandleOpenInteractive(VisualWebViewHost* host, FlMethodCall* call,
+                           FlValue* args);
+
+void EnsureContentFilter(VisualWebViewHost* host, const WebKitApi& api) {
+  if (host->filter_attempted) return;
+  host->filter_attempted = true;
+  host->filter_loading = true;
+  CompileContentFilter(
+      api,
+      +[](GObject* store, GAsyncResult* result, gpointer data) {
+        std::unique_ptr<std::shared_ptr<VisualWebViewHost*>> lifetime(
+            static_cast<std::shared_ptr<VisualWebViewHost*>*>(data));
+        const auto& webkit = GetWebKitApi();
+        void* filter = FinishContentFilter(webkit, store, result);
+        auto* host = **lifetime;
+        if (host == nullptr) {
+          if (filter != nullptr) webkit.filter_unref(filter);
+          return;
+        }
+        host->content_filter = filter;
+        host->filter_loading = false;
+        g_autoptr(FlMethodCall) call =
+            g_steal_pointer(&host->pending_interactive);
+        if (call != nullptr) {
+          HandleOpenInteractive(host, call, fl_method_call_get_args(call));
+        }
+        StartQueuedSnapshots(host);
+      },
+      new std::shared_ptr<VisualWebViewHost*>(host->lifetime));
 }
 
 void CompleteSnapshotJob(const std::shared_ptr<SnapshotJob>& job,
@@ -634,9 +779,12 @@ void CompleteSnapshotJob(const std::shared_ptr<SnapshotJob>& job,
     fl_method_call_respond_success(job->call, result_value, nullptr);
   }
 
-  if (job->host != nullptr) {
-    auto& jobs = job->host->active_jobs;
-    jobs.erase(std::remove(jobs.begin(), jobs.end(), job), jobs.end());
+  auto* host = job->host;
+  if (host != nullptr) {
+    auto& active = host->active_jobs;
+    active.erase(std::remove(active.begin(), active.end(), job), active.end());
+    auto& queued = host->queued_jobs;
+    queued.erase(std::remove(queued.begin(), queued.end(), job), queued.end());
     job->host = nullptr;
   }
 
@@ -646,6 +794,7 @@ void CompleteSnapshotJob(const std::shared_ptr<SnapshotJob>& job,
     job->webview = nullptr;
     gtk_widget_destroy(window);
   }
+  if (host != nullptr) StartQueuedSnapshots(host);
 }
 
 void OnSnapshotReady(GObject* source_object,
@@ -667,7 +816,8 @@ void OnSnapshotReady(GObject* source_object,
     }
     return;
   }
-  if (surface == nullptr) {
+  if (surface == nullptr || g_get_monotonic_time() >= job->deadline) {
+    if (surface != nullptr) cairo_surface_destroy(surface);
     CompleteSnapshotJob(job, nullptr);
     return;
   }
@@ -676,7 +826,8 @@ void OnSnapshotReady(GObject* source_object,
   const cairo_status_t status =
       cairo_surface_write_to_png_stream(surface, WritePngChunk, &png_bytes);
   cairo_surface_destroy(surface);
-  if (status != CAIRO_STATUS_SUCCESS || png_bytes.empty()) {
+  if (status != CAIRO_STATUS_SUCCESS || png_bytes.empty() ||
+      g_get_monotonic_time() >= job->deadline) {
     CompleteSnapshotJob(job, nullptr);
     return;
   }
@@ -799,6 +950,17 @@ void HandleOpenInteractive(VisualWebViewHost* host,
     return;
   }
 
+  if (!host->filter_attempted || host->filter_loading) {
+    if (host->pending_interactive != nullptr) {
+      g_autoptr(FlValue) result = fl_value_new_bool(FALSE);
+      fl_method_call_respond_success(host->pending_interactive, result, nullptr);
+      g_clear_object(&host->pending_interactive);
+    }
+    host->pending_interactive = FL_METHOD_CALL(g_object_ref(call));
+    EnsureContentFilter(host, api);
+    return;
+  }
+
   const char* raw_title = ReadOptionalString(args, "title");
   const char* title =
       (raw_title != nullptr && *raw_title != '\0') ? raw_title : kDefaultTitle;
@@ -812,13 +974,14 @@ void HandleOpenInteractive(VisualWebViewHost* host,
   const bool has_bg = ParseBackgroundColor(args, &bg_hex, &bg_rgba);
 
   void* context = EnsureEphemeralContext(host, api);
-  if (context == nullptr) {
+  if (context == nullptr || host->content_filter == nullptr) {
     g_autoptr(FlValue) result = fl_value_new_bool(FALSE);
     fl_method_call_respond_success(call, result, nullptr);
     return;
   }
 
-  if (host->interactive_window == nullptr) {
+  CloseInteractiveWindow(host);
+  {
     GtkWindow* window = GTK_WINDOW(gtk_window_new(GTK_WINDOW_TOPLEVEL));
     gtk_window_set_resizable(window, TRUE);
     gtk_window_set_default_size(window, width, height);
@@ -827,8 +990,9 @@ void HandleOpenInteractive(VisualWebViewHost* host,
       gtk_window_set_transient_for(window, host->parent);
     }
 
-    GtkWidget* webview =
-        CreateSandboxedWebView(api, context, /*enable_js=*/true);
+    GtkWidget* webview = CreateSandboxedWebView(
+        api, context, host->content_filter,
+        ReadBool(args, "enableJavascript", true));
     if (webview == nullptr) {
       gtk_widget_destroy(GTK_WIDGET(window));
       g_autoptr(FlValue) result = fl_value_new_bool(FALSE);
@@ -841,18 +1005,13 @@ void HandleOpenInteractive(VisualWebViewHost* host,
     host->interactive_webview = webview;
 
     g_signal_connect(
-        window, "delete-event",
-        G_CALLBACK(+[](GtkWidget*, GdkEvent*, gpointer data) -> gboolean {
-          auto* self = static_cast<VisualWebViewHost*>(data);
-          HideInteractiveWindow(self);
-          return TRUE;
-        }),
-        host);
-
-    g_signal_connect(
         window, "destroy",
         G_CALLBACK(+[](GtkWidget*, gpointer data) {
           auto* self = static_cast<VisualWebViewHost*>(data);
+          if (self->interactive_watchdog != 0) {
+            g_source_remove(self->interactive_watchdog);
+            self->interactive_watchdog = 0;
+          }
           self->interactive_window = nullptr;
           self->interactive_webview = nullptr;
           g_clear_object(&self->interactive_css);
@@ -869,12 +1028,79 @@ void HandleOpenInteractive(VisualWebViewHost* host,
     api.web_view_set_background_color(host->interactive_webview, &bg_rgba);
   }
 
-  api.web_view_load_html(host->interactive_webview, html, kAllowedBaseUri);
+  LoadAppDocument(api, host->interactive_webview, html);
   gtk_widget_show_all(GTK_WIDGET(host->interactive_window));
   gtk_window_present(host->interactive_window);
+  g_object_set_data_full(
+      G_OBJECT(host->interactive_webview), kInteractiveHeartbeat,
+      new InteractiveHeartbeat, +[](gpointer data) {
+        delete static_cast<InteractiveHeartbeat*>(data);
+      });
+  CheckInteractiveHeartbeat(host);
+  host->interactive_watchdog =
+      g_timeout_add(250, CheckInteractiveHeartbeat, host);
 
   g_autoptr(FlValue) result = fl_value_new_bool(TRUE);
   fl_method_call_respond_success(call, result, nullptr);
+}
+
+void StartSnapshot(VisualWebViewHost* host,
+                   const std::shared_ptr<SnapshotJob>& job) {
+  const WebKitApi& api = *job->api;
+  FlValue* args = fl_method_call_get_args(job->call);
+  const char* html = ReadOptionalString(args, "html");
+  const int width =
+      ReadClampedInt(args, "width", kDefaultSnapshotWidth, 64, 2048);
+  const int height =
+      ReadClampedInt(args, "height", kDefaultSnapshotHeight, 64, 2048);
+
+  GdkRGBA bg_rgba = {0.0, 0.0, 0.0, 1.0};
+  const bool has_bg = ParseBackgroundColor(args, nullptr, &bg_rgba);
+
+  void* context = EnsureEphemeralContext(host, api);
+  GtkWidget* webview = context == nullptr ? nullptr : CreateSandboxedWebView(
+      api, context, host->content_filter, ReadBool(args, "enableJavascript", false));
+  if (webview == nullptr) {
+    CompleteSnapshotJob(job, nullptr);
+    return;
+  }
+  GtkWidget* offscreen = gtk_offscreen_window_new();
+
+  gtk_widget_set_size_request(offscreen, width, height);
+  gtk_window_set_default_size(GTK_WINDOW(offscreen), width, height);
+  gtk_widget_set_size_request(webview, width, height);
+  if (has_bg) {
+    api.web_view_set_background_color(webview, &bg_rgba);
+  }
+  gtk_container_add(GTK_CONTAINER(offscreen), webview);
+
+  job->cancellable = g_cancellable_new();
+  job->offscreen_window = offscreen;
+  job->webview = webview;
+
+  job->load_changed_handler = g_signal_connect(
+      webview, "load-changed", G_CALLBACK(OnSnapshotLoadChanged), job.get());
+  job->load_failed_handler = g_signal_connect(
+      webview, "load-failed", G_CALLBACK(OnSnapshotLoadFailed), job.get());
+
+  gtk_widget_show_all(offscreen);
+  LoadAppDocument(api, webview, html);
+}
+
+void StartQueuedSnapshots(VisualWebViewHost* host) {
+  while (!host->shutting_down && !host->filter_loading &&
+         host->active_jobs.size() < kMaxActiveSnapshots &&
+         !host->queued_jobs.empty()) {
+    auto job = host->queued_jobs.front();
+    host->queued_jobs.pop_front();
+    if (host->content_filter == nullptr ||
+        g_get_monotonic_time() >= job->deadline) {
+      CompleteSnapshotJob(job, nullptr);
+      continue;
+    }
+    host->active_jobs.push_back(job);
+    StartSnapshot(host, job);
+  }
 }
 
 void HandleRenderSnapshot(VisualWebViewHost* host,
@@ -901,60 +1127,22 @@ void HandleRenderSnapshot(VisualWebViewHost* host,
     return;
   }
 
-  const int width =
-      ReadClampedInt(args, "width", kDefaultSnapshotWidth, 64, 2048);
-  const int height =
-      ReadClampedInt(args, "height", kDefaultSnapshotHeight, 64, 2048);
-
-  GdkRGBA bg_rgba = {0.0, 0.0, 0.0, 1.0};
-  const bool has_bg = ParseBackgroundColor(args, nullptr, &bg_rgba);
-
-  void* context = EnsureEphemeralContext(host, api);
-  if (context == nullptr) {
-    fl_method_call_respond_success(call, nullptr, nullptr);
-    return;
-  }
-
-  GtkWidget* offscreen = gtk_offscreen_window_new();
-  // Defense-in-depth: inline snapshots never execute JavaScript.
-  GtkWidget* webview = CreateSandboxedWebView(api, context, /*enable_js=*/false);
-  if (offscreen == nullptr || webview == nullptr) {
-    if (offscreen != nullptr) {
-      gtk_widget_destroy(offscreen);
-    }
-    fl_method_call_respond_success(call, nullptr, nullptr);
-    return;
-  }
-
-  gtk_widget_set_size_request(offscreen, width, height);
-  gtk_window_set_default_size(GTK_WINDOW(offscreen), width, height);
-  gtk_widget_set_size_request(webview, width, height);
-  if (has_bg) {
-    api.web_view_set_background_color(webview, &bg_rgba);
-  }
-  gtk_container_add(GTK_CONTAINER(offscreen), webview);
-
   auto job = std::make_shared<SnapshotJob>();
   job->host = host;
   job->api = &api;
   job->call = FL_METHOD_CALL(g_object_ref(call));
-  job->cancellable = g_cancellable_new();
-  job->offscreen_window = offscreen;
-  job->webview = webview;
-  host->active_jobs.push_back(job);
-
-  job->load_changed_handler = g_signal_connect(
-      webview, "load-changed", G_CALLBACK(OnSnapshotLoadChanged), job.get());
-  job->load_failed_handler = g_signal_connect(
-      webview, "load-failed", G_CALLBACK(OnSnapshotLoadFailed), job.get());
-
-  auto* deadline_holder = new std::shared_ptr<SnapshotJob>(job);
+  job->deadline = g_get_monotonic_time() + kRenderDeadlineMs * 1000;
   job->timeout_id = g_timeout_add_full(
-      G_PRIORITY_DEFAULT, kSnapshotDeadlineMs, OnSnapshotDeadlineTimeout,
-      deadline_holder, DeleteJobHolder);
+      G_PRIORITY_DEFAULT, kRenderDeadlineMs, OnSnapshotDeadlineTimeout,
+      new std::shared_ptr<SnapshotJob>(job), DeleteJobHolder);
 
-  gtk_widget_show_all(offscreen);
-  api.web_view_load_html(webview, html, kAllowedBaseUri);
+  if (host->queued_jobs.size() == kMaxQueuedSnapshots) {
+    auto stale = host->queued_jobs.front();
+    CompleteSnapshotJob(stale, nullptr);
+  }
+  host->queued_jobs.push_back(job);
+  EnsureContentFilter(host, api);
+  StartQueuedSnapshots(host);
 }
 
 void HandleMethodCall(FlMethodChannel*,
@@ -966,12 +1154,17 @@ void HandleMethodCall(FlMethodChannel*,
 
   if (g_strcmp0(method, "isAvailable") == 0) {
     const WebKitApi& api = GetWebKitApi();
-    g_autoptr(FlValue) result = fl_value_new_bool(api.available ? TRUE : FALSE);
+    g_autoptr(FlValue) result = fl_value_new_bool(api.handle != nullptr);
     fl_method_call_respond_success(call, result, nullptr);
   } else if (g_strcmp0(method, "openInteractive") == 0) {
     HandleOpenInteractive(host, call, args);
   } else if (g_strcmp0(method, "closeInteractive") == 0) {
-    HideInteractiveWindow(host);
+    if (host->pending_interactive != nullptr) {
+      g_autoptr(FlValue) result = fl_value_new_bool(FALSE);
+      fl_method_call_respond_success(host->pending_interactive, result, nullptr);
+      g_clear_object(&host->pending_interactive);
+    }
+    CloseInteractiveWindow(host);
     fl_method_call_respond_success(call, nullptr, nullptr);
   } else if (g_strcmp0(method, "renderSnapshot") == 0) {
     HandleRenderSnapshot(host, call, args);
@@ -1004,19 +1197,23 @@ void visual_webview_free(VisualWebViewHost* host) {
                                               nullptr);
   }
 
-  auto pending = host->active_jobs;
-  for (const auto& job : pending) {
-    CompleteSnapshotJob(job, nullptr);
+  host->shutting_down = true;
+  *host->lifetime = nullptr;
+  if (host->pending_interactive != nullptr) {
+    g_autoptr(FlValue) result = fl_value_new_bool(FALSE);
+    fl_method_call_respond_success(host->pending_interactive, result, nullptr);
+    g_clear_object(&host->pending_interactive);
   }
-  host->active_jobs.clear();
 
-  if (host->interactive_window != nullptr) {
-    GtkWindow* window = host->interactive_window;
-    host->interactive_window = nullptr;
-    host->interactive_webview = nullptr;
-    gtk_widget_destroy(GTK_WIDGET(window));
+  auto active = host->active_jobs;
+  auto queued = host->queued_jobs;
+  for (const auto& job : active) CompleteSnapshotJob(job, nullptr);
+  for (const auto& job : queued) CompleteSnapshotJob(job, nullptr);
+
+  CloseInteractiveWindow(host);
+  if (host->content_filter != nullptr) {
+    GetWebKitApi().filter_unref(host->content_filter);
   }
-  g_clear_object(&host->interactive_css);
 
   if (host->web_context != nullptr) {
     g_object_unref(host->web_context);

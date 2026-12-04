@@ -16,6 +16,12 @@ typedef DesktopEmbeddingWorker = ({
   Future<void> Function() close,
 });
 
+/// Opens [model] with the runtime installed under the given model root.
+typedef DesktopEmbeddingOpener = Future<DesktopEmbeddingWorker> Function(
+  Directory root,
+  EmbeddingModelProfile model,
+);
+
 /// Maintains one workspace's local index when local embeddings are enabled. The same
 /// profile catches up in place. A different profile builds in staging.
 final class DesktopEmbeddings {
@@ -25,9 +31,15 @@ final class DesktopEmbeddings {
     this._newId,
     this._canMaintain,
     this._onChanged, {
-    Future<DesktopEmbeddingWorker> Function(Directory)? openWorker,
+    DesktopEmbeddingOpener? openWorker,
     Directory? bundledModels,
+    EmbeddingModelStore? modelStore,
   }) : models = Directory(p.join(workspace.path, 'embedding-models')),
+       modelStore =
+           modelStore ??
+           EmbeddingModelStore(
+             Directory(p.join(workspace.path, 'embedding-models', 'downloads')),
+           ),
        _settings = File(p.join(workspace.path, 'embeddings.json')),
        _bundledModels =
            bundledModels ??
@@ -38,7 +50,7 @@ final class DesktopEmbeddings {
                'embedding-models',
              ),
            ),
-       _openWorker = openWorker ?? _openNative;
+       _opener = openWorker;
 
   static const modelName = 'Multilingual E5 small (quantized CPU)';
   final Directory models;
@@ -48,7 +60,22 @@ final class DesktopEmbeddings {
   final String Function() _newId;
   final bool Function() _canMaintain;
   final void Function() _onChanged;
-  final Future<DesktopEmbeddingWorker> Function(Directory) _openWorker;
+  final DesktopEmbeddingOpener? _opener;
+
+  /// Downloaded, non-bundled models. The bundled model lives beside the app.
+  final EmbeddingModelStore modelStore;
+  EmbeddingModelProfile _model = EmbeddingModels.e5Small;
+  Set<String> _downloaded = const {};
+  EmbeddingModelProfile? _downloading;
+  ModelDownloadCancellation? _downloadCancel;
+  (int, int)? _downloadProgress;
+  String? _downloadError;
+  bool _switching = false;
+  Set<String> _partial = const {};
+  Future<void>? _download;
+
+  /// Select and delete run one at a time, and close waits for them.
+  Future<void> _modelOps = Future<void>.value();
   DesktopEmbeddingWorker? _worker;
   Directory? _externalModels;
   Directory? _installedModels;
@@ -62,6 +89,10 @@ final class DesktopEmbeddings {
   bool _opening = false;
   bool _building = false;
   bool _closed = false;
+
+  /// Set when close starts. New model operations are refused, but accepted
+  /// ones still finish and save before [_closed] is set.
+  bool _closing = false;
   int? _checkedSequence;
   Timer? _sequenceProbe;
   Future<void>? _maintenance;
@@ -72,9 +103,172 @@ final class DesktopEmbeddings {
   String? _modelTestResult;
   bool _modelTestFailed = false;
 
-  static Future<DesktopEmbeddingWorker> _openNative(Directory root) async {
-    final encoder = await OnnxE5EmbeddingEncoder.open(root);
+  Future<DesktopEmbeddingWorker> _open(Directory root) =>
+      (_opener ?? _openNative)(root, _model);
+
+  Future<DesktopEmbeddingWorker> _openNative(
+    Directory root,
+    EmbeddingModelProfile model,
+  ) async {
+    final encoder = await OnnxE5EmbeddingEncoder.open(
+      root,
+      model: model,
+      modelDirectory: model.bundled ? null : modelStore.directoryFor(model),
+    );
     return (encoder: encoder, close: encoder.dispose);
+  }
+
+  /// The selected embedding model. Saved with the index settings.
+  EmbeddingModelProfile get model => _model;
+  EmbeddingModelProfile? get downloading => _downloading;
+
+  /// Bytes received and total for the running download.
+  (int, int)? get downloadProgress => _downloadProgress;
+  String? get downloadError => _downloadError;
+  bool get switching => _switching;
+  bool isDownloaded(EmbeddingModelProfile model) =>
+      model.bundled || _downloaded.contains(model.id);
+
+  /// An earlier download left files to resume or delete.
+  bool hasPartial(EmbeddingModelProfile model) => _partial.contains(model.id);
+
+  Future<void> refreshDownloads() async {
+    final optional = EmbeddingModels.all.where((model) => !model.bundled);
+    _downloaded = {
+      for (final model in optional)
+        if (await modelStore.isDownloaded(model)) model.id,
+    };
+    _partial = {
+      for (final model in optional)
+        if (await modelStore.hasPartial(model)) model.id,
+    };
+    _onChanged();
+  }
+
+  Future<void> _serialize(Future<void> Function() operation) {
+    if (_closing) return Future<void>.value();
+    final result = _modelOps.then((_) => operation());
+    _modelOps = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  /// Streams, verifies and installs [model]. A later call resumes it.
+  Future<void> downloadModel(EmbeddingModelProfile model) {
+    if (_closing || _downloading != null || isDownloaded(model)) {
+      return Future<void>.value();
+    }
+    return _download = _runDownload(model).whenComplete(() {
+      _download = null;
+    });
+  }
+
+  Future<void> _runDownload(EmbeddingModelProfile model) async {
+    final cancel = _downloadCancel = ModelDownloadCancellation();
+    _downloading = model;
+    _downloadProgress = (0, model.downloadBytes);
+    _downloadError = null;
+    _onChanged();
+    try {
+      await modelStore.download(
+        model,
+        cancellation: cancel,
+        onProgress: (received, total) {
+          final before = _downloadProgress;
+          _downloadProgress = (received, total);
+          // Repaint per percent, not per network chunk.
+          if (before == null ||
+              before.$1 * 100 ~/ total != received * 100 ~/ total) {
+            _onChanged();
+          }
+        },
+      );
+    } on ModelDownloadCancelled {
+      // Partial files stay staged so the next download resumes.
+    } on ModelHashMismatch catch (error) {
+      _downloadError = '${model.displayName}: $error Try the download again.';
+    } catch (error) {
+      _downloadError =
+          'Could not download ${model.displayName}. Check the connection and '
+          'free disk space, then try again. ${error.toString().split('\n').first}';
+    } finally {
+      _downloading = null;
+      _downloadCancel = null;
+      _downloadProgress = null;
+      await refreshDownloads();
+    }
+  }
+
+  void cancelDownload() => _downloadCancel?.cancel();
+
+  /// Deletes a downloaded model and any partial download. The selected model
+  /// stays installed.
+  Future<void> deleteModel(EmbeddingModelProfile model) => _serialize(() async {
+    if (model.bundled ||
+        model.id == _model.id ||
+        _downloading?.id == model.id) {
+      return;
+    }
+    try {
+      await modelStore.delete(model);
+      _downloadError = null;
+    } on FileSystemException catch (error) {
+      _downloadError =
+          'Could not delete ${model.displayName}. ${error.message}';
+    }
+    await refreshDownloads();
+  });
+
+  /// Switches the index to [model]. Vectors from different models are not
+  /// comparable, so this builds a new index in staging. The previous index
+  /// stays in place and keyword search keeps working until the new one is
+  /// ready.
+  Future<void> selectModel(EmbeddingModelProfile model) =>
+      _serialize(() => _select(model));
+
+  Future<void> _select(EmbeddingModelProfile model) async {
+    if (model.id == _model.id) return;
+    // Check the disk, not the cached list: a delete may have just run.
+    if (!await modelStore.isDownloaded(model)) {
+      await refreshDownloads();
+      throw StateError('Download ${model.displayName} first.');
+    }
+    _switching = true;
+    _onChanged();
+    try {
+      await _disabling;
+      await _maintenance;
+      await _modelTest;
+      final worker = _worker;
+      _worker = null;
+      await worker?.close();
+      if (_closed) return;
+      // An unfinished build for the previous model would never be used.
+      if (_buildId case final id? when id != _active?.generationId) {
+        try {
+          if ((await _store.embeddingCoverage(id)).state == 'staging') {
+            await _store.cancelEmbeddingGeneration(id);
+          }
+        } on MemoryException catch (error) {
+          if (error.code != 'index_unavailable') rethrow;
+        }
+      }
+      _model = model;
+      _message = null;
+      _modelTestResult = null;
+      _checkedSequence = null;
+      await _save(
+        enabled: _optedIn,
+        buildId: _buildId,
+        externalModels: _externalModels,
+      );
+      await _refreshCoverage();
+    } on FileSystemException catch (error) {
+      _message = 'Could not save the embedding model choice. ${error.message}';
+    } finally {
+      _switching = false;
+      _onChanged();
+      wake();
+    }
   }
 
   bool get supported => DesktopX64E5Bundle.supported;
@@ -128,7 +322,8 @@ final class DesktopEmbeddings {
     if (!enabled) return 'Starting local embeddings · lexical retrieval';
     if (coverage == null) return 'Preparing local index';
     if (coverage.eligible == 0) return 'Local index ready · awaiting sources';
-    return 'E5 hybrid retrieval · ${coverage.indexed}/${coverage.eligible} sources indexed';
+    return '${_model.bundled ? 'E5' : _model.displayName} hybrid retrieval · '
+        '${coverage.indexed}/${coverage.eligible} sources indexed';
   }
 
   Future<void> restore() async {
@@ -143,6 +338,7 @@ final class DesktopEmbeddings {
         _externalModels = root == null ? null : Directory(root);
         _buildId = buildId;
         _optedIn = data['enabled'] as bool;
+        _model = EmbeddingModels.byId(data['model'] as String?);
       }
     } on Object {
       _message = 'Could not read the saved local index state.';
@@ -158,6 +354,7 @@ final class DesktopEmbeddings {
         }
       }
       await _refreshCoverage();
+      await refreshDownloads();
     } on Object {
       _message = 'Could not read local index coverage. Reopen AGP and retry.';
     }
@@ -175,6 +372,7 @@ final class DesktopEmbeddings {
       jsonEncode({
         'enabled': enabled,
         'buildId': buildId,
+        'model': _model.id,
         if (externalModels != null) 'modelRoot': externalModels.path,
       }),
       flush: true,
@@ -245,7 +443,7 @@ final class DesktopEmbeddings {
         externalModels = null;
       }
       // This entry point is only called in response to explicit opt-in.
-      final worker = await _openWorker(await _modelRoot(externalModels));
+      final worker = await _open(await _modelRoot(externalModels));
       try {
         await _save(
           enabled: true,
@@ -358,7 +556,12 @@ final class DesktopEmbeddings {
   }
 
   bool get _runnable =>
-      !_closed && !_paused && _optedIn && supported && _canMaintain();
+      !_closing &&
+      !_paused &&
+      !_switching &&
+      _optedIn &&
+      supported &&
+      _canMaintain();
 
   void wake() {
     if (!_runnable) return;
@@ -413,7 +616,7 @@ final class DesktopEmbeddings {
           _opening = true;
           _onChanged();
           try {
-            _worker = await _openWorker(await _modelRoot(_externalModels));
+            _worker = await _open(await _modelRoot(_externalModels));
           } catch (error) {
             _message = _modelFailure(error);
             return;
@@ -552,15 +755,29 @@ final class DesktopEmbeddings {
       return null;
     }
     return (String query) async {
+      // A model switch closes this encoder. The answer that captured it then
+      // continues with keyword results instead of failing.
+      if (!identical(_worker?.encoder, encoder)) return null;
       // E5 queries are short; longer text adds nothing but latency.
       final text = query.length > 240 ? query.substring(0, 240) : query;
-      return _store.semanticChunkScores(await encoder.encodeQuery(text));
+      final ProfileVector vector;
+      try {
+        vector = await encoder.encodeQuery(text);
+      } on StateError {
+        return null; // The queue closed while this search waited.
+      }
+      return _store.semanticChunkScores(vector);
     };
   }
 
   Future<void> close() async {
-    _closed = true;
+    _closing = true;
     _sequenceProbe?.cancel();
+    _downloadCancel?.cancel();
+    await _download;
+    // An accepted model switch finishes and saves before shutdown continues.
+    await _modelOps;
+    _closed = true;
     await _disabling;
     await _maintenance;
     await _modelTest;

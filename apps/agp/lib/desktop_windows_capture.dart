@@ -15,8 +15,9 @@ import 'package:flutter/services.dart';
 /// - `start {stream, kind, sampleRate, channels}` opens the endpoint or fails
 ///   with code `noDevice`, `deviceBusy`, `accessDenied` or `failed`.
 /// - `stop {stream}` stops the worker. Its last event follows.
-/// The event channel sends `{stream, pcm}`, `{stream, error}` and finally one
-/// `{stream, end: true}` per started stream.
+/// - `clock` returns the runner's QueryPerformanceCounter in microseconds.
+/// The event channel sends `{stream, pcm, readUs}`, `{stream, error}` and
+/// finally one `{stream, end: true}` per started stream.
 final class WindowsCapture implements CaptureBackend {
   WindowsCapture({
     this.methods = const MethodChannel('org.agp.notebook/windows_capture'),
@@ -41,6 +42,27 @@ final class WindowsCapture implements CaptureBackend {
   // Native streams are process-wide and outlive a Dart hot restart, so ids
   // start at a random point instead of reusing 1, 2, ... per instance.
   static var _nextStream = Random().nextInt(1 << 30);
+
+  // Maps the runner's QueryPerformanceCounter to [captureClock]. Measured
+  // once; null when the runner does not report its clock.
+  Future<void>? _clockMeasured;
+  Duration? _qpcOffset;
+
+  Future<void> _measureClock() async {
+    try {
+      final before = captureClock.elapsed;
+      final qpc = await methods.invokeMethod<int>('clock');
+      final after = captureClock.elapsed;
+      if (qpc != null) {
+        _qpcOffset =
+            before + (after - before) ~/ 2 - Duration(microseconds: qpc);
+      }
+    } on PlatformException {
+      // Without the runner's clock, audio is stamped when it reaches Dart.
+    } on MissingPluginException {
+      // As above.
+    }
+  }
 
   @override
   Future<CaptureDiscovery> discover() async {
@@ -114,6 +136,7 @@ final class WindowsCapture implements CaptureBackend {
     } catch (_) {
       throw const CaptureException(CaptureIssue.storageFailure);
     }
+    await (_clockMeasured ??= _measureClock());
     final track = _WindowsTrack(library, initial, onPcm, silenceTimeout);
     final id = ++_nextStream;
     try {
@@ -173,8 +196,13 @@ final class WindowsCapture implements CaptureBackend {
       final track = _tracks[id];
       if (track == null) return;
       switch (event) {
+        // The runner stamps audio as it reads it from the device, before it
+        // waits for the window thread.
+        case {'pcm': final Uint8List pcm, 'readUs': final int readUs}
+            when _qpcOffset != null:
+          track.add(pcm, _qpcOffset! + Duration(microseconds: readUs));
         case {'pcm': final Uint8List pcm}:
-          track.add(pcm);
+          track.add(pcm, captureClock.elapsed);
         case {'error': final String code}:
           track.fail(windowsCaptureIssue(code));
         case {'end': true}:
@@ -270,7 +298,9 @@ final class _WindowsTrack implements CaptureRecording {
     });
   }
 
-  void add(Uint8List pcm) {
+  /// [receivedAt] is when the audio was read, before it waits behind earlier
+  /// disk writes.
+  void add(Uint8List pcm, Duration receivedAt) {
     if (_closed || _issue != null) return;
     if (pcm.length % _first.format.bytesPerFrame != 0) {
       fail(CaptureIssue.recorderExited);
@@ -284,7 +314,7 @@ final class _WindowsTrack implements CaptureRecording {
       return;
     }
     _writes = _writes
-        .then((_) => _write(pcm))
+        .then((_) => _write(pcm, receivedAt))
         .catchError((Object error) {
           fail(
             error is CaptureException
@@ -321,7 +351,7 @@ final class _WindowsTrack implements CaptureRecording {
     if (sink != null) await serializeMedia(_library, sink.abandon);
   }
 
-  Future<void> _write(Uint8List pcm) async {
+  Future<void> _write(Uint8List pcm, Duration receivedAt) async {
     // Audio accepted before a device failure is still saved.
     if (_closed || _issue == CaptureIssue.storageFailure) return;
     final limit = _first.maxFrames * _first.format.bytesPerFrame;
@@ -333,7 +363,11 @@ final class _WindowsTrack implements CaptureRecording {
       final chunk = Uint8List.sublistView(pcm, start, start + count);
       await serializeMedia(_library, () => _sink!.write(chunk));
       try {
-        _onPcm?.call(_first.startFrame + _capturedFrames, chunk);
+        _onPcm?.call(
+          _first.startFrame + _capturedFrames,
+          chunk,
+          receivedAt - pcmDuration(_first.format, pcm.length - start - count),
+        );
       } catch (_) {
         // Monitoring is best effort; the disk write already succeeded.
       }
