@@ -213,7 +213,8 @@ class ReportPreview extends StatelessWidget {
 
     return switch (block) {
       ExportHeading(:final text, :final level) => _heading(text, level, theme),
-      ExportParagraph(text: final value) => text(value),
+      ExportParagraph(text: final value) ||
+      ExportCodeBlock(text: final value) => text(value),
       ExportList(:final items, :final numbered) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

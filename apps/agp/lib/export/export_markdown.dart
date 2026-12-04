@@ -6,6 +6,7 @@ String renderMarkdown(ExportDocument document) =>
 String _block(ExportBlock block) => switch (block) {
   ExportHeading(:final level, :final text) => '${'#' * level} ${_inline(text)}',
   ExportParagraph(:final text) => _literal(text),
+  ExportCodeBlock(:final text) => _code(text),
   ExportList(:final items, :final numbered) => [
     for (final (i, item) in items.indexed)
       '${numbered ? '${i + 1}.' : '-'} ${_inline(item)}',
@@ -20,6 +21,19 @@ String _block(ExportBlock block) => switch (block) {
     '**${_inline(label)}** ${_inline(attribution)}'
         '${quote == null ? '' : '\n\n${_quote(quote)}'}',
 };
+
+String _code(String text) {
+  final content = exportText(text);
+  var length = 3;
+  for (final run in RegExp(r'`+').allMatches(content)) {
+    final needed = run.end - run.start + 1;
+    if (needed > length) length = needed;
+  }
+  // An unlabeled fence keeps diagrams and other code literal in viewers.
+  final fence = '`' * length;
+  final newline = content.endsWith('\n') || content.isEmpty ? '' : '\n';
+  return '$fence\n$content$newline$fence';
+}
 
 String _row(List<String> cells, {bool separator = false}) =>
     '| ${(separator ? cells : cells.map(_inline)).join(' | ')} |';

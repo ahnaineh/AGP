@@ -86,7 +86,8 @@ String _block(ExportBlock block) => switch (block) {
     text.replaceAll('\n', ' '),
     heading: level,
   ),
-  ExportParagraph(:final text) => _paragraphs(text),
+  ExportParagraph(:final text) ||
+  ExportCodeBlock(:final text) => _paragraphs(text),
   ExportList(:final items, :final numbered) => [
     for (final (i, item) in items.indexed)
       _paragraphs('${numbered ? '${i + 1}.' : '•'} $item'),

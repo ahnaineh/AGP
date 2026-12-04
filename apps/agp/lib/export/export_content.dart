@@ -174,6 +174,8 @@ Iterable<ExportBlock> _prose(
         );
       case 'blockquote':
         yield ExportQuote(inline(node));
+      case 'pre':
+        yield ExportCodeBlock(node.textContent);
       case 'table':
         List<List<String>> rows(md.Node section) => [
           for (final row in (section as md.Element).children!)

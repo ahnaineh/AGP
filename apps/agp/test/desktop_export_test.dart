@@ -406,6 +406,28 @@ void main() {
   const verifiedProse = 'Budget [S2], then the pilot [S1], unchecked [92].';
 
   test(
+    'Markdown answer export preserves code indentation and safe fences',
+    () async {
+      const body =
+          'if ready:\n'
+          '    run()\n'
+          '    # ``` and ![hidden](https://example.test/pixel)\n'
+          '\treturn  \n';
+      const answer = 'Example:\n\n````python\n$body````\n\nDone.';
+      final report = await citedAnswer(
+        answer: answer,
+        citations: [],
+        verifyTurn: (turn) => expect(turn.meetingNoteText, answer),
+      );
+      final markdown = renderMarkdown(report);
+      expect(markdown, contains('````\n$body````'));
+      final parsed = md.Document().parse(markdown).whereType<md.Element>();
+      expect(parsed.singleWhere((node) => node.tag == 'pre').textContent, body);
+      expect(parsed.any((node) => node.tag == 'img'), isFalse);
+    },
+  );
+
+  test(
     'new answers rewrite prose citations and preserve code and visual source',
     () async {
       final report = await citedAnswer(
@@ -424,8 +446,8 @@ void main() {
         'The budget was approved.',
       );
       final rendered = renderMarkdown(report);
-      expect(rendered, contains(r'values\[0\]'));
-      expect(rendered, contains(r'A\[1\]'));
+      expect(rendered, contains('values[0]'));
+      expect(rendered, contains('A[1]'));
     },
   );
 

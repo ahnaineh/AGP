@@ -124,7 +124,7 @@ Future<Uint8List> renderPdf(
                 if (level < 3) pw.SizedBox(height: 5),
                 line(text.replaceAll('\n', ' '), size: _headingSize(level)),
               ],
-              ExportParagraph(:final text) => [
+              ExportParagraph(:final text) || ExportCodeBlock(:final text) => [
                 for (final paragraph in exportText(text).split('\n'))
                   if (paragraph.isEmpty)
                     pw.SizedBox(height: 6)
@@ -188,6 +188,7 @@ Future<Uint8List> renderPdf(
 Iterable<String> _blockText(ExportBlock block) => switch (block) {
   ExportHeading(:final text) ||
   ExportParagraph(:final text) ||
+  ExportCodeBlock(:final text) ||
   ExportQuote(:final text) => [text],
   ExportList(:final items) => ['•', ...items],
   ExportTable(:final headers, :final rows) => [

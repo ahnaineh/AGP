@@ -29,6 +29,12 @@ final class ExportParagraph extends ExportBlock {
   final String text;
 }
 
+final class ExportCodeBlock extends ExportBlock {
+  const ExportCodeBlock(this.text);
+
+  final String text;
+}
+
 final class ExportList extends ExportBlock {
   const ExportList(this.items, {this.numbered = false});
 
