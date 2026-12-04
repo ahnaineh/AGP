@@ -83,16 +83,25 @@ final class ChatConflict implements Exception {
 /// [recoverInterrupted] before scheduling work with the new writer. Neither
 /// method dispatches tools or retries runs. Reads require no writer token.
 final class ChatStore {
-  ChatStore.open(File file)
-    : this._((setup) => NativeDatabase(_durableFile(file), setup: setup));
+  /// [setup] runs right after SQLite opens [file] (for example, a trace).
+  ChatStore.open(File file, {DatabaseSetup? setup})
+    : this._(
+        (install) => NativeDatabase(_durableFile(file), setup: install),
+        setup,
+      );
 
-  ChatStore.inMemory() : this._((setup) => NativeDatabase.memory(setup: setup));
+  ChatStore.inMemory()
+    : this._((install) => NativeDatabase.memory(setup: install), null);
 
-  ChatStore._(NativeDatabase Function(DatabaseSetup) open) {
+  ChatStore._(
+    NativeDatabase Function(DatabaseSetup) open,
+    DatabaseSetup? setup,
+  ) {
     _db = ChatDatabase(
-      open(
-        (db) => db.commitFilter = () => _allowPublicationCommit?.call() ?? true,
-      ),
+      open((db) {
+        setup?.call(db);
+        db.commitFilter = () => _allowPublicationCommit?.call() ?? true;
+      }),
     );
   }
 

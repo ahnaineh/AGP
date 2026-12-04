@@ -1,9 +1,9 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:drift/drift.dart';
+import 'package:drift/isolate.dart';
 import 'package:drift/native.dart';
-// ignore: experimental_member_use
-import 'package:drift/remote.dart' show DriftRemoteException;
 
 import 'arabic_search.dart';
 import 'chunking.dart';
@@ -182,12 +182,74 @@ class MemoryDatabase extends _$MemoryDatabase {
 /// Hosts that pass their own executor to `MemoryStore.withExecutor` should
 /// likewise set `enableMigrations: false`. [setup] runs on the background
 /// isolate (for example, to install an SQL trace in tests).
+///
+/// The connection runs on its own background isolate. Closing the executor
+/// completes only after that isolate has exited, so the SQLite handle and its
+/// exclusive lock are gone when `close()` returns. Drift's
+/// `NativeDatabase.createInBackground` answers a close request before its
+/// isolate closes the file, which leaves the archive open for a moment after
+/// the store reports it closed. On Windows, a reopen or a delete in that
+/// window meets a locked file.
 QueryExecutor archiveExecutor(File file, {DatabaseSetup? setup}) =>
-    NativeDatabase.createInBackground(
-      file,
-      enableMigrations: false,
-      setup: setup,
+    DatabaseConnection.delayed(
+      _spawnArchive(file.absolute.path, setup, enableMigrations: false),
     );
+
+Future<DatabaseConnection> _spawnArchive(
+  String path,
+  DatabaseSetup? setup, {
+  required bool enableMigrations,
+}) async {
+  final ready = ReceivePort('agp archive ready');
+  final exited = ReceivePort('agp archive exit');
+  final exit = exited.first;
+  try {
+    await Isolate.spawn(
+      _serveArchive,
+      (path, setup, enableMigrations, ready.sendPort),
+      onExit: exited.sendPort,
+      debugName: 'AGP archive $path',
+    );
+    final server = await ready.first as DriftIsolate;
+    final connection = await server.connect(singleClientMode: true);
+    return connection.withExecutor(
+      connection.executor.interceptWith(_AwaitIsolateExit(exit)),
+    );
+  } catch (_) {
+    ready.close();
+    exited.close();
+    rethrow;
+  }
+}
+
+void _serveArchive((String, DatabaseSetup?, bool, SendPort) startup) {
+  final (path, setup, enableMigrations, ready) = startup;
+  ready.send(
+    DriftIsolate.inCurrent(
+      () => DatabaseConnection(
+        NativeDatabase(
+          File(path),
+          enableMigrations: enableMigrations,
+          setup: setup,
+        ),
+      ),
+      // Drift kills this isolate only after the SQLite connection closed.
+      shutdownAfterLastDisconnect: true,
+      killIsolateWhenDone: true,
+    ),
+  );
+}
+
+final class _AwaitIsolateExit extends QueryInterceptor {
+  _AwaitIsolateExit(this._exit);
+  final Future<Object?> _exit;
+
+  @override
+  Future<void> close(QueryExecutor inner) async {
+    await inner.close();
+    await _exit;
+  }
+}
 
 /// Opens the archive for its single writer: sets the busy timeout and takes
 /// an exclusive SQLite lock before anything reads the file, then reads the

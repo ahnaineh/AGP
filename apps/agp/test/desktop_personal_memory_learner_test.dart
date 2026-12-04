@@ -103,6 +103,33 @@ void main() {
     expect(desktop.personalMemoryLearner.learnedThisSession, 1);
   });
 
+  test('closing the workspace stops an in-flight learning request', () async {
+    desktop.setPersonalMemoryEnabled(true);
+    final started = Completer<void>();
+    final release = Completer<void>();
+    final client = MockClient((request) async {
+      if (_isLearner(request)) {
+        started.complete();
+        await release.future;
+        return _changes([
+          {'action': 'add', 'turn': 0, 'statement': 'Is vegetarian'},
+        ]);
+      }
+      return _answer('Try a chickpea curry tonight.');
+    });
+    addTearDown(client.close);
+
+    await desktop.ask("I'm vegetarian. What should I cook?", client: client);
+    await started.future;
+    final closing = desktop.close();
+    release.complete();
+    await closing;
+
+    final reopened = await DesktopController.open(dir);
+    addTearDown(reopened.close);
+    expect(reopened.personalMemory.entries(), isEmpty);
+  });
+
   test("the assistant's explicit save is not learned twice", () async {
     desktop.setPersonalMemoryEnabled(true);
     var chatCalls = 0;
