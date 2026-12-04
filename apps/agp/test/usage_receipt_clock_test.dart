@@ -106,6 +106,32 @@ void main() {
     },
   );
 
+  for (final status in [401, 403]) {
+    testWidgets(
+      '12 HTTP $status receipts send one lookup each without retries',
+      (tester) async {
+        open(tester);
+        addTearDown(close);
+        final ids = <String>[];
+        final client = MockClient((request) async {
+          ids.add(request.url.queryParameters['id']!);
+          return http.Response('{}', status);
+        });
+        addTearDown(client.close);
+        final expected = List.generate(12, (i) => 'gen-auth-$i');
+        for (final id in expected) {
+          dispatch(id, client);
+        }
+
+        await tester.pump(const Duration(hours: 1));
+        expect(ids, unorderedEquals(expected));
+        expect(total().pendingCosts, 0);
+        expect(total().unknownCosts, 12);
+        expect(total().cost, isNull);
+      },
+    );
+  }
+
   testWidgets('404 only becomes final after 60 seconds since dispatch', (
     tester,
   ) async {

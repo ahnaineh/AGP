@@ -347,6 +347,7 @@ class _UsageTypeBar extends StatelessWidget {
                     _CostValue(
                       segment.value,
                       estimated:
+                          total.incompleteCost ||
                           !segment.unallocated ||
                           total.estimatedCosts > total.typedCosts,
                       // Keep the reconciliation amount comparable to the raw breakdown.

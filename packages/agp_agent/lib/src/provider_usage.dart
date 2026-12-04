@@ -5,6 +5,7 @@ enum UsageFeature { chat, headsUp, summaries, translation, transcription }
 typedef OpenRouterGenerationResult = ({
   ProviderUsage? usage,
   bool missing,
+  bool authorizationRejected,
   Duration? retryAfter,
 });
 

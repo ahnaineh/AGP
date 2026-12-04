@@ -253,9 +253,7 @@ class _UsagePageState extends State<UsagePage> with WidgetsBindingObserver {
     final start = _window?.start ?? end.subtract(Duration(days: _range));
     final matching =
         _shownKey?.provider == _provider && _shownKey?.range == _range;
-    final report = _loadFailed && !matching
-        ? UsageReport()
-        : _window?.report ?? UsageReport();
+    final report = _window?.report ?? UsageReport();
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -286,7 +284,7 @@ class _UsagePageState extends State<UsagePage> with WidgetsBindingObserver {
                 now: widget.now(),
                 visible: _visible,
               )
-            else
+            else if (!_loadFailed || matching)
               ExcludeSemantics(
                 excluding: _reading && !matching,
                 child: IgnorePointer(
@@ -428,7 +426,10 @@ class _UsagePageState extends State<UsagePage> with WidgetsBindingObserver {
             ),
             _stat(
               'Cache savings',
-              _CostValue(total.cacheSavings, estimated: total.typedCosts > 0),
+              _CostValue(
+                total.cacheSavings,
+                estimated: total.approximateCost || total.typedCosts > 0,
+              ),
             ),
           ],
         ),
@@ -593,7 +594,7 @@ class _UsagePageState extends State<UsagePage> with WidgetsBindingObserver {
     final amounts = <UsageTotals, double>{
       for (final row in rows) row: ?_amount(row),
     };
-    final incomplete = _cost && rows.any((row) => row.incompleteCost);
+    final approximate = _cost && rows.any((row) => row.approximateCost);
     final sum = amounts.values.fold(0.0, (total, amount) => total + amount);
     final rankings = [
       for (final (index, entry) in amounts.entries.indexed)
@@ -622,7 +623,7 @@ class _UsagePageState extends State<UsagePage> with WidgetsBindingObserver {
     return {
       for (final entry in rankings)
         entry.row:
-            '${_cost && (incomplete || entry.row.approximateCost) ? '≈' : ''}'
+            '${approximate ? '≈' : ''}'
             '${entry.exact > 0 && entry.exact < 1 ? '<1' : points[entry.row]}%',
     };
   }

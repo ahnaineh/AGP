@@ -211,8 +211,9 @@ extension DesktopUsageReceipts on DesktopUsage {
       if (result.usage case final usage?) {
         queue.pending.remove(id);
         _settleReceipt(id, usage);
-      } else if (result.missing &&
-          completedAt - job.dispatchedAt >= _visibilityWindow) {
+      } else if (result.authorizationRejected ||
+          (result.missing &&
+              completedAt - job.dispatchedAt >= _visibilityWindow)) {
         queue.pending.remove(id);
         _endReceipt(id);
         _checkpointReceiptDeletion();

@@ -16,7 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:sqlite3/sqlite3.dart';
+import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
 class _ProbeUsage extends DesktopUsage {
   _ProbeUsage(super.workspace, {super.now});
@@ -39,6 +39,17 @@ class _ProbeUsage extends DesktopUsage {
     required DateTime through,
     LiveProvider? provider,
   }) async => report(from: from, through: through, provider: provider);
+}
+
+class _UnreadableUsage extends DesktopUsage {
+  _UnreadableUsage(super.workspace);
+
+  @override
+  Future<UsageReport> reportAsync({
+    required DateTime from,
+    required DateTime through,
+    LiveProvider? provider,
+  }) async => throw StateError('simulated ledger read failure');
 }
 
 void main() {
@@ -94,6 +105,83 @@ void main() {
         theme: UiPreferences.defaults.themeDataFor(brightness),
         home: Scaffold(body: child),
       );
+
+  for (final provisional in [false, true]) {
+    testWidgets(
+      'subtotals and shares are approximate with ${provisional ? 'provisional' : 'unknown'} costs',
+      (tester) async {
+        ledger.begin(
+          LiveProvider.openrouter,
+          'openai/gpt-5-mini',
+          UsageFeature.chat,
+        )!(true, const ProviderUsage(cost: .50, cacheSavings: .05));
+        ledger.begin(
+          LiveProvider.openai,
+          'gpt-6.1-terra',
+          UsageFeature.headsUp,
+        )!(
+          false,
+          provisional
+              ? const ProviderUsage(cost: 0).withUnconfirmedCharge()
+              : const ProviderUsage(unconfirmedCharge: true),
+        );
+
+        await tester.pumpWidget(
+          app(
+            SettingsScroll(
+              child: UsagePage(ledger: ledger, now: () => today),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text(r'≈$0.50'), findsWidgets);
+        final notItemized = find
+            .ancestor(of: find.text('Not itemized'), matching: find.byType(Row))
+            .first;
+        final savings = find
+            .ancestor(
+              of: find.text('Cache savings'),
+              matching: find.byType(Column),
+            )
+            .first;
+        final router = find.byKey(const ValueKey('usage-row-OpenRouter'));
+        expect(
+          find.descendant(of: router, matching: find.text('≈100%')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: notItemized, matching: find.text(r'≈$0.5000')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: savings, matching: find.text(r'≈$0.05')),
+          findsOneWidget,
+        );
+      },
+    );
+  }
+
+  testWidgets('a failed first ledger read shows an error without zero totals', (
+    tester,
+  ) async {
+    ledger.dispose();
+    ledger = _UnreadableUsage(workspace);
+    await tester.pumpWidget(
+      app(
+        SettingsScroll(
+          child: UsagePage(ledger: ledger, now: () => today),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Usage history is unavailable.'), findsOneWidget);
+    expect(find.text(r'$0'), findsNothing);
+    expect(find.textContaining('0 requests'), findsNothing);
+    expect(find.text('No provider activity in this range.'), findsNothing);
+    expect(find.text('Totals'), findsNothing);
+  });
 
   for (final (name, charge, opened, after) in [
     (

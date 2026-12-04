@@ -194,7 +194,12 @@ class ProviderCredential {
     DateTime? now,
     Future<void>? abortTrigger,
   }) async {
-    const unavailable = (usage: null, missing: false, retryAfter: null);
+    const unavailable = (
+      usage: null,
+      missing: false,
+      authorizationRejected: false,
+      retryAfter: null,
+    );
     if (!_validGenerationId(id)) return unavailable;
     final client = transport ?? http.Client();
     try {
@@ -209,12 +214,26 @@ class ProviderCredential {
           .then(http.Response.fromStream)
           .timeout(const Duration(seconds: 10));
       if (response.statusCode == 404) {
-        return (usage: null, missing: true, retryAfter: null);
+        return (
+          usage: null,
+          missing: true,
+          authorizationRejected: false,
+          retryAfter: null,
+        );
+      }
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        return (
+          usage: null,
+          missing: false,
+          authorizationRejected: true,
+          retryAfter: null,
+        );
       }
       if (response.statusCode != 200) {
         return (
           usage: null,
           missing: false,
+          authorizationRejected: false,
           retryAfter: _retryAfter(
             response.headers['retry-after'],
             _httpDate(response.headers['date']) ?? now ?? DateTime.now(),
@@ -237,6 +256,7 @@ class ProviderCredential {
               cacheSavings: _usageNumber(data['cache_discount'], signed: true),
             ),
             missing: false,
+            authorizationRejected: false,
             retryAfter: null,
           );
         }
