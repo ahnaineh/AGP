@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import 'desktop_notes.dart';
+import 'desktop_personal_memory_learner.dart' show unfencedJson;
 import 'desktop_note_wording.dart';
 import 'desktop_provider_profiles.dart';
 
@@ -375,7 +376,7 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
           message.content.any((part) => !part.isText)) {
         throw const FormatException('Expected note suggestion');
       }
-      final value = jsonDecode(_unfenced(message.text));
+      final value = jsonDecode(unfencedJson(message.text));
       if (value is! Map<String, dynamic> ||
           value.keys.any(
             (key) => !{'wording', 'context', 'interpretations'}.contains(key),
@@ -575,12 +576,4 @@ List<SourcePassage> _selectContext(Object? raw, List<SourcePassage> passages) {
   return List<SourcePassage>.unmodifiable([
     for (final index in raw.cast<int>()) passages[index],
   ]);
-}
-
-/// Some providers wrap JSON in a Markdown code fence despite instructions.
-String _unfenced(String text) {
-  final trimmed = text.trim();
-  final fenced = RegExp(r'^```[a-zA-Z]*\s*\n([\s\S]*)\n\s*```$')
-      .firstMatch(trimmed);
-  return fenced?.group(1) ?? trimmed;
 }

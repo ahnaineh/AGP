@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_notes.dart';
+import 'package:agp/desktop_provider_profiles.dart';
 import 'package:agp/main.dart';
 import 'package:agp_agent/agp_agent.dart' show LiveProvider;
 import 'package:agp_memory/agp_memory.dart';
@@ -18,6 +19,7 @@ import 'package:http/testing.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'desktop_integration_test.dart' show message, offlineProvider;
+import 'desktop_provider_profiles_test.dart' show ControlledKeyring;
 
 const _meetingId = 'synthetic-valve';
 const _raw = 'Sam check Fri??';
@@ -559,4 +561,66 @@ void main() {
     expect(proposal!.wording, _wording);
     expect(proposal.context.single.text, _context);
   });
+
+  test(
+    'the note suggestion model is its own setting, kept across restarts',
+    () async {
+      final workspace = await Directory.systemTemp.createTemp(
+        'agp-note-model-',
+      );
+      final keyring = ControlledKeyring();
+      var desktop = await DesktopController.open(
+        workspace,
+        providerKeyring: keyring,
+      );
+      addTearDown(() async {
+        await desktop.close();
+        await workspace.delete(recursive: true);
+      });
+      desktop.configure(offlineProvider());
+      // Unset, it follows the memory model, which follows chat.
+      expect(
+        desktop.providerForRole(ProviderRole.noteSuggestions),
+        same(desktop.providerForRole(ProviderRole.memory)),
+      );
+      await desktop.saveProviderProfile(
+        name: 'Notes',
+        provider: LiveProvider.openrouter,
+        model: '',
+        keyChange: ProfileKeyChange.remember,
+        key: 'sk-or-v1-agp-offline-note-model',
+        authorizeForSession: true,
+      );
+      final route = (
+        connectionId: desktop.providerProfiles.single.id,
+        model: 'offline/note-model',
+        upstream: 'offline',
+      );
+      desktop.noteSuggestions.consent(true);
+      await desktop.assignProviderRole(ProviderRole.noteSuggestions, route);
+      // A different destination needs fresh consent.
+      expect(desktop.noteSuggestions.enabled, isFalse);
+      expect(
+        desktop.noteSuggestions.destination,
+        contains('offline/note-model'),
+      );
+      expect(
+        desktop.providerForRole(ProviderRole.memory)?.modelId,
+        'explicit-model-id',
+      );
+
+      await desktop.close();
+      desktop = await DesktopController.open(
+        workspace,
+        providerKeyring: keyring,
+      );
+      expect(desktop.providerRoute(ProviderRole.noteSuggestions), route);
+      await desktop.authorizeConnection(route.connectionId);
+      expect(
+        desktop.providerForRole(ProviderRole.noteSuggestions)?.modelId,
+        'offline/note-model',
+      );
+      expect(desktop.noteSuggestions.available, isTrue);
+    },
+  );
 }

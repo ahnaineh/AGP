@@ -24,6 +24,7 @@ class PersonalMemoryEntry {
     this.replacedBy,
     this.sourceRunId,
     this.edited = false,
+    this.learned = false,
   });
 
   factory PersonalMemoryEntry._row(Row row) => PersonalMemoryEntry(
@@ -35,6 +36,7 @@ class PersonalMemoryEntry {
     replacedBy: row['replaced_by'] as int?,
     sourceRunId: row['source_run'] as String?,
     edited: row['edited'] == 1,
+    learned: row['learned'] == 1,
   );
 
   final int id;
@@ -50,6 +52,9 @@ class PersonalMemoryEntry {
   final String? sourceRunId;
   final bool edited;
 
+  /// Saved by background learning from chat rather than by the assistant.
+  final bool learned;
+
   bool get current => status == PersonalMemoryStatus.current;
 
   PersonalMemoryItem toItem() => PersonalMemoryItem(
@@ -60,6 +65,14 @@ class PersonalMemoryEntry {
     current: current,
   );
 }
+
+/// One change proposed by background learning from chat.
+typedef LearnedChange = ({
+  String statement,
+  String? topic,
+  int? replaces,
+  String sourceRunId,
+});
 
 /// Local, private store of what the user told the assistant about
 /// themselves. The assistant reads and writes it through tools; the user
@@ -75,6 +88,8 @@ class DesktopPersonalMemory {
       final empty = _db.select('SELECT name FROM sqlite_schema').isEmpty;
       if (empty && id == 0 && version == 0) {
         _transaction(_create);
+      } else if (id == _applicationId && version == 1) {
+        _transaction(_migrateFromV1);
       } else if (id != _applicationId || version != _version) {
         throw StateError('Unrecognized personal memory database.');
       }
@@ -84,13 +99,13 @@ class DesktopPersonalMemory {
     }
   }
 
-  static const _applicationId = 0x41475050, _version = 1;
+  static const _applicationId = 0x41475050, _version = 2;
   final Database _db;
 
   void _create() {
     _db.execute('''
       PRAGMA application_id = $_applicationId;
-      PRAGMA user_version = $_version;
+      PRAGMA user_version = 1;
       CREATE TABLE IF NOT EXISTS revision (value INTEGER NOT NULL);
       INSERT INTO revision SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM revision);
       CREATE TABLE memories (
@@ -107,6 +122,21 @@ class DesktopPersonalMemory {
     _db.execute(
       'CREATE TABLE mutation_runs (run_id TEXT PRIMARY KEY NOT NULL)',
     );
+    _migrateFromV1();
+  }
+
+  /// Version 2 adds background learning: which entries it saved, which turns
+  /// the assistant forgot entries in, and how far each chat branch was read.
+  void _migrateFromV1() {
+    _db.execute('''
+      ALTER TABLE memories ADD COLUMN learned INTEGER NOT NULL DEFAULT 0;
+      CREATE TABLE forget_runs (run_id TEXT PRIMARY KEY NOT NULL);
+      CREATE TABLE learner_cursors (
+        branch_id TEXT PRIMARY KEY NOT NULL,
+        through_sequence INTEGER NOT NULL
+      );
+      PRAGMA user_version = $_version;
+    ''');
   }
 
   bool hasWritesFromTurn(String runId) => _db.select(
@@ -190,7 +220,59 @@ class DesktopPersonalMemory {
     int? replaces,
     String? sourceRunId,
     DateTime? recordedAt,
-  }) => _transaction(() {
+  }) => _transaction(
+    () => _insert(
+      statement: statement,
+      topic: topic,
+      replaces: replaces,
+      sourceRunId: sourceRunId,
+      recordedAt: recordedAt,
+      learned: false,
+    ),
+  );
+
+  /// Words that do not change what a statement says about the user.
+  static const _filler = {
+    'i', 'im', 'm', 'am', 'is', 'are', 's', 'the', 'a', 'an', 'my', 'me', //
+    'user', 'users', 'they', 'theyre', 're', 'that', 'to',
+  };
+
+  static Set<String> _gist(String text) =>
+      words(text).where((w) => !_filler.contains(w)).toSet();
+
+  static String? _topicKey(String? topic) {
+    final key = words(topic ?? '').join(' ');
+    return key.isEmpty ? null : key;
+  }
+
+  /// A current entry that says the same thing: equal after lowercasing,
+  /// dropping punctuation and filler words ("I am vegetarian" and
+  /// "Is vegetarian"), with the same topic.
+  PersonalMemoryEntry? duplicateOf(String statement, {String? topic}) {
+    final gist = _gist(statement);
+    if (gist.isEmpty) return null;
+    final key = _topicKey(topic);
+    for (final e in entries()) {
+      if (e.current &&
+          _topicKey(e.topic) == key &&
+          _gist(e.statement).length == gist.length &&
+          _gist(e.statement).containsAll(gist)) {
+        return e;
+      }
+    }
+    return null;
+  }
+
+  /// Inserts inside the caller's transaction. A duplicate of a current entry
+  /// is not stored again; the existing entry is returned instead.
+  ({PersonalMemoryEntry saved, int? replaced}) _insert({
+    required String statement,
+    String? topic,
+    int? replaces,
+    String? sourceRunId,
+    DateTime? recordedAt,
+    required bool learned,
+  }) {
     final text = statement.trim();
     if (text.isEmpty || text.length > 500) {
       throw ArgumentError('A statement of 1 to 500 characters is required');
@@ -205,13 +287,27 @@ class DesktopPersonalMemory {
         ? null
         : _currentHead(requested) ?? requested;
     final cleanTopic = topic?.trim();
+    final duplicate = duplicateOf(text, topic: cleanTopic);
+    if (duplicate != null) {
+      if (target != null && target != duplicate.id) {
+        // The replacement already exists: retire the old entry in its favour.
+        _db.execute(
+          "UPDATE memories SET status = 'replaced', replaced_by = ? WHERE id = ?",
+          [duplicate.id, target],
+        );
+        _bump();
+        return (saved: duplicate, replaced: target);
+      }
+      return (saved: duplicate, replaced: null);
+    }
     _db.execute(
-      "INSERT INTO memories(statement, topic, recorded_at, status, source_run) VALUES (?,?,?,'current',?)",
+      "INSERT INTO memories(statement, topic, recorded_at, status, source_run, learned) VALUES (?,?,?,'current',?,?)",
       [
         text,
         cleanTopic == null || cleanTopic.isEmpty ? null : cleanTopic,
         (recordedAt ?? DateTime.now()).toUtc().toIso8601String(),
         sourceRunId,
+        learned ? 1 : 0,
       ],
     );
     final id = _db.lastInsertRowId;
@@ -221,9 +317,74 @@ class DesktopPersonalMemory {
         [id, target],
       );
     }
-    _recordWrite(sourceRunId);
+    if (!learned) _recordWrite(sourceRunId);
     _bump();
     return (saved: entry(id)!, replaced: target);
+  }
+
+  /// How far background learning has read [branchId]; null before its first
+  /// exchange.
+  int? learnerCursor(String branchId) {
+    final rows = _db.select(
+      'SELECT through_sequence FROM learner_cursors WHERE branch_id = ?',
+      [branchId],
+    );
+    return rows.isEmpty ? null : rows.single['through_sequence'] as int;
+  }
+
+  void _setCursor(String branchId, int sequence) => _db.execute(
+    'INSERT INTO learner_cursors VALUES (?, ?) ON CONFLICT(branch_id) DO UPDATE '
+    'SET through_sequence = max(through_sequence, excluded.through_sequence)',
+    [branchId, sequence],
+  );
+
+  /// Marks turns through [sequence] as read without learning from them, for
+  /// exchanges made while learning was off.
+  void skipLearning(String branchId, int sequence) =>
+      _transaction(() => _setCursor(branchId, sequence));
+
+  /// Entries the assistant itself saved during [runIds] (still present).
+  List<PersonalMemoryEntry> assistantSaves(Iterable<String> runIds) {
+    final ids = runIds.toSet();
+    return entries()
+        .where((e) => !e.learned && ids.contains(e.sourceRunId))
+        .toList();
+  }
+
+  /// Whether the assistant forgot an entry during [runId].
+  bool forgotDuringTurn(String runId) => _db.select(
+    'SELECT 1 FROM forget_runs WHERE run_id = ?',
+    [runId],
+  ).isNotEmpty;
+
+  /// Applies background learning and moves the cursor in one transaction.
+  /// Fails with [StateError] if another pass moved the cursor first.
+  /// Duplicates of current entries and replacements of entries that no longer
+  /// exist are skipped rather than stored twice or failing the batch.
+  List<PersonalMemoryEntry> applyLearned({
+    required String branchId,
+    required int? expectedCursor,
+    required int throughSequence,
+    required List<LearnedChange> changes,
+  }) => _transaction(() {
+    if (learnerCursor(branchId) != expectedCursor) {
+      throw StateError('Personal memory learning moved on.');
+    }
+    final saved = <PersonalMemoryEntry>[];
+    for (final change in changes) {
+      final replaces = change.replaces;
+      final before = duplicateOf(change.statement, topic: change.topic);
+      final result = _insert(
+        statement: change.statement,
+        topic: change.topic,
+        replaces: replaces != null && entry(replaces) != null ? replaces : null,
+        sourceRunId: change.sourceRunId,
+        learned: true,
+      );
+      if (before == null) saved.add(result.saved);
+    }
+    _setCursor(branchId, throughSequence);
+    return saved;
   });
 
   void edit(int id, {required String statement, String? topic}) => _transaction(
@@ -283,6 +444,11 @@ class DesktopPersonalMemory {
     ]);
     _db.execute('DELETE FROM memories WHERE id = ?', [id]);
     _recordWrite(sourceRunId);
+    if (sourceRunId != null) {
+      _db.execute('INSERT OR IGNORE INTO forget_runs VALUES (?)', [
+        sourceRunId,
+      ]);
+    }
     _bump();
     return true;
   });

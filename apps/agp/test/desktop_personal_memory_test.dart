@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:agp/desktop_personal_memory.dart';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 void main() {
   late Directory dir;
@@ -124,5 +125,108 @@ void main() {
     );
     expect(tools.deliveredUnchanged, isFalse);
     expect(store.entry(water.id), isNotNull);
+  });
+
+  test('the store keeps one entry for a near-duplicate statement', () {
+    final first = store.save(statement: 'I am vegetarian.');
+    expect(store.save(statement: 'Is vegetarian').id, first.id);
+    expect(store.save(statement: '  i AM Vegetarian ').id, first.id);
+    expect(store.entries(), hasLength(1));
+    // A different topic or meaning is a different entry.
+    store.save(statement: 'Is vegetarian', topic: 'Retreat');
+    store.save(statement: 'Is not vegetarian');
+    expect(store.entries(), hasLength(3));
+    // Replacing with text that already exists retires the old entry.
+    final tea = store.save(statement: 'Prefers tea.');
+    final saved = store.save(statement: 'I am vegetarian', replaces: tea.id);
+    expect(saved.id, first.id);
+    expect(store.entry(tea.id)!.replacedBy, first.id);
+    expect(store.entries().where((e) => e.current), hasLength(3));
+  });
+
+  test('learning applies changes and moves its cursor together', () {
+    final tea = store.save(statement: 'Prefers tea.', sourceRunId: 'r0');
+    expect(store.learnerCursor('branch'), isNull);
+    final saved = store.applyLearned(
+      branchId: 'branch',
+      expectedCursor: null,
+      throughSequence: 7,
+      changes: [
+        (
+          statement: 'Prefers coffee',
+          topic: null,
+          replaces: tea.id,
+          sourceRunId: 'r1',
+        ),
+        (
+          statement: 'Is vegetarian',
+          topic: null,
+          replaces: null,
+          sourceRunId: 'r1',
+        ),
+        (
+          statement: 'Prefers coffee.',
+          topic: null,
+          replaces: null,
+          sourceRunId: 'r1',
+        ),
+      ],
+    );
+    expect(saved.map((e) => e.statement), ['Prefers coffee', 'Is vegetarian']);
+    expect(saved.every((e) => e.learned && e.sourceRunId == 'r1'), isTrue);
+    expect(store.entry(tea.id)!.current, isFalse);
+    expect(store.learnerCursor('branch'), 7);
+    expect(store.hasWritesFromTurn('r1'), isFalse);
+    expect(store.assistantSaves(['r0']).single.id, tea.id);
+    // A pass that read an older cursor cannot apply twice.
+    expect(
+      () => store.applyLearned(
+        branchId: 'branch',
+        expectedCursor: null,
+        throughSequence: 9,
+        changes: const [],
+      ),
+      throwsStateError,
+    );
+    store.skipLearning('branch', 5);
+    expect(store.learnerCursor('branch'), 7);
+    expect(store.forget(saved.last.id, sourceRunId: 'r2'), isTrue);
+    expect(store.forgotDuringTurn('r2'), isTrue);
+  });
+
+  test('a version 1 database is upgraded in place', () async {
+    store.close();
+    final path = '${dir.path}/v1.sqlite';
+    final db = sqlite3.open(path);
+    db.execute('''
+      PRAGMA application_id = ${0x41475050};
+      PRAGMA user_version = 1;
+      CREATE TABLE revision (value INTEGER NOT NULL);
+      INSERT INTO revision VALUES (3);
+      CREATE TABLE memories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        statement TEXT NOT NULL,
+        topic TEXT,
+        recorded_at TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('current', 'replaced')),
+        replaced_by INTEGER,
+        source_run TEXT,
+        edited INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE mutation_runs (run_id TEXT PRIMARY KEY NOT NULL);
+      INSERT INTO memories(statement, recorded_at, status, source_run)
+      VALUES ('Prefers tea.', '2026-12-01T00:00:00.000Z', 'current', 'r1');
+      INSERT INTO mutation_runs VALUES ('r1');
+    ''');
+    db.close();
+    store = DesktopPersonalMemory.open(path);
+    final entry = store.entries().single;
+    expect(entry.statement, 'Prefers tea.');
+    expect(entry.learned, isFalse);
+    expect(store.hasWritesFromTurn('r1'), isTrue);
+    expect(store.learnerCursor('branch'), isNull);
+    store.close();
+    store = DesktopPersonalMemory.open(path);
+    expect(store.entries(), hasLength(1));
   });
 }

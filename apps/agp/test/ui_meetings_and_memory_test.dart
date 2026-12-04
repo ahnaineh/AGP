@@ -1494,7 +1494,20 @@ void main() {
         expect(find.text('Prefer afternoon standups.'), findsOneWidget);
 
         // Session toggle disabled when disconnected
-        final toggleFinder = find.byType(SwitchListTile);
+        final toggleFinder = find.widgetWithText(
+          SwitchListTile,
+          'Share personal memory this session',
+        );
+        // Learning from chat is a separate, persistent switch, on by default.
+        final learnFinder = find.widgetWithText(
+          SwitchListTile,
+          'Learn from chat automatically',
+        );
+        expect(tester.widget<SwitchListTile>(learnFinder).value, isTrue);
+        expect(
+          find.text('Connect a memory or chat model to learn from chat.'),
+          findsOneWidget,
+        );
         expect(tester.widget<SwitchListTile>(toggleFinder).onChanged, isNull);
         expect(tester.widget<SwitchListTile>(toggleFinder).value, isFalse);
 
