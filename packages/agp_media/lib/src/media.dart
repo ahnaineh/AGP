@@ -412,7 +412,7 @@ final class MediaLibrary {
     final writer = SegmentWriter._(this, spec, handle);
     _writers.add(writer);
     try {
-      await handle.writeFrom(_header(spec.format, 0));
+      await handle.writeFrom(pcmWavHeader(spec.format, 0));
       _boundary?.call(MediaBoundary.header);
       return writer;
     } catch (_) {
@@ -455,6 +455,41 @@ final class MediaLibrary {
   /// Never renames or promotes a partial; never deletes any file.
   Future<List<RecoveryEntry>> reconcile() async =>
       (await reconcileCatalog()).segments;
+
+  /// Read only one session's retained metadata. This does not hash or repair
+  /// audio, and it can run while capture writers are open.
+  Future<List<RecoveryEntry>> savedSegments(String sessionId) async {
+    final rows = await _db
+        .customSelect(
+          "SELECT metadata, frames, digest FROM assets "
+          "WHERE identity >= ? AND identity < ? AND state IN ('sealed', 'ready') "
+          "AND frames > 0 ORDER BY identity",
+          variables: [Variable('$sessionId/'), Variable('${sessionId}0')],
+        )
+        .get();
+    final entries = <RecoveryEntry>[];
+    for (final row in rows) {
+      final spec = SegmentSpec.fromJson(
+        jsonDecode(row.read<String>('metadata')) as Map<String, dynamic>,
+      );
+      if (spec.sessionId != sessionId) continue;
+      try {
+        if (await (await _file(spec.relativePath)).exists()) {
+          entries.add(
+            RecoveryEntry(
+              spec,
+              RecoveryState.ready,
+              frames: row.read<int>('frames'),
+              sha256: row.read<String>('digest'),
+            ),
+          );
+        }
+      } on StateError {
+        // A missing or displaced managed file cannot be offered for export.
+      }
+    }
+    return entries;
+  }
 
   Future<MediaCatalog> reconcileCatalog() => _run(() async {
     if (_writers.isNotEmpty) {
@@ -597,7 +632,7 @@ final class SegmentWriter {
         throw StateError('Empty segment or timeline beyond written frames');
       }
       await _handle.setPosition(0);
-      await _handle.writeFrom(_header(spec.format, _bytes));
+      await _handle.writeFrom(pcmWavHeader(spec.format, _bytes));
       await _handle.flush();
       await _abort(); // close before validation and rename (also on Windows)
       final partial = await _library._file('${spec.relativePath}.partial');
@@ -641,7 +676,8 @@ final class SegmentWriter {
   }
 }
 
-Uint8List _header(PcmFormat format, int bytes) {
+/// Builds a canonical PCM16 WAV header for the declared payload size in bytes.
+Uint8List pcmWavHeader(PcmFormat format, int bytes) {
   final b = ByteData(44);
   void tag(int at, String value) {
     b.buffer.asUint8List().setRange(at, at + 4, ascii.encode(value));
@@ -674,7 +710,7 @@ Future<(int, String)> _inspect(File file, SegmentSpec spec) async {
   final handle = await file.open();
   try {
     final header = await handle.read(44);
-    final expected = _header(spec.format, bytes);
+    final expected = pcmWavHeader(spec.format, bytes);
     if (header.length != 44 ||
         !List.generate(44, (i) => header[i] == expected[i]).every((v) => v)) {
       throw const FormatException('Invalid canonical PCM WAV header');

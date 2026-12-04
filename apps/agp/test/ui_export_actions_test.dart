@@ -1,12 +1,15 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_controller.dart';
+import 'package:agp/export/export_wav.dart';
 import 'package:agp/ui/chat/answer_blocks.dart';
 import 'package:agp/ui/chat/chat_view.dart';
 import 'package:agp/ui/export/export_menu.dart';
+import 'package:agp/ui/export/export_file.dart';
 import 'package:agp/ui/meetings/meeting_detail_workspace.dart';
 import 'package:agp/ui/theme/agp_palettes.dart';
 import 'package:agp/ui/theme/agp_theme_tokens.dart';
@@ -228,6 +231,72 @@ void main() {
     await controller.selectMeeting(meeting);
   }
 
+  test(
+    'export names cap 60 emoji on whole graphemes within 200 UTF-8 bytes',
+    () {
+      const emoji = '👩🏾‍💻';
+      final name = exportFileName(
+        emoji * 60,
+        DateTime(2026, 2, 7),
+        ExportFormat.pdf,
+      );
+      const suffix = ' – 2026-02-07.pdf';
+      expect(utf8.encode(name).length, lessThanOrEqualTo(200));
+      expect(
+        name,
+        emoji *
+                ((200 - utf8.encode(suffix).length) ~/
+                    utf8.encode(emoji).length) +
+            suffix,
+      );
+    },
+  );
+
+  testWidgets(
+    'existing export requires Replace and Cancel keeps the prior file',
+    (tester) async {
+      const name = 'Existing – 2026-02-07.md';
+      final file = File(p.join(directory.path, name))
+        ..writeAsStringSync('previous');
+      await tester.pumpWidget(
+        _app(
+          Builder(
+            builder: (context) {
+              return TextButton(
+                onPressed: () => saveExportFile(
+                  context,
+                  title: 'Existing',
+                  date: DateTime(2026, 2, 7),
+                  format: ExportFormat.markdown,
+                  write: (file) async => file.writeAsString('replacement'),
+                ),
+                child: const Text('Save'),
+              );
+            },
+          ),
+        ),
+      );
+      Future<void> settleIo() async {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await tester.runAsync(() => tester.tap(find.text('Save')));
+      await settleIo();
+      expect(find.text('Replace "$name"?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await settleIo();
+      expect(file.readAsStringSync(), 'previous');
+      await tester.runAsync(() => tester.tap(find.text('Save')));
+      await settleIo();
+      await tester.runAsync(() => tester.tap(find.text('Replace')));
+      await settleIo();
+      expect(file.readAsStringSync(), 'replacement');
+    },
+  );
+
   testWidgets('meeting exports an intact retained WAV', (tester) async {
     // A PCM16 mono WAV with one silent sample.
     final original = base64.decode(
@@ -281,6 +350,230 @@ void main() {
       'Design pilot – 2026-02-07.wav',
     );
     expect(wav.readAsBytesSync(), original);
+  });
+
+  testWidgets('meeting WAV joins ordered clips with recorded silence', (
+    tester,
+  ) async {
+    RecoveryEntry clip(int start, int number, {int? gap}) => RecoveryEntry(
+      SegmentSpec(
+        sessionId: meeting.id,
+        trackId: 'microphone',
+        epochId: 'initial',
+        segmentId: 'clip-$number',
+        relativePath: 'clip-$number.wav',
+        format: PcmFormat(sampleRate: 48000, channels: 1),
+        startFrame: start,
+        maxFrames: 480,
+        gaps: [
+          if (gap != null)
+            MediaGap(
+              beforeFrame: start,
+              reason: 'test',
+              durationMicroseconds: gap,
+            ),
+        ],
+      ),
+      RecoveryState.ready,
+      frames: 480,
+    );
+    final first = clip(0, 1);
+    final last = clip(480, 2, gap: 1000000);
+    final capture = (await tester.runAsync(() async {
+      await seedMeeting();
+      final capture = await DesktopCaptureHost.open(
+        directory,
+        capture: _CaptureBackend(),
+        companionWindowSupported: false,
+      );
+      await capture.mediaRoot.create(recursive: true);
+      for (final (entry, value) in [(first, 100), (last, 200)]) {
+        final wav = ByteData(44 + 480 * 2);
+        final bytes = wav.buffer.asUint8List();
+        bytes.setAll(
+          0,
+          base64
+              .decode(
+                'UklGRiYAAABXQVZFZm10IBAAAAABAAEAgLsAAAB3AQACABAAZGF0YQIAAAAAAA==',
+              )
+              .take(44),
+        );
+        wav.setUint32(4, bytes.length - 8, Endian.little);
+        wav.setUint32(40, bytes.length - 44, Endian.little);
+        for (var offset = 44; offset < bytes.length; offset += 2) {
+          wav.setInt16(offset, value, Endian.little);
+        }
+        await File(p.join(capture.mediaRoot.path, entry.spec.relativePath))
+            .writeAsBytes(bytes);
+      }
+      return capture;
+    }))!;
+    addTearDown(capture.close);
+    await tester.pumpWidget(
+      _app(
+        MeetingDetailWorkspace(
+          controller: controller,
+          meeting: meeting,
+          capture: capture,
+          recordingStatus: 'Audio saved',
+          savedAudioLoader: () async => [last, first],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Export'));
+    await tester.pumpAndSettle();
+    final file = await _export(
+      tester,
+      directory,
+      'Audio (WAV)',
+      'Design pilot – 2026-02-07.wav',
+    );
+    final wav = ByteData.sublistView(file.readAsBytesSync());
+    expect(picker.names, ['Design pilot – 2026-02-07.wav']);
+    expect(wav.getUint32(40, Endian.little) ~/ 2, 480 + 48000 + 480);
+    expect(wav.getInt16(44, Endian.little), 100);
+    expect(wav.getInt16(44 + 480 * 2, Endian.little), 0);
+    expect(wav.getInt16(44 + (480 + 48000) * 2, Endian.little), 200);
+  });
+
+  test('mixed WAV formats normalize the samples and a long gap becomes two seconds', () async {
+    Future<RecoveryEntry> clip(
+      PcmFormat format,
+      int frames,
+      String id,
+      List<int> samples, {
+      bool gap = false,
+    }) async {
+      final spec = SegmentSpec(
+        sessionId: meeting.id,
+        trackId: 'microphone',
+        epochId: gap ? 'resume-000000000001' : 'initial',
+        segmentId: id,
+        relativePath: '$id.wav',
+        format: format,
+        startFrame: 0,
+        maxFrames: frames,
+        gaps: [
+          if (gap)
+            MediaGap(
+              beforeFrame: 0,
+              reason: 'pause',
+              durationMicroseconds: 61000000,
+            ),
+        ],
+      );
+      final pcm = ByteData(frames * format.bytesPerFrame);
+      for (var frame = 0; frame < frames; frame++) {
+        for (var channel = 0; channel < format.channels; channel++) {
+          pcm.setInt16(
+            frame * format.bytesPerFrame + channel * 2,
+            samples[channel],
+            Endian.little,
+          );
+        }
+      }
+      await File(p.join(directory.path, spec.relativePath)).writeAsBytes([
+        ...pcmWavHeader(format, pcm.lengthInBytes),
+        ...pcm.buffer.asUint8List(),
+      ]);
+      return RecoveryEntry(spec, RecoveryState.ready, frames: frames);
+    }
+
+    final first = await clip(
+      PcmFormat(sampleRate: 24000, channels: 1),
+      240,
+      'mono',
+      [150],
+    );
+    final last = await clip(
+      PcmFormat(sampleRate: 48000, channels: 2),
+      480,
+      'stereo',
+      [250, -250],
+      gap: true,
+    );
+    final output = File(p.join(directory.path, 'joined.wav'));
+    await writeMeetingWav(output, [
+      last,
+      first,
+    ], (entry) async => File(p.join(directory.path, entry.spec.relativePath)));
+    final wav = ByteData.sublistView(output.readAsBytesSync());
+    expect(wav.getUint16(22, Endian.little), 2);
+    expect(wav.getUint32(24, Endian.little), 48000);
+    expect(wav.getUint32(40, Endian.little) ~/ 4, 480 + 96000 + 480);
+    expect(wav.getInt16(44, Endian.little), 150);
+    expect(wav.getInt16(46, Endian.little), 150);
+    final lastOffset = 44 + (480 + 96000) * 4;
+    expect(wav.getInt16(lastOffset - 2, Endian.little), 0);
+    expect(wav.getInt16(lastOffset, Endian.little), 250);
+    expect(wav.getInt16(lastOffset + 2, Endian.little), -250);
+  });
+
+  testWidgets('opening Export reads WAV metadata without blocking recording', (
+    tester,
+  ) async {
+    final capture = (await tester.runAsync(() async {
+      await seedMeeting();
+      final root = Directory(p.join(directory.path, 'media'));
+      final library = await MediaLibrary.open(libraryRoot: root);
+      final writer = await library.begin(
+        SegmentSpec(
+          sessionId: meeting.id,
+          trackId: 'microphone',
+          epochId: 'initial',
+          segmentId: 'indexed',
+          relativePath: 'indexed.wav',
+          format: PcmFormat(sampleRate: 48000, channels: 1),
+          startFrame: 0,
+          maxFrames: 1,
+        ),
+      );
+      await writer.write(Uint8List(2));
+      await writer.finalize();
+      await library.close();
+      return DesktopCaptureHost.open(
+        directory,
+        capture: _CaptureBackend(),
+        companionWindowSupported: false,
+      );
+    }))!;
+    addTearDown(capture.close);
+    final retained = await tester.runAsync(
+      () => capture.savedAudio(meeting.id),
+    );
+    expect(retained, hasLength(1));
+    await tester.pumpWidget(
+      _app(
+        MeetingDetailWorkspace(
+          controller: controller,
+          meeting: meeting,
+          capture: capture,
+          recordingStatus: 'Audio saved',
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+    expect(capture.canConfigure, isTrue);
+    final readiness = <bool>[];
+    capture.addListener(() => readiness.add(capture.canConfigure));
+    await tester.runAsync(
+      () => tester.tap(find.widgetWithText(OutlinedButton, 'Export')),
+    );
+    final wavItem = find.widgetWithText(MenuItemButton, 'Audio (WAV)');
+    final deadline = DateTime.now().add(const Duration(seconds: 2));
+    do {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pumpAndSettle();
+    } while (tester.widget<MenuItemButton>(wavItem).onPressed == null &&
+        DateTime.now().isBefore(deadline));
+    expect(readiness, isNot(contains(false)));
+    expect(tester.widget<MenuItemButton>(wavItem).onPressed, isNotNull);
   });
 
   for (final brightness in Brightness.values) {
@@ -371,13 +664,19 @@ void main() {
               'version': 2,
               'status': 'answered',
               'text': 'Launch on Tuesday [1].',
+              'citationOrder': ['S1'],
               'provider': 'fixture',
               'model': 'offline',
               'modelCalls': 1,
               'toolCalls': 1,
               'sourceSequence': 1,
               'evidence': [
-                SourceRef(sourceId: source.sourceId, revision: 1).toJson(),
+                SourceRef(
+                  sourceId: source.sourceId,
+                  revision: 1,
+                  startUtf16: 0,
+                  endUtf16: source.content.length,
+                ).toJson(),
               ],
             }),
         ];

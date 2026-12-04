@@ -37,6 +37,8 @@ dependencies:
   ffi: ^2.1.0
   path_provider: ^2.1.5
   file_selector: ^1.1.0
+  file_selector_platform_interface: ^2.7.0
+  file_selector_windows: ^0.9.3+6
   pdf: ^3.13.1
   bidi: ^2.0.13
   markdown: ^7.3.1
@@ -45,7 +47,6 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  file_selector_platform_interface: ^2.7.0
 flutter:
   uses-material-design: true
   assets:

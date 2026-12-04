@@ -4,6 +4,9 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart'
+    show FileSelectorPlatform;
+import 'package:file_selector_windows/file_selector_windows.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
@@ -70,9 +73,11 @@ String exportFileName(
   DateTime date,
   ExportFormat format, {
   String separator = ' – ',
-}) =>
-    '${_fileStem(title)}$separator'
-    '${date.toLocal().toIso8601String().split('T').first}.${format.extension}';
+}) {
+  final suffix =
+      '$separator${date.toLocal().toIso8601String().split('T').first}.${format.extension}';
+  return '${_fileStem(title, 200 - utf8.encode(suffix).length)}$suffix';
+}
 
 Future<void> saveExportFile(
   BuildContext context, {
@@ -100,10 +105,38 @@ Future<void> saveExportFile(
       return;
     }
 
+    // IFileSaveDialog already enables FOS_OVERWRITEPROMPT. The GTK plugin has
+    // no overwrite option, so AGP confirms just before publishing the file.
+    final nativeConfirmed =
+        FileSelectorPlatform.instance is FileSelectorWindows &&
+        await FileSystemEntity.type(path, followLinks: false) !=
+            FileSystemEntityType.notFound;
     final temp = await Directory(p.dirname(path)).createTemp('.agp-export-');
     try {
       final staged = File(p.join(temp.path, p.basename(path)));
       await write(staged);
+      if (!nativeConfirmed &&
+          await FileSystemEntity.type(path, followLinks: false) !=
+              FileSystemEntityType.notFound) {
+        if (!context.mounted) return;
+        final replace = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text('Replace "${p.basename(path)}"?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Replace'),
+              ),
+            ],
+          ),
+        );
+        if (replace != true) return;
+      }
       await staged.rename(path);
     } finally {
       await temp.delete(recursive: true);
@@ -171,13 +204,20 @@ Future<List<int>> _render(
   },
 );
 
-String _fileStem(String title) {
+String _fileStem(String title, int maxBytes) {
   final safe = title
       .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), ' ')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim()
       .replaceAll(RegExp(r'^\.+|\.+$'), '');
-  final short = String.fromCharCodes(safe.runes.take(60)).trimRight();
+  final stem = StringBuffer();
+  var bytes = 0;
+  for (final grapheme in safe.characters) {
+    bytes += utf8.encode(grapheme).length;
+    if (bytes > maxBytes) break;
+    stem.write(grapheme);
+  }
+  final short = stem.toString().trimRight().replaceAll(RegExp(r'\.+$'), '');
   if (short.isEmpty ||
       RegExp(
         r'^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)',
