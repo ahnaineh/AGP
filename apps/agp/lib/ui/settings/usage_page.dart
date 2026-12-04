@@ -66,14 +66,16 @@ typedef _ReportKey = ({
 });
 typedef _ReportWindow = ({UsageReport report, DateTime start, DateTime end});
 
-class _UsagePageState extends State<UsagePage> {
+class _UsagePageState extends State<UsagePage> with WidgetsBindingObserver {
   _UsageTab _tab = _UsageTab.cost;
   LiveProvider? _provider;
   int _range = 30;
   bool _byDay = false;
   bool _showAll = false;
 
-  bool _visible = false, _reading = false, _loadFailed = false;
+  bool _visible = false, _inActiveSection = false;
+  bool _reading = false, _loadFailed = false;
+  Timer? _refresh;
   int? _resetRevision;
   _ReportKey? _shownKey;
   _ReportWindow? _window;
@@ -86,17 +88,37 @@ class _UsagePageState extends State<UsagePage> {
   double get _sectionGap => _tokens.spaceXl + _tokens.spaceSm;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final visible = TickerMode.valuesOf(context).enabled;
-    if (_visible != visible) {
-      _visible = visible;
-      if (visible) {
-        widget.ledger.addListener(_ledgerChanged);
-        _load();
-      } else {
-        widget.ledger.removeListener(_ledgerChanged);
-      }
+    _inActiveSection = TickerMode.valuesOf(context).enabled;
+    _updateVisibility(WidgetsBinding.instance.lifecycleState);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    setState(() => _updateVisibility(state));
+  }
+
+  void _updateVisibility(AppLifecycleState? state) {
+    final visible =
+        _inActiveSection &&
+        state != AppLifecycleState.hidden &&
+        state != AppLifecycleState.paused &&
+        state != AppLifecycleState.detached;
+    if (_visible == visible) return;
+    _visible = visible;
+    if (visible) {
+      widget.ledger.addListener(_ledgerChanged);
+      _load();
+    } else {
+      widget.ledger.removeListener(_ledgerChanged);
+      _refresh?.cancel();
     }
   }
 
@@ -118,6 +140,8 @@ class _UsagePageState extends State<UsagePage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _refresh?.cancel();
     if (_visible) widget.ledger.removeListener(_ledgerChanged);
     super.dispose();
   }
@@ -131,6 +155,32 @@ class _UsagePageState extends State<UsagePage> {
     minute: end.millisecondsSinceEpoch ~/ Duration.millisecondsPerMinute,
   );
 
+  int? _expiration(UsageReport report) => switch (report.oldestMillis) {
+    final int oldest => oldest + Duration(days: _range).inMilliseconds + 1,
+    null => null,
+  };
+
+  bool _covers(_ReportWindow window, DateTime end) {
+    final expires = _expiration(window.report);
+    return !end.isBefore(window.end) &&
+        (expires == null || expires > end.millisecondsSinceEpoch);
+  }
+
+  void _scheduleRefresh(DateTime end) {
+    _refresh?.cancel();
+    final millis = end.millisecondsSinceEpoch;
+    const minute = Duration.millisecondsPerMinute;
+    var delay = minute - (millis % minute);
+    if (_window case final window?
+        when _shownKey?.range == _range && _shownKey?.provider == _provider) {
+      final expires = _expiration(window.report);
+      if (expires != null && expires > millis) {
+        delay = math.min(delay, expires - millis);
+      }
+    }
+    _refresh = Timer(Duration(milliseconds: delay), () => setState(_load));
+  }
+
   void _load() {
     if (!_visible) return;
     final ledger = widget.ledger;
@@ -141,15 +191,17 @@ class _UsagePageState extends State<UsagePage> {
     }
     final end = widget.now().toLocal();
     final key = _key(end);
-    if (_shownKey == key && !_loadFailed) return;
+    _scheduleRefresh(end);
+    if (_shownKey == key && !_loadFailed && _covers(_window!, end)) return;
     _reports.removeWhere(
       (cached, _) =>
           cached.revision != key.revision || cached.minute != key.minute,
     );
-    if (_reports[key] case final cached?) {
+    if (_reports[key] case final cached? when _covers(cached, end)) {
       _window = cached;
       _shownKey = key;
       _loadFailed = false;
+      _scheduleRefresh(end);
       return;
     }
     if (_reading) return;
@@ -176,11 +228,14 @@ class _UsagePageState extends State<UsagePage> {
           if (report != null) {
             _reports[key] = (report: report, start: start, end: end);
           }
-          if (key == _key(widget.now())) {
+          final currentEnd = widget.now().toLocal();
+          if (key == _key(currentEnd) &&
+              (report == null || _covers(_reports[key]!, currentEnd))) {
             _loadFailed = report == null;
             if (report != null) {
               _shownKey = key;
               _window = _reports[key];
+              _scheduleRefresh(currentEnd);
             }
             return;
           }
@@ -316,6 +371,7 @@ class _UsagePageState extends State<UsagePage> {
             onSelectionChanged: (tabs) => setState(() {
               _tab = tabs.single;
               _showAll = false;
+              _load();
             }),
           ),
         ],
@@ -437,13 +493,13 @@ class _UsagePageState extends State<UsagePage> {
         if (_cost)
           _CostValue(
             total.cost,
-            estimated: total.estimatedCosts > 0,
+            estimated: total.approximateCost,
             style: _text.displaySmall,
           )
         else
           Text(_tokenTotal(total), style: _text.displaySmall),
         Text(
-          '${_count(total.requests - total.failures)} requests${_cost ? ' · API estimate' : ''}',
+          '${_count(total.requests - total.failures - total.inProgress)} requests${_cost ? ' · API estimate' : ''}',
           style: _muted,
         ),
         if (total.failures > 0)
@@ -451,9 +507,13 @@ class _UsagePageState extends State<UsagePage> {
             '${_count(total.failures)} failed request${total.failures == 1 ? '' : 's'}',
             style: _muted,
           ),
+        if (total.inProgress > 0)
+          Text('${_count(total.inProgress)} in progress', style: _muted),
+        if (_cost && total.pendingCosts > 0)
+          Text('${_count(total.pendingCosts)} cost pending', style: _muted),
         if (_cost && total.unknownCosts > 0)
           Text(
-            '${_count(total.unknownCosts)} with unavailable costs',
+            '${_count(total.unknownCosts)} request${total.unknownCosts == 1 ? '' : 's'} with unknown cost',
             style: _muted,
           ),
         SizedBox(height: _tokens.spaceSm),
@@ -533,6 +593,7 @@ class _UsagePageState extends State<UsagePage> {
     final amounts = <UsageTotals, double>{
       for (final row in rows) row: ?_amount(row),
     };
+    final incomplete = _cost && rows.any((row) => row.incompleteCost);
     final sum = amounts.values.fold(0.0, (total, amount) => total + amount);
     final rankings = [
       for (final (index, entry) in amounts.entries.indexed)
@@ -561,8 +622,8 @@ class _UsagePageState extends State<UsagePage> {
     return {
       for (final entry in rankings)
         entry.row:
-            '${_cost && entry.row.estimatedCosts > 0 ? '≈' : ''}'
-            '${entry.exact > 0 && points[entry.row] == 0 ? '<1' : points[entry.row]}%',
+            '${_cost && (incomplete || entry.row.approximateCost) ? '≈' : ''}'
+            '${entry.exact > 0 && entry.exact < 1 ? '<1' : points[entry.row]}%',
     };
   }
 
@@ -588,7 +649,7 @@ class _UsagePageState extends State<UsagePage> {
       value: value.requests == 0
           ? Text('No usage', style: _muted)
           : _cost
-          ? _CostValue(value.cost, estimated: value.estimatedCosts > 0)
+          ? _CostValue(value.cost, estimated: value.approximateCost)
           : Text(_tokenTotal(value)),
       share: value.requests == 0 ? null : share ?? _dash,
     );
@@ -662,7 +723,7 @@ class _UsagePageState extends State<UsagePage> {
                         DataCell(
                           _CostValue(
                             value.cost,
-                            estimated: value.estimatedCosts > 0,
+                            estimated: value.approximateCost,
                           ),
                         ),
                         DataCell(Text(shares[value] ?? _dash)),

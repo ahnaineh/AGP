@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -145,14 +146,21 @@ Future<List<SpeechWord>> transcribeOpenRouter(
   );
   var usage = const ProviderUsage();
   var succeeded = false;
+  Future<ProviderUsage?>? reconciliation;
+  var unconfirmed = false;
   try {
     final data = await _routerJson(
       request,
       route.credential,
       client: client,
       timeout: const Duration(minutes: 5),
+      observeUsage: (data) =>
+          usage = ProviderUsage.fromResponse(LiveProvider.openrouter, data),
+      onUnconfirmedUsage: (pending) {
+        unconfirmed = true;
+        reconciliation = pending;
+      },
     );
-    usage = ProviderUsage.fromResponse(LiveProvider.openrouter, data);
     try {
       final rows = data['words'] as List? ?? const [];
       if (data['text'] is! String ||
@@ -171,7 +179,13 @@ Future<List<SpeechWord>> transcribeOpenRouter(
       );
     }
   } finally {
-    complete?.call(succeeded, usage, audioSeconds: audioSeconds);
+    complete?.call(
+      succeeded,
+      unconfirmed && usage.cost == null
+          ? usage.withUnconfirmedCharge(reconciliation)
+          : usage,
+      audioSeconds: audioSeconds,
+    );
   }
 }
 
@@ -189,36 +203,105 @@ Future<Map<String, dynamic>> _routerJson(
   ProviderCredential credential, {
   http.Client? client,
   Duration timeout = const Duration(seconds: 20),
+  void Function(Map<String, dynamic>)? observeUsage,
+  void Function(Future<ProviderUsage?>?)? onUnconfirmedUsage,
 }) async {
   credential.authorizeOpenRouter(request);
   final transport = client ?? http.Client();
+  int? status;
+  String? generationId;
+  ProviderUsage? reported;
+  var handedOff = false;
+  void observe(Map<String, dynamic> data) {
+    observeUsage?.call(data);
+    if (onUnconfirmedUsage == null) return;
+    if (data['id'] case final String id) generationId ??= id;
+    reported = ProviderUsage.fromResponse(LiveProvider.openrouter, data);
+  }
+
+  Future<Map<String, dynamic>> receive() async {
+    final response = await transport.send(request);
+    status = response.statusCode;
+    generationId = response.headers['x-generation-id'];
+    if (observeUsage != null && response.statusCode != 200) {
+      try {
+        observe(await _readRouterBody(response));
+      } catch (_) {
+        // Some provider errors don't contain a JSON body.
+      }
+    }
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw const SpeechFailure(
+        'OpenRouter rejected access. Check the connection key and permissions.',
+      );
+    }
+    if (response.statusCode != 200) {
+      throw SpeechFailure(
+        'OpenRouter returned HTTP ${response.statusCode}. Check the model, upstream and account.',
+      );
+    }
+    final data = await _readRouterBody(response);
+    observe(data);
+    return data;
+  }
+
+  final receipt = receive();
+  Future<ProviderUsage?> reconcile({required bool waitForResponse}) async {
+    if (waitForResponse) {
+      try {
+        await receipt.timeout(const Duration(seconds: 30));
+      } catch (_) {
+        // The generation ID may already be available from response headers.
+      } finally {
+        if (client == null) transport.close();
+      }
+    }
+    if (reported?.cost != null) return reported;
+    final id = generationId;
+    return id == null
+        ? null
+        : credential.reconcileOpenRouterGeneration(
+            id,
+            transport: client,
+            reported: reported,
+          );
+  }
+
   try {
-    return await (() async {
-      final response = await transport.send(request);
-      if (response.statusCode == 401 || response.statusCode == 403) {
-        throw const SpeechFailure(
-          'OpenRouter rejected access. Check the connection key and permissions.',
-        );
-      }
-      if (response.statusCode != 200) {
-        throw SpeechFailure(
-          'OpenRouter returned HTTP ${response.statusCode}. Check the model, upstream and account.',
-        );
-      }
-      final body = BytesBuilder();
-      await for (final bytes in response.stream) {
-        if (body.length + bytes.length > 16 * 1024 * 1024) {
-          throw const SpeechFailure('OpenRouter returned more than 16 MiB.');
-        }
-        body.add(bytes);
-      }
-      return jsonDecode(utf8.decode(body.takeBytes())) as Map<String, dynamic>;
-    })().timeout(timeout);
+    return await receipt.timeout(timeout);
+  } on TimeoutException {
+    if (onUnconfirmedUsage != null) {
+      handedOff = true;
+      onUnconfirmedUsage(reconcile(waitForResponse: true));
+    }
+    throw const SpeechFailure('Could not read the OpenRouter response.');
   } on SpeechFailure {
+    if (onUnconfirmedUsage != null &&
+        (status == 408 || status == 499 || (status ?? 0) >= 500)) {
+      onUnconfirmedUsage(
+        generationId == null ? null : reconcile(waitForResponse: false),
+      );
+    }
     rethrow;
   } catch (_) {
+    onUnconfirmedUsage?.call(
+      generationId == null ? null : reconcile(waitForResponse: false),
+    );
     throw const SpeechFailure('Could not read the OpenRouter response.');
   } finally {
-    if (client == null) transport.close();
+    if (client == null && !handedOff) transport.close();
   }
+}
+
+Future<Map<String, dynamic>> _readRouterBody(
+  http.StreamedResponse response,
+) async {
+  final body = BytesBuilder();
+  await for (final bytes in response.stream) {
+    if (body.length + bytes.length > 16 * 1024 * 1024) {
+      throw const SpeechFailure('OpenRouter returned more than 16 MiB.');
+    }
+    body.add(bytes);
+  }
+  return jsonDecode(utf8.decode(body.takeBytes())) as Map<String, dynamic>;
 }

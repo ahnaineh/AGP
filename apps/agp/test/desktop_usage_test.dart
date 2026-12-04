@@ -1,9 +1,14 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_usage.dart';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:genkit/genkit.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
@@ -27,6 +32,95 @@ void main() {
     through: DateTime(2026, 12, 3, 23, 59),
     provider: provider,
   );
+
+  for (final reachable in [true, false]) {
+    test(
+      reachable
+          ? 'cancelled OpenRouter generation reconciles the billed 0.047'
+          : 'timed-out OpenRouter generation reports unknown after lookup retries',
+      () async {
+        final journal = RequestJournal.create(
+          p.join(workspace.path, 'journal'),
+        );
+        addTearDown(journal.close);
+        final delivered = Completer<void>();
+        final response = Completer<http.Response>();
+        var lookups = 0;
+        final client = MockClient((request) {
+          if (request.method == 'POST') {
+            delivered.complete();
+            return response.future;
+          }
+          expect(request.url.path, '/api/v1/generation');
+          expect(request.url.queryParameters, {'id': 'gen-fixture-123'});
+          if (++lookups > 1 && reachable) {
+            return Future.value(
+              http.Response(
+                jsonEncode({
+                  'data': {'total_cost': .047},
+                }),
+                200,
+              ),
+            );
+          }
+          return Future.value(http.Response('{}', 404));
+        });
+        addTearDown(client.close);
+        final registration = LiveModelRegistration(
+          ai: Genkit(),
+          provider: LiveProvider.openrouter,
+          credential: ProviderCredential(
+            LiveProvider.openrouter,
+            'fixture-key-for-accounting',
+          ),
+          journal: journal,
+          modelName: 'openai/gpt-5-mini',
+          upstream: 'openai',
+          client: client,
+          beginUsage: ledger.begin,
+          limits: ProviderLimits(
+            timeout: Duration(milliseconds: reachable ? 10000 : 40),
+          ),
+        );
+        final cancel = CancellationController();
+        final request = expectLater(
+          registration.generate(
+            ModelRequest(messages: []),
+            cancel: cancel.token,
+          ),
+          throwsA(
+            isA<AgentFailure>().having(
+              (e) => e.code,
+              'code',
+              reachable ? 'cancelled' : 'provider_timeout',
+            ),
+          ),
+        );
+        await delivered.future;
+        if (reachable) cancel.cancel();
+        await request;
+        expect(
+          report().total.cost,
+          isNull,
+          reason: 'dispatch is not evidence of zero cost',
+        );
+        expect(report().total.pendingCosts, 1);
+        expect(report().total.unknownCosts, 0);
+        response.complete(http.Response('{"id":"gen-fixture-123"}', 200));
+        final deadline = Stopwatch()..start();
+        while (lookups < (reachable ? 2 : 3) &&
+            deadline.elapsed < const Duration(seconds: 4)) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(lookups, reachable ? 2 : 3);
+        expect(report().total.cost, reachable ? .047 : null);
+        expect(report().total.unknownCosts, reachable ? 0 : 1);
+        expect(report().total.failures, 1);
+        expect(report().total.pendingCosts, 0);
+      },
+    );
+  }
 
   test('legacy failed uploads omit unsupported estimates and keep reported charges', () {
     ledger.report(from: now, through: now);
@@ -210,6 +304,7 @@ void main() {
               'model',
               'feature',
               'success',
+              'state',
               'input_tokens',
               'cache_read_tokens',
               'cache_write_tokens',

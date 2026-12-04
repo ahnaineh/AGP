@@ -95,6 +95,157 @@ void main() {
         home: Scaffold(body: child),
       );
 
+  for (final (name, charge, opened, after) in [
+    (
+      'expires a 24-hour charge without switching tabs',
+      DateTime.utc(2026, 12, 3),
+      DateTime.utc(2026, 12, 3, 23, 59, 59),
+      DateTime.utc(2026, 12, 4, 0, 0, 1),
+    ),
+    (
+      'expires a 24-hour charge across the DST repeated hour',
+      DateTime.parse('2026-10-31T02:00:00-04:00'),
+      DateTime.parse('2026-11-01T01:59:59-04:00'),
+      DateTime.parse('2026-11-01T01:00:01-05:00'),
+    ),
+  ]) {
+    testWidgets(name, (tester) async {
+      clock = charge;
+      ledger.begin(
+        LiveProvider.openrouter,
+        'openai/gpt-5-mini',
+        UsageFeature.chat,
+      )!(true, const ProviderUsage(cost: 12));
+      clock = opened;
+      await tester.pumpWidget(
+        app(
+          SettingsScroll(
+            child: UsagePage(ledger: ledger, now: () => clock),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Select usage range'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Past 24h'));
+      await tester.pumpAndSettle();
+      expect(find.text(r'$12.00'), findsWidgets);
+      clock = after;
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(find.text(r'$12.00'), findsNothing);
+      await tester.tap(find.text('Tokens'));
+      await tester.pumpAndSettle();
+      expect(find.text('0 requests'), findsOneWidget);
+    });
+  }
+
+  testWidgets('shows an active transcription as in progress', (tester) async {
+    ledger.begin(LiveProvider.deepgram, 'nova-3', UsageFeature.transcription);
+    await tester.pumpWidget(
+      app(
+        SettingsScroll(
+          child: UsagePage(ledger: ledger, now: () => today),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1 in progress'), findsOneWidget);
+    expect(find.text('1 failed request'), findsNothing);
+  });
+
+  testWidgets('labels a true share below 1% even if allocated one point', (
+    tester,
+  ) async {
+    ledger.begin(
+      LiveProvider.openrouter,
+      'openai/gpt-5-mini',
+      UsageFeature.chat,
+    )!(true, const ProviderUsage(cost: .991));
+    ledger.begin(LiveProvider.openai, 'gpt-6.1-terra', UsageFeature.chat)!(
+      true,
+      const ProviderUsage(cost: .009),
+    );
+    await tester.pumpWidget(
+      app(
+        SettingsScroll(
+          child: UsagePage(ledger: ledger, now: () => today),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final rows = find.byType(DataTable);
+    expect(
+      find.descendant(of: rows, matching: find.text('<1%')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: rows, matching: find.text('99%')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('refreshes an observation age while Limits stays open', (
+    tester,
+  ) async {
+    ledger.begin(LiveProvider.openai, 'gpt-6.1-terra', UsageFeature.chat)!(
+      true,
+      const ProviderUsage(
+        rateLimits: (
+          requests: 100,
+          requestsRemaining: 90,
+          tokens: null,
+          tokensRemaining: null,
+        ),
+      ),
+    );
+    await tester.pumpWidget(
+      app(
+        SettingsScroll(
+          child: UsagePage(ledger: ledger, now: () => clock),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Limits'));
+    await tester.pumpAndSettle();
+    expect(find.text('gpt-6.1-terra · observed just now'), findsOneWidget);
+    clock = today.add(const Duration(minutes: 15));
+    await tester.pump(const Duration(minutes: 15));
+    await tester.pumpAndSettle();
+    expect(find.text('gpt-6.1-terra · observed 15m ago'), findsOneWidget);
+  });
+
+  testWidgets('minimizing the native window suppresses report queries', (
+    tester,
+  ) async {
+    final probe = ledger as _ProbeUsage;
+    await tester.pumpWidget(
+      app(
+        SettingsScroll(
+          child: UsagePage(ledger: ledger, now: () => clock),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(probe.queries, 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    addTearDown(
+      () => tester.binding.handleAppLifecycleStateChanged(
+        AppLifecycleState.resumed,
+      ),
+    );
+    await tester.pumpAndSettle();
+    ledger.clear();
+    clock = today.add(const Duration(minutes: 2));
+    await tester.pump(const Duration(minutes: 2));
+    await tester.pumpAndSettle();
+    expect(probe.queries, 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(probe.queries, 2);
+  });
+
   testWidgets('Usage is reachable from workspace settings', (tester) async {
     final controller = await tester.runAsync(
       () => DesktopController.open(workspace),

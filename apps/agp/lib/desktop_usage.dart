@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -9,7 +10,8 @@ import 'package:sqlite3/sqlite3.dart';
 part 'desktop_usage_pricing.dart';
 
 class UsageTotals {
-  int requests = 0, failures = 0, unknownCosts = 0, estimatedCosts = 0;
+  int requests = 0, failures = 0, inProgress = 0;
+  int pendingCosts = 0, unknownCosts = 0, estimatedCosts = 0;
   int typedCosts = 0;
   int tokenReports = 0, inputReports = 0, outputReports = 0;
   int tokens = 0, input = 0, cacheRead = 0, cacheWrite = 0, output = 0;
@@ -18,12 +20,19 @@ class UsageTotals {
   final typeCosts = List<double>.filled(4, 0);
 
   int get uncachedInput => input - cacheRead - cacheWrite;
+  bool get incompleteCost =>
+      unknownCosts > 0 || pendingCosts > 0 || inProgress > 0;
+  bool get approximateCost => incompleteCost || estimatedCosts > 0;
   double? get cost =>
-      requests > 0 && unknownCosts == requests ? null : knownSpend;
+      requests > 0 && unknownCosts + pendingCosts + inProgress == requests
+      ? null
+      : knownSpend;
 
   void _add(Row row) {
     requests += row['requests'] as int;
     failures += row['failures'] as int;
+    inProgress += row['in_progress'] as int;
+    pendingCosts += row['pending_costs'] as int;
     unknownCosts += row['unknown_costs'] as int;
     estimatedCosts += row['estimated_costs'] as int;
     typedCosts += row['typed_costs'] as int;
@@ -49,6 +58,7 @@ class UsageTotals {
 
 class UsageReport {
   final total = UsageTotals();
+  int? oldestMillis;
   final providers = <LiveProvider, UsageTotals>{};
   final models = <(LiveProvider, String), UsageTotals>{};
   final features = <UsageFeature, UsageTotals>{};
@@ -97,6 +107,7 @@ class DesktopUsage extends ChangeNotifier {
           model TEXT NOT NULL,
           feature TEXT NOT NULL,
           success INTEGER NOT NULL DEFAULT 0,
+          state TEXT NOT NULL DEFAULT 'complete',
           input_tokens INTEGER,
           cache_read_tokens INTEGER,
           cache_write_tokens INTEGER,
@@ -124,6 +135,15 @@ class DesktopUsage extends ChangeNotifier {
           db.execute('ALTER TABLE provider_usage ADD COLUMN $name INTEGER');
         }
       }
+      if (!columns.contains('state')) {
+        db.execute(
+          "ALTER TABLE provider_usage ADD COLUMN state TEXT NOT NULL DEFAULT 'complete'",
+        );
+      }
+      // Work interrupted by exit has no active transport in this process.
+      db.execute(
+        "UPDATE provider_usage SET state = 'complete' WHERE state != 'complete'",
+      );
       return db;
     } catch (_) {
       db.close();
@@ -154,8 +174,8 @@ class DesktopUsage extends ChangeNotifier {
     late final int id;
     try {
       _db.execute(
-        'INSERT INTO provider_usage (occurred_ms, provider, model, feature) '
-        'VALUES (?, ?, ?, ?)',
+        'INSERT INTO provider_usage (occurred_ms, provider, model, feature, state) '
+        "VALUES (?, ?, ?, ?, 'active')",
         [occurredAt.millisecondsSinceEpoch, provider.name, model, feature.name],
       );
       id = _db.lastInsertRowId;
@@ -165,15 +185,18 @@ class DesktopUsage extends ChangeNotifier {
       _changed();
       return null;
     }
-    return (success, usage, {audioSeconds}) {
+    void finish(
+      bool success,
+      ProviderUsage usage, {
+      double? audioSeconds,
+      bool pending = false,
+    }) {
       if (_closed || generation != _generation) return;
       if (usage.rateLimits case final limits?) {
         _limits[provider] = (model: model, at: _now(), values: limits);
       }
       final billable = success || usage.hasReportedUsage;
-      final sent = success
-          ? audioSeconds ?? usage.audioSeconds
-          : usage.audioSeconds;
+      final sent = usage.audioSeconds ?? (success ? audioSeconds : null);
       final read = usage.cacheReadTokens;
       final write = usage.cacheWriteTokens;
       final input = usage.inputTokens;
@@ -193,7 +216,7 @@ class DesktopUsage extends ChangeNotifier {
         _db.execute(
           '''
           UPDATE provider_usage SET
-            success = ?, input_tokens = ?, cache_read_tokens = ?,
+            success = ?, state = ?, input_tokens = ?, cache_read_tokens = ?,
             cache_write_tokens = ?, output_tokens = ?, total_tokens = ?, audio_seconds = ?, reported_audio = ?,
             cost = ?, estimated = ?, cache_savings = ?, input_cost = ?,
             read_cost = ?, write_cost = ?, output_cost = ?
@@ -201,6 +224,7 @@ class DesktopUsage extends ChangeNotifier {
         ''',
           [
             success ? 1 : 0,
+            pending ? 'reconciling' : 'complete',
             input,
             validCache ? read : null,
             validCache ? write : null,
@@ -208,10 +232,20 @@ class DesktopUsage extends ChangeNotifier {
             usage.totalTokens,
             sent,
             usage.audioSeconds == null ? 0 : 1,
-            cost.total,
-            cost.estimated ? 1 : 0,
-            cost.savings,
-            ...cost.types,
+            if (pending || (usage.unconfirmedCharge && !billable)) ...[
+              null,
+              0,
+              null,
+              null,
+              null,
+              null,
+              null,
+            ] else ...[
+              cost.total,
+              cost.estimated ? 1 : 0,
+              cost.savings,
+              ...cost.types,
+            ],
             id,
           ],
         );
@@ -219,6 +253,26 @@ class DesktopUsage extends ChangeNotifier {
         writeFailed = true;
       }
       _changed();
+    }
+
+    return (success, usage, {audioSeconds}) {
+      final reconciliation = usage.reconciliation;
+      finish(
+        success,
+        usage,
+        audioSeconds: audioSeconds,
+        pending: reconciliation != null,
+      );
+      if (reconciliation != null) {
+        unawaited(
+          reconciliation.then<void>(
+            (reported) =>
+                finish(success, reported ?? usage, audioSeconds: audioSeconds),
+            onError: (Object _, StackTrace _) =>
+                finish(success, usage, audioSeconds: audioSeconds),
+          ),
+        );
+      }
     };
   }
 
@@ -291,8 +345,11 @@ UsageReport _readUsage(
       )
       SELECT date(occurred_ms / 1000.0, 'unixepoch', 'localtime') AS day,
         provider, model, feature, count(*) AS requests,
-        sum(1 - success) AS failures,
-        count(*) - count(cost) AS unknown_costs,
+        min(occurred_ms) AS oldest_ms,
+        sum(success = 0 AND state != 'active') AS failures,
+        sum(state = 'active') AS in_progress,
+        sum(state = 'reconciling') AS pending_costs,
+        sum(cost IS NULL AND state = 'complete') AS unknown_costs,
         sum(CASE WHEN legacy_audio_estimate THEN 0 ELSE estimated END) AS estimated_costs,
         count(input_cost) AS typed_costs,
         sum(total_tokens IS NOT NULL OR input_tokens IS NOT NULL OR output_tokens IS NOT NULL) AS token_reports,
@@ -326,6 +383,10 @@ UsageReport _readUsage(
     final feature = UsageFeature.values.byName(row['feature'] as String);
     final model = row['model'] as String;
     final day = row['day'] as String;
+    final oldest = row['oldest_ms'] as int;
+    if (result.oldestMillis == null || oldest < result.oldestMillis!) {
+      result.oldestMillis = oldest;
+    }
     result.total._add(row);
     result.providers.putIfAbsent(id, UsageTotals.new)._add(row);
     result.models.putIfAbsent((id, model), UsageTotals.new)._add(row);

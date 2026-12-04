@@ -150,6 +150,69 @@ class ProviderCredential {
     request.followRedirects = false;
   }
 
+  /// Bounded lookup of an accepted request's final charge. The request ID and
+  /// credential stay in memory and only accounting fields are returned.
+  Future<ProviderUsage?> reconcileOpenRouterGeneration(
+    String id, {
+    http.Client? transport,
+    ProviderUsage? reported,
+  }) async {
+    if (!id.startsWith('gen-') ||
+        id.length > 256 ||
+        !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id) ||
+        containsOpenRouterCredential(id))
+      return null;
+    final client = transport ?? http.Client();
+    try {
+      for (final delay in [0, 250, 750]) {
+        if (delay != 0)
+          await Future<void>.delayed(Duration(milliseconds: delay));
+        final request = http.Request(
+          'GET',
+          Uri.https('openrouter.ai', '/api/v1/generation', {'id': id}),
+        );
+        authorizeOpenRouter(request);
+        try {
+          final response = await client
+              .send(request)
+              .then(http.Response.fromStream)
+              .timeout(const Duration(seconds: 5));
+          if (response.statusCode == 401 || response.statusCode == 403) break;
+          if (response.statusCode != 200) continue;
+          final json = jsonDecode(response.body);
+          if (json case {'data': final Map data}) {
+            final cost = _usageNumber(data['total_cost']);
+            if (cost != null) {
+              int? tokens(String key) => switch (data[key]) {
+                final int count when count >= 0 => count,
+                _ => null,
+              };
+              return ProviderUsage(
+                cost: cost,
+                inputTokens: tokens('tokens_prompt') ?? reported?.inputTokens,
+                outputTokens:
+                    tokens('tokens_completion') ?? reported?.outputTokens,
+                totalTokens: reported?.totalTokens,
+                audioSeconds: reported?.audioSeconds,
+                cacheReadTokens: reported?.cacheReadTokens,
+                cacheWriteTokens: reported?.cacheWriteTokens,
+                cacheSavings: _usageNumber(
+                  data['cache_discount'],
+                  signed: true,
+                ),
+              );
+            }
+          }
+        } catch (_) {
+          // Generation records can propagate after completion. Retry boundedly.
+        }
+      }
+      return null;
+    } finally {
+      if (transport == null) client.close();
+    }
+  }
+
   @override
   String toString() => 'ProviderCredential(redacted)';
 }
@@ -265,7 +328,9 @@ class LiveModelRegistration {
           : ModelLocality.remote,
       toolCalling: true,
       maxContextCharacters: 32000,
-      transportCancellation: client == null,
+      transportCancellation:
+          client == null &&
+          (provider != LiveProvider.openrouter || beginUsage == null),
       constrainedJson:
           provider == LiveProvider.openai ||
           provider == LiveProvider.openrouter,
@@ -475,6 +540,11 @@ class LiveModelRegistration {
     CompleteProviderUsage? completeUsage;
     var providerUsage = const ProviderUsage();
     var succeeded = false;
+    final keepRouterReceipt =
+        provider == LiveProvider.openrouter && beginUsage != null;
+    Future<http.Response>? receipt;
+    var interrupted = false;
+    String? generationId;
     final clock = Stopwatch()..start();
     http.Client? ownedClient;
     int? sendStartedUs, headersUs, httpStatus, firstBodyBytesUs, bodyCompleteUs;
@@ -503,9 +573,38 @@ class LiveModelRegistration {
     String? stopCode;
     void stop(String code) {
       stopCode ??= code;
-      if (!aborted.isCompleted) aborted.complete();
-      ownedClient?.close();
+      if (!keepRouterReceipt || sendStartedUs == null) {
+        if (!aborted.isCompleted) aborted.complete();
+        ownedClient?.close();
+      }
       if (!stopped.isCompleted) stopped.completeError(AgentFailure(code));
+    }
+
+    Future<ProviderUsage?> reconcileReceipt() async {
+      ProviderUsage? reported;
+      try {
+        final response = await receipt?.timeout(const Duration(seconds: 30));
+        if (response != null) {
+          final data = jsonDecode(response.body) as Map<String, dynamic>;
+          reported = ProviderUsage.fromResponse(LiveProvider.openrouter, data);
+          if (data['id'] case final String id) generationId ??= id;
+        }
+      } catch (_) {
+        // A response header may already have supplied the generation ID.
+      } finally {
+        if (!aborted.isCompleted) aborted.complete();
+        ownedClient?.close();
+      }
+      final id = generationId;
+      if (id == null || _credential.containsOpenRouterCredential(id)) {
+        return reported?.cost == null ? null : reported;
+      }
+      return await _credential.reconcileOpenRouterGeneration(
+            id,
+            transport: _client,
+            reported: reported,
+          ) ??
+          (reported?.cost == null ? null : reported);
     }
 
     final unlink = cancel?.onCancel(() => stop('cancelled'));
@@ -561,6 +660,8 @@ class LiveModelRegistration {
         // returning. These times describe this interface, not network phases.
         headersUs = clock.elapsedMicroseconds;
         httpStatus = incoming.statusCode;
+        if (keepRouterReceipt)
+          generationId = incoming.headers['x-generation-id'];
         final body = await http.ByteStream(
           incoming.stream.map((chunk) {
             if (chunk.isNotEmpty) {
@@ -578,7 +679,8 @@ class LiveModelRegistration {
         );
       }
 
-      final response = await Future.any([stopped.future, receive()]);
+      receipt = receive();
+      final response = await Future.any([stopped.future, receipt]);
       Map<String, dynamic>? data;
       GenerationUsage? observedUsage;
       try {
@@ -663,6 +765,10 @@ class LiveModelRegistration {
       final code =
           stopCode ??
           (e is AgentFailure ? e.code : 'provider_protocol_or_transport');
+      interrupted =
+          code == 'cancelled' ||
+          code == 'deadline' ||
+          code == 'provider_timeout';
       journal._append({
         'event': 'outcome',
         'attempt': attempt,
@@ -686,7 +792,24 @@ class LiveModelRegistration {
     } finally {
       timer?.cancel();
       unlink?.call();
-      ownedClient?.close();
+      final mayHaveBilled =
+          !succeeded &&
+          providerUsage.cost == null &&
+          (interrupted ||
+              (!providerUsage.hasReportedUsage &&
+                  (httpStatus == null ||
+                      httpStatus == 200 ||
+                      httpStatus == 408 ||
+                      httpStatus == 499 ||
+                      httpStatus! >= 500)));
+      if (completeUsage != null && mayHaveBilled) {
+        providerUsage = providerUsage.withUnconfirmedCharge(
+          keepRouterReceipt ? reconcileReceipt() : null,
+        );
+      }
+      if (!mayHaveBilled || !keepRouterReceipt || completeUsage == null) {
+        ownedClient?.close();
+      }
       completeUsage?.call(succeeded, providerUsage);
     }
   }

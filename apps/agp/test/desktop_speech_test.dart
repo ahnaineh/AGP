@@ -1,3 +1,5 @@
+import 'package:agp/desktop_openrouter.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -556,6 +558,100 @@ void main() {
       SpeechOption.detect,
     );
   });
+
+  test(
+    'Deepgram final 60 seconds survives a disconnect without metadata',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        final peer = await WebSocketTransformer.upgrade(request);
+        peer.listen((_) async {
+          peer.add(
+            jsonEncode({
+              'type': 'Results',
+              'is_final': true,
+              'start': 0,
+              'duration': 60,
+              'channel': {
+                'alternatives': [
+                  {
+                    'words': [
+                      {'start': 59, 'end': 60, 'word': 'done', 'speaker': 0},
+                    ],
+                  },
+                ],
+              },
+            }),
+          );
+          await peer.close(WebSocketStatus.goingAway);
+        });
+      });
+      final cloud = SpeechCloud(
+        deepgramLive: Uri.parse('ws://127.0.0.1:${server.port}/listen'),
+      );
+      final socket = await cloud.connect(
+        profile(SpeechProvider.deepgram),
+        'fixture',
+        16000,
+        (_, _, _) {},
+        beginUsage: usage.begin,
+      );
+      expect(socket.add([0, 0]), isTrue);
+      await expectLater(socket.done, throwsA(isA<SpeechFailure>()));
+      final total = usage
+          .report(
+            from: DateTime.now().subtract(const Duration(minutes: 1)),
+            through: DateTime.now(),
+          )
+          .total;
+      expect(total.failures, 1);
+      expect(total.audioSeconds, 60);
+      expect(total.cost, closeTo(.0112, 1e-10));
+    },
+  );
+
+  test(
+    'OpenRouter transcription error records 18 seconds and reported cost',
+    () async {
+      final wav = File('${root.path}/test.wav')
+        ..writeAsBytesSync(List.filled(44, 0));
+      final client = MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'error': {'code': 502, 'message': 'upstream interrupted'},
+            'usage': {'seconds': 18, 'cost': .032},
+          }),
+          502,
+        ),
+      );
+      addTearDown(client.close);
+      final session = SessionProvider(
+        LiveProvider.openrouter,
+        'openai/whisper-large-v3',
+        'fixture-key-for-accounting',
+        upstream: 'openai',
+      );
+      await expectLater(
+        transcribeOpenRouter(
+          session,
+          wav,
+          client: client,
+          beginUsage: usage.begin,
+        ),
+        throwsA(isA<SpeechFailure>()),
+      );
+      final total = usage
+          .report(
+            from: DateTime.now().subtract(const Duration(minutes: 1)),
+            through: DateTime.now(),
+          )
+          .total;
+      expect(total.failures, 1);
+      expect(total.audioSeconds, 18);
+      expect(total.cost, .032);
+    },
+  );
 
   test('Deepgram 401 and 429 uploads record failures without spend', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

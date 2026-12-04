@@ -213,6 +213,13 @@ class SpeechCloud {
     CompleteProviderUsage? complete;
     var usage = const ProviderUsage();
     var succeeded = false;
+    var uploadRejected = false;
+    void observeUpload(int status, Map<String, dynamic>? data) {
+      uploadRejected =
+          status >= 400 && status < 500 && status != 408 && status != 499;
+      if (data != null) usage = ProviderUsage.fromResponse(provider, data);
+    }
+
     void begin() {
       complete = beginUsage?.call(
         provider,
@@ -235,8 +242,8 @@ class SpeechCloud {
           profile,
           key,
           timeout: const Duration(minutes: 15),
+          observe: observeUpload,
         );
-        usage = ProviderUsage.fromResponse(provider, data);
         final alternatives =
             (data['results']['channels'] as List).single['alternatives'];
         final words = _deepgramWords(alternatives, requireDiarization: true);
@@ -257,6 +264,7 @@ class SpeechCloud {
         profile,
         key,
         timeout: const Duration(minutes: 15),
+        observe: observeUpload,
       );
       final id = created['id'];
       if (id is! String || !_isSpeechmaticsJobId(id)) {
@@ -306,7 +314,7 @@ class SpeechCloud {
     } finally {
       complete?.call(
         succeeded,
-        usage,
+        !succeeded && !uploadRejected ? usage.withUnconfirmedCharge() : usage,
         audioSeconds: sampleRate == null
             ? null
             : max(0, bytesSent - 44) / (sampleRate * 2),
@@ -334,6 +342,7 @@ class SpeechCloud {
     SpeechProfile profile,
     String key, {
     Duration timeout = const Duration(seconds: 15),
+    void Function(int, Map<String, dynamic>?)? observe,
   }) async {
     final client = http.Client();
     request.followRedirects = false;
@@ -341,7 +350,16 @@ class SpeechCloud {
     try {
       return await (() async {
         final response = await client.send(request);
-        if (response.statusCode < 200 || response.statusCode >= 300) {
+        final status = response.statusCode;
+        if (status < 200 || status >= 300) {
+          observe?.call(status, null);
+          if (observe != null) {
+            try {
+              observe(status, await _readSpeechBody(response));
+            } catch (_) {
+              // Rejections can have a non-JSON body.
+            }
+          }
           throw switch (response.statusCode) {
             401 || 403 => SpeechFailure(
               '${profile.provider.label} rejected access. Check the transcription key, permissions and account.',
@@ -354,14 +372,9 @@ class SpeechCloud {
             ),
           };
         }
-        final bytes = <int>[];
-        await for (final chunk in response.stream) {
-          if (bytes.length + chunk.length > 64 * 1024 * 1024) {
-            throw const SpeechFailure('The provider response exceeded 64 MiB.');
-          }
-          bytes.addAll(chunk);
-        }
-        return jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+        final data = await _readSpeechBody(response);
+        observe?.call(status, data);
+        return data;
       })().timeout(timeout);
     } on SpeechFailure {
       rethrow;
@@ -376,6 +389,19 @@ class SpeechCloud {
     } finally {
       client.close();
     }
+  }
+
+  Future<Map<String, dynamic>> _readSpeechBody(
+    http.StreamedResponse response,
+  ) async {
+    final bytes = <int>[];
+    await for (final chunk in response.stream) {
+      if (bytes.length + chunk.length > 64 * 1024 * 1024) {
+        throw const SpeechFailure('The provider response exceeded 64 MiB.');
+      }
+      bytes.addAll(chunk);
+    }
+    return jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
   }
 
   Future<SpeechSocket> connect(
@@ -550,6 +576,7 @@ class SpeechSocket {
   final SpeechUpdate _onUpdate;
   CompleteProviderUsage? _usage;
   int _bytesSent = 0;
+  double? _lastFinalEnd;
   ProviderUsage _observedUsage = const ProviderUsage();
   final _ready = Completer<void>(), _done = Completer<void>();
   bool _finishing = false, _metadata = false;
@@ -573,7 +600,7 @@ class SpeechSocket {
           case 'AddTranscript':
           case 'AddPartialTranscript':
             final finalResult = data['message'] == 'AddTranscript';
-            _onUpdate(
+            _transcript(
               _speechmaticsWords(
                 data['results'],
                 requireDiarization: finalResult,
@@ -585,13 +612,14 @@ class SpeechSocket {
             if (!_finishing) throw const FormatException();
             _complete();
           case 'Error':
+            _recordUsage(data);
             _fail();
         }
       } else {
         switch (data['type']) {
           case 'Results':
             final finalResult = data['is_final'] == true;
-            _onUpdate(
+            _transcript(
               _deepgramWords(
                 data['channel']['alternatives'],
                 requireDiarization: finalResult,
@@ -606,17 +634,35 @@ class SpeechSocket {
             );
           case 'Metadata':
             _metadata = true;
-            _observedUsage = ProviderUsage.fromResponse(
-              LiveProvider.deepgram,
-              data,
-            );
+            _recordUsage(data);
           case 'Error':
+            _recordUsage(data);
             _fail();
         }
       }
     } catch (_) {
       _fail();
     }
+  }
+
+  void _recordUsage(Map<String, dynamic> data) {
+    final usage = ProviderUsage.fromResponse(
+      _sm ? LiveProvider.speechmatics : LiveProvider.deepgram,
+      data,
+    );
+    if (usage.hasReportedUsage) _observedUsage = usage;
+  }
+
+  void _transcript(List<SpeechWord> words, bool finalResult, double? end) {
+    if (finalResult) {
+      final processed = end ?? (words.isEmpty ? null : words.last.end);
+      if (processed != null &&
+          processed.isFinite &&
+          processed > (_lastFinalEnd ?? 0)) {
+        _lastFinalEnd = processed;
+      }
+    }
+    _onUpdate(words, finalResult, end);
   }
 
   bool add(List<int> pcm) {
@@ -682,7 +728,12 @@ class SpeechSocket {
     _usage = null;
     finish?.call(
       success,
-      _observedUsage,
+      ProviderUsage(
+        audioSeconds:
+            _observedUsage.audioSeconds ?? (success ? null : _lastFinalEnd),
+        cost: _observedUsage.cost,
+        unconfirmedCharge: !success,
+      ),
       audioSeconds: _bytesSent / (_sampleRate * 2),
     );
   }

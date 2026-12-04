@@ -252,7 +252,7 @@ class _UsageTrend extends StatelessWidget {
   String _tooltipValue(UsageTotals? activity) {
     if (activity == null) return cost ? _money(0) : '0';
     if (!cost) return _tokenTotal(activity);
-    return _money(activity.cost, estimated: activity.estimatedCosts > 0);
+    return _money(activity.cost, estimated: activity.approximateCost);
   }
 }
 

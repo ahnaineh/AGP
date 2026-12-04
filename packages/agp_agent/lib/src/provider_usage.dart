@@ -14,6 +14,8 @@ class ProviderUsage {
     this.cacheSavings,
     this.audioSeconds,
     this.rateLimits,
+    this.unconfirmedCharge = false,
+    this.reconciliation,
   });
 
   /// Total input, including cache reads and writes.
@@ -21,6 +23,24 @@ class ProviderUsage {
   final int? totalTokens;
   final double? cost, cacheSavings, audioSeconds;
   final ProviderRateLimits? rateLimits;
+  final bool unconfirmedCharge;
+  final Future<ProviderUsage?>? reconciliation;
+
+  ProviderUsage withUnconfirmedCharge([
+    Future<ProviderUsage?>? reconciliation,
+  ]) => ProviderUsage(
+    inputTokens: inputTokens,
+    cacheReadTokens: cacheReadTokens,
+    cacheWriteTokens: cacheWriteTokens,
+    outputTokens: outputTokens,
+    totalTokens: totalTokens,
+    cost: cost,
+    cacheSavings: cacheSavings,
+    audioSeconds: audioSeconds,
+    rateLimits: rateLimits,
+    unconfirmedCharge: true,
+    reconciliation: reconciliation,
+  );
 
   /// Transport counters alone do not establish billed usage.
   bool get hasReportedUsage =>
@@ -37,8 +57,12 @@ class ProviderUsage {
     Map<String, dynamic> response, {
     Map<String, String> headers = const {},
   }) {
+    final error = response['error'];
+    final metadataError = error is Map ? error['metadata'] : null;
     final raw =
-        response[provider == LiveProvider.gemini ? 'usageMetadata' : 'usage'];
+        response[provider == LiveProvider.gemini ? 'usageMetadata' : 'usage'] ??
+        (error is Map ? error['usage'] : null) ??
+        (metadataError is Map ? metadataError['usage'] : null);
     final usage = raw is Map ? raw : const <Object?, Object?>{};
     final details = switch (provider) {
       LiveProvider.openai => usage['input_tokens_details'],
@@ -124,16 +148,18 @@ double? _usageNumber(Object? value, {bool signed = false}) =>
     : null;
 
 /// The host starts a row at dispatch and completes that same row at outcome.
-typedef BeginProviderUsage =
-    CompleteProviderUsage? Function(
-      LiveProvider provider,
-      String model,
-      UsageFeature feature, {
-      double? audioUsdPerMinute,
-    });
+typedef BeginProviderUsage = CompleteProviderUsage? Function(
+  LiveProvider provider,
+  String model,
+  UsageFeature feature, {
+  double? audioUsdPerMinute,
+});
 
-typedef CompleteProviderUsage =
-    void Function(bool success, ProviderUsage usage, {double? audioSeconds});
+typedef CompleteProviderUsage = void Function(
+  bool success,
+  ProviderUsage usage, {
+  double? audioSeconds,
+});
 
 typedef ProviderRateLimits = ({
   int? requests,
