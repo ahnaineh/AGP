@@ -76,13 +76,19 @@ class DesktopAgentActions extends ChangeNotifier {
     }
   }
 
-  Future<void> setMode(AgentActionMode mode) async {
-    if (_closed || mode == _mode) return;
+  /// Saves run one at a time in the order chosen, so the last choice is
+  /// the one remembered.
+  Future<void> _saving = Future.value();
+
+  Future<void> setMode(AgentActionMode mode) {
+    if (_closed || mode == _mode) return _saving;
     _mode = mode;
     notifyListeners();
-    final tmp = File('${_file.path}.tmp');
-    await tmp.writeAsString(jsonEncode({'version': 1, 'mode': mode.name}));
-    await tmp.rename(_file.path);
+    return _saving = _saving.catchError((Object _) {}).then((_) async {
+      final tmp = File('${_file.path}.tmp');
+      await tmp.writeAsString(jsonEncode({'version': 1, 'mode': mode.name}));
+      await tmp.rename(_file.path);
+    });
   }
 
   List<AgentActionEntry> forRun(String runId) => [

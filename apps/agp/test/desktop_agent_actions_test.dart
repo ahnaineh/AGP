@@ -72,16 +72,24 @@ class _FakeIntegrations implements AgentIntegrations {
     ),
   ];
 
+  /// The account connected now; a reconnect may change it.
+  var account = 'me@example.test';
+  final sentAccounts = <String>[];
+
   @override
-  Future<IntegrationReceipt> send(
-    String operationId,
-    IntegrationAction action,
-  ) async {
-    sent.add((operationId, action));
-    return IntegrationReceipt(
-      outcome: outcome,
-      remoteId: 'r1',
-      sourceUrl: Uri.parse('https://x.slack.com/archives/C0123456789/p1'),
+  BoundIntegrationAction bind(String operationId, IntegrationAction action) {
+    final boundAccount = account;
+    return BoundIntegrationAction(
+      account: boundAccount,
+      send: () async {
+        sent.add((operationId, action));
+        sentAccounts.add(boundAccount);
+        return IntegrationReceipt(
+          outcome: outcome,
+          remoteId: 'r1',
+          sourceUrl: Uri.parse('https://x.slack.com/archives/C0123456789/p1'),
+        );
+      },
     );
   }
 }
@@ -103,6 +111,14 @@ class _FakeConnection implements McpConnection {
 
   @override
   Future<void> close() async => closed = true;
+}
+
+/// A server whose tool calls never finish.
+class _SlowConnection extends _FakeConnection {
+  _SlowConnection(super.tools);
+  @override
+  Future<String> callTool(String name, Map<String, dynamic> arguments) =>
+      Completer<String>().future;
 }
 
 const _demoTools = [
@@ -398,6 +414,20 @@ void main() {
       expect(event.details, contains(('Time zone', 'Europe/Paris')));
     });
 
+    test('an approval stays bound to the account it was shown for', () async {
+      final fake = _FakeIntegrations([
+        (operation: IntegrationOperation.slackPost, target: channel),
+      ]);
+      final post = integrationAgentTools(fake, runId: 'r1').single;
+      final input = {'channel': channel, 'text': 'Ship it'};
+      final action = post.describeAction!(input);
+      expect(action.details, contains(('Account', 'me@example.test')));
+      // Reconnected under another account while the card waits.
+      fake.account = 'other@example.test';
+      await post.call(input);
+      expect(fake.sentAccounts, ['me@example.test']);
+    });
+
     test('reordered arguments reuse the same operation ID', () async {
       final fake = _FakeIntegrations([
         (operation: IntegrationOperation.slackPost, target: channel),
@@ -525,6 +555,60 @@ void main() {
       );
       await mcp.remove('demo');
       expect(keyring.items, isEmpty);
+      await mcp.close();
+    });
+
+    test('quick mode changes save the last choice', () async {
+      final dir = Directory.systemTemp.createTempSync('agp-mode-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final actions = DesktopAgentActions(dir);
+      final first = actions.setMode(AgentActionMode.auto);
+      final second = actions.setMode(AgentActionMode.ask);
+      await Future.wait([first, second]);
+      actions.dispose();
+      expect(DesktopAgentActions(dir).mode, AgentActionMode.ask);
+      expect(
+        File(p.join(dir.path, DesktopAgentActions.fileName)).readAsStringSync(),
+        contains('"ask"'),
+      );
+    });
+
+    test('non-object server entries are config errors', () {
+      for (final text in [
+        '{"mcpServers":{"files":null}}',
+        '{"mcpServers":{"files":"npx"}}',
+        '{"mcpServers":{"files":[1]}}',
+      ]) {
+        expect(
+          () => parseMcpServers(text),
+          throwsA(isA<McpConfigException>()),
+          reason: text,
+        );
+      }
+    });
+
+    test('a write that times out is unconfirmed; a read fails', () async {
+      final dir = Directory.systemTemp.createTempSync('agp-mcp-slow-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final mcp = DesktopMcp(
+        dir,
+        connector: (config, env, headers) async => _SlowConnection(_demoTools),
+        callTimeout: const Duration(milliseconds: 50),
+      );
+      await mcp.load();
+      await mcp.addFromJson('{"mcpServers":{"demo":{"command":"x"}}}');
+      await _until(() => mcp.servers.single.status == McpStatus.connected);
+      final tools = {for (final t in mcp.agentTools()) t.name: t};
+      final write = await tools['mcp__demo__create_ticket']!.call({});
+      expect(write, isA<UncertainActionResult>());
+      expect(
+        ((write! as UncertainActionResult).result! as Map)['status'],
+        'uncertain',
+      );
+      await expectLater(
+        tools['mcp__demo__lookup']!.call({}),
+        throwsA(isA<HostToolException>()),
+      );
       await mcp.close();
     });
 

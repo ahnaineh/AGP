@@ -132,7 +132,12 @@ List<McpServerDraft> parseMcpServers(String text) {
             'Server name "$name" must be 1–32 letters, digits, - or _.',
           );
         }
-        final entry = value! as Map<String, Object?>;
+        final entry = switch (value) {
+          final Map<String, Object?> m => m,
+          _ => throw McpConfigException(
+            'Server "$name" must be an object with a "command" or a "url".',
+          ),
+        };
         final command = entry['command'];
         final url = entry['url'] ?? entry['serverUrl'];
         if (command is String && command.trim().isNotEmpty) {
@@ -242,6 +247,7 @@ class DesktopMcp extends ChangeNotifier {
     this.keyring,
     McpConnector? connector,
     this.startTimeout = const Duration(seconds: 30),
+    this.callTimeout = const Duration(seconds: 60),
   }) : _file = File(p.join(workspace.path, fileName)),
        _connector = connector ?? connectMcpServer;
 
@@ -252,6 +258,9 @@ class DesktopMcp extends ChangeNotifier {
 
   /// How long a server may take to connect, and then to list its tools.
   final Duration startTimeout;
+
+  /// How long a tool call may run before Duo stops waiting for it.
+  final Duration callTimeout;
   final _servers = <String, McpServerState>{};
 
   /// Secrets kept for this run when the keyring could not store them.
@@ -569,15 +578,27 @@ class DesktopMcp extends ChangeNotifier {
             'The MCP server "$server" is not connected.',
           );
         }
-        final text = await connection
-            .callTool(tool.name, input)
-            .timeout(
-              const Duration(seconds: 60),
-              onTimeout: () => throw HostToolException(
-                'mcp_timeout',
-                '"${tool.name}" did not finish within 60 seconds.',
-              ),
-            );
+        final String text;
+        try {
+          text = await connection
+              .callTool(tool.name, input)
+              .timeout(callTimeout);
+        } on TimeoutException {
+          final waited =
+              '"${tool.name}" did not finish within '
+              '${callTimeout.inSeconds} seconds';
+          if (tool.readOnly) {
+            throw HostToolException('mcp_timeout', '$waited.');
+          }
+          // The server may still finish the write, so it is not a failure:
+          // retrying could do it twice.
+          return UncertainActionResult({
+            'status': 'uncertain',
+            'message':
+                '$waited. It may still have happened. Ask the user to check '
+                'before trying again.',
+          }, '$waited. Check before trying again.');
+        }
         return {
           'result': text.length > 6000 ? '${text.substring(0, 6000)}…' : text,
         };

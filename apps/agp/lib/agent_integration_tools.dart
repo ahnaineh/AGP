@@ -21,9 +21,21 @@ abstract interface class AgentIntegrations {
     int limit,
   });
 
-  /// Sends [action] once the user has approved it in the chat (or chose
-  /// Auto-accept). [operationId] makes a retry of the same call idempotent.
-  Future<IntegrationReceipt> send(String operationId, IntegrationAction action);
+  /// Binds [action] to the grant and account connected now, before the
+  /// user reviews it. Sending later goes to that account, or fails if the
+  /// grant changed meanwhile. [operationId] makes a retry idempotent.
+  BoundIntegrationAction bind(String operationId, IntegrationAction action);
+}
+
+/// An integration write tied to the account it was reviewed for.
+class BoundIntegrationAction {
+  const BoundIntegrationAction({required this.account, required this.send});
+
+  /// The connected account, shown on the approval card.
+  final String account;
+
+  /// Runs once the user approved (or chose Auto-accept).
+  final Future<IntegrationReceipt> Function() send;
 }
 
 /// [AgentIntegrations] over the workspace [DesktopIntegrations]: the same
@@ -49,14 +61,16 @@ class DesktopIntegrationsForAgent implements AgentIntegrations {
   }) => _host.readSlack(channel: channel, limit: limit);
 
   @override
-  Future<IntegrationReceipt> send(
-    String operationId,
-    IntegrationAction action,
-  ) {
+  BoundIntegrationAction bind(String operationId, IntegrationAction action) {
+    // Drafted before review, like the Heads Up review, so approve() rejects
+    // a grant that was disconnected or reconnected under another account.
     final draft = _host.draft(operationId: operationId, action: action);
-    // The chat's approval card (or the Auto-accept setting) is the explicit
-    // confirmation of this exact draft.
-    return _host.execute(_host.approve(draft));
+    return BoundIntegrationAction(
+      account: draft.account,
+      // The chat's approval card (or the Auto-accept setting) is the
+      // explicit confirmation of this exact draft.
+      send: () => _host.execute(_host.approve(draft)),
+    );
   }
 }
 
@@ -95,6 +109,24 @@ List<HostTool> integrationAgentTools(
         .toString()
         .substring(0, 24);
     return 'agent:$runId:$tool:$digest';
+  }
+
+  // One binding per tool call: describeAction makes it before review and
+  // call sends it after. Both get the same input map.
+  final bindings = Expando<BoundIntegrationAction>();
+  BoundIntegrationAction bound(
+    String tool,
+    IntegrationAction action,
+    Map<String, dynamic> input,
+  ) {
+    try {
+      return bindings[input] ??= integrations.bind(
+        operationId(tool, action),
+        action,
+      );
+    } on IntegrationFailure catch (e) {
+      throw HostToolException('integration_failed', e.message);
+    }
   }
 
   Object? sent(IntegrationReceipt receipt, String what) {
@@ -229,6 +261,7 @@ List<HostTool> integrationAgentTools(
         mutatesHostState: true,
         describeAction: (input) {
           final e = event(input);
+          final account = bound('calendar_create_event', e, input).account;
           return AgentAction(
             tool: 'calendar_create_event',
             title: e.attendees.isEmpty
@@ -240,16 +273,14 @@ List<HostTool> integrationAgentTools(
               ('Ends', e.end),
               ('Time zone', e.timezone),
               if (e.attendees.isNotEmpty) ('Invite', e.attendees.join(', ')),
+              ('Account', account),
             ],
           );
         },
         call: (input) => guarded(() async {
           final action = event(input);
           return sent(
-            await integrations.send(
-              operationId('calendar_create_event', action),
-              action,
-            ),
+            await bound('calendar_create_event', action, input).send(),
             'the event',
           );
         }),
@@ -308,19 +339,21 @@ List<HostTool> integrationAgentTools(
               'channel must be one of ${postChannels.join(', ')}.',
             );
           }
+          final account = bound('slack_post_message', m, input).account;
           return AgentAction(
             tool: 'slack_post_message',
             title: 'Post a Slack message',
-            details: [('Channel', m.target), ('Message', m.text)],
+            details: [
+              ('Channel', m.target),
+              ('Message', m.text),
+              ('Account', account),
+            ],
           );
         },
         call: (input) => guarded(() async {
           final action = message(input);
           return sent(
-            await integrations.send(
-              operationId('slack_post_message', action),
-              action,
-            ),
+            await bound('slack_post_message', action, input).send(),
             'the message',
           );
         }),
