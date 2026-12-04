@@ -146,12 +146,16 @@ class _Tools {
     required this.budget,
     required this.cancel,
     required this.encodingAllowed,
+    required this.translationAllowed,
   });
   final AnswerRun run;
   final AssistantAgent<dynamic> agent;
   final RequestBudget budget;
   final CancellationToken cancel;
   final bool encodingAllowed;
+
+  /// Whether the request allows the translator's locality.
+  final bool translationAllowed;
   int maxResultCharacters = 7000;
 
   /// Set by single retrieval, which sends a search result as-is: whether the
@@ -159,7 +163,11 @@ class _Tools {
   /// it does, the last one included, before their handles are issued. The
   /// agent leaves it unset (compaction makes room later).
   bool Function(Map<String, Object?> result)? fitsContext;
-  int encodings = 0;
+  int encodings = 0, translations = 0;
+
+  /// Wordings searched this turn for each query and set of target
+  /// languages: the query, then its distinct translations.
+  final _wordings = <String, List<String>>{};
   final sources = <String, SourceRef>{};
   final sourceTexts = <String, String>{};
   final sourceMeetings = <String, String?>{};
@@ -291,26 +299,54 @@ class _Tools {
       throw _ToolError('invalid_arguments', 'limit must be 1..15.');
     }
     final exact = a['exact'] == true;
-    Map<(String, int, int), double>? vectorScores;
+    // Phrase matches (names, identifiers) and time browsing are not
+    // translated.
+    final translated = query.isEmpty || exact
+        ? [query]
+        : await _translated(query);
+    final wordings = <String>[];
+    final vectors = <Map<(String, int, int), double>?>[];
     String? note;
     final semantic = agent.semanticScores;
-    if (query.isNotEmpty && !exact && semantic != null) {
-      if (!encodingAllowed) {
-        note =
-            'Semantic search is not allowed by policy; results are keyword-only.';
-      } else if (budget.tryReserveEncoding()) {
-        encodings++;
-        try {
-          vectorScores = await _withCancellation(
-            semantic(query),
-            cancel,
-            timeout: const Duration(seconds: 20),
-          );
-        } on AgentFailure catch (e) {
-          if (e.code == 'cancelled') rethrow;
-          note = 'Semantic search timed out; results are keyword-only.';
+    for (final (i, wording) in translated.indexed) {
+      Map<(String, int, int), double>? vectorScores;
+      if (query.isNotEmpty && !exact && semantic != null) {
+        if (!encodingAllowed) {
+          note =
+              'Semantic search is not allowed by policy; results are keyword-only.';
+        } else if (budget.tryReserveEncoding()) {
+          encodings++;
+          try {
+            vectorScores = await _withCancellation(
+              semantic(wording),
+              cancel,
+              timeout: const Duration(seconds: 20),
+            );
+          } on AgentFailure catch (e) {
+            if (e.code == 'cancelled') rethrow;
+            // A translation is dropped; searching never fails because of
+            // one.
+            if (i > 0) {
+              run.note('translate_query', {
+                'status': 'dropped_wording',
+                'code': e.code,
+              });
+              continue;
+            }
+            note = 'Semantic search timed out; results are keyword-only.';
+          } on Object catch (e) {
+            if (i == 0) rethrow;
+            run.note('translate_query', {
+              'status': 'dropped_wording',
+              'code': 'encoding_failed',
+              'error': e.runtimeType.toString(),
+            });
+            continue;
+          }
         }
       }
+      wordings.add(wording);
+      vectors.add(vectorScores);
     }
     final result = await run.search(
       recordDelivered: false,
@@ -333,7 +369,11 @@ class _Tools {
         offsetToMs: _offsetArg(a['at_to'], 'at_to'),
         order: order,
         limit: limit,
-        vectorScores: vectorScores,
+        vectorScores: vectors.first,
+        alternatives: [
+          for (final (i, wording) in wordings.indexed.skip(1))
+            QueryVariant(wording, vectorScores: vectors[i]),
+        ],
       ),
     );
     // Handles are issued only for passages kept after trimming; until then
@@ -370,6 +410,9 @@ class _Tools {
         'note':
             'No matches. Try other keywords or synonyms, or remove filters.',
       'semantic_note': ?note,
+      if (wordings.length == 1 && _translationFailed.contains(query))
+        'translation_note':
+            'Translating the query failed; only its original wording was searched.',
     };
     bool fits() =>
         jsonEncode(out).length <= maxResultCharacters &&
@@ -391,6 +434,64 @@ class _Tools {
       _sourceHandle(p.ref, p.text, p.meetingId);
     }
     return out;
+  }
+
+  final _translationFailed = <String>{};
+
+  /// The query and its distinct translations, original first. One model call
+  /// per distinct query and set of target languages this turn; on any
+  /// failure, the query alone.
+  Future<List<String>> _translated(String query) async {
+    final translator = agent.queryTranslator;
+    if (translator == null) return [query];
+    if (!translationAllowed) {
+      run.note('translate_query', {'status': 'skipped', 'code': 'locality'});
+      return [query];
+    }
+    // Read for each query, repeated ones included: the archive can gain a
+    // language during a turn.
+    final List<String> targets;
+    try {
+      targets = translationTargets(await run.store.archiveLanguages());
+    } on MemoryException catch (e) {
+      // The search itself still runs with the query as written.
+      run.note('translate_query', {'status': 'error', 'code': e.code});
+      return [query];
+    }
+    if (targets.isEmpty) {
+      run.note('translate_query', {
+        'status': 'skipped',
+        'code': 'one_language',
+      });
+      return [query];
+    }
+    final key = '$query\u0000${targets.join(',')}';
+    if (_wordings[key] case final cached?) return cached;
+    var wordings = [query];
+    if (!budget.tryReserveTranslation()) {
+      run.note('translate_query', {'status': 'skipped', 'code': 'budget'});
+      return wordings;
+    }
+    translations++;
+    try {
+      final texts = await translator.translate(query, targets, cancel: cancel);
+      wordings = searchWordings(query, texts, targets);
+      run.note('translate_query', {
+        'status': 'ok',
+        'languages': targets.length,
+        'returned': texts.length,
+        'wordings': wordings.length,
+      });
+    } on AgentFailure catch (e) {
+      if (e.code == 'cancelled') rethrow;
+      _translationFailed.add(query);
+      run.note('translate_query', {
+        'status': 'error',
+        'code': e.code,
+        'fallback': 'original_query',
+      });
+    }
+    return _wordings[key] = wordings;
   }
 
   Future<Object?> _meetings(Map<String, dynamic> a) async => {

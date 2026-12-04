@@ -404,7 +404,15 @@ class DesktopSpeechRun extends ChangeNotifier {
         }
         final sources = <SourceInput>[];
         for (final track in tracks) {
-          sources.addAll(_sourceRows(id, track.route, 'live', track.completed));
+          sources.addAll(
+            _sourceRows(
+              id,
+              track.route,
+              'live',
+              track.completed,
+              configuredLanguages: config.profile.language.languages,
+            ),
+          );
         }
         await _commit(
           id,
@@ -598,16 +606,22 @@ class DesktopSpeechRun extends ChangeNotifier {
               );
         final mapped = _mapWords(words, audio.ranges, route.format.sampleRate);
         sources.addAll(
-          _sourceRows(id, route, 'batch', [
-            (
-              scope: 1,
-              words: mapped,
-              breaks: [
-                for (final range in audio.ranges.skip(1))
-                  range.first / route.format.sampleRate,
-              ],
-            ),
-          ]),
+          _sourceRows(
+            id,
+            route,
+            'batch',
+            [
+              (
+                scope: 1,
+                words: mapped,
+                breaks: [
+                  for (final range in audio.ranges.skip(1))
+                    range.first / route.format.sampleRate,
+                ],
+              ),
+            ],
+            configuredLanguages: routed ? const [] : profile.language.languages,
+          ),
         );
         await wav.delete();
       }
@@ -783,6 +797,7 @@ class _LiveTrack {
                 text: word.text,
                 speaker: word.speaker,
                 overlap: word.overlap,
+                language: word.language,
               ),
           ];
           final spans = _liveSpeechSpans(clocked).toList();
@@ -1072,12 +1087,15 @@ int _liveTextCut(String text, int start, Set<int> pauses) {
   return pause ?? space ?? maxEnd;
 }
 
+/// Each stored turn keeps the language its provider reported for most of its
+/// words, and the recording's [configuredLanguages].
 List<SourceInput> _sourceRows(
   String id,
   SpeechTrack route,
   String mode,
-  List<_ScopedWords> scopes,
-) {
+  List<_ScopedWords> scopes, {
+  List<String> configuredLanguages = const [],
+}) {
   final sources = <SourceInput>[];
   final recorded = _recordedAt(id);
   final now = DateTime.now().toUtc();
@@ -1127,6 +1145,8 @@ List<SourceInput> _sourceRows(
             wordTimings: timings,
             speakerLabel: label,
             attribution: label == null ? 'unknown' : 'provider_attributed',
+            language: _reportedLanguage(words.sublist(first, after)),
+            configuredLanguages: configuredLanguages,
           ),
         );
       }
@@ -1134,6 +1154,22 @@ List<SourceInput> _sourceRows(
     }
   }
   return sources;
+}
+
+/// The language more than half of [words] were reported in. On a tie, a
+/// plurality or no report, null: the turn then falls back to the
+/// recording's configured languages.
+String? _reportedLanguage(List<SpeechWord> words) {
+  final counts = <String, int>{};
+  for (final word in words) {
+    if (word.language case final language?) {
+      counts[language] = (counts[language] ?? 0) + 1;
+    }
+  }
+  for (final MapEntry(:key, :value) in counts.entries) {
+    if (value * 2 > words.length) return key;
+  }
+  return null;
 }
 
 Future<({List<SpeechRange> ranges})> _joinTrack(
@@ -1256,6 +1292,7 @@ List<SpeechWord> _mapWords(
         text: word.text,
         speaker: end > packedEnd ? null : word.speaker,
         overlap: word.overlap,
+        language: word.language,
       ));
       break;
     }
