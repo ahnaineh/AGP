@@ -789,7 +789,7 @@ class DesktopSpeechRun extends ChangeNotifier {
       _report(_error(error));
       rethrow;
     } finally {
-      await releaseSpeechScratch(scratch);
+      await releaseSpeechScratch(scratch, SpeechScratchKind.batch);
     }
   }, manualRetry: !automatic);
 

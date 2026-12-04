@@ -1033,6 +1033,34 @@ void main() {
     }
   });
 
+  test(
+    'cleanup recognizes Windows SDK temp suffixes and preserves mixed folders',
+    () async {
+      final orphanNames = [
+        'local-speech-a',
+        'local-speech-8a3f21bc',
+        'local-speech-12345678-1234-1234-8234-123456789abc',
+      ];
+      const mixedName = 'local-speech-7654ab10';
+      for (final name in [...orphanNames, mixedName]) {
+        final folder = await Directory(p.join(workspace.path, name)).create();
+        await File(p.join(folder.path, 'words.json'))
+            .writeAsString('private words');
+      }
+      final personal = File(p.join(workspace.path, mixedName, 'personal.txt'));
+      await personal.writeAsString('keep');
+      await DesktopDataReset(workspace).cleanOrphanedSpeech();
+      for (final name in orphanNames) {
+        expect(
+          await Directory(p.join(workspace.path, name)).exists(),
+          isFalse,
+          reason: name,
+        );
+      }
+      expect(await personal.readAsString(), 'keep');
+    },
+  );
+
   test('a 31-day wall clock jump cannot expire a recent meeting', () async {
     var wall = _now;
     await _meeting(controller, 'recent', wall);

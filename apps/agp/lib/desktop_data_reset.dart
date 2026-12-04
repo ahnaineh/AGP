@@ -53,6 +53,7 @@ final class PendingErase implements Exception {
 
 typedef _ResetPlan = ({
   List<String> paths,
+  Map<String, SpeechScratchKind> speechScratch,
   Set<String> credentials,
   Set<String> deferredRecordings,
 });
@@ -97,8 +98,12 @@ final class DesktopDataReset {
 
   Future<void> cleanOrphanedSpeech() async {
     await requireRealWorkspace();
-    for (final path in (await orphanedSpeechScratch(workspace)).keys) {
-      await _unlinkTree(path);
+    final scratch = await orphanedSpeechScratch(
+      workspace,
+      retryUnreadableNextStart: true,
+    );
+    for (final entry in scratch.entries) {
+      await deleteSpeechScratch(entry.key, entry.value, retryNextStart: true);
     }
   }
 
@@ -159,6 +164,7 @@ final class DesktopDataReset {
       }
       if (_removes(action, name)) paths.add(entity.path);
     }
+    final speechScratch = <String, SpeechScratchKind>{};
     if (action == DataReset.audio ||
         action == DataReset.meetings ||
         action == DataReset.everything) {
@@ -166,7 +172,7 @@ final class DesktopDataReset {
         if (action == DataReset.everything ||
             (action == DataReset.audio) ==
                 (entry.value == SpeechScratchKind.batch)) {
-          paths.add(entry.key);
+          speechScratch[entry.key] = entry.value;
         }
       }
     }
@@ -238,6 +244,7 @@ final class DesktopDataReset {
     }
     return (
       paths: paths,
+      speechScratch: speechScratch,
       credentials: profiles.credentialIds,
       deferredRecordings: deferred,
     );
@@ -304,6 +311,10 @@ final class DesktopDataReset {
     for (final path in plan.paths) {
       await _unlinkTree(path);
       afterStep?.call(p.basename(path));
+    }
+    for (final entry in plan.speechScratch.entries) {
+      await deleteSpeechScratch(entry.key, entry.value);
+      afterStep?.call(p.basename(entry.key));
     }
   }
 

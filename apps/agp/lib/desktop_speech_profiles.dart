@@ -444,7 +444,7 @@ Future<List<SpeechWord>> localSpeech(
       'Could not start Python. Check that the configured interpreter is executable.',
     );
   } finally {
-    await releaseSpeechScratch(dir);
+    await releaseSpeechScratch(dir, SpeechScratchKind.local);
   }
 }
 
