@@ -154,8 +154,10 @@ class _Tools {
     required this.cancel,
     required this.encodingAllowed,
     required this.translationAllowed,
+    this.limitedMeeting,
   });
   final AnswerRun run;
+  final Meeting? limitedMeeting;
   final AssistantAgent<dynamic> agent;
   final RequestBudget budget;
   final CancellationToken cancel;
@@ -253,7 +255,7 @@ class _Tools {
       'agp_note_add',
       'agp_note_revise',
     ],
-    if (agent.personalMemory != null) ...[
+    if (limitedMeeting == null && agent.personalMemory != null) ...[
       'agp_personal_search',
       if (!agent.readOnly) ...[
         if (agent.personalMemory!.canSave) 'agp_personal_save',
@@ -419,7 +421,9 @@ class _Tools {
       ChunkSearchRequest(
         query: query,
         exact: exact,
-        meetingIds: _set(a['meeting_ids']),
+        meetingIds: limitedMeeting == null
+            ? _set(a['meeting_ids'])
+            : {limitedMeeting!.id},
         speakers: _set(a['speakers']),
         kinds: _set(a['kinds'])?.map((k) {
           return switch (k) {
@@ -560,21 +564,38 @@ class _Tools {
     return _wordings[key] = wordings;
   }
 
-  Future<Object?> _meetings(Map<String, dynamic> a) async => {
-    'meetings': [
-      for (final m in await run.meetings(
-        startedFrom: _date(a['from'], 'from'),
-        startedBefore: _date(a['before'], 'before'),
-      ))
-        {
-          'id': m.meeting.id,
-          'title': m.meeting.title,
-          'started_at': m.meeting.startedAt.toUtc().toIso8601String(),
-          if (m.speakers.isNotEmpty) 'speakers': m.speakers,
-          if (m.durationMs != null) 'duration': _offset(m.durationMs!),
-        },
-    ],
-  };
+  Future<Object?> _meetings(Map<String, dynamic> a) async {
+    if (limitedMeeting case final m?) {
+      final from = _date(a['from'], 'from'),
+          before = _date(a['before'], 'before');
+      return {
+        'meetings': [
+          if ((from == null || !m.startedAt.isBefore(from)) &&
+              (before == null || m.startedAt.isBefore(before)))
+            {
+              'id': m.id,
+              'title': m.title,
+              'started_at': m.startedAt.toUtc().toIso8601String(),
+            },
+        ],
+      };
+    }
+    return {
+      'meetings': [
+        for (final m in await run.meetings(
+          startedFrom: _date(a['from'], 'from'),
+          startedBefore: _date(a['before'], 'before'),
+        ))
+          {
+            'id': m.meeting.id,
+            'title': m.meeting.title,
+            'started_at': m.meeting.startedAt.toUtc().toIso8601String(),
+            if (m.speakers.isNotEmpty) 'speakers': m.speakers,
+            if (m.durationMs != null) 'duration': _offset(m.durationMs!),
+          },
+      ],
+    };
+  }
 
   Future<Object?> _readSource(Map<String, dynamic> a) async {
     final id = _required(a, 'source_id');
@@ -592,7 +613,9 @@ class _Tools {
       maxChars: maxResultCharacters - 600,
       recordDelivered: false,
     );
-    if (window == null) {
+    if (window == null ||
+        (limitedMeeting != null &&
+            window.input.meetingId != limitedMeeting!.id)) {
       throw _ToolError(
         'not_found',
         'No readable content for $id there. It may not exist, be outside the range, or have been removed.',
@@ -618,25 +641,36 @@ class _Tools {
   Future<Object?> _findSummaries(Map<String, dynamic> a) async {
     final hits = await run.findNotes(
       _required(a, 'query'),
-      collect: pendingRefs.addAll,
+      collect: limitedMeeting == null ? pendingRefs.addAll : (_) {},
     );
+    final visible = <NotebookPageHit>[];
+    for (final hit in hits) {
+      if (limitedMeeting != null) {
+        final refs = await run.store.pageDependencies(
+          hit.pageId,
+          revision: hit.revision,
+        );
+        if (!await _inMeeting(refs)) continue;
+        pendingRefs.addAll(refs);
+      }
+      visible.add(hit);
+    }
     return {
       'summaries': [
-        for (final h in hits) {'page_id': h.pageId, 'title': h.title},
+        for (final h in visible) {'page_id': h.pageId, 'title': h.title},
       ],
-      if (hits.isEmpty) 'note': 'No matching summaries.',
+      if (visible.isEmpty) 'note': 'No matching summaries.',
     };
   }
 
   Future<Object?> _readSummary(Map<String, dynamic> a) async {
     final id = _required(a, 'page_id');
-    final page = (await run.readNotesPage(
-      id,
-      collect: pendingRefs.addAll,
-    ))?.page;
-    if (page == null) {
+    final refs = <SourceRef>[];
+    final page = (await run.readNotesPage(id, collect: refs.addAll))?.page;
+    if (page == null || limitedMeeting != null && !await _inMeeting(refs)) {
       throw _ToolError('not_found', 'No readable summary $id.');
     }
+    pendingRefs.addAll(refs);
     final out = {
       'page_id': id,
       'title': page.title,
@@ -652,8 +686,27 @@ class _Tools {
     return out;
   }
 
+  Future<bool> _inMeeting(Iterable<SourceRef> refs) async {
+    if (refs.isEmpty) return false;
+    for (final ref in refs) {
+      final source = await run.store.readSource(
+        ref.sourceId,
+        revision: ref.revision,
+      );
+      if (source == null || source.input.meetingId != limitedMeeting!.id)
+        return false;
+    }
+    return true;
+  }
+
   Future<Object?> _userNotes(Map<String, dynamic> a) async {
     final meetingId = _required(a, 'meeting_id');
+    if (limitedMeeting != null && limitedMeeting!.id != meetingId) {
+      throw _ToolError(
+        'not_found',
+        'This meeting is outside the selected scope.',
+      );
+    }
     final offset = (a['offset'] as int?) ?? 0;
     if (offset < 0) {
       throw _ToolError('invalid_arguments', 'offset must be 0 or more.');

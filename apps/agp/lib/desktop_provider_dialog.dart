@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import 'desktop_controller.dart';
+import 'installed_agents.dart';
 import 'desktop_openrouter.dart';
 import 'desktop_provider_profiles.dart';
 import 'desktop_speech_provider.dart';
@@ -20,6 +21,32 @@ String _providerError(Object error) => switch (error) {
   _ =>
     'Could not update provider settings. Check your workspace and connection.',
 };
+
+Future<void> _signInToPlan(
+  BuildContext context,
+  DesktopController c, {
+  String? id,
+}) async {
+  await c.connectChatGpt(profileId: id);
+  if (!context.mounted || !await c.takeChatGptWelcome() || !context.mounted) {
+    return;
+  }
+  await showDialog<void>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: const Text('You’re using your ChatGPT plan'),
+      content: const Text(
+        'Eligible requests in Duo use your ChatGPT plan or credits. You can manage usage in ChatGPT settings.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialog),
+          child: const Text('Got it'),
+        ),
+      ],
+    ),
+  );
+}
 
 class ConnectionsPanel extends StatefulWidget {
   const ConnectionsPanel(this.controller, {super.key, this.catalogClient});
@@ -49,6 +76,76 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
     }
   }
 
+  Future<void> _chooseAgent() async {
+    final installed = {
+      for (final provider in InstalledAgents.commands.keys)
+        provider: InstalledAgents.inspect(provider),
+    };
+    final choice = await showDialog<LiveProvider>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Use an installed agent'),
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'The agent answers with its own account. Sending shares your question and the meeting evidence it requests.',
+              ),
+              const SizedBox(height: 12),
+              for (final item in installed.entries)
+                FutureBuilder(
+                  future: item.value,
+                  builder: (context, snapshot) {
+                    final provider = item.key;
+                    final agent = snapshot.data;
+                    final command = InstalledAgents.commands[provider]!;
+                    final details =
+                        snapshot.connectionState != ConnectionState.done
+                        ? 'Checking installation…'
+                        : agent == null
+                        ? 'Install $command to connect'
+                        : [
+                            agent.version ?? 'Installed',
+                            switch (agent.signedIn) {
+                              true => 'Signed in',
+                              false => 'Sign in with $command',
+                              null =>
+                                provider == LiveProvider.pi
+                                    ? 'Uses Pi’s OpenAI Codex login'
+                                    : 'Uses your Google account',
+                            },
+                          ].join(' · ');
+                    final available = agent != null && agent.signedIn != false;
+                    return ListTile(
+                      title: Text(providerName(provider)),
+                      subtitle: Text(details),
+                      enabled: available,
+                      trailing: available
+                          ? const Icon(Icons.chevron_right)
+                          : null,
+                      onTap: available
+                          ? () => Navigator.pop(context, provider)
+                          : null,
+                    );
+                  },
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (choice != null) await c.useInstalledAgent(choice);
+  }
+
   void _close() => setState(() {
     _editing = null;
     _adding = false;
@@ -67,6 +164,48 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
     );
     return SettingsGroup(
       children: [
+        if (c.providerProfilesError == null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: Colors.black,
+                  ),
+                  onPressed: writable
+                      ? () => _run(() => _signInToPlan(context, c))
+                      : null,
+                  icon: Image.asset(
+                    'assets/chatgpt-logo.png',
+                    width: 20,
+                    height: 20,
+                    excludeFromSemantics: true,
+                  ),
+                  label: const Text('Continue with ChatGPT'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: writable ? () => _run(_chooseAgent) : null,
+                  icon: const Icon(Icons.terminal),
+                  label: const Text('Use installed agent'),
+                ),
+              ],
+            ),
+          ),
+        if (c.signingInToChatGpt)
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(c.chatGptSignInStatus),
+              TextButton(
+                onPressed: c.cancelChatGptSignIn,
+                child: const Text('Cancel sign-in'),
+              ),
+            ],
+          ),
         if (_error case final message?) SettingsNotice(message),
         if (c.providerProfilesError case final message?)
           SettingsNotice(message),
@@ -77,7 +216,7 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
               final authorized = c.connectionAuthorized(profile.id);
               final restoreError = c.connectionRestoreError(profile.id);
               final statusText = authorized
-                  ? (profile.provider == LiveProvider.local ||
+                  ? (profile.provider.keyless ||
                             profile.remembersKey && profile.autoConnect
                         ? 'Connected · reconnects at startup'
                         : 'Connected until Duo closes')
@@ -178,16 +317,17 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
                   ),
                   if (_editing != profile.id) ...[
                     ConnectionAuth(c, profile),
-                    TextButton(
-                      style: compactButton,
-                      onPressed: !writable
-                          ? null
-                          : () => setState(() {
-                              _adding = false;
-                              _editing = profile.id;
-                            }),
-                      child: const Text('Edit'),
-                    ),
+                    if (!profile.provider.foregroundChat)
+                      TextButton(
+                        style: compactButton,
+                        onPressed: !writable
+                            ? null
+                            : () => setState(() {
+                                _adding = false;
+                                _editing = profile.id;
+                              }),
+                        child: const Text('Edit'),
+                      ),
                     TextButton(
                       style: compactButton.copyWith(
                         foregroundColor: WidgetStatePropertyAll(tokens.danger),
@@ -241,14 +381,17 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
                       _Notice(notice),
                     if (_editing == profile.id)
                       _ConnectionEditor(c, profile: profile, close: _close),
-                    _ConnectionModels(
-                      key: ValueKey((profile.id, profile.provider)),
-                      c,
-                      profile,
-                      autofocus: _newConnection == profile.id,
-                      open: modelsOpen,
-                      catalogClient: widget.catalogClient,
-                    ),
+                    if (profile.provider.foregroundChat) ...[
+                      if (modelsOpen) _ChatConnectionModel(c, profile),
+                    ] else
+                      _ConnectionModels(
+                        key: ValueKey((profile.id, profile.provider)),
+                        c,
+                        profile,
+                        autofocus: _newConnection == profile.id,
+                        open: modelsOpen,
+                        catalogClient: widget.catalogClient,
+                      ),
                   ],
                 ),
               );
@@ -361,6 +504,111 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
   }
 }
 
+class _ChatConnectionModel extends StatelessWidget {
+  const _ChatConnectionModel(this.c, this.profile);
+  final DesktopController c;
+  final ProviderProfile profile;
+  Future<String?> _chooseModel(BuildContext context) {
+    var id = '';
+    return showDialog<String>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: Text('Choose a ${providerName(profile.provider)} model'),
+          content: TextField(
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Model ID',
+              helperText: 'Use a model available to your CLI account.',
+            ),
+            onChanged: (value) => update(() => id = value.trim()),
+            onSubmitted: (_) {
+              if (validProviderModel(profile.provider, id))
+                Navigator.pop(dialog, id);
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: validProviderModel(profile.provider, id)
+                  ? () => Navigator.pop(dialog, id)
+                  : null,
+              child: const Text('Use model'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final plan = profile.provider == LiveProvider.chatgpt;
+    final route = c.providerRoute(ProviderRole.chat);
+    final selected = route?.connectionId == profile.id ? route?.model : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          plan
+              ? 'Each Send uses this account’s ChatGPT plan.'
+              : 'Each Send runs a meeting task through the installed agent.',
+        ),
+        if (profile.models.isNotEmpty)
+          DropdownButtonFormField<String>(
+            key: ValueKey((profile.id, selected)),
+            isExpanded: true,
+            initialValue: selected,
+            decoration: const InputDecoration(labelText: 'Chat model'),
+            hint: const Text('Use for chat'),
+            items: [
+              for (final model in profile.models)
+                DropdownMenuItem(
+                  value: model.id,
+                  child: Text(
+                    !plan && model.id == 'default'
+                        ? 'Agent default'
+                        : c.planModelLabel(profile.id, model.id),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              if (!plan)
+                const DropdownMenuItem(
+                  value: '',
+                  child: Text('Choose another model…'),
+                ),
+            ],
+            onChanged:
+                !c.connectionAuthorized(profile.id) ||
+                    c.busy ||
+                    c.changingProvider
+                ? null
+                : (model) async {
+                    if (model == '') model = await _chooseModel(context);
+                    if (model == null) return;
+                    try {
+                      await c.assignProviderRole(ProviderRole.chat, (
+                        connectionId: profile.id,
+                        model: model,
+                        upstream: null,
+                      ));
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(_providerError(e))),
+                        );
+                      }
+                    }
+                  },
+          ),
+      ],
+    );
+  }
+}
+
 class _ConnectionEditor extends StatefulWidget {
   const _ConnectionEditor(
     this.c, {
@@ -455,7 +703,9 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
                 decoration: const InputDecoration(labelText: 'Service'),
                 isExpanded: true,
                 items: [
-                  for (final value in LiveProvider.values)
+                  for (final value in LiveProvider.values.where(
+                    (p) => !p.foregroundChat,
+                  ))
                     if (!widget.recovery ||
                         (value != LiveProvider.openrouter && !value.speechOnly))
                       DropdownMenuItem(
@@ -577,6 +827,38 @@ class _ConnectionAuthState extends State<ConnectionAuth> {
     final enabled = !c.changingProvider && !c.busy;
     final keyring = widget.profile.remembersKey;
     final local = widget.profile.provider == LiveProvider.local;
+    if (widget.profile.provider.foregroundChat) {
+      final plan = widget.profile.provider == LiveProvider.chatgpt;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextButton(
+            onPressed: !enabled
+                ? null
+                : () => _run(
+                    ready
+                        ? () => c.disconnectConnection(id)
+                        : plan
+                        ? () => _signInToPlan(context, c, id: id)
+                        : () => c.useInstalledAgent(widget.profile.provider),
+                  ),
+            child: Text(
+              ready
+                  ? (plan ? 'Sign out' : 'Disconnect')
+                  : (plan ? 'Sign in' : 'Reconnect'),
+            ),
+          ),
+          if (ready && plan)
+            TextButton(
+              onPressed: !enabled
+                  ? null
+                  : () => _run(() => c.connectChatGpt(profileId: id)),
+              child: const Text('Refresh models'),
+            ),
+          if (_error case final message?) _Notice(message),
+        ],
+      );
+    }
     if (ready) {
       return TextButton(
         onPressed: enabled

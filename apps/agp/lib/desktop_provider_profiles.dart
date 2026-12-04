@@ -7,9 +7,15 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import 'desktop_speech_provider.dart';
+import 'desktop_chatgpt.dart';
 
 String providerName(LiveProvider provider) => switch (provider) {
   LiveProvider.openai => 'OpenAI · direct',
+  LiveProvider.chatgpt => 'ChatGPT plan',
+  LiveProvider.codex => 'Codex',
+  LiveProvider.claudeCode => 'Claude Code',
+  LiveProvider.antigravity => 'Antigravity',
+  LiveProvider.pi => 'Pi',
   LiveProvider.gemini => 'Google Gemini · direct',
   LiveProvider.anthropic => 'Anthropic · direct',
   LiveProvider.openrouter => 'OpenRouter',
@@ -117,7 +123,9 @@ enum ProviderRole {
   bool get isSpeech => this == transcription || this == dictation;
   bool get inheritsChat => this != chat && !isSpeech;
 
-  bool supports(LiveProvider provider) => isSpeech
+  bool supports(LiveProvider provider) => provider.foregroundChat
+      ? this == chat
+      : isSpeech
       ? provider == LiveProvider.openrouter || provider.speechOnly
       : !provider.speechOnly;
 }
@@ -213,13 +221,101 @@ class DesktopProviderKeyring implements ProviderKeyring {
 /// File access is serialized by the desktop workspace lock and controller.
 /// Only opaque slot IDs and user-entered profile metadata are persisted.
 class ProviderProfiles {
-  ProviderProfiles(Directory workspace, this._keyring)
-    : _file = File(p.join(workspace.path, 'provider-profiles-v1.json'));
+  ProviderProfiles(
+    Directory workspace,
+    this._keyring, {
+    ChatGptAccounts? accounts,
+  }) : plans = accounts ?? ChatGptAccounts(workspace),
+       _file = File(p.join(workspace.path, 'provider-profiles-v1.json'));
 
   static bool _isProfileId(String id) =>
       id.length == 32 && id.codeUnits.every(_isLowerHexDigit);
   final File _file;
   final ProviderKeyring _keyring;
+  final ChatGptAccounts plans;
+  final _sessionVaultKeys = <String, String>{};
+
+  Future<ChatGptAccount> planAccount(String id) async {
+    final profile = find(id);
+    if (profile.provider != LiveProvider.chatgpt) {
+      throw const ProviderProfileException('Choose a ChatGPT connection.');
+    }
+    final slot = profile._keyId;
+    final key = slot != null
+        ? await _keyring.read(slot)
+        : _sessionVaultKeys.putIfAbsent(id, newPlanVaultKey);
+    return plans.account(id, key, durable: slot != null);
+  }
+
+  Future<String> addPlan() async {
+    try {
+      return (await save(
+        name: 'ChatGPT',
+        provider: LiveProvider.chatgpt,
+        model: '',
+        keyChange: ProfileKeyChange.remember,
+        key: newPlanVaultKey(),
+      )).id;
+    } on ProviderKeyringException catch (e) {
+      if (e.problem == KeyringProblem.writeUnconfirmed) rethrow;
+      return (await save(
+        name: 'ChatGPT',
+        provider: LiveProvider.chatgpt,
+        model: '',
+        keyChange: ProfileKeyChange.keep,
+        key: '',
+      )).id;
+    }
+  }
+
+  /// Publish the account catalog and its active route together. A removed
+  /// entitlement clears the old selection; it cannot silently switch models.
+  Future<void> setPlanCatalog(
+    String id,
+    List<String> models,
+    String? email, {
+    required bool activate,
+  }) async {
+    final previous = find(id);
+    final routes = {..._routes};
+    final selected = routes[ProviderRole.chat];
+    if (selected == null || (activate && selected.connectionId != id)) {
+      routes[ProviderRole.chat] = (
+        connectionId: id,
+        model: models.first,
+        upstream: null,
+      );
+    } else if (selected.connectionId == id &&
+        !models.contains(selected.model)) {
+      routes.remove(ProviderRole.chat);
+    }
+    final suffix = id.substring(0, 8);
+    final named = 'ChatGPT · ${email ?? ''} · $suffix';
+    final name = email != null && _validName(named)
+        ? named
+        : 'ChatGPT · $suffix';
+    final updated = ProviderProfile._(
+      id,
+      name,
+      previous.provider,
+      models.first,
+      previous._keyId,
+      models: List.unmodifiable([
+        for (final model in models)
+          (id: model, upstream: null, capability: ModelCapability.chat),
+      ]),
+      autoConnect: previous.remembersKey,
+    );
+    await _persist(
+      [
+        for (final item in _profiles)
+          if (item.id == id) updated else item,
+      ],
+      _retiredKeys,
+      routes: routes,
+    );
+  }
+
   List<ProviderProfile> _profiles = const [];
   Set<String> _retiredKeys = const {};
   String? loadError;
@@ -411,7 +507,10 @@ class ProviderProfiles {
   Future<ProviderCredential> authorize(String id, {String? sessionKey}) async {
     final profile = find(id);
     final slot = profile._keyId;
-    final key = profile.provider == LiveProvider.local
+    if (profile.provider == LiveProvider.chatgpt) {
+      return (await planAccount(id)).credential();
+    }
+    final key = profile.provider.keyless
         ? ''
         : sessionKey ??
               (slot == null
@@ -437,6 +536,8 @@ class ProviderProfiles {
     if (profile == null ||
         !role.supports(profile.provider) ||
         !validProviderModel(profile.provider, route.model) ||
+        (profile.provider == LiveProvider.chatgpt &&
+            !profile.models.any((m) => m.id == route.model)) ||
         (profile.provider == LiveProvider.deepgram &&
             !SpeechProvider.deepgram.models.containsKey(route.model)) ||
         (profile.provider == LiveProvider.speechmatics &&
@@ -469,7 +570,14 @@ class ProviderProfiles {
       ModelCapability.text => ProviderRole.memory,
       ModelCapability.speech => ProviderRole.transcription,
     };
-    final profile = ProviderProfile._('model', 'model', provider, '', null);
+    final profile = ProviderProfile._(
+      'model',
+      'model',
+      provider,
+      '',
+      null,
+      models: [model],
+    );
     _checkRoute(
       role,
       (connectionId: profile.id, model: model.id, upstream: model.upstream),
@@ -479,6 +587,11 @@ class ProviderProfiles {
 
   Future<void> setModels(String id, List<ConnectionModel> models) async {
     final profile = find(id);
+    if (profile.provider == LiveProvider.chatgpt) {
+      throw const ProviderProfileException(
+        'ChatGPT provides this account’s eligible models.',
+      );
+    }
     for (final model in models) {
       _checkModel(profile.provider, model);
     }
@@ -592,9 +705,11 @@ class ProviderProfiles {
 
     var slot = keyChange == ProfileKeyChange.keep ? previousSlot : null;
     if (keyChange == ProfileKeyChange.remember) {
-      ProviderCredential(provider, key);
-      if (provider == LiveProvider.local) {
-        throw const ProviderProfileException('Ollama does not use an API key.');
+      if (provider != LiveProvider.chatgpt) ProviderCredential(provider, key);
+      if (provider.keyless) {
+        throw const ProviderProfileException(
+          'This connection manages its own sign-in.',
+        );
       }
       slot = _newId();
       // Record the new slot before writing it. A process exit or an uncertain
@@ -634,8 +749,7 @@ class ProviderProfiles {
           previous != null &&
           previous.autoConnect &&
           previous.provider == provider &&
-          (provider == LiveProvider.local ||
-              (slot != null && slot == previousSlot)),
+          (provider.keyless || (slot != null && slot == previousSlot)),
     );
     await _persist(
       [
@@ -665,6 +779,10 @@ class ProviderProfiles {
           if (entry.value.connectionId != id) entry.key: entry.value,
       },
     );
+    if (profile.provider == LiveProvider.chatgpt) {
+      _sessionVaultKeys.remove(id);
+      await plans.remove(id);
+    }
     return profile.remembersKey;
   }
 

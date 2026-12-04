@@ -781,6 +781,12 @@ class _PrivacyPageState extends State<_PrivacyPage> {
           UsagePage(
             showTitle: false,
             ledger: c.usage,
+            manageChatGptUsage:
+                c.providerProfiles.any(
+                  (p) => p.provider == LiveProvider.chatgpt,
+                )
+                ? c.manageChatGptUsage
+                : null,
             routerKeys: [
               for (final profile in c.providerProfiles)
                 if (c.connectionCredential(profile.id) case final credential?

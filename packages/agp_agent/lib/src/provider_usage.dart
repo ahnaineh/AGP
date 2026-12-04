@@ -176,14 +176,17 @@ class ProviderUsage {
         (metadataError is Map ? metadataError['usage'] : null);
     final usage = raw is Map ? raw : const <Object?, Object?>{};
     final details = switch (provider) {
-      LiveProvider.openai => usage['input_tokens_details'],
+      LiveProvider.openai ||
+      LiveProvider.chatgpt => usage['input_tokens_details'],
       LiveProvider.openrouter ||
       LiveProvider.local => usage['prompt_tokens_details'],
       _ => null,
     };
     int? count(Object? value) => value is int && value >= 0 ? value : null;
     final reportedInput = count(switch (provider) {
-      LiveProvider.openai || LiveProvider.anthropic => usage['input_tokens'],
+      LiveProvider.openai ||
+      LiveProvider.chatgpt ||
+      LiveProvider.anthropic => usage['input_tokens'],
       LiveProvider.gemini => usage['promptTokenCount'],
       LiveProvider.openrouter =>
         usage['prompt_tokens'] ?? usage['input_tokens'],
@@ -208,7 +211,9 @@ class ProviderUsage {
                   ? count(usage['toolUsePromptTokenCount']) ?? 0
                   : 0);
     final visibleOutput = count(switch (provider) {
-      LiveProvider.openai || LiveProvider.anthropic => usage['output_tokens'],
+      LiveProvider.openai ||
+      LiveProvider.chatgpt ||
+      LiveProvider.anthropic => usage['output_tokens'],
       LiveProvider.gemini => usage['candidatesTokenCount'],
       LiveProvider.openrouter =>
         usage['completion_tokens'] ?? usage['output_tokens'],

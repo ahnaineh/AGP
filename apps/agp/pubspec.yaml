@@ -27,6 +27,7 @@ dependencies:
     path: ../../packages/agp_chat
   archive: ^4.5.2
   crypto: ^3.0.7
+  pointycastle: ^4.0.0
   genkit: 1.0.1
   json_schema_builder: ^0.1.0
   http: ^1.6.0
@@ -52,6 +53,8 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/duo_agent_pi.mjs
+    - assets/chatgpt-logo.png
     - assets/transcribe_local.py
     - assets/fonts/Lato-LICENSE.txt
     - assets/fonts/DejaVuSans-LICENSE.txt

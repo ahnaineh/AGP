@@ -12,6 +12,7 @@ export 'src/assistant.dart'
         AssistantAgent,
         AssistantAnswer,
         AssistantOutcome,
+        AssistantTaskRunner,
         ChatTurn,
         HostTool,
         HostToolException,

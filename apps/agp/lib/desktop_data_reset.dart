@@ -553,6 +553,7 @@ final class DesktopDataReset {
       const {
             'ui-preferences.json',
             'background-synthesis.json',
+            'chatgpt-accounts',
             'personal-memory-learning.json',
             'provider-profiles-v1.json',
             'transcription-profiles-v1.json',
