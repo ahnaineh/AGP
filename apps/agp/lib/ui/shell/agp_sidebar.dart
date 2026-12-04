@@ -72,7 +72,7 @@ class AgpSidebar extends StatefulWidget {
     this.onThemeModeChanged,
   });
 
-  static const double expandedWidth = 252.0;
+  static const double expandedWidth = 248.0;
   static const double collapsedWidth = 68.0;
   static const double desktopBreakpoint = 760.0;
 
@@ -625,6 +625,7 @@ class _AgpSidebarState extends State<AgpSidebar> {
     final child = Semantics(
       button: true,
       label: 'Ask or find (Ctrl+K)',
+      onTap: widget.onAskOrFind,
       excludeSemantics: true,
       child: Material(
         color: tokens.surface,
@@ -1271,6 +1272,7 @@ class _AgpSidebarState extends State<AgpSidebar> {
           child: Semantics(
             button: true,
             label: label,
+            onTap: _handleRecordPrimary,
             excludeSemantics: true,
             child: InkWell(
               onTap: _handleRecordPrimary,

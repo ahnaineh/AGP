@@ -53,8 +53,8 @@ class _DestinationFadeState extends State<DestinationFade>
       animation: _curve,
       child: widget.child,
       builder: (context, child) {
+        // Same wrappers at every value, so the page's state is never rebuilt.
         final t = _curve.value;
-        if (t >= 1) return child!;
         return Opacity(
           opacity: 0.35 + 0.65 * t,
           child: Transform.translate(
