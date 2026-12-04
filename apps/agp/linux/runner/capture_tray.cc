@@ -17,7 +17,7 @@ constexpr char kWatcher[] = "org.kde.StatusNotifierWatcher";
 constexpr char kWatcherPath[] = "/StatusNotifierWatcher";
 constexpr char kIdleIcon[] = "audio-input-microphone";
 constexpr char kRecordingIcon[] = "media-record";
-constexpr char kTitle[] = "AGP Meeting notebook";
+constexpr char kTitle[] = "Duo";
 
 // Warm Editorial light defaults used until Flutter pushes the active theme.
 struct ThemePalette {

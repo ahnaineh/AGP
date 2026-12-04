@@ -23,7 +23,7 @@ from PIL import ImageChops, ImageGrab, ImageOps
 
 
 REMOTE = "agp-desktop-test"
-NOTEBOOK = "AGP Meeting notebook"
+NOTEBOOK = "Duo"
 OVERLAY = "AGP Meeting capture"
 
 

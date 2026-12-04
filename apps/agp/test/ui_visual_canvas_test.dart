@@ -143,9 +143,9 @@ void main() {
 
   group('Theme CSS variable & color resolution', () {
     test(
-      'resolves all semantic CSS variables across all 7 Light & Dark palettes',
+      'resolves all semantic CSS variables across all 11 Light & Dark palettes',
       () {
-        expect(AgpPalettes.all, hasLength(7));
+        expect(AgpPalettes.all, hasLength(11));
 
         for (final palette in AgpPalettes.all) {
           for (final brightness in Brightness.values) {
