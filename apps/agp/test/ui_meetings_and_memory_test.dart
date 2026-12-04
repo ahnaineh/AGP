@@ -6,6 +6,7 @@ import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_heads_up.dart';
 import 'package:agp/desktop_meeting_picker.dart' show meetingDisplayTitle;
 import 'package:agp/desktop_speech_run.dart';
+import 'package:agp/ui/duo/duo_mark.dart';
 import 'package:agp/ui/meetings/meeting_detail_workspace.dart';
 import 'package:agp/ui/meetings/meeting_import_sheet.dart';
 import 'package:agp/ui/meetings/meetings_workspace.dart';
@@ -836,6 +837,13 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(find.text('Meeting heads-up'));
           await tester.pumpAndSettle();
+          // Each open Heads Up item carries Duo raising its flag.
+          expect(
+            find.byWidgetPredicate(
+              (w) => w is DuoMark && w.pose == DuoPose.headsUp,
+            ),
+            findsWidgets,
+          );
           await tester.tap(find.text('Speaker 2 · 1.0–1.8 s'));
           await tester.pumpAndSettle();
 

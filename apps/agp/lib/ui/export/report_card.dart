@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../export/desktop_report.dart';
 import '../../export/export_direction.dart';
 import '../../export/export_document.dart';
+import '../duo/duo_loader.dart';
+import '../duo/duo_mark.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'export_file.dart';
 import 'export_menu.dart';
@@ -123,6 +125,11 @@ class _ReportCardState extends State<ReportCard> {
                   onPressed: widget.onPreview,
                   child: const Text('Preview'),
                 ),
+                if (_downloading)
+                  const DuoLoader(
+                    size: 22,
+                    semanticLabel: 'Preparing the file',
+                  ),
               ],
             ),
           ],
@@ -174,7 +181,14 @@ class ReportPreview extends StatelessWidget {
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
                   return const Center(
-                    child: Text('Could not read the report.'),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        DuoMark(size: 48, pose: DuoPose.error),
+                        SizedBox(height: 8),
+                        Text('Could not read the report.'),
+                      ],
+                    ),
                   );
                 }
                 if (snapshot.data case final report?) {
@@ -191,7 +205,12 @@ class ReportPreview extends StatelessWidget {
                     ),
                   );
                 }
-                return const Center(child: CircularProgressIndicator());
+                return const Center(
+                  child: DuoLoader(
+                    size: 40,
+                    semanticLabel: 'Loading the report',
+                  ),
+                );
               },
             ),
           ),

@@ -4,6 +4,7 @@ import 'desktop_controller.dart';
 import 'desktop_personal_memory.dart';
 import 'desktop_settings_form.dart';
 import 'ui/theme/agp_theme_tokens.dart';
+import 'ui/duo/duo_mark.dart';
 
 /// Shows the personal memory entries an answer relied on.
 Future<void> showPersonalReplyEvidence(
@@ -278,11 +279,19 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
                   ),
                   child: Padding(
                     padding: EdgeInsets.all(tokens.spaceMd),
-                    child: Text(
-                      'Nothing saved yet. Tell the assistant a lasting preference to get started.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: tokens.textMuted,
-                      ),
+                    child: Row(
+                      children: [
+                        const DuoMark(size: 32, pose: DuoPose.waving),
+                        SizedBox(width: tokens.spaceSm),
+                        Expanded(
+                          child: Text(
+                            "Nothing saved yet. Tell me a lasting preference and I'll keep it in mind.",
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: tokens.textMuted,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),

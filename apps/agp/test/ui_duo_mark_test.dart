@@ -1,5 +1,7 @@
 import 'package:agp/ui/duo/duo_geometry.dart';
+import 'package:agp/ui/duo/duo_loader.dart';
 import 'package:agp/ui/duo/duo_mark.dart';
+import 'package:agp/ui/duo/duo_reaction.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
 import 'package:agp/ui/theme/agp_palettes.dart';
 import 'package:agp/ui/theme/agp_theme_tokens.dart';
@@ -41,9 +43,9 @@ void main() {
       await tester.pumpWidget(_host(const DuoMark(size: 48)));
       final tokens = AgpThemeTokens.of(tester.element(find.byType(DuoMark)));
       final painter = _painterOf(tester);
-      expect(painter.you, tokens.accent);
-      expect(painter.duo, tokens.companion);
-      expect(painter.ink, tokens.companionInk);
+      expect(painter.colors.you, tokens.accent);
+      expect(painter.colors.duo, tokens.companion);
+      expect(painter.colors.ink, tokens.companionInk);
       expect(painter.detail, DuoDetail.full);
       expect(tester.getSize(find.byType(DuoMark)), const Size.square(48));
     });
@@ -57,8 +59,8 @@ void main() {
       final tokens = AgpThemeTokens.of(tester.element(find.byType(DuoMark)));
       expect(tokens.isDark, isTrue);
       final painter = _painterOf(tester);
-      expect(painter.duo, tokens.companion);
-      expect(painter.ink, tokens.canvas);
+      expect(painter.colors.duo, tokens.companion);
+      expect(painter.colors.ink, tokens.canvas);
     });
 
     testWidgets('drops the smile at 24 px and the face at 16 px', (
@@ -150,10 +152,240 @@ void main() {
             ),
           );
           final painter = _painterOf(tester);
-          expect(painter.duo, tokens.companion, reason: palette.id);
+          expect(painter.colors.duo, tokens.companion, reason: palette.id);
           expect(tester.takeException(), isNull);
         }
       }
+    });
+  });
+
+  group('DuoMark poses', () {
+    Finder poseFinder(DuoPose pose) => find.byWidgetPredicate(
+      (w) =>
+          w is CustomPaint &&
+          w.painter is DuoMarkPainter &&
+          (w.painter! as DuoMarkPainter).pose == pose,
+    );
+
+    testWidgets('every pose renders at chrome and empty-state sizes', (
+      tester,
+    ) async {
+      for (final pose in DuoPose.values) {
+        for (final size in const [16.0, 24.0, 48.0, 96.0]) {
+          await tester.pumpWidget(_host(DuoMark(size: size, pose: pose)));
+          // Let the previous pose finish fading out.
+          await tester.pump(DuoMark.poseTransition);
+          expect(poseFinder(pose), findsOneWidget, reason: '$pose @ $size');
+          expect(tester.getSize(find.byType(DuoMark)), Size.square(size));
+          expect(tester.takeException(), isNull);
+        }
+      }
+      // Dark themes too.
+      for (final pose in DuoPose.values) {
+        await tester.pumpWidget(
+          _host(DuoMark(size: 48, pose: pose), brightness: Brightness.dark),
+        );
+        await tester.pump(DuoMark.poseTransition);
+        expect(poseFinder(pose), findsOneWidget);
+      }
+    });
+
+    testWidgets('every pose is static under reduced motion', (tester) async {
+      for (final pose in DuoPose.values) {
+        await tester.pumpWidget(
+          _host(DuoMark(size: 48, pose: pose), disableAnimations: true),
+        );
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(seconds: 2));
+          final painter =
+              tester.widget<CustomPaint>(poseFinder(pose)).painter!
+                  as DuoMarkPainter;
+          expect(painter.beat, 0, reason: '$pose');
+          expect(painter.blink, 0, reason: '$pose');
+          expect(painter.lean, 0, reason: '$pose');
+        }
+        expect(tester.binding.hasScheduledFrame, isFalse, reason: '$pose');
+      }
+    });
+
+    testWidgets('animated poses play a short beat and then settle', (
+      tester,
+    ) async {
+      for (final pose in const [
+        DuoPose.listening,
+        DuoPose.searching,
+        DuoPose.found,
+        DuoPose.headsUp,
+        DuoPose.waving,
+      ]) {
+        await tester.pumpWidget(_host(DuoMark(size: 48, pose: pose)));
+        await tester.pump(const Duration(milliseconds: 250));
+        final painter =
+            tester.widget<CustomPaint>(poseFinder(pose)).painter!
+                as DuoMarkPainter;
+        expect(painter.beat, greaterThan(0), reason: '$pose');
+        // One-shot beats: pumpAndSettle must not hang.
+        await tester.pumpAndSettle();
+      }
+    });
+
+    testWidgets('switching pose cross-fades within 200-400 ms', (tester) async {
+      await tester.pumpWidget(_host(const DuoMark(size: 48)));
+      await tester.pumpWidget(
+        _host(const DuoMark(size: 48, pose: DuoPose.notFound)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      // Both poses are on screen mid-transition.
+      expect(poseFinder(DuoPose.idle), findsOneWidget);
+      expect(poseFinder(DuoPose.notFound), findsOneWidget);
+      expect(DuoMark.poseTransition.inMilliseconds, inInclusiveRange(200, 400));
+      await tester.pump(DuoMark.poseTransition);
+      expect(poseFinder(DuoPose.idle), findsNothing);
+      expect(poseFinder(DuoPose.notFound), findsOneWidget);
+    });
+
+    testWidgets('switching pose is instant under reduced motion', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(const DuoMark(size: 48), disableAnimations: true),
+      );
+      await tester.pumpWidget(
+        _host(
+          const DuoMark(size: 48, pose: DuoPose.error),
+          disableAnimations: true,
+        ),
+      );
+      await tester.pump();
+      expect(poseFinder(DuoPose.idle), findsNothing);
+      expect(poseFinder(DuoPose.error), findsOneWidget);
+    });
+  });
+
+  group('DuoLoader', () {
+    DuoLoaderPainter loaderPainter(WidgetTester tester) =>
+        tester
+                .widget<CustomPaint>(
+                  find.descendant(
+                    of: find.byType(DuoLoader),
+                    matching: find.byType(CustomPaint),
+                  ),
+                )
+                .painter!
+            as DuoLoaderPainter;
+
+    testWidgets('bobs while shown and is labelled Loading', (tester) async {
+      final handle = tester.ensureSemantics();
+      for (final size in const [16.0, 24.0, 48.0]) {
+        await tester.pumpWidget(_host(DuoLoader(size: size)));
+        expect(tester.getSize(find.byType(DuoLoader)), Size.square(size));
+        await tester.pump(const Duration(milliseconds: 225));
+        expect(loaderPainter(tester).lift, greaterThan(0.5));
+        await tester.pump(const Duration(milliseconds: 640));
+        expect(loaderPainter(tester).lift, lessThan(0.5));
+      }
+      expect(find.bySemanticsLabel('Loading'), findsOneWidget);
+      await tester.pumpWidget(
+        _host(const DuoLoader(semanticLabel: 'Loading sources')),
+      );
+      expect(find.bySemanticsLabel('Loading sources'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('is still under reduced motion and when TickerMode is off', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(const DuoLoader(size: 32), disableAnimations: true),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(loaderPainter(tester).lift, 0);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      // Settles, unlike a looping spinner.
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(
+        _host(const TickerMode(enabled: false, child: DuoLoader(size: 32))),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(loaderPainter(tester).lift, 0);
+    });
+
+    testWidgets('inline loader sits at the start of a full-width row', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(const SizedBox(width: 300, child: DuoLoader.inline())),
+      );
+      final box = tester.getRect(find.byType(DuoLoader));
+      final loader = tester.getRect(
+        find.descendant(
+          of: find.byType(DuoLoader),
+          matching: find.byType(CustomPaint),
+        ),
+      );
+      expect(loader.size, const Size.square(20));
+      expect(loader.left, box.left);
+    });
+
+    testWidgets('DuoProgressBar keeps the real value in Duo\'s colour', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(
+          const SizedBox(
+            width: 300,
+            child: DuoProgressBar(value: 0.4, semanticsLabel: 'Indexing'),
+          ),
+        ),
+      );
+      final tokens = AgpThemeTokens.of(tester.element(find.byType(DuoMark)));
+      final bar = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator),
+      );
+      expect(bar.value, 0.4);
+      expect(bar.color, tokens.companion);
+      expect(bar.semanticsLabel, 'Indexing');
+      expect(find.byType(DuoMark), findsOneWidget);
+
+      // Unknown progress falls back to the loader, never a fake value.
+      await tester.pumpWidget(
+        _host(const SizedBox(width: 300, child: DuoProgressBar(value: null))),
+      );
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.byType(DuoLoader), findsOneWidget);
+    });
+  });
+
+  group('DuoReaction', () {
+    testWidgets('shows briefly, fades out and calls onFinished', (
+      tester,
+    ) async {
+      var finished = 0;
+      await tester.pumpWidget(_host(DuoReaction(onFinished: () => finished++)));
+      expect(find.byType(DuoMark), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 2000));
+      expect(find.byType(DuoMark), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pumpAndSettle();
+      expect(find.byType(DuoMark), findsNothing);
+      expect(finished, 1);
+    });
+
+    testWidgets('disappears without fading under reduced motion', (
+      tester,
+    ) async {
+      var finished = 0;
+      await tester.pumpWidget(
+        _host(
+          DuoReaction(onFinished: () => finished++),
+          disableAnimations: true,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 2700));
+      await tester.pump();
+      expect(find.byType(DuoMark), findsNothing);
+      expect(finished, 1);
     });
   });
 

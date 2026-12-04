@@ -9,6 +9,7 @@ import '../../desktop_openrouter.dart';
 import '../../desktop_usage.dart';
 import '../theme/agp_palettes.dart';
 import '../theme/agp_theme_tokens.dart';
+import '../duo/duo_loader.dart';
 
 part 'usage_charts.dart';
 part 'usage_limits.dart';
@@ -264,12 +265,14 @@ class _UsagePageState extends State<UsagePage> with WidgetsBindingObserver {
           children: [
             _header(),
             SizedBox(
-              height: 2,
+              height: _sectionGap,
               child: _reading
-                  ? const LinearProgressIndicator(minHeight: 2)
+                  ? const DuoLoader.inline(
+                      size: 18,
+                      semanticLabel: 'Reading usage',
+                    )
                   : null,
             ),
-            SizedBox(height: _sectionGap - 2),
             if (widget.ledger.writeFailed)
               const Text(
                 'Some recent requests could not be saved to usage history.',

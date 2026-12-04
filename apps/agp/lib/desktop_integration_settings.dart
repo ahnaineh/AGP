@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'desktop_integrations.dart';
 import 'ui/theme/agp_theme_tokens.dart';
+import 'ui/duo/duo_loader.dart';
 
 class DesktopIntegrationSettings extends StatefulWidget {
   const DesktopIntegrationSettings(this.integrations, {super.key});
@@ -106,7 +107,7 @@ class _DesktopIntegrationSettingsState
                   if (_busy)
                     Padding(
                       padding: EdgeInsets.only(bottom: tokens.spaceSm),
-                      child: const LinearProgressIndicator(),
+                      child: const DuoLoader.inline(),
                     ),
                   if (_notice case final notice?)
                     Padding(

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../desktop_embeddings.dart';
 import '../theme/agp_theme_tokens.dart';
+import '../duo/duo_loader.dart';
 
 String _megabytes(int bytes) => '${(bytes / 1e6).round()} MB';
 
@@ -55,13 +56,12 @@ class EmbeddingModelPanel extends StatelessWidget {
           ),
         if (rebuilding) ...[
           SizedBox(height: tokens.spaceXs),
-          LinearProgressIndicator(
+          DuoProgressBar(
             key: const ValueKey('embedding-rebuild-progress'),
             value: target == null || target.eligible == 0
                 ? null
                 : target.indexed / target.eligible,
-            color: tokens.accent,
-            backgroundColor: tokens.surfaceSubtle,
+            semanticsLabel: 'Rebuilding the search index',
           ),
         ],
       ],
@@ -139,12 +139,11 @@ class _ModelRow extends StatelessWidget {
                       ),
                       if (progress != null) ...[
                         SizedBox(height: tokens.spaceXs),
-                        LinearProgressIndicator(
+                        DuoProgressBar(
                           value: progress.$2 == 0
                               ? null
                               : progress.$1 / progress.$2,
-                          color: tokens.accent,
-                          backgroundColor: tokens.surface,
+                          semanticsLabel: 'Downloading the model',
                         ),
                         Text(
                           '${_megabytes(progress.$1)} of '

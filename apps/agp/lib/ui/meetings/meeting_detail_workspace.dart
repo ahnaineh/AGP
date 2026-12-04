@@ -31,6 +31,8 @@ import '../export/export_file.dart';
 import '../export/export_menu.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'meeting_import_sheet.dart';
+import '../duo/duo_loader.dart';
+import '../duo/duo_mark.dart';
 
 /// Active primary view inside [MeetingDetailWorkspace].
 enum MeetingDetailTab { transcript, summary, notes, headsUp }
@@ -125,6 +127,9 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   bool _synthesizing = false;
   bool _openingCitation = false;
   String? _synthesisOutcome;
+
+  /// Whether [_synthesisOutcome] reports a failure (Duo shows the error pose).
+  bool _synthesisFailed = false;
 
   // Inline Notes composer state.
   final TextEditingController _noteEditor = TextEditingController();
@@ -590,6 +595,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       _synthesisOutcome = null;
     });
     String result;
+    var failed = false;
     try {
       final attempt = await c.synthesizeMeeting(
         widget.meeting.id,
@@ -605,13 +611,23 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         'cancelled' => 'Synthesis cancelled.',
         _ => '${attempt.status}: ${_synthesisReason(attempt.reason)}',
       };
+      failed =
+          const {
+            'committed',
+            'idle',
+            'in_progress',
+            'cancelled',
+          }.contains(attempt.status) ==
+          false;
     } catch (_) {
       result = 'Synthesis could not finish. Check local storage and provider settings.';
+      failed = true;
     }
     if (!mounted) return;
     setState(() {
       _synthesizing = false;
       _synthesisOutcome = result;
+      _synthesisFailed = failed;
       _accountData = _readAccountData();
     });
   }
@@ -637,6 +653,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       setState(() {
         _openingCitation = false;
         _synthesisOutcome = 'This source revision is unavailable.';
+        _synthesisFailed = true;
       });
     }
   }
@@ -1211,7 +1228,8 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                 ),
               ),
             ),
-          if (c.deletingMeeting) const LinearProgressIndicator(),
+          if (c.deletingMeeting)
+            const DuoLoader.inline(semanticLabel: 'Deleting meeting'),
           _buildInlineAudioStrip(context),
         ];
 
@@ -2102,7 +2120,9 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                       ),
                       if (_synthesizing) ...[
                         SizedBox(height: tokens.spaceMd),
-                        const LinearProgressIndicator(),
+                        const DuoLoader.inline(
+                          semanticLabel: 'Preparing the summary',
+                        ),
                       ],
                       if (c.backgroundSynthesisRunning) ...[
                         SizedBox(height: tokens.spaceSm),
@@ -2115,12 +2135,27 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                       ],
                       if (_synthesisOutcome case final message?) ...[
                         SizedBox(height: tokens.spaceSm),
-                        Text(
-                          message,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: tokens.textPrimary,
-                            fontWeight: FontWeight.w600,
-                          ),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (_synthesisFailed) ...[
+                              const DuoMark(
+                                key: ValueKey('duo-synthesis-error'),
+                                size: 24,
+                                pose: DuoPose.error,
+                              ),
+                              SizedBox(width: tokens.spaceSm),
+                            ],
+                            Expanded(
+                              child: Text(
+                                message,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: tokens.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ],
@@ -2812,12 +2847,18 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
             if (visible.isEmpty)
               Padding(
                 padding: EdgeInsets.symmetric(vertical: tokens.spaceLg),
-                child: Text(
-                  'No follow-ups to review yet.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: tokens.textMuted,
-                  ),
-                  textAlign: TextAlign.center,
+                child: Column(
+                  children: [
+                    const DuoMark(size: 40, pose: DuoPose.waving),
+                    SizedBox(height: tokens.spaceSm),
+                    Text(
+                      'No follow-ups to review yet.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: tokens.textMuted,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
                 ),
               ),
             for (final item in visible)
@@ -3477,6 +3518,9 @@ class _HeadsUpMarginCard extends StatelessWidget {
           tokens.spaceMd,
         ),
         expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        leading: item.dismissed
+            ? null
+            : const DuoMark(size: 30, pose: DuoPose.headsUp, animate: false),
         title: Text(headsUpTitle(item), style: theme.textTheme.titleSmall),
         subtitle: Text(
           [
