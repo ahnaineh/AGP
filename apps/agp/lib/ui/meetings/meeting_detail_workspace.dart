@@ -41,10 +41,9 @@ int compareMeetingTranscriptSources(SourceSnapshot a, SourceSnapshot b) {
   final date = left.recordedAt.compareTo(right.recordedAt);
   if (date != 0) return date;
 
-  String clock(SourceInput source) => speechSource(source) == null
-      ? ''
-      : source.sourceId.split('/').take(4).join('/');
-  final clockOrder = clock(left).compareTo(clock(right));
+  final leftClock = speechSource(left)?.clock ?? '';
+  final rightClock = speechSource(right)?.clock ?? '';
+  final clockOrder = leftClock.compareTo(rightClock);
   if (clockOrder != 0) return clockOrder;
   final position = (left.startMs ?? 0).compareTo(right.startMs ?? 0);
   return position == 0 ? left.sourceId.compareTo(right.sourceId) : position;

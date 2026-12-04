@@ -53,7 +53,14 @@ typedef _LiveSpeechSpan = ({
 typedef SpeechRun = ({SpeechProfile profile, String? key, SpeechDispatch mode});
 typedef SpeechTrack = ({String track, String epoch, PcmFormat format});
 typedef SpeechRange = ({int first, int after});
-typedef SpeechSource = ({String route, String time, String speaker});
+typedef SpeechSource = ({
+  String clock,
+  String route,
+  String time,
+  String speaker,
+});
+
+const _batchRepairModePrefix = 'batch-repair-';
 
 /// The name of a capture route, as the user sees it.
 String speechRouteName(String track) => switch (track) {
@@ -147,11 +154,18 @@ SpeechSource? speechSource(SourceInput input) {
   if (input.startMs == null ||
       input.endMs == null ||
       parts.length != 7 ||
-      parts.first != 'asr' ||
-      !const ['batch', 'live'].contains(parts[4])) {
+      parts.first != 'asr') {
+    return null;
+  }
+  final mode = parts[4];
+  final repaired =
+      mode.startsWith(_batchRepairModePrefix) &&
+      mode.length > _batchRepairModePrefix.length;
+  if (mode != 'batch' && mode != 'live' && !repaired) {
     return null;
   }
   return (
+    clock: parts.take(4).join('/'),
     route:
         '${speechRouteName(parts[2])} · ${speechEpochName(parts[3])}'
         ' · ${parts[5] == 'stereo-mix' ? 'Stereo mix' : 'Mono'}',
@@ -819,7 +833,7 @@ class DesktopSpeechRun extends ChangeNotifier {
           _sourceRows(
             meetingId,
             route,
-            repair ? 'batch-repair-$fingerprint' : 'batch',
+            repair ? '$_batchRepairModePrefix$fingerprint' : 'batch',
             [
               (
                 scope: 1,
