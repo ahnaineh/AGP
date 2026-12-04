@@ -122,7 +122,7 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
 
   late final TextEditingController _meetingId;
   late final TextEditingController _title;
-  String? _attachedTitle;
+  Meeting? _attachedMeeting;
   late final TextEditingController _startedAt;
   late final TextEditingController _timezone;
   late final TextEditingController _sourceId;
@@ -175,14 +175,14 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
       if (value && current != null) {
         _meetingId.text = current.id;
         // Show the display title, but keep the stored one for the import.
-        _attachedTitle = current.title;
+        _attachedMeeting = current;
         _title.text = meetingDisplayTitle(context, current);
         _selectedDateUtc = current.startedAt.toUtc();
         _startedAt.text = _selectedDateUtc.toIso8601String();
         _timezone.text = current.timezone;
       } else {
         _meetingId.text = newId();
-        _attachedTitle = null;
+        _attachedMeeting = null;
         _title.clear();
         _selectedDateUtc = DateTime.now().toUtc();
         _startedAt.text = _selectedDateUtc.toIso8601String();
@@ -266,12 +266,14 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
         throw ArgumentError('Enter a revision number of 1 or higher.');
       }
       await controller.importTranscript(
-        meeting: Meeting(
-          id: _meetingId.text.trim(),
-          title: _attachedTitle ?? _title.text.trim(),
-          startedAt: DateTime.parse(timestamp).toUtc(),
-          timezone: _timezone.text.trim(),
-        ),
+        meeting:
+            _attachedMeeting ??
+            Meeting(
+              id: _meetingId.text.trim(),
+              title: _title.text.trim(),
+              startedAt: DateTime.parse(timestamp).toUtc(),
+              timezone: _timezone.text.trim(),
+            ),
         sourceId: _sourceId.text.trim(),
         revision: parsedRevision,
         text: _transcript.text,

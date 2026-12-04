@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../desktop_controller.dart';
+import '../../desktop_notes_dialog.dart';
 import '../../desktop_personal_memory.dart';
 import '../theme/agp_theme_tokens.dart';
 
@@ -210,6 +211,7 @@ class _MemoryViewState extends State<MemoryView> {
             ? orphans.where((e) => _matchesQuery(e, const [])).toList()
             : const <PersonalMemoryEntry>[];
 
+        final standaloneTitles = c.notes.standaloneNoteTitles;
         final currentCount = all.where((e) => e.current).length;
 
         return Material(
@@ -229,6 +231,29 @@ class _MemoryViewState extends State<MemoryView> {
                     sliver: SliverList.list(
                       children: [
                         _buildHeader(context, currentCount),
+                        if (standaloneTitles.isNotEmpty) ...[
+                          SizedBox(height: tokens.spaceMd),
+                          Text(
+                            'Notes from expired meetings',
+                            style: theme.textTheme.titleMedium,
+                          ),
+                          for (final entry in standaloneTitles.entries)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(entry.value),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: () async {
+                                await showMeetingNotes(
+                                  context,
+                                  c.notes,
+                                  memory: c.memory,
+                                  meetingId: entry.key,
+                                  title: entry.value,
+                                );
+                                if (mounted) setState(() {});
+                              },
+                            ),
+                        ],
                         SizedBox(height: tokens.spaceMd),
                         _buildConsentAndBanner(
                           context,

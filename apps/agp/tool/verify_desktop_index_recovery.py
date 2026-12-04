@@ -40,7 +40,11 @@ try:
         try:
             with sqlite3.connect(f'file:{workspace / "memory.sqlite"}?mode=ro', uri=True) as db:
                 active = db.execute("SELECT count(*) FROM embedding_generations WHERE state='active'").fetchone()[0]
-                vectors = db.execute('SELECT count(*) FROM embedding_chunks').fetchone()[0]
+                vectors = db.execute('''
+                    SELECT count(*) FROM embedding_spans s
+                    JOIN embedding_active a ON a.generation_id = s.generation_id
+                    WHERE s.vector IS NOT NULL
+                ''').fetchone()[0]
                 return active == 1 and vectors > 0 and vectors
         except sqlite3.OperationalError:
             return False

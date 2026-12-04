@@ -113,6 +113,7 @@ class AssistantAnswer {
     status: status,
     sources: [
       ...report.current,
+      ...report.retained,
       for (final r in report.superseded)
         SourceRef(
           sourceId: r.sourceId,

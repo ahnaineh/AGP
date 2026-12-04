@@ -158,6 +158,7 @@ class UiPreferencesStore extends ChangeNotifier
   Future<UiPreferences> reset() => resetToDefaults();
 
   Future<void> setThemeMode(ThemeMode mode) => update(themeMode: mode);
+  Future<void> flush() => _writeChain;
   Future<void> setLightTheme(String themeId) => update(lightThemeId: themeId);
   Future<void> setDarkTheme(String themeId) => update(darkThemeId: themeId);
   Future<void> setDensity(UiDensity density) => update(density: density);
