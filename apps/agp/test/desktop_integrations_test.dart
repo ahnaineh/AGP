@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:agp/ui/settings/settings_overlay.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_heads_up.dart';
 import 'package:agp/desktop_heads_up_calendar.dart';
@@ -814,6 +815,9 @@ void main() {
         await tap(section);
         expect(find.text(content), findsWidgets);
       }
+      // Settings is a modal over the whole window; close it to navigate.
+      await tester.tap(find.byKey(SettingsOverlayHost.closeButtonKey));
+      await tester.pumpAndSettle();
       await tap('Meetings');
       await tap('Heads Up');
       await tap('Send the agenda');

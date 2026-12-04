@@ -301,6 +301,16 @@ void main() {
       expect(find.text('Themes'), findsOneWidget);
       expect(find.text('Interface'), findsOneWidget);
 
+      // Duo palettes show first; the rest sit under More themes.
+      for (final palette in AgpPalettes.classic) {
+        expect(
+          find.byKey(AppearanceSettingsSection.themeCardKey(palette.id)),
+          findsNothing,
+        );
+      }
+      await tester.tap(find.text('More themes (7)'));
+      await tester.pumpAndSettle();
+
       // All 11 curated palettes are shown in a 3-column desktop grid.
       for (final palette in AgpPalettes.all) {
         expect(
@@ -347,7 +357,7 @@ void main() {
       await tester.tap(midnightDarkOrb);
       await tester.pumpAndSettle();
       expect(preferences.preferences.darkThemeId, 'midnight_slate');
-      expect(preferences.preferences.lightThemeId, 'warm_editorial');
+      expect(preferences.preferences.lightThemeId, 'avocado');
 
       // Click Light orb independently (Studio Neutral) without changing Dark theme.
       final studioLightOrb = find.byKey(
@@ -478,10 +488,7 @@ void main() {
       expect(preferences.preferences.customAccentHex, isNull);
 
       // Companion tip + Reset defaults.
-      expect(
-        find.textContaining('ask AGP in Chat to switch themes'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('ask Duo to switch themes'), findsOneWidget);
       final resetBtn = find.byKey(AppearanceSettingsSection.resetButtonKey);
       await tester.ensureVisible(resetBtn);
       await tester.tap(resetBtn);

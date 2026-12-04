@@ -28,6 +28,7 @@ import '../preferences/ui_preferences.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'answer_blocks.dart';
 import 'chat_composer.dart';
+import 'citation_quote_preview.dart';
 import 'evidence_inspector.dart';
 import '../duo/duo_mark.dart';
 import '../duo/duo_reaction.dart';
@@ -128,6 +129,24 @@ class ChatViewState extends State<ChatView> {
   }
 
   /// Moves keyboard focus into the chat composer input.
+  VoidCallback? get _startRecording {
+    final controls = widget.capture?.controls;
+    if (controls == null) return null;
+    return () {
+      if (controls.canStart) {
+        unawaited(controls.startManual());
+      } else {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Choose which audio to record from the arrow next to Record.',
+            ),
+          ),
+        );
+      }
+    };
+  }
+
   void focusComposer() {
     widget.questionFocus.requestFocus();
   }
@@ -591,81 +610,87 @@ class ChatViewState extends State<ChatView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Minimal studio header bar
-                Padding(
-                  padding: EdgeInsets.only(
-                    top: tokens.spaceMd,
-                    bottom: tokens.spaceSm,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _bookmarksOnly ? 'Saved answers' : 'Conversation',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            color: tokens.textPrimary,
+                // Minimal header: only when it has something to show.
+                if (_bookmarksOnly ||
+                    _readingRunIds != null ||
+                    (_inspector != null && !desk) ||
+                    bookmarkCount > 0) ...[
+                  Padding(
+                    padding: EdgeInsets.only(
+                      top: tokens.spaceMd,
+                      bottom: tokens.spaceSm,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _bookmarksOnly ? 'Saved answers' : '',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              color: tokens.textPrimary,
+                            ),
                           ),
                         ),
-                      ),
-                      if (!_bookmarksOnly && _readingRunIds != null)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 4),
-                          child: _LatestPillButton(
-                            onPressed: () {
-                              if (_chatScroll.hasClients) {
-                                _chatScroll.jumpTo(0);
-                              }
-                              setState(() => _readingRunIds = null);
-                            },
+                        if (!_bookmarksOnly && _readingRunIds != null)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: _LatestPillButton(
+                              onPressed: () {
+                                if (_chatScroll.hasClients) {
+                                  _chatScroll.jumpTo(0);
+                                }
+                                setState(() => _readingRunIds = null);
+                              },
+                            ),
                           ),
-                        ),
-                      if (_inspector case final session? when !desk)
-                        IconButton(
-                          tooltip: 'Transcript evidence',
-                          onPressed: () => showEvidenceDialog(
-                            context,
-                            _visibleEvidence(session.entry).toEvidencePreview(),
-                          ),
-                          icon: Icon(
-                            Icons.source_outlined,
-                            size: 17,
-                            color: tokens.accent,
-                          ),
-                        ),
-                      if (bookmarkCount > 0 || _bookmarksOnly)
-                        Semantics(
-                          selected: _bookmarksOnly,
-                          child: TextButton.icon(
-                            style: TextButton.styleFrom(
-                              foregroundColor: _bookmarksOnly
-                                  ? tokens.accent
-                                  : tokens.textSecondary,
-                              backgroundColor: _bookmarksOnly
-                                  ? tokens.accentSoft
-                                  : null,
+                        if (_inspector case final session? when !desk)
+                          IconButton(
+                            tooltip: 'Transcript evidence',
+                            onPressed: () => showEvidenceDialog(
+                              context,
+                              _visibleEvidence(session.entry)
+                                  .toEvidencePreview(),
                             ),
                             icon: Icon(
-                              _bookmarksOnly
-                                  ? Icons.bookmark_rounded
-                                  : Icons.bookmark_border_rounded,
-                              size: 16,
+                              Icons.source_outlined,
+                              size: 17,
+                              color: tokens.accent,
                             ),
-                            label: Text('Bookmarks ($bookmarkCount)'),
-                            onPressed: () {
-                              setState(() {
-                                _bookmarksOnly = !_bookmarksOnly;
-                                _inspector = null;
-                              });
-                              widget.onEvidenceOpenChanged?.call(false);
-                            },
                           ),
-                        ),
-                    ],
+                        if (bookmarkCount > 0 || _bookmarksOnly)
+                          Semantics(
+                            selected: _bookmarksOnly,
+                            child: TextButton.icon(
+                              style: TextButton.styleFrom(
+                                foregroundColor: _bookmarksOnly
+                                    ? tokens.accent
+                                    : tokens.textSecondary,
+                                backgroundColor: _bookmarksOnly
+                                    ? tokens.accentSoft
+                                    : null,
+                              ),
+                              icon: Icon(
+                                _bookmarksOnly
+                                    ? Icons.bookmark_rounded
+                                    : Icons.bookmark_border_rounded,
+                                size: 16,
+                              ),
+                              label: Text('Saved answers ($bookmarkCount)'),
+                              onPressed: () {
+                                setState(() {
+                                  _bookmarksOnly = !_bookmarksOnly;
+                                  _inspector = null;
+                                });
+                                widget.onEvidenceOpenChanged?.call(false);
+                              },
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                Divider(height: 1, color: tokens.borderSubtle),
+                  Divider(height: 1, color: tokens.borderSubtle),
+                ],
 
                 // Main stream or welcome state
                 Expanded(
@@ -696,6 +721,9 @@ class ChatViewState extends State<ChatView> {
                           desk: desk,
                           busy: c.busy,
                           onSelectPrompt: _populatePrompt,
+                          connected: c.configuration != null,
+                          onOpenConnections: widget.onOpenConnections,
+                          onRecord: _startRecording,
                           onOpenMeetings: widget.onOpenMeetings,
                           onImportTranscript: widget.onImportTranscript,
                         )
@@ -774,7 +802,7 @@ class ChatViewState extends State<ChatView> {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const DuoMark(size: 22, pose: DuoPose.error),
+                            const DuoMark(size: 28, pose: DuoPose.error),
                             SizedBox(width: tokens.spaceSm),
                             Expanded(
                               child: Text(
@@ -905,6 +933,17 @@ class ChatViewState extends State<ChatView> {
                               : 'Excerpt ${index + 1}',
                         NoteCitation _ => 'Note ${index + 1}',
                         PersonalEvidence _ => 'Personal memory ${index + 1}',
+                        _ => null,
+                      },
+                  citationPreview: (index) =>
+                      switch (citations.sources.elementAtOrNull(index)) {
+                        SourceRef ref when ref.startUtf16 != null =>
+                          CitationQuotePreview(
+                            key: ValueKey((turn.runId, index)),
+                            controller: c,
+                            source: ref,
+                            number: index + 1,
+                          ),
                         _ => null,
                       },
                   onCitationTap: inlineSourceCount == 0
@@ -1399,7 +1438,7 @@ class _TurnTerminalNotice extends StatelessWidget {
           if (isFailed)
             const DuoMark(
               key: ValueKey('duo-error'),
-              size: 28,
+              size: 36,
               pose: DuoPose.error,
             )
           else
@@ -1433,10 +1472,16 @@ class _EmptyChatWelcome extends StatelessWidget {
     required this.desk,
     required this.busy,
     required this.onSelectPrompt,
+    required this.connected,
+    required this.onOpenConnections,
+    this.onRecord,
     this.onOpenMeetings,
     this.onImportTranscript,
   });
 
+  final bool connected;
+  final VoidCallback onOpenConnections;
+  final VoidCallback? onRecord;
   final List<Meeting> meetings;
   final Meeting? selectedMeeting;
   final bool desk;
@@ -1467,93 +1512,227 @@ class _EmptyChatWelcome extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
+    final firstRun = meetings.isEmpty;
 
     return Align(
-      alignment: const Alignment(0, -0.2),
+      alignment: const Alignment(0, -0.25),
       child: SingleChildScrollView(
         padding: EdgeInsets.symmetric(vertical: tokens.spaceLg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const DuoMark(
-              key: ValueKey('duo-welcome'),
-              size: 72,
-              pose: DuoPose.waving,
-            ),
-            SizedBox(height: tokens.spaceMd),
-            Text(
-              'Ask your meetings',
-              style: theme.textTheme.headlineMedium?.copyWith(
-                color: tokens.textPrimary,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DuoMark(
+                key: const ValueKey('duo-welcome'),
+                size: firstRun ? 112 : 96,
+                pose: DuoPose.waving,
               ),
-            ),
-            SizedBox(height: tokens.spaceXs + 2),
-            Text(
-              meetings.isEmpty
-                  ? "Hi, I'm Duo. Bring me a transcript and ask me about decisions, owners and follow-ups."
-                  : "Ask me for a decision, a follow-up or what someone said. I'll show you where it was said.",
-              style: theme.textTheme.bodyLarge?.copyWith(
-                color: tokens.textSecondary,
+              SizedBox(height: tokens.spaceMd),
+              Text(
+                firstRun ? "Hi, I'm Duo" : 'Ask your meetings',
+                style: theme.textTheme.headlineMedium?.copyWith(
+                  color: tokens.textPrimary,
+                ),
               ),
-            ),
-            SizedBox(height: tokens.spaceLg),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final starter in _starterPrompts)
-                  Material(
-                    color: tokens.surface,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(tokens.radiusMd),
-                      side: BorderSide(color: tokens.borderSubtle),
+              SizedBox(height: tokens.spaceXs + 2),
+              Text(
+                firstRun
+                    ? 'I listen to your meetings in Arabic and English, then answer with the exact words: who said it and when.'
+                    : "Ask me for a decision, a follow-up or what someone said. I'll show you where it was said.",
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: tokens.textSecondary,
+                ),
+              ),
+              SizedBox(height: tokens.spaceLg),
+              if (firstRun) ...[
+                _FirstRunStep(
+                  number: 1,
+                  title: 'Connect an AI model',
+                  subtitle: 'Paste a key once. It stays on this computer.',
+                  done: connected,
+                  actionLabel: connected ? 'Change' : 'Connect',
+                  onAction: onOpenConnections,
+                  primary: !connected,
+                ),
+                const SizedBox(height: 8),
+                _FirstRunStep(
+                  number: 2,
+                  title: 'Record a meeting',
+                  subtitle: onRecord == null
+                      ? 'Use Record at the top of the sidebar.'
+                      : 'Duo transcribes as people speak.',
+                  actionLabel: onRecord == null ? null : 'Record',
+                  onAction: busy ? null : onRecord,
+                  primary: connected,
+                ),
+                const SizedBox(height: 8),
+                _FirstRunStep(
+                  number: 3,
+                  title: 'Or import a transcript',
+                  subtitle: 'Paste meeting text or open a file.',
+                  actionLabel: onImportTranscript == null ? null : 'Import',
+                  onAction: busy ? null : onImportTranscript,
+                ),
+                SizedBox(height: tokens.spaceMd),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.lock_outline_rounded,
+                      size: 14,
+                      color: tokens.success,
                     ),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: () => onSelectPrompt(starter.prompt),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 9,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(starter.icon, size: 16, color: tokens.accent),
-                            const SizedBox(width: 7),
-                            Text(
-                              starter.label,
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: tokens.textPrimary,
-                              ),
-                            ),
-                          ],
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Meetings are stored on this computer. Text goes to your AI provider only when Duo needs it to answer.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: tokens.textMuted,
                         ),
                       ),
                     ),
+                  ],
+                ),
+              ] else ...[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final starter in _starterPrompts)
+                      Material(
+                        color: tokens.surface,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(tokens.radiusMd),
+                          side: BorderSide(color: tokens.borderSubtle),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => onSelectPrompt(starter.prompt),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 9,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  starter.icon,
+                                  size: 16,
+                                  color: tokens.accent,
+                                ),
+                                const SizedBox(width: 7),
+                                Text(
+                                  starter.label,
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    color: tokens.textPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                if (!desk && onOpenMeetings != null) ...[
+                  SizedBox(height: tokens.spaceLg),
+                  MeetingShortcut(
+                    title: meetingDisplayTitle(
+                      context,
+                      selectedMeeting ?? meetings.first,
+                    ),
+                    open: onOpenMeetings,
                   ),
+                ],
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FirstRunStep extends StatelessWidget {
+  const _FirstRunStep({
+    required this.number,
+    required this.title,
+    required this.subtitle,
+    this.done = false,
+    this.actionLabel,
+    this.onAction,
+    this.primary = false,
+  });
+
+  final int number;
+  final String title;
+  final String subtitle;
+  final bool done;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final bool primary;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.radiusMd),
+        border: Border.all(color: tokens.borderSubtle),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 26,
+            height: 26,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: done ? tokens.successSoft : tokens.accentSoft,
+            ),
+            child: done
+                ? Icon(Icons.check_rounded, size: 16, color: tokens.success)
+                : Text(
+                    '$number',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: tokens.accent,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: tokens.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  subtitle,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: tokens.textMuted,
+                  ),
+                ),
               ],
             ),
-            if (!desk && meetings.isNotEmpty && onOpenMeetings != null) ...[
-              SizedBox(height: tokens.spaceLg),
-              MeetingShortcut(
-                title: meetingDisplayTitle(
-                  context,
-                  selectedMeeting ?? meetings.first,
-                ),
-                open: onOpenMeetings,
-              ),
-            ] else if (meetings.isEmpty && onImportTranscript != null) ...[
-              SizedBox(height: tokens.spaceLg),
-              MeetingShortcut(
-                title: 'Add your first transcript',
-                subtitle: 'Paste meeting text or open a file',
-                open: busy ? null : onImportTranscript,
-              ),
-            ],
+          ),
+          if (actionLabel case final label?) ...[
+            const SizedBox(width: 8),
+            primary
+                ? FilledButton(onPressed: onAction, child: Text(label))
+                : OutlinedButton(onPressed: onAction, child: Text(label)),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -1571,6 +1750,7 @@ class _LiveTurnStatus extends StatefulWidget {
 class _LiveTurnStatusState extends State<_LiveTurnStatus> {
   Timer? _timer;
   int _step = 0;
+  final Stopwatch _elapsed = Stopwatch()..start();
 
   @override
   void didChangeDependencies() {
@@ -1599,7 +1779,16 @@ class _LiveTurnStatusState extends State<_LiveTurnStatus> {
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
-    final label = widget.cancelling ? 'Cancelling' : 'Preparing an answer';
+    final seconds = _elapsed.elapsed.inSeconds;
+    final label = widget.cancelling
+        ? 'Cancelling'
+        : _timer == null
+        ? 'Preparing an answer'
+        : seconds < 3
+        ? 'Searching your meetings'
+        : seconds < 12
+        ? 'Checking the exact words'
+        : 'Still working · ${seconds}s';
     final suffix = _timer == null ? '…' : '.' * (_step + 1);
 
     return Semantics(
@@ -1609,7 +1798,7 @@ class _LiveTurnStatusState extends State<_LiveTurnStatus> {
       child: Align(
         alignment: Alignment.centerLeft,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+          padding: const EdgeInsets.fromLTRB(6, 4, 14, 4),
           decoration: BoxDecoration(
             color: tokens.surfaceSubtle,
             borderRadius: BorderRadius.circular(tokens.radiusXl),
@@ -1620,10 +1809,10 @@ class _LiveTurnStatusState extends State<_LiveTurnStatus> {
             children: [
               DuoMark(
                 key: const ValueKey('duo-searching'),
-                size: 24,
+                size: 32,
                 pose: widget.cancelling ? DuoPose.idle : DuoPose.searching,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Text(
                 '$label$suffix',
                 style: theme.textTheme.bodySmall?.copyWith(
@@ -1698,7 +1887,7 @@ class DuoNotFoundNote extends StatelessWidget {
     final tokens = AgpThemeTokens.of(context);
     return Row(
       children: [
-        const DuoMark(size: 36, pose: DuoPose.notFound),
+        const DuoMark(size: 44, pose: DuoPose.notFound),
         SizedBox(width: tokens.spaceSm),
         Flexible(
           child: Text(

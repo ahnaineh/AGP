@@ -807,7 +807,7 @@ class DesktopController extends ChangeNotifier {
     if (await FileSystemEntity.type(lockPath, followLinks: false) ==
         FileSystemEntityType.link) {
       throw const UnsafeWorkspacePath(
-        'AGP cannot open a workspace with a symbolic-link lock file.',
+        'Duo cannot open a workspace with a symbolic-link lock file.',
       );
     }
     final lock = await File(lockPath).open(mode: FileMode.append);
@@ -820,7 +820,7 @@ class DesktopController extends ChangeNotifier {
     } catch (_) {
       await lock.close();
       WorkspaceResources.closed(lockPath);
-      throw StateError('AGP is already open for this support directory.');
+      throw StateError('Duo is already open for this support directory.');
     }
     late final DesktopPersonalMemory personalMemory;
     try {
@@ -1173,7 +1173,7 @@ class DesktopController extends ChangeNotifier {
   Future<void> _changeProviderProfile(Future<void> Function() operation) async {
     if (_closing || busy || changingProvider) {
       throw const ProviderProfileException(
-        'Wait for current AGP work to finish.',
+        'Wait for current Duo work to finish.',
       );
     }
     final change = _profileChange = Completer<void>();
@@ -1451,12 +1451,12 @@ class DesktopController extends ChangeNotifier {
   /// A capture writes several finalized windows. Wait for any in-flight
   /// synthesis before saving, then wake it once for the whole batch.
   Future<void> withFinalizedSourceBatch(Future<void> Function() save) async {
-    if (_closing) throw StateError('AGP is closing.');
+    if (_closing) throw StateError('Duo is closing.');
     _sourceBatches++;
     try {
       // The drain exits after its current step while a source batch is waiting.
       await _backgroundDrain;
-      if (_closing) throw StateError('AGP is closing.');
+      if (_closing) throw StateError('Duo is closing.');
       await save();
     } finally {
       if (--_sourceBatches == 0) {
@@ -1829,7 +1829,7 @@ class DesktopController extends ChangeNotifier {
 
   Future<void> _changeEmbeddings(Future<void> Function() operation) async {
     if (_closing || providerBusy) {
-      throw StateError('Wait for current AGP work to finish.');
+      throw StateError('Wait for current Duo work to finish.');
     }
     busy = true;
     _active = Completer<void>();

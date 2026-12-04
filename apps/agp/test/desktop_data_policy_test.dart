@@ -2830,7 +2830,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.textContaining(
-        "chat.sqlite is stored outside AGP's folder through a link.",
+        "chat.sqlite is stored outside Duo's folder through a link.",
       ),
       findsOneWidget,
     );

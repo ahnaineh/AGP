@@ -290,7 +290,7 @@ final class DesktopCapturePanel extends StatelessWidget {
                       ),
                     ),
                     subtitle: Text(
-                      'Starts recording when AGP verifies you joined a meeting.',
+                      'Duo starts recording when it sees you join a meeting.',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: tokens.textSecondary,
                       ),

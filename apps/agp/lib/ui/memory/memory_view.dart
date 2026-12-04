@@ -710,7 +710,7 @@ class _MemoryViewState extends State<MemoryView> {
           children: [
             const DuoMark(
               key: ValueKey('duo-memory-empty'),
-              size: 72,
+              size: 104,
               pose: DuoPose.waving,
             ),
             SizedBox(height: tokens.spaceMd),

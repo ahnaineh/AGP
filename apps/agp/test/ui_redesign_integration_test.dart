@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:agp/ui/shell/agp_sidebar.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/main.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
@@ -54,14 +55,11 @@ void main() {
       // UiPreferencesStore is attached to DesktopController for live chat tool updates.
       expect(env.controller.uiPreferences, same(prefs));
 
-      // Initial theme tokens reflect Warm Editorial light.
+      // Initial theme tokens reflect the default Avocado light palette.
       final initialTokens = AgpThemeTokens.of(
-        tester.element(find.text('Chat').first),
+        tester.element(find.text('Ask').first),
       );
-      expect(
-        initialTokens.canvas,
-        AgpPalettes.warmEditorial.lightTokens.canvas,
-      );
+      expect(initialTokens.canvas, AgpPalettes.avocado.lightTokens.canvas);
 
       // Open Settings at 1200x800 -> inline centered sheet overlay (never AlertDialog).
       await tester.tap(find.text('Settings'));
@@ -72,10 +70,13 @@ void main() {
       final sheetSurface = find.byKey(SettingsOverlayHost.surfaceKey);
       expect(sheetSurface, findsOneWidget);
       final wideSheetSize = tester.getSize(sheetSurface);
-      // Content area at 1200px minus 248px sidebar is 952px (>= 900px sheet breakpoint),
-      // so the sheet is narrower and shorter than the content area.
-      expect(wideSheetSize.width, lessThan(952));
+      // The sheet floats over the whole 1200px window, sidebar included,
+      // and is narrower and shorter than the window.
+      expect(wideSheetSize.width, lessThan(1200));
       expect(wideSheetSize.height, lessThan(800));
+      final sheetLeft = tester.getTopLeft(sheetSurface).dx;
+      final sidebarRight = tester.getTopRight(find.byType(AgpSidebar)).dx;
+      expect(sheetLeft, lessThan(sidebarRight));
 
       // Resize to 700x700 -> switches seamlessly to full-canvas edge-to-edge Settings.
       tester.view.physicalSize = const Size(700, 700);
@@ -86,6 +87,10 @@ void main() {
       expect(narrowSurfaceSize.width, closeTo(700, 1));
 
       // Switch palette to Studio Neutral inside Appearance settings -> live shell update.
+      final moreThemes = find.text('More themes (7)');
+      await tester.ensureVisible(moreThemes);
+      await tester.tap(moreThemes);
+      await tester.pumpAndSettle();
       final studioCard = find.byKey(
         const ValueKey<String>('palette-card-studio_neutral'),
       );
@@ -111,7 +116,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Workspace settings'), findsNothing);
       final chatTokens = AgpThemeTokens.of(
-        tester.element(find.text('Chat').first),
+        tester.element(find.text('Ask').first),
       );
       expect(chatTokens.canvas, AgpPalettes.studioNeutral.lightTokens.canvas);
 
@@ -156,7 +161,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Chat destination
-        await tapNav('Chat');
+        await tapNav('Ask');
         expect(find.text('Import text'), findsOneWidget);
         expect(find.byType(AlertDialog), findsNothing);
 

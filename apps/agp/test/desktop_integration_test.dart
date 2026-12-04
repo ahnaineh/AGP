@@ -7,6 +7,7 @@ import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_evidence.dart';
 import 'package:agp/desktop_provider_profiles.dart';
 import 'package:agp/main.dart';
+import 'package:agp/ui/settings/settings_overlay.dart';
 import 'package:agp/transcript_limits.dart';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_chat/agp_chat.dart';
@@ -374,7 +375,7 @@ void main() {
         ..status = RunStatus.cancelled;
       c.turns.add(newTurn);
       c.timeline.add(newTurn);
-      await tester.tap(find.text('Chat'));
+      await tester.tap(find.text('Ask'));
       await tester.pumpAndSettle();
       expect(list().controller!.offset, closeTo(offset, 0.01));
       await tester.tap(find.text('Latest'));
@@ -1548,7 +1549,10 @@ void main() {
     expect(c.readyRoutes(ProviderRole.chat).map((route) => route.model), [
       'offline-openai',
     ]);
-    await tester.tap(find.text('Chat'));
+    // Settings is a modal over the whole window: close it to reach Ask.
+    await tester.tap(find.byKey(SettingsOverlayHost.closeButtonKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ask'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Choose a model'));
     await tester.pumpAndSettle();
@@ -1856,6 +1860,8 @@ void main() {
       await tester.pumpAndSettle();
       await tap('Connections');
       expect(find.text('Draft office'), findsOneWidget);
+      await tester.tap(find.byKey(SettingsOverlayHost.closeButtonKey));
+      await tester.pumpAndSettle();
       await tap('Meetings');
       await tap('Settings');
       expect(find.text('Draft office'), findsOneWidget);
@@ -1863,7 +1869,9 @@ void main() {
       expect(find.text('Office'), findsOneWidget);
       expect(c.providerProfiles.single.modelId, 'saved-model');
       expect(c.configuration, isNull);
-      await tap('Chat');
+      await tester.tap(find.byKey(SettingsOverlayHost.closeButtonKey));
+      await tester.pumpAndSettle();
+      await tap('Ask');
       expect(find.text('Ask a question or follow up'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -1932,7 +1940,7 @@ void main() {
             .first,
       );
       expect(transcript, findsWidgets);
-      await tester.tap(find.text('Chat'));
+      await tester.tap(find.text('Ask'));
       await tester.pumpAndSettle();
       await tester.enterText(composer, 'Who owns the room booking?');
 

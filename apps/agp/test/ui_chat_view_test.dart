@@ -485,7 +485,7 @@ Followed by a summary line.
           findsOneWidget,
         );
         expect(tester.getRect(slot), sendRect);
-        expect(find.textContaining('Preparing an answer'), findsOneWidget);
+        expect(find.textContaining('Searching your meetings'), findsOneWidget);
 
         await tester.runAsync(() async {
           await tester.tap(slot);

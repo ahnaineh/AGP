@@ -101,7 +101,7 @@ final class DesktopDataReset {
   Future<void> requireRealWorkspace() async {
     if (await _lstat(workspace.path) == FileSystemEntityType.link) {
       throw const UnsafeWorkspacePath(
-        'AGP cannot open or erase a workspace folder that is a symbolic link.',
+        'Duo cannot open or erase a workspace folder that is a symbolic link.',
       );
     }
   }
@@ -218,7 +218,7 @@ final class DesktopDataReset {
               db.select('PRAGMA user_version').single['user_version'] as int;
           if (name == 'memory.sqlite' && version > archiveFormatVersion) {
             throw StateError(
-              'The meeting archive requires a newer AGP version.',
+              'The meeting archive requires a newer Duo version.',
             );
           }
           final tables = {

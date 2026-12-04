@@ -7,7 +7,7 @@ final class UnsafeWorkspacePath implements Exception {
   const UnsafeWorkspacePath(this.message);
 
   factory UnsafeWorkspacePath.linked(String name) => UnsafeWorkspacePath(
-    "$name is stored outside AGP's folder through a link. Remove the link and try again.",
+    "$name is stored outside Duo's folder through a link. Remove the link and try again.",
   );
 
   final String message;

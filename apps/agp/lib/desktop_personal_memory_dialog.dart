@@ -281,7 +281,7 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
                     padding: EdgeInsets.all(tokens.spaceMd),
                     child: Row(
                       children: [
-                        const DuoMark(size: 32, pose: DuoPose.waving),
+                        const DuoMark(size: 44, pose: DuoPose.waving),
                         SizedBox(width: tokens.spaceSm),
                         Expanded(
                           child: Text(
