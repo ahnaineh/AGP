@@ -64,9 +64,13 @@ http.Response _openAiMessage(String text) => http.Response(
 
 void main() {
   group('AgpPalettes & AgpThemeTokens', () {
-    test('provides 11 curated palettes anchored by Warm Editorial and Studio Neutral', () {
+    test('provides 11 curated palettes with the Duo palettes first', () {
       expect(AgpPalettes.all, hasLength(11));
       expect(AgpPalettes.ids, <String>[
+        'avocado',
+        'figs',
+        'sea',
+        'sunflower',
         'warm_editorial',
         'studio_neutral',
         'paper_ink',
@@ -74,14 +78,11 @@ void main() {
         'forest_sage',
         'midnight_slate',
         'obsidian_rose',
-        'avocado',
-        'figs',
-        'sea',
-        'sunflower',
       ]);
-      expect(AgpPalettes.defaultPalette, same(AgpPalettes.warmEditorial));
-      expect(AgpPalettes.all[0].name, 'Warm Editorial');
-      expect(AgpPalettes.all[1].name, 'Studio Neutral');
+      expect(AgpPalettes.defaultPalette, same(AgpPalettes.avocado));
+      expect(AgpPalettes.all[0].name, AgpPalettes.avocado.name);
+      expect(AgpPalettes.duo, hasLength(4));
+      expect(AgpPalettes.classic, hasLength(7));
 
       final seenIds = <String>{};
       for (final palette in AgpPalettes.all) {
@@ -247,17 +248,23 @@ void main() {
       }
     });
 
-    test('palette lookup handles case-insensitivity and falls back to Warm Editorial', () {
-      expect(AgpPalettes.isValidId('studio_neutral'), isTrue);
-      expect(AgpPalettes.isValidId('  STUDIO_NEUTRAL '), isTrue);
-      expect(AgpPalettes.isValidId('nonexistent'), isFalse);
-      expect(AgpPalettes.isValidId(null), isFalse);
+    test(
+      'palette lookup handles case-insensitivity and falls back to Avocado',
+      () {
+        expect(AgpPalettes.isValidId('studio_neutral'), isTrue);
+        expect(AgpPalettes.isValidId('  STUDIO_NEUTRAL '), isTrue);
+        expect(AgpPalettes.isValidId('nonexistent'), isFalse);
+        expect(AgpPalettes.isValidId(null), isFalse);
 
-      expect(AgpPalettes.tryById('forest_sage'), same(AgpPalettes.forestSage));
-      expect(AgpPalettes.tryById('unknown'), isNull);
-      expect(AgpPalettes.byId('unknown'), same(AgpPalettes.warmEditorial));
-      expect(AgpPalettes.byId(null), same(AgpPalettes.warmEditorial));
-    });
+        expect(
+          AgpPalettes.tryById('forest_sage'),
+          same(AgpPalettes.forestSage),
+        );
+        expect(AgpPalettes.tryById('unknown'), isNull);
+        expect(AgpPalettes.byId('unknown'), same(AgpPalettes.avocado));
+        expect(AgpPalettes.byId(null), same(AgpPalettes.avocado));
+      },
+    );
 
     test(
       'toTrayPaletteMap exports complete validated hex map and isDark flag',
@@ -395,8 +402,8 @@ void main() {
     test('has expected defaults', () {
       const p = UiPreferences.defaults;
       expect(p.themeMode, ThemeMode.system);
-      expect(p.lightThemeId, 'warm_editorial');
-      expect(p.darkThemeId, 'warm_editorial');
+      expect(p.lightThemeId, 'avocado');
+      expect(p.darkThemeId, 'avocado');
       expect(p.density, UiDensity.comfortable);
       expect(p.fontScale, 1.0);
       expect(p.contrast, 1.0);
@@ -421,7 +428,7 @@ void main() {
           sendWithEnter: false,
           customAccentHex: '3b82f6',
         );
-        expect(p.lightThemeId, 'warm_editorial');
+        expect(p.lightThemeId, 'avocado');
         expect(p.darkThemeId, 'studio_neutral');
         expect(p.fontScale, UiPreferences.maxFontScale);
         expect(p.contrast, UiPreferences.maxContrast);
@@ -694,7 +701,7 @@ void main() {
         expect(updated['notes'], isNotEmpty);
         expect(store.preferences.themeMode, ThemeMode.dark);
         expect(store.preferences.darkThemeId, 'studio_neutral');
-        expect(store.preferences.lightThemeId, 'warm_editorial');
+        expect(store.preferences.lightThemeId, 'avocado');
         expect(store.preferences.density, UiDensity.compact);
         expect(store.preferences.fontScale, UiPreferences.maxFontScale);
         expect(store.preferences.contrast, UiPreferences.maxContrast);

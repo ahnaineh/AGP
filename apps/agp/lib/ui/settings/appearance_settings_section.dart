@@ -77,6 +77,7 @@ class AppearanceSettingsSection extends StatefulWidget {
 class _AppearanceSettingsSectionState extends State<AppearanceSettingsSection> {
   String? _copiedPaletteId;
   Timer? _copiedResetTimer;
+  bool? _showMoreThemes;
 
   @override
   void dispose() {
@@ -235,32 +236,57 @@ class _AppearanceSettingsSectionState extends State<AppearanceSettingsSection> {
                     : 1;
                 final cardWidth =
                     (constraints.maxWidth - gap * (columns - 1)) / columns;
-                return Wrap(
+                Widget card(AgpPalette palette) => SizedBox(
+                  width: cardWidth,
+                  child: _DualOrbThemeCard(
+                    key: AppearanceSettingsSection.themeCardKey(palette.id),
+                    palette: palette,
+                    isLightSelected: prefs.lightThemeId == palette.id,
+                    isDarkSelected: prefs.darkThemeId == palette.id,
+                    isCopied: _copiedPaletteId == palette.id,
+                    onSelectLight: () => widget.store.setLightTheme(palette.id),
+                    onSelectDark: () => widget.store.setDarkTheme(palette.id),
+                    onSelectBoth: () => widget.store.update(
+                      lightThemeId: palette.id,
+                      darkThemeId: palette.id,
+                    ),
+                    onCopy: () => unawaited(_copyPaletteJson(palette)),
+                  ),
+                );
+                Widget grid(List<AgpPalette> palettes) => Wrap(
                   spacing: gap,
                   runSpacing: gap,
+                  children: [for (final palette in palettes) card(palette)],
+                );
+                final classicSelected = AgpPalettes.classic.any(
+                  (p) =>
+                      p.id == prefs.lightThemeId || p.id == prefs.darkThemeId,
+                );
+                final showMore = _showMoreThemes ?? classicSelected;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final palette in AgpPalettes.all)
-                      SizedBox(
-                        width: cardWidth,
-                        child: _DualOrbThemeCard(
-                          key: AppearanceSettingsSection.themeCardKey(
-                            palette.id,
-                          ),
-                          palette: palette,
-                          isLightSelected: prefs.lightThemeId == palette.id,
-                          isDarkSelected: prefs.darkThemeId == palette.id,
-                          isCopied: _copiedPaletteId == palette.id,
-                          onSelectLight: () =>
-                              widget.store.setLightTheme(palette.id),
-                          onSelectDark: () =>
-                              widget.store.setDarkTheme(palette.id),
-                          onSelectBoth: () => widget.store.update(
-                            lightThemeId: palette.id,
-                            darkThemeId: palette.id,
-                          ),
-                          onCopy: () => unawaited(_copyPaletteJson(palette)),
-                        ),
+                    grid(AgpPalettes.duo),
+                    const SizedBox(height: 10),
+                    TextButton.icon(
+                      onPressed: () =>
+                          setState(() => _showMoreThemes = !showMore),
+                      icon: Icon(
+                        showMore
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        size: 18,
                       ),
+                      label: Text(
+                        showMore
+                            ? 'Fewer themes'
+                            : 'More themes (${AgpPalettes.classic.length})',
+                      ),
+                    ),
+                    if (showMore) ...[
+                      const SizedBox(height: 6),
+                      grid(AgpPalettes.classic),
+                    ],
                   ],
                 );
               },
@@ -447,7 +473,7 @@ class _AppearanceSettingsSectionState extends State<AppearanceSettingsSection> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 2),
               child: Text(
-                'Tip: You can also ask AGP in Chat to switch themes, contrast, chat width, or shortcuts.',
+                'Tip: You can also ask Duo to switch themes, contrast, chat width or shortcuts.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: tokens.textMuted,
                 ),

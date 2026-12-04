@@ -54,14 +54,11 @@ void main() {
       // UiPreferencesStore is attached to DesktopController for live chat tool updates.
       expect(env.controller.uiPreferences, same(prefs));
 
-      // Initial theme tokens reflect Warm Editorial light.
+      // Initial theme tokens reflect the default Avocado light palette.
       final initialTokens = AgpThemeTokens.of(
         tester.element(find.text('Ask').first),
       );
-      expect(
-        initialTokens.canvas,
-        AgpPalettes.warmEditorial.lightTokens.canvas,
-      );
+      expect(initialTokens.canvas, AgpPalettes.avocado.lightTokens.canvas);
 
       // Open Settings at 1200x800 -> inline centered sheet overlay (never AlertDialog).
       await tester.tap(find.text('Settings'));
@@ -86,6 +83,10 @@ void main() {
       expect(narrowSurfaceSize.width, closeTo(700, 1));
 
       // Switch palette to Studio Neutral inside Appearance settings -> live shell update.
+      final moreThemes = find.text('More themes (7)');
+      await tester.ensureVisible(moreThemes);
+      await tester.tap(moreThemes);
+      await tester.pumpAndSettle();
       final studioCard = find.byKey(
         const ValueKey<String>('palette-card-studio_neutral'),
       );

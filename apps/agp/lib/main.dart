@@ -958,10 +958,8 @@ class _DesktopShellState extends State<DesktopShell>
                   _selectDestination(AgpDestination.memory),
               const SingleActivator(LogicalKeyboardKey.comma, control: true):
                   _openSettings,
-              const SingleActivator(
-                LogicalKeyboardKey.keyK,
-                control: true,
-              ): _askOrFind,
+              const SingleActivator(LogicalKeyboardKey.keyK, control: true):
+                  _askOrFind,
               if (chatEvidenceOpen)
                 const SingleActivator(LogicalKeyboardKey.escape): () =>
                     _chatKey.currentState?.closeEvidence(),
