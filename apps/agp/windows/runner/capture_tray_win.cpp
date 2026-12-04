@@ -40,7 +40,7 @@ using MethodResultFunctions = flutter::MethodResultFunctions<EncodableValue>;
 
 constexpr char kChannelName[] = "org.agp.notebook/desktop_capture";
 constexpr wchar_t kCompanionClassName[] = L"AGP_CAPTURE_COMPANION_WINDOW";
-constexpr wchar_t kAppTitle[] = L"AGP Meeting notebook";
+constexpr wchar_t kAppTitle[] = L"Duo";
 constexpr wchar_t kCompanionTitle[] = L"AGP Meeting capture";
 
 // Distinct from kAudioCaptureMessage (WM_APP + 0x41).

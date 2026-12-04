@@ -6,6 +6,7 @@ import '../../desktop_capture.dart';
 import '../../desktop_capture_host.dart';
 import '../recording/audio_popover.dart';
 import '../theme/agp_theme_tokens.dart';
+import 'duo_logo.dart';
 
 /// Top-level workspace destinations presented in [AgpSidebar].
 enum AgpDestination { chat, meetings, memory, settings }
@@ -245,20 +246,11 @@ class _AgpSidebarState extends State<AgpSidebar> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          width: 26,
-          height: 26,
-          decoration: BoxDecoration(
-            color: tokens.accentSoft,
-            borderRadius: BorderRadius.circular(tokens.radiusSm),
-            border: Border.all(color: tokens.accent.withValues(alpha: 0.25)),
-          ),
-          child: Icon(Icons.graphic_eq_rounded, size: 16, color: tokens.accent),
-        ),
+        const DuoLogoDots(size: 10),
         if (showWordmark) ...[
           const SizedBox(width: 9),
           Text(
-            'AGP',
+            'Duo',
             style: TextStyle(
               color: tokens.textPrimary,
               fontWeight: FontWeight.w700,

@@ -408,7 +408,7 @@ class _CodeBlockCardState extends State<_CodeBlockCard> {
 }
 
 /// Lightweight token highlighter for fenced code blocks using semantic theme
-/// tones so code remains crisp in all 7 light & dark palettes.
+/// tones so code remains crisp in all 11 light & dark palettes.
 List<InlineSpan> _highlightCode(String code, AgpThemeTokens tokens) {
   final pattern = RegExp(
     r'(//[^\n]*|#[^\n]*|/\*[\s\S]*?\*/)|' // 1: comment

@@ -90,7 +90,7 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "AGP" "\0"
-            VALUE "FileDescription", "AGP Meeting notebook" "\0"
+            VALUE "FileDescription", "Duo" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "agp" "\0"
             VALUE "LegalCopyright", "Copyright (C) AGP contributors" "\0"

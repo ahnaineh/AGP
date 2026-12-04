@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'ui/shell/duo_logo.dart';
 import 'ui/theme/agp_theme_tokens.dart';
 
 ThemeData workspaceTheme(Brightness brightness) => buildAgpThemeData(
@@ -37,24 +38,10 @@ class WorkspaceFrame extends StatelessWidget {
       final brand = Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: tokens.accentSoft,
-              borderRadius: BorderRadius.circular(tokens.radiusSm),
-              border: Border.all(color: tokens.borderSubtle),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(4),
-              child: Icon(
-                Icons.graphic_eq_rounded,
-                color: tokens.accent,
-                size: 18,
-              ),
-            ),
-          ),
+          const DuoLogoDots(size: 10),
           const SizedBox(width: 8),
           Text(
-            'AGP',
+            'Duo',
             style: theme.textTheme.titleLarge?.copyWith(
               color: tokens.textPrimary,
               fontWeight: FontWeight.w700,

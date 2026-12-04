@@ -64,8 +64,8 @@ http.Response _openAiMessage(String text) => http.Response(
 
 void main() {
   group('AgpPalettes & AgpThemeTokens', () {
-    test('provides 7 curated palettes anchored by Warm Editorial and Studio Neutral', () {
-      expect(AgpPalettes.all, hasLength(7));
+    test('provides 11 curated palettes anchored by Warm Editorial and Studio Neutral', () {
+      expect(AgpPalettes.all, hasLength(11));
       expect(AgpPalettes.ids, <String>[
         'warm_editorial',
         'studio_neutral',
@@ -74,6 +74,10 @@ void main() {
         'forest_sage',
         'midnight_slate',
         'obsidian_rose',
+        'avocado',
+        'figs',
+        'sea',
+        'sunflower',
       ]);
       expect(AgpPalettes.defaultPalette, same(AgpPalettes.warmEditorial));
       expect(AgpPalettes.all[0].name, 'Warm Editorial');
@@ -98,7 +102,7 @@ void main() {
       }
     });
 
-    test('all 7 palettes meet readable contrast targets in both light and dark modes', () {
+    test('all 11 palettes meet readable contrast targets in both light and dark modes', () {
       for (final palette in AgpPalettes.all) {
         for (final brightness in Brightness.values) {
           final t = palette.tokensFor(brightness);
@@ -148,7 +152,7 @@ void main() {
       }
     });
 
-    test('contrast adjustment shifts borders and secondary ink while preserving WCAG readability across all 7 palettes', () {
+    test('contrast adjustment shifts borders and secondary ink while preserving WCAG readability across all 11 palettes', () {
       for (final palette in AgpPalettes.all) {
         for (final brightness in Brightness.values) {
           final base = palette.tokensFor(brightness);
@@ -601,7 +605,7 @@ void main() {
         final initial = await tool.handle(<String, dynamic>{'action': 'get'});
         expect(initial['status'], 'ok');
         expect(initial['action'], 'get');
-        expect(initial['available_themes'], hasLength(7));
+        expect(initial['available_themes'], hasLength(11));
 
         // Switch using display name & clamp font_scale + contrast.
         final updated = await tool.handle(<String, dynamic>{
