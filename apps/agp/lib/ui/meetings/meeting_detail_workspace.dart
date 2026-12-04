@@ -28,17 +28,23 @@ import '../../export/export_wav.dart';
 import '../../iana_time_zones.dart';
 import '../export/export_file.dart';
 import '../export/export_menu.dart';
+import '../preferences/ui_preferences.dart';
+import '../preferences/ui_preferences_store.dart';
 import '../theme/agp_theme_tokens.dart';
+import 'meeting_facts.dart';
 import 'meeting_import_sheet.dart';
 import '../duo/duo_loader.dart';
 import '../duo/duo_mark.dart';
 import '../heads_up/heads_up_card.dart';
 import '../heads_up/heads_up_style.dart';
 
-/// Active primary view inside [MeetingDetailWorkspace].
+/// A view inside [MeetingDetailWorkspace].
+///
+/// Summary and Transcript are the main tabs. Notes and Heads Up open in the
+/// side panel, which stays beside whichever main tab is showing.
 enum MeetingDetailTab { transcript, summary, notes, headsUp }
 
-/// Active section in the right-hand margin pane on wide viewports.
+/// Active section of the Notes and Heads Up panel.
 enum _MarginTab { notes, headsUp }
 
 /// Compares transcript sources in chronological and clock-consistent order.
@@ -47,9 +53,10 @@ int compareMeetingTranscriptSources(SourceSnapshot a, SourceSnapshot b) =>
 
 /// Unified editorial detail workspace for a single [Meeting].
 ///
-/// Consolidates the transcript reader, evidence-linked Meeting Account /
-/// Summary, inline audio playback & transcription strip, section-linked Notes,
-/// and Follow-ups / Heads-up review into one cohesive non-modal surface.
+/// One header (title, facts, Ask, Export, More actions) above two main tabs:
+/// Summary (the evidence-linked meeting account) and Transcript. A Notes and
+/// Heads Up panel sits beside them, open by default. The reader can resize or
+/// hide it and the app remembers that. Where it cannot fit, it slides over.
 class MeetingDetailWorkspace extends StatefulWidget {
   const MeetingDetailWorkspace({
     super.key,
@@ -68,7 +75,8 @@ class MeetingDetailWorkspace extends StatefulWidget {
     this.highlightedSourceId,
     this.highlightedRevision,
     this.highlightNonce = 0,
-    this.initialTab = MeetingDetailTab.transcript,
+    this.initialTab,
+    this.uiPreferences,
     @visibleForTesting this.savedAudioLoader,
     @visibleForTesting this.maxExportWavBytes = maxMeetingWavBytes,
   });
@@ -88,7 +96,14 @@ class MeetingDetailWorkspace extends StatefulWidget {
   final String? highlightedSourceId;
   final int? highlightedRevision;
   final int highlightNonce;
-  final MeetingDetailTab initialTab;
+
+  /// The tab to open. When null, Summary opens if the meeting already has an
+  /// account, otherwise Transcript.
+  final MeetingDetailTab? initialTab;
+
+  /// Remembers whether the Notes and Heads Up panel is open and its width.
+  /// Without it the panel starts open at the default width each time.
+  final UiPreferencesStore? uiPreferences;
 
   /// Optional test hook returning playable [RecoveryEntry] items for the inline
   /// saved-audio strip without touching disk-backed media libraries.
@@ -101,11 +116,76 @@ class MeetingDetailWorkspace extends StatefulWidget {
 }
 
 class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
-  static const double _wideMarginBreakpoint = 740;
+  /// The narrowest main column the side panel leaves beside it.
+  static const double _minMainWidth = 380;
 
-  late MeetingDetailTab _activeTab = widget.initialTab;
+  /// The transcript's maximum reading width.
+  static const double _readingWidth = 860;
+
+  late MeetingDetailTab _activeTab = _mainTab(widget.initialTab);
+
+  /// The main tab for [requested]: Notes and Heads Up open in the panel, so
+  /// the main view stays on Transcript.
+  static MeetingDetailTab _mainTab(MeetingDetailTab? requested) =>
+      switch (requested) {
+        MeetingDetailTab.summary => MeetingDetailTab.summary,
+        _ => MeetingDetailTab.transcript,
+      };
+
+  /// Whether the user (or a citation jump) picked the tab, so the default
+  /// must not change it any more.
+  bool _tabChosen = false;
+
+  /// The meeting whose default tab was already decided.
+  String? _defaultTabFor;
   _MarginTab _marginTab = _MarginTab.notes;
-  bool _marginVisible = true;
+
+  /// Panel state used when no [MeetingDetailWorkspace.uiPreferences] store
+  /// is given, and the width while the reader drags the resize handle.
+  bool _localPanelOpen = true;
+  double? _draggingPanelWidth;
+  double _localPanelWidth = UiPreferences.defaultMeetingPanelWidth;
+
+  /// Whether the last layout had room for the panel beside the main view.
+  bool _marginAvailable = true;
+
+  /// Whether the panel is shown over the main view on a narrow layout.
+  bool _slideOverOpen = false;
+
+  bool get _marginVisible =>
+      widget.uiPreferences?.preferences.meetingPanelOpen ?? _localPanelOpen;
+
+  double get _panelWidth =>
+      _draggingPanelWidth ??
+      widget.uiPreferences?.preferences.meetingPanelWidth ??
+      _localPanelWidth;
+
+  void _setPanelOpen(bool open) {
+    setState(() => _localPanelOpen = open);
+    unawaited(widget.uiPreferences?.update(meetingPanelOpen: open));
+  }
+
+  void _commitPanelWidth(double width) {
+    final next = UiPreferences.clampMeetingPanelWidth(width);
+    setState(() {
+      _draggingPanelWidth = null;
+      _localPanelWidth = next;
+    });
+    unawaited(widget.uiPreferences?.update(meetingPanelWidth: next));
+  }
+
+  /// Shows [section] in the panel: docked beside the main view when it fits,
+  /// otherwise sliding over it.
+  void _showPanel(_MarginTab section) {
+    setState(() {
+      _marginTab = section;
+      if (!_marginAvailable) _slideOverOpen = true;
+    });
+    if (_marginAvailable && !_marginVisible) _setPanelOpen(true);
+  }
+
+  List<SourceSnapshot>? _factsSources;
+  MeetingFacts _facts = const MeetingFacts(segments: 0);
 
   // Transcript scrolling & turn-to-margin synchronization.
   static const int _maxScrollJumpSteps = 8;
@@ -159,19 +239,75 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     _lastSynthesisRevision = c.backgroundSynthesisRevision;
     c.addListener(_onControllerChanged);
     c.noteSuggestions.addListener(_onSuggestionsChanged);
+    widget.uiPreferences?.addListener(_onPreferencesChanged);
     _transcriptScroll.addListener(_onTranscriptScroll);
-    if (_activeTab == MeetingDetailTab.summary) {
-      _accountData = _readAccountData();
-    }
+    _openInitialPanel();
     if (_highlightedSourceId != null) {
+      _tabChosen = true;
       _syncVisibleTurnToHighlighted();
       _scheduleScrollToHighlighted();
+    }
+    _resolveDefaultTab();
+  }
+
+  /// Opens Summary when the controller's read of this meeting shows it
+  /// already has an account, until the user picks a tab.
+  ///
+  /// It decides once per meeting, when that meeting's sources first arrive,
+  /// so later reloads (after an edit, say) never move the reader.
+  void _resolveDefaultTab() {
+    if (widget.initialTab != null || _tabChosen) return;
+    if (_defaultTabFor == widget.meeting.id) return;
+    if (c.sourcesMeetingId != widget.meeting.id) return;
+    _defaultTabFor = widget.meeting.id;
+    if (c.sourcesMeetingHasAccount) _activeTab = MeetingDetailTab.summary;
+  }
+
+  /// Opens the panel on Notes or Heads Up when [initialTab] asks for it.
+  void _openInitialPanel() {
+    final section = switch (widget.initialTab) {
+      MeetingDetailTab.notes => _MarginTab.notes,
+      MeetingDetailTab.headsUp => _MarginTab.headsUp,
+      _ => null,
+    };
+    if (section == null) return;
+    _marginTab = section;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _showPanel(section);
+    });
+  }
+
+  void _onPreferencesChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _selectTab(MeetingDetailTab tab) {
+    switch (tab) {
+      case MeetingDetailTab.notes:
+        _showPanel(_MarginTab.notes);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _noteFocus.requestFocus();
+        });
+      case MeetingDetailTab.headsUp:
+        _showPanel(_MarginTab.headsUp);
+      case MeetingDetailTab.summary || MeetingDetailTab.transcript:
+        setState(() {
+          _tabChosen = true;
+          if (tab == MeetingDetailTab.summary && _activeTab != tab) {
+            _accountData = null;
+          }
+          _activeTab = tab;
+        });
     }
   }
 
   @override
   void didUpdateWidget(covariant MeetingDetailWorkspace oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.uiPreferences != widget.uiPreferences) {
+      oldWidget.uiPreferences?.removeListener(_onPreferencesChanged);
+      widget.uiPreferences?.addListener(_onPreferencesChanged);
+    }
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onControllerChanged);
       oldWidget.controller.noteSuggestions.removeListener(
@@ -188,24 +324,32 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       _visibleTurnIndex = 0;
       _recordedAudioFor = null;
       _recordedAudio = null;
-      _accountData = _activeTab == MeetingDetailTab.summary
-          ? _readAccountData()
-          : null;
+      _factsSources = null;
+      _accountData = null;
       _synthesisOutcome = null;
       _resetNoteDraft();
       _focusedNoteId = null;
       _highlightedSourceId = widget.highlightedSourceId;
       _highlightedRevision = widget.highlightedRevision;
+      _tabChosen = widget.initialTab != null;
+      _defaultTabFor = null;
+      _slideOverOpen = false;
+      _activeTab = _mainTab(widget.initialTab);
+      _openInitialPanel();
       if (_highlightedSourceId != null) {
+        _tabChosen = true;
+        _activeTab = MeetingDetailTab.transcript;
         _syncVisibleTurnToHighlighted();
         _scheduleScrollToHighlighted();
       }
+      _resolveDefaultTab();
     } else if (widget.highlightNonce != oldWidget.highlightNonce ||
         widget.highlightedSourceId != oldWidget.highlightedSourceId ||
         widget.highlightedRevision != oldWidget.highlightedRevision) {
       _highlightedSourceId = widget.highlightedSourceId;
       _highlightedRevision = widget.highlightedRevision;
       if (_highlightedSourceId != null) {
+        _tabChosen = true;
         _activeTab = MeetingDetailTab.transcript;
         _syncVisibleTurnToHighlighted();
         _scheduleScrollToHighlighted();
@@ -219,6 +363,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     _scrollJumpActive = false;
     c.removeListener(_onControllerChanged);
     c.noteSuggestions.removeListener(_onSuggestionsChanged);
+    widget.uiPreferences?.removeListener(_onPreferencesChanged);
     _transcriptScroll.removeListener(_onTranscriptScroll);
     _transcriptScroll.dispose();
     _noteEditor.dispose();
@@ -228,6 +373,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
 
   void _onControllerChanged() {
     if (!mounted) return;
+    _resolveDefaultTab();
     final rev = c.backgroundSynthesisRevision;
     if (rev != _lastSynthesisRevision) {
       _lastSynthesisRevision = rev;
@@ -584,11 +730,16 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     );
   }
 
-  void _openSummaryTab() {
-    setState(() {
-      _activeTab = MeetingDetailTab.summary;
-      _accountData = null;
-    });
+  bool get _sourcesLoading =>
+      c.selectedMeeting?.id == widget.meeting.id &&
+      c.sourcesMeetingId != widget.meeting.id;
+
+  MeetingFacts _meetingFacts(List<SourceSnapshot> rows) {
+    if (!identical(_factsSources, c.sources)) {
+      _factsSources = c.sources;
+      _facts = MeetingFacts.from(rows);
+    }
+    return _facts;
   }
 
   Future<void> _synthesize({bool windowed = false}) async {
@@ -646,6 +797,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         _openingCitation = false;
         _highlightedSourceId = ref.sourceId;
         _highlightedRevision = ref.revision;
+        _tabChosen = true;
         _activeTab = MeetingDetailTab.transcript;
         _syncVisibleTurnToHighlighted();
       });
@@ -1169,29 +1321,11 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       _highlightedSourceId = best!.input.sourceId;
       _highlightedRevision = best.input.revision;
       _activeTab = MeetingDetailTab.transcript;
+      // On narrow windows the slide-over would cover the destination. The
+      // docked panel on wide windows is unaffected by this flag.
+      _slideOverOpen = false;
     });
     _scheduleScrollToHighlighted();
-  }
-
-  // ---------------------------------------------------------------------------
-  // Formatting helpers
-  // ---------------------------------------------------------------------------
-
-  String? _durationBadge(List<SourceSnapshot> rows) {
-    int? minStart;
-    int? maxEnd;
-    for (final row in rows) {
-      final s = row.input.startMs;
-      final e = row.input.endMs;
-      if (s != null && (minStart == null || s < minStart)) minStart = s;
-      if (e != null && (maxEnd == null || e > maxEnd)) maxEnd = e;
-    }
-    if (minStart == null || maxEnd == null || maxEnd <= minStart) return null;
-    final totalSec = ((maxEnd - minStart) / 1000).round();
-    if (totalSec < 60) return '${totalSec}s';
-    final minutes = totalSec ~/ 60;
-    final seconds = totalSec % 60;
-    return seconds == 0 ? '${minutes}m' : '${minutes}m ${seconds}s';
   }
 
   // ---------------------------------------------------------------------------
@@ -1203,52 +1337,63 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     final rows = _sortedSources();
     final notes = c.notes.list(widget.meeting.id);
     final headsUpCount = widget.headsUp?.count(widget.meeting.id) ?? 0;
+    final tokens = AgpThemeTokens.of(context);
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final wideMargin = constraints.maxWidth >= _wideMarginBreakpoint;
-        // On wide screens, notes/heads-up live in the right margin beside the
-        // transcript so switching from narrow -> wide restores Transcript.
-        final effectiveTab =
-            wideMargin &&
-                (_activeTab == MeetingDetailTab.notes ||
-                    _activeTab == MeetingDetailTab.headsUp)
-            ? MeetingDetailTab.transcript
-            : _activeTab;
+        // The panel docks when the main view keeps at least [_minMainWidth];
+        // it narrows down to its minimum before it stops fitting.
+        final panelWidth = math.min(
+          _panelWidth,
+          math.max(
+            UiPreferences.minMeetingPanelWidth,
+            constraints.maxWidth - _minMainWidth,
+          ),
+        );
+        final wideMargin =
+            constraints.maxWidth - UiPreferences.minMeetingPanelWidth >=
+            _minMainWidth;
+        _marginAvailable = wideMargin;
+        final tab = _activeTab;
+        final showMargin = wideMargin && _marginVisible;
+        final slideOver = !wideMargin && _slideOverOpen;
 
         final compactHeight = constraints.maxHeight < 460;
         final headerWidgets = <Widget>[
-          _buildHeader(
-            context,
-            rows: rows,
-            notesCount: notes.length,
-            headsUpCount: headsUpCount,
-            wideMargin: wideMargin,
-            effectiveTab: effectiveTab,
-          ),
+          _buildHeader(context, rows: rows),
           if (c.meetingDeletionError case final message?)
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: Semantics(
                 liveRegion: true,
                 child: Text(
                   message,
                   style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: AgpThemeTokens.of(context).danger),
+                      ?.copyWith(color: tokens.danger),
                 ),
               ),
             ),
           if (c.deletingMeeting)
-            const DuoLoader.inline(semanticLabel: 'Deleting meeting'),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: DuoLoader.inline(semanticLabel: 'Deleting meeting'),
+            ),
           _buildInlineAudioStrip(context),
+          _buildTabRow(
+            context,
+            notesCount: notes.length,
+            headsUpCount: headsUpCount,
+            wideMargin: wideMargin,
+          ),
         ];
 
         // On compact viewports (e.g. 360x540), fold the meeting header into
         // the transcript CustomScrollView so the transcript remains scrollable
         // with zero vertical overflow.
         if (compactHeight &&
-            effectiveTab == MeetingDetailTab.transcript &&
-            !(wideMargin && _marginVisible)) {
+            tab == MeetingDetailTab.transcript &&
+            !showMargin &&
+            !slideOver) {
           return _buildTranscriptReader(
             context,
             rows,
@@ -1281,52 +1426,73 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                 children: headerWidgets,
               );
 
+        final main = tab == MeetingDetailTab.summary
+            ? _buildSummaryView(context)
+            : _buildTranscriptReader(context, rows, notes);
+        Widget panel({required bool docked}) => _buildMarginColumn(
+          context,
+          rows: rows,
+          notes: notes,
+          headsUpCount: headsUpCount,
+          docked: docked,
+        );
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             headerBlock,
             Expanded(
-              child: switch (effectiveTab) {
-                MeetingDetailTab.summary => _buildSummaryView(context),
-                MeetingDetailTab.notes => _buildNotesPane(
-                  context,
-                  rows: rows,
-                  notes: notes,
-                  inlineTab: true,
-                ),
-                MeetingDetailTab.headsUp => _buildHeadsUpPane(
-                  context,
-                  inlineTab: true,
-                ),
-                MeetingDetailTab.transcript =>
-                  wideMargin && _marginVisible
-                      ? Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: _buildTranscriptReader(
-                                context,
-                                rows,
-                                notes,
+              child: showMargin
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: main),
+                        _PanelResizeHandle(
+                          width: panelWidth,
+                          onChanged: (width) =>
+                              setState(() => _draggingPanelWidth = width),
+                          onCommitted: _commitPanelWidth,
+                        ),
+                        SizedBox(
+                          key: const ValueKey('meeting-side-panel'),
+                          width: panelWidth,
+                          child: panel(docked: true),
+                        ),
+                      ],
+                    )
+                  : Stack(
+                      children: [
+                        Positioned.fill(child: main),
+                        if (slideOver) ...[
+                          Positioned.fill(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () =>
+                                  setState(() => _slideOverOpen = false),
+                              child: ColoredBox(
+                                color: Colors.black.withValues(alpha: 0.18),
                               ),
                             ),
-                            VerticalDivider(
-                              width: 1,
-                              color: AgpThemeTokens.of(context).borderSubtle,
+                          ),
+                          PositionedDirectional(
+                            top: 0,
+                            bottom: 0,
+                            end: 0,
+                            width: math.min(
+                              UiPreferences.defaultMeetingPanelWidth + 48,
+                              constraints.maxWidth - 24,
                             ),
-                            SizedBox(
-                              width: 312,
-                              child: _buildMarginColumn(
-                                context,
-                                rows: rows,
-                                notes: notes,
-                                headsUpCount: headsUpCount,
+                            child: _SlideIn(
+                              key: const ValueKey('meeting-slide-over'),
+                              child: Material(
+                                elevation: 8,
+                                child: panel(docked: false),
                               ),
                             ),
-                          ],
-                        )
-                      : _buildTranscriptReader(context, rows, notes),
-              },
+                          ),
+                        ],
+                      ],
+                    ),
             ),
           ],
         );
@@ -1421,196 +1587,240 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   Widget _buildHeader(
     BuildContext context, {
     required List<SourceSnapshot> rows,
-    required int notesCount,
-    required int headsUpCount,
-    required bool wideMargin,
-    required MeetingDetailTab effectiveTab,
   }) {
     final theme = Theme.of(context);
     final tokens = AgpThemeTokens.of(context);
     final localizations = MaterialLocalizations.of(context);
-    final dateText = localizations.formatFullDate(
-      widget.meeting.startedAt.toLocal(),
+    final started = widget.meeting.startedAt.toLocal();
+    final time = localizations.formatTimeOfDay(
+      TimeOfDay.fromDateTime(started),
+      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
     );
-    final duration = _durationBadge(rows);
+    final facts = _meetingFacts(rows);
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+    final title = Text(
+      meetingDisplayTitle(context, widget.meeting),
+      style: theme.textTheme.headlineSmall?.copyWith(
+        fontWeight: FontWeight.w600,
       ),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          tokens.spaceLg,
-          tokens.spaceMd,
-          tokens.spaceLg,
-          tokens.spaceMd,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
+
+    final chips = Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _MetaBadge(
+          icon: Icons.calendar_today_outlined,
+          label:
+              '${localizations.formatMediumDate(started)} · $time · '
+              '${widget.meeting.timezone}',
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        meetingDisplayTitle(context, widget.meeting),
-                        style: theme.textTheme.titleLarge,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      SizedBox(height: tokens.spaceXs),
-                      Wrap(
-                        spacing: tokens.spaceSm,
-                        runSpacing: tokens.spaceXs,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          _MetaBadge(
-                            icon: Icons.calendar_today_outlined,
-                            label: '$dateText · ${widget.meeting.timezone}',
-                          ),
-                          if (duration != null)
-                            _MetaBadge(
-                              icon: Icons.schedule_outlined,
-                              label: duration,
-                            ),
-                          if (rows.isNotEmpty)
-                            _MetaBadge(
-                              icon: Icons.segment_outlined,
-                              label:
-                                  '${rows.length} ${rows.length == 1 ? 'segment' : 'segments'}',
-                            ),
-                          if (widget.recordingStatus case final status?)
-                            _MetaBadge(
-                              icon: status == 'Recording'
-                                  ? Icons.fiber_manual_record
-                                  : Icons.mic_none_outlined,
-                              label: status,
-                              highlighted: status == 'Recording',
-                            ),
-                        ],
-                      ),
-                    ],
+        if (facts.durationLabel case final duration?)
+          _MetaBadge(icon: Icons.schedule_outlined, label: duration),
+        if (facts.peopleLabel case final people?)
+          _MetaBadge(
+            icon: facts.speakers > 0
+                ? Icons.people_outline
+                : Icons.segment_outlined,
+            label: people,
+          ),
+        if (facts.languageLabel case final languages?)
+          _MetaBadge(icon: Icons.translate, label: languages),
+        if (widget.recordingStatus case final status?)
+          _MetaBadge(
+            icon: status == 'Recording'
+                ? Icons.fiber_manual_record
+                : Icons.mic_none_outlined,
+            label: status,
+            highlighted: status == 'Recording',
+          ),
+        const _MetaBadge(icon: Icons.lock_outline, label: 'On this device'),
+      ],
+    );
+
+    final actions = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.onScopeInChat != null) ...[
+          FilledButton.icon(
+            style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+            onPressed: () => widget.onScopeInChat!(widget.meeting.id),
+            icon: const Icon(Icons.auto_awesome_outlined, size: 16),
+            label: const Text('Ask about this meeting'),
+          ),
+          SizedBox(width: tokens.spaceSm),
+        ],
+        _meetingExportMenu(),
+        SizedBox(width: tokens.spaceXs),
+        _buildMoreActions(context),
+      ],
+    );
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        tokens.spaceLg,
+        tokens.spaceMd,
+        tokens.spaceMd,
+        tokens.spaceSm + 2,
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final stacked = constraints.maxWidth < 640;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (stacked)
+                title
+              else
+                Row(
+                  children: [
+                    Expanded(child: title),
+                    SizedBox(width: tokens.spaceMd),
+                    actions,
+                  ],
+                ),
+              SizedBox(height: tokens.spaceSm),
+              chips,
+              if (stacked) ...[
+                SizedBox(height: tokens.spaceSm),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: actions,
                   ),
                 ),
-                if (widget.onScopeInChat != null) ...[
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildMoreActions(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge([widget.capture?.controls, widget.capture]),
+      builder: (context, _) {
+        final disabled =
+            c.deletingMeeting ||
+            c.changingProvider ||
+            widget.capture?.canConfigure == false;
+        return PopupMenuButton<String>(
+          tooltip: 'More actions',
+          icon: const Icon(Icons.more_horiz, size: 20),
+          style: IconButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            side: BorderSide(color: tokens.borderSubtle),
+          ),
+          onSelected: (value) {
+            if (value == 'delete') _handleDeleteMeeting();
+          },
+          itemBuilder: (_) => [
+            PopupMenuItem(
+              value: 'delete',
+              enabled: !disabled,
+              child: Row(
+                children: [
+                  Icon(Icons.delete_outline, size: 18, color: tokens.danger),
                   SizedBox(width: tokens.spaceSm),
-                  FilledButton.tonalIcon(
-                    onPressed: () => widget.onScopeInChat!(widget.meeting.id),
-                    icon: const Icon(Icons.chat_bubble_outline, size: 16),
-                    label: const Text('Ask in Chat'),
+                  Text(
+                    'Delete meeting',
+                    style: TextStyle(color: tokens.danger),
                   ),
                 ],
-              ],
-            ),
-            SizedBox(height: tokens.spaceMd),
-            Wrap(
-              spacing: tokens.spaceXs,
-              runSpacing: tokens.spaceXs,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                _meetingExportMenu(),
-                _WorkspaceTabButton(
-                  icon: Icons.subject_outlined,
-                  label: 'Transcript',
-                  selected: effectiveTab == MeetingDetailTab.transcript,
-                  onPressed: () =>
-                      setState(() => _activeTab = MeetingDetailTab.transcript),
-                ),
-                _WorkspaceTabButton(
-                  icon: Icons.fact_check_outlined,
-                  label: 'Meeting account',
-                  selected: effectiveTab == MeetingDetailTab.summary,
-                  onPressed: c.busy ? null : _openSummaryTab,
-                ),
-                _WorkspaceTabButton(
-                  icon: Icons.notes_outlined,
-                  label: 'Meeting notes',
-                  badgeCount: notesCount,
-                  selected: wideMargin
-                      ? effectiveTab == MeetingDetailTab.transcript &&
-                            _marginVisible &&
-                            _marginTab == _MarginTab.notes
-                      : effectiveTab == MeetingDetailTab.notes,
-                  onPressed: () {
-                    setState(() {
-                      if (wideMargin) {
-                        _activeTab = MeetingDetailTab.transcript;
-                        _marginVisible = true;
-                        _marginTab = _MarginTab.notes;
-                      } else {
-                        _activeTab = MeetingDetailTab.notes;
-                      }
-                    });
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted) _noteFocus.requestFocus();
-                    });
-                  },
-                ),
-                _WorkspaceTabButton(
-                  icon: Icons.flag_outlined,
-                  label: 'Meeting heads-up',
-                  badgeCount: headsUpCount,
-                  selected: wideMargin
-                      ? effectiveTab == MeetingDetailTab.transcript &&
-                            _marginVisible &&
-                            _marginTab == _MarginTab.headsUp
-                      : effectiveTab == MeetingDetailTab.headsUp,
-                  onPressed: () {
-                    setState(() {
-                      if (wideMargin) {
-                        _activeTab = MeetingDetailTab.transcript;
-                        _marginVisible = true;
-                        _marginTab = _MarginTab.headsUp;
-                      } else {
-                        _activeTab = MeetingDetailTab.headsUp;
-                      }
-                    });
-                  },
-                ),
-                if (wideMargin && effectiveTab == MeetingDetailTab.transcript)
-                  IconButton(
-                    tooltip: _marginVisible
-                        ? 'Hide notes & follow-ups margin'
-                        : 'Show notes & follow-ups margin',
-                    icon: Icon(
-                      _marginVisible
-                          ? Icons.view_sidebar
-                          : Icons.view_sidebar_outlined,
-                      size: 18,
-                    ),
-                    onPressed: () =>
-                        setState(() => _marginVisible = !_marginVisible),
-                  ),
-                ListenableBuilder(
-                  listenable: Listenable.merge([
-                    widget.capture?.controls,
-                    widget.capture,
-                  ]),
-                  builder: (context, _) {
-                    final disabled =
-                        c.deletingMeeting ||
-                        c.changingProvider ||
-                        widget.capture?.canConfigure == false;
-                    return TextButton.icon(
-                      style: TextButton.styleFrom(
-                        foregroundColor: tokens.danger,
-                      ),
-                      onPressed: disabled ? null : _handleDeleteMeeting,
-                      icon: const Icon(Icons.delete_outline, size: 17),
-                      label: const Text('Delete meeting'),
-                    );
-                  },
-                ),
-              ],
+              ),
             ),
           ],
-        ),
+        );
+      },
+    );
+  }
+
+  Widget _buildTabRow(
+    BuildContext context, {
+    required int notesCount,
+    required int headsUpCount,
+    required bool wideMargin,
+  }) {
+    final tokens = AgpThemeTokens.of(context);
+    final panelShown = wideMargin ? _marginVisible : _slideOverOpen;
+    final counts = [
+      if (notesCount > 0) '$notesCount notes',
+      if (headsUpCount > 0) '$headsUpCount heads-up',
+    ].join(', ');
+    final label = panelShown
+        ? 'Hide Notes and Heads Up'
+        : 'Show Notes and Heads Up';
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        tokens.spaceLg,
+        tokens.spaceSm,
+        tokens.spaceMd,
+        tokens.spaceSm,
+      ),
+      child: Row(
+        children: [
+          Flexible(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: _DetailTabBar(
+                selected: _activeTab,
+                onSelected: _selectTab,
+                tabs: const [
+                  (MeetingDetailTab.summary, 'Summary', 0),
+                  (MeetingDetailTab.transcript, 'Transcript', 0),
+                ],
+              ),
+            ),
+          ),
+          const Spacer(),
+          if (!panelShown || !wideMargin)
+            Tooltip(
+              message: counts.isEmpty ? label : '$label ($counts)',
+              child: Semantics(
+                button: true,
+                toggled: panelShown,
+                label: counts.isEmpty ? label : '$label, $counts',
+                onTap: () => _togglePanel(wideMargin),
+                excludeSemantics: true,
+                child: OutlinedButton.icon(
+                  key: const ValueKey('meeting-panel-toggle'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  onPressed: () => _togglePanel(wideMargin),
+                  icon: Icon(
+                    panelShown
+                        ? Icons.view_sidebar
+                        : Icons.view_sidebar_outlined,
+                    size: 16,
+                  ),
+                  label: Text(
+                    notesCount + headsUpCount == 0
+                        ? 'Notes · Heads Up'
+                        : 'Notes $notesCount · Heads Up $headsUpCount',
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
+  }
+
+  void _togglePanel(bool wideMargin) {
+    if (wideMargin) {
+      _setPanelOpen(!_marginVisible);
+    } else {
+      setState(() => _slideOverOpen = !_slideOverOpen);
+    }
   }
 
   Future<List<RecoveryEntry>> _loadSavedAudio(
@@ -1823,6 +2033,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         selected?.input.revision == row.input.revision;
 
     if (rows.isEmpty) {
+      final loading = _sourcesLoading;
       return CustomScrollView(
         key: ValueKey(('meeting-transcript', widget.meeting.id)),
         controller: _transcriptScroll,
@@ -1831,134 +2042,137 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
           SliverFillRemaining(
             hasScrollBody: false,
             child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 420),
-                child: Padding(
-                  padding: tokens.pagePadding,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.article_outlined,
-                        size: 36,
-                        color: tokens.textMuted,
+              child: loading
+                  ? const DuoLoader(
+                      size: 40,
+                      semanticLabel: 'Loading transcript',
+                    )
+                  : ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: Padding(
+                        padding: tokens.pagePadding,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.article_outlined,
+                              size: 32,
+                              color: tokens.textMuted,
+                            ),
+                            SizedBox(height: tokens.spaceSm),
+                            Text(
+                              'No transcript segments yet',
+                              style: theme.textTheme.titleMedium,
+                              textAlign: TextAlign.center,
+                            ),
+                            SizedBox(height: tokens.spaceXs),
+                            Text(
+                              'Record audio and transcribe, or import transcript text to read and annotate this meeting.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: tokens.textSecondary,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
                       ),
-                      SizedBox(height: tokens.spaceMd),
-                      Text(
-                        'No transcript segments yet',
-                        style: theme.textTheme.titleMedium,
-                        textAlign: TextAlign.center,
-                      ),
-                      SizedBox(height: tokens.spaceXs),
-                      Text(
-                        'Record audio and transcribe, or import transcript text to read and annotate this meeting.',
-                        style: theme.textTheme.bodySmall,
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+                    ),
             ),
           ),
         ],
       );
     }
 
-    return NotificationListener<UserScrollNotification>(
-      onNotification: (notification) {
-        if (notification.direction != ScrollDirection.idle &&
-            _scrollJumpActive) {
-          _scrollJumpGeneration++;
-          _scrollJumpActive = false;
-        }
-        return false;
-      },
-      child: CustomScrollView(
-        key: ValueKey(('meeting-transcript', widget.meeting.id)),
-        controller: _transcriptScroll,
-        slivers: [
-          ...leadingSlivers,
-          if (historical != null)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  tokens.spaceLg,
-                  tokens.spaceMd,
-                  tokens.spaceLg,
-                  0,
-                ),
-                child: _buildHistoricalRevision(context, historical),
-              ),
-            ),
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              tokens.spaceLg,
-              tokens.spaceMd,
-              tokens.spaceLg,
-              tokens.spaceXl,
-            ),
-            sliver: SliverList.builder(
-              itemCount: rows.length,
-              itemBuilder: (context, index) {
-                final row = rows[index];
-                final source = row.input;
-                final active = isSelected(row);
-                final highlighted = _isHighlighted(source);
-                final linkedNotes = notes
-                    .where((n) => _noteLinkedToTurn(n, source))
-                    .toList();
-                final alwaysShowActions =
-                    active || highlighted || rows.length == 1;
-
-                return Padding(
-                  key: _turnKeyFor(source),
-                  padding: EdgeInsets.only(bottom: tokens.spaceMd),
-                  child: _TranscriptTurnCard(
-                    source: source,
-                    meetingTimezone: widget.meeting.timezone,
-                    active: active,
-                    highlighted: highlighted,
-                    alwaysShowActions: alwaysShowActions,
-                    busy: c.busy,
-                    linkedNoteCount: linkedNotes.length,
-                    onSelect: () => _act(() async {
-                      await c.inspectCitation(
-                        SourceRef(
-                          sourceId: source.sourceId,
-                          revision: source.revision,
-                        ),
-                      );
-                      if (mounted) {
-                        setState(() {
-                          _visibleTurnIndex = index;
-                          _highlightedSourceId = source.sourceId;
-                          _highlightedRevision = source.revision;
-                        });
-                      }
-                    }),
-                    onEdit: () => _editTranscript(source),
-                    onDelete: () => _deleteTranscript(source),
-                    onTapNotes: linkedNotes.isEmpty
-                        ? null
-                        : () {
-                            setState(() {
-                              _focusedNoteId = linkedNotes.first.id;
-                              _marginVisible = true;
-                              _marginTab = _MarginTab.notes;
-                              final wide =
-                                  MediaQuery.sizeOf(context).width >=
-                                  _wideMarginBreakpoint;
-                              if (!wide) _activeTab = MeetingDetailTab.notes;
-                            });
-                          },
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Keep lines to a comfortable reading width, centred in wide panes.
+        final side = math.max(
+          tokens.spaceLg - 12,
+          (constraints.maxWidth - _readingWidth) / 2,
+        );
+        return NotificationListener<UserScrollNotification>(
+          onNotification: (notification) {
+            if (notification.direction != ScrollDirection.idle &&
+                _scrollJumpActive) {
+              _scrollJumpGeneration++;
+              _scrollJumpActive = false;
+            }
+            return false;
+          },
+          child: CustomScrollView(
+            key: ValueKey(('meeting-transcript', widget.meeting.id)),
+            controller: _transcriptScroll,
+            slivers: [
+              ...leadingSlivers,
+              if (historical != null)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(side, tokens.spaceSm, side, 0),
+                    child: _buildHistoricalRevision(context, historical),
                   ),
-                );
-              },
-            ),
+                ),
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  side,
+                  tokens.spaceXs,
+                  side,
+                  tokens.spaceXl,
+                ),
+                sliver: SliverList.builder(
+                  itemCount: rows.length,
+                  itemBuilder: (context, index) {
+                    final row = rows[index];
+                    final source = row.input;
+                    final active = isSelected(row);
+                    final highlighted = _isHighlighted(source);
+                    final linkedNotes = notes
+                        .where((n) => _noteLinkedToTurn(n, source))
+                        .toList();
+
+                    return Padding(
+                      key: _turnKeyFor(source),
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: _TranscriptTurnCard(
+                        source: source,
+                        meetingTimezone: widget.meeting.timezone,
+                        active: active,
+                        highlighted: highlighted,
+                        busy: c.busy,
+                        linkedNoteCount: linkedNotes.length,
+                        onSelect: () => _act(() async {
+                          await c.inspectCitation(
+                            SourceRef(
+                              sourceId: source.sourceId,
+                              revision: source.revision,
+                            ),
+                          );
+                          if (mounted) {
+                            setState(() {
+                              _visibleTurnIndex = index;
+                              _highlightedSourceId = source.sourceId;
+                              _highlightedRevision = source.revision;
+                            });
+                          }
+                        }),
+                        onEdit: () => _editTranscript(source),
+                        onDelete: () => _deleteTranscript(source),
+                        onTapNotes: linkedNotes.isEmpty
+                            ? null
+                            : () {
+                                setState(
+                                  () => _focusedNoteId = linkedNotes.first.id,
+                                );
+                                _showPanel(_MarginTab.notes);
+                              },
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -2021,385 +2235,446 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   Widget _buildSummaryView(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = AgpThemeTokens.of(context);
+    final accountFuture = _accountData ??= _readAccountData();
+
+    return FutureBuilder<(PageSnapshot?, List<MeetingSynthesisJob>)>(
+      future: accountFuture,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(
+            child: Padding(
+              padding: EdgeInsets.all(tokens.spaceLg),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Could not read the local meeting account.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: tokens.danger,
+                    ),
+                  ),
+                  SizedBox(height: tokens.spaceMd),
+                  _buildSynthesisControls(context, hasAccount: false),
+                ],
+              ),
+            ),
+          );
+        }
+        final data = snapshot.data;
+        if (data == null) {
+          return Padding(
+            padding: EdgeInsets.all(tokens.spaceLg),
+            child: Text(
+              'Loading summary…',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: tokens.textMuted,
+              ),
+            ),
+          );
+        }
+        final (page, jobs) = data;
+        if (page == null) {
+          return LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              padding: EdgeInsets.all(tokens.spaceLg),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: math.max(
+                    0,
+                    constraints.maxHeight - tokens.spaceLg * 2,
+                  ),
+                ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 520),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        DuoMark(
+                          key: const ValueKey('duo-summary-empty'),
+                          size: 96,
+                          pose: _synthesizing
+                              ? DuoPose.searching
+                              : DuoPose.idle,
+                        ),
+                        SizedBox(height: tokens.spaceMd),
+                        Text(
+                          'No summary yet',
+                          style: theme.textTheme.titleLarge,
+                          textAlign: TextAlign.center,
+                        ),
+                        SizedBox(height: tokens.spaceXs),
+                        Text(
+                          'Duo reads the transcript and lists decisions, owners and dates, each linked to where it was said.',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: tokens.textSecondary,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                        SizedBox(height: tokens.spaceLg),
+                        _buildSynthesisControls(context, hasAccount: false),
+                        if (jobs.isNotEmpty) ...[
+                          SizedBox(height: tokens.spaceLg),
+                          _buildJobs(context, jobs),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+        return SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            tokens.spaceLg,
+            tokens.spaceXs,
+            tokens.spaceLg,
+            tokens.spaceXl,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _readingWidth),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildAccountDetails(context, page, jobs),
+                  SizedBox(height: tokens.spaceMd),
+                  _buildSynthesisControls(context, hasAccount: true),
+                  if (jobs.isNotEmpty) ...[
+                    SizedBox(height: tokens.spaceLg),
+                    _buildJobs(context, jobs),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Build summary / Add next part, with the charge note in a tooltip and
+  /// one short line naming the provider.
+  Widget _buildSynthesisControls(
+    BuildContext context, {
+    required bool hasAccount,
+  }) {
+    final theme = Theme.of(context);
+    final tokens = AgpThemeTokens.of(context);
     final config = c.providerForRole(ProviderRole.memory);
     final canSynthesize =
         !_synthesizing &&
         !_openingCitation &&
         !c.providerBusy &&
         config != null;
-    final accountFuture = _accountData ??= _readAccountData();
+    final align = hasAccount
+        ? CrossAxisAlignment.start
+        : CrossAxisAlignment.center;
+    final textAlign = hasAccount ? TextAlign.start : TextAlign.center;
+    final muted = theme.textTheme.bodySmall?.copyWith(color: tokens.textMuted);
 
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        tokens.spaceLg,
-        tokens.spaceLg,
-        tokens.spaceLg,
-        tokens.spaceXl,
-      ),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Column(
+      crossAxisAlignment: align,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Wrap(
+          spacing: tokens.spaceSm,
+          runSpacing: tokens.spaceXs,
+          alignment: hasAccount ? WrapAlignment.start : WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (hasAccount)
+              FilledButton.tonal(
+                onPressed: canSynthesize ? () => _synthesize() : null,
+                child: const Text('Build summary'),
+              )
+            else
+              FilledButton(
+                onPressed: canSynthesize ? () => _synthesize() : null,
+                child: const Text('Build summary'),
+              ),
+            if (config != null)
+              Tooltip(
+                message:
+                    'Build summary may send this meeting’s eligible sources '
+                    'and existing account to ${config.routeLabel}. '
+                    'Add next part sends a window or selected original spans '
+                    'and notes for reconciliation. Each action can incur '
+                    'charges and makes at most one request.',
+                child: Icon(
+                  Icons.info_outline,
+                  size: 17,
+                  color: tokens.textMuted,
+                ),
+              ),
+            TextButton(
+              onPressed: canSynthesize
+                  ? () => _synthesize(windowed: true)
+                  : null,
+              child: const Text('Add next part'),
+            ),
+            if (_synthesizing)
+              TextButton(
+                onPressed: c.cancel,
+                child: const Text('Cancel synthesis'),
+              ),
+            if (config == null && widget.onOpenConnections != null)
+              TextButton.icon(
+                onPressed: widget.onOpenConnections,
+                icon: const Icon(Icons.hub_outlined, size: 16),
+                label: const Text('Connection settings'),
+              ),
+          ],
+        ),
+        SizedBox(height: tokens.spaceXs),
+        Text(
+          config == null
+              ? 'Connect a provider to build a summary.'
+              : 'Sends this meeting to ${config.routeLabel}. Provider charges may apply.',
+          style: muted,
+          textAlign: textAlign,
+        ),
+        if (_synthesizing) ...[
+          SizedBox(height: tokens.spaceSm),
+          const DuoLoader.inline(semanticLabel: 'Preparing the summary'),
+        ],
+        if (c.backgroundSynthesisRunning) ...[
+          SizedBox(height: tokens.spaceXs),
+          Text(
+            'Background synthesis is running.',
+            style: theme.textTheme.bodySmall?.copyWith(color: tokens.info),
+            textAlign: textAlign,
+          ),
+        ],
+        if (_synthesisOutcome case final message?) ...[
+          SizedBox(height: tokens.spaceSm),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Summary & evidence',
-                          style: theme.textTheme.titleLarge,
-                        ),
-                        SizedBox(height: tokens.spaceXs),
-                        Text(
-                          'Evidence-linked meeting account. Click any citation to jump directly to that transcript turn.',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: tokens.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: _synthesizing || _openingCitation
-                        ? null
-                        : () => setState(
-                            () => _activeTab = MeetingDetailTab.transcript,
-                          ),
-                    child: const Text('Close'),
-                  ),
-                ],
-              ),
-              SizedBox(height: tokens.spaceMd),
-              // Provider gating & cost disclosure card
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: tokens.surface,
-                  borderRadius: BorderRadius.circular(tokens.radiusLg),
-                  border: Border.all(color: tokens.borderSubtle),
+              if (_synthesisFailed) ...[
+                const DuoMark(
+                  key: ValueKey('duo-synthesis-error'),
+                  size: 24,
+                  pose: DuoPose.error,
                 ),
-                child: Padding(
-                  padding: tokens.cardPadding,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        config == null
-                            ? 'Connect a provider to synthesize this meeting.'
-                            : 'Synthesize once may send this meeting’s eligible sources '
-                                  'and existing account to ${config.routeLabel}. '
-                                  'Run next window step sends a window or selected original spans '
-                                  'and notes for reconciliation. Each action can incur charges and '
-                                  'makes at most one request.',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: tokens.textSecondary,
-                        ),
-                      ),
-                      SizedBox(height: tokens.spaceMd),
-                      Wrap(
-                        spacing: tokens.spaceSm,
-                        runSpacing: tokens.spaceSm,
-                        children: [
-                          FilledButton(
-                            onPressed: canSynthesize
-                                ? () => _synthesize()
-                                : null,
-                            child: const Text('Synthesize once'),
-                          ),
-                          FilledButton.tonal(
-                            onPressed: canSynthesize
-                                ? () => _synthesize(windowed: true)
-                                : null,
-                            child: const Text('Run next window step'),
-                          ),
-                          if (_synthesizing)
-                            TextButton(
-                              onPressed: c.cancel,
-                              child: const Text('Cancel synthesis'),
-                            ),
-                          if (config == null &&
-                              widget.onOpenConnections != null)
-                            TextButton.icon(
-                              onPressed: widget.onOpenConnections,
-                              icon: const Icon(Icons.hub_outlined, size: 16),
-                              label: const Text('Connection settings'),
-                            ),
-                        ],
-                      ),
-                      if (_synthesizing) ...[
-                        SizedBox(height: tokens.spaceMd),
-                        const DuoLoader.inline(
-                          semanticLabel: 'Preparing the summary',
-                        ),
-                      ],
-                      if (c.backgroundSynthesisRunning) ...[
-                        SizedBox(height: tokens.spaceSm),
-                        Text(
-                          'Background synthesis is running.',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: tokens.info,
-                          ),
-                        ),
-                      ],
-                      if (_synthesisOutcome case final message?) ...[
-                        SizedBox(height: tokens.spaceSm),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (_synthesisFailed) ...[
-                              const DuoMark(
-                                key: ValueKey('duo-synthesis-error'),
-                                size: 24,
-                                pose: DuoPose.error,
-                              ),
-                              SizedBox(width: tokens.spaceSm),
-                            ],
-                            Expanded(
-                              child: Text(
-                                message,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: tokens.textPrimary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ],
+                SizedBox(width: tokens.spaceSm),
+              ],
+              Flexible(
+                child: Text(
+                  message,
+                  textAlign: textAlign,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: tokens.textPrimary,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-              ),
-              SizedBox(height: tokens.spaceLg),
-              FutureBuilder<(PageSnapshot?, List<MeetingSynthesisJob>)>(
-                future: accountFuture,
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    return Text(
-                      'Could not read the local meeting account.',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: tokens.danger,
-                      ),
-                    );
-                  }
-                  if (snapshot.data case (final page, final jobs)) {
-                    return _buildAccountDetails(context, page, jobs);
-                  }
-                  return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 16),
-                    child: Text('Loading meeting account…'),
-                  );
-                },
               ),
             ],
           ),
-        ),
-      ),
+        ],
+      ],
     );
   }
 
   Widget _buildAccountDetails(
     BuildContext context,
-    PageSnapshot? snapshot,
+    PageSnapshot snapshot,
     List<MeetingSynthesisJob> jobs,
   ) {
+    final theme = Theme.of(context);
+    final tokens = AgpThemeTokens.of(context);
+    if (snapshot.health != EvidenceHealth.supported) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: tokens.warningSoft,
+          borderRadius: BorderRadius.circular(tokens.radiusLg),
+          border: Border.all(color: tokens.warning.withValues(alpha: 0.4)),
+        ),
+        child: Padding(
+          padding: tokens.cardPadding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                snapshot.health == EvidenceHealth.sourceRemoved
+                    ? 'The account was removed because its source was deleted.'
+                    : 'This account is stale because its transcript changed.',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: tokens.warning,
+                ),
+              ),
+              SizedBox(height: tokens.spaceXs),
+              if (c.sources.isEmpty)
+                const Text(
+                  'Add a finalized transcript before rebuilding this account.',
+                )
+              else
+                Text(
+                  c.backgroundSynthesisEnabled &&
+                          !c.backgroundSynthesisWaiting &&
+                          !c.backgroundSynthesisPaused
+                      ? 'Background synthesis can rebuild it from the current transcript.'
+                      : 'Select Build summary to repair it from the current transcript.',
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+    final page = snapshot.page;
+    if (page == null) {
+      return const Text(
+        'This account is unavailable because its evidence is unavailable.',
+      );
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.radiusLg),
+        border: Border.all(color: tokens.borderSubtle),
+      ),
+      child: Padding(
+        padding: tokens.cardPadding,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.verified_outlined, size: 15, color: tokens.success),
+                SizedBox(width: tokens.spaceXs),
+                Flexible(
+                  child: Text(
+                    'Account revision ${snapshot.revision} · Evidence linked',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: tokens.success,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            for (final (index, block) in page.blocks.indexed) ...[
+              SizedBox(height: index == 0 ? tokens.spaceSm : tokens.spaceMd),
+              Text(
+                block.heading,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              SizedBox(height: tokens.spaceXs),
+              SelectableText(
+                block.body,
+                textDirection: paragraphDirection(block.body),
+                style: theme.textTheme.bodyLarge?.copyWith(height: 1.5),
+              ),
+              if (block.evidence.isNotEmpty) ...[
+                SizedBox(height: tokens.spaceSm),
+                Wrap(
+                  spacing: tokens.spaceXs,
+                  runSpacing: tokens.spaceXs,
+                  children: [
+                    for (final (i, ref) in block.evidence.indexed)
+                      ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        backgroundColor: tokens.citationBg,
+                        side: BorderSide(color: tokens.citationBorder),
+                        avatar: Icon(
+                          Icons.subdirectory_arrow_right,
+                          size: 15,
+                          color: tokens.citationText,
+                        ),
+                        label: Text(
+                          'Source ${i + 1} · r${ref.revision}'
+                          '${ref.startUtf16 == null ? '' : ' · ${ref.startUtf16}–${ref.endUtf16}'}',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: tokens.citationText,
+                          ),
+                        ),
+                        onPressed: _synthesizing || _openingCitation
+                            ? null
+                            : () => _jumpToCitation(ref),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildJobs(BuildContext context, List<MeetingSynthesisJob> jobs) {
     final theme = Theme.of(context);
     final tokens = AgpThemeTokens.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (snapshot == null)
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: tokens.surfaceSubtle,
-              borderRadius: BorderRadius.circular(tokens.radiusLg),
-              border: Border.all(color: tokens.borderSubtle),
-            ),
-            child: Padding(
-              padding: tokens.cardPadding,
-              child: const Text('No meeting account yet.'),
-            ),
-          )
-        else if (snapshot.health != EvidenceHealth.supported)
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: tokens.warningSoft,
-              borderRadius: BorderRadius.circular(tokens.radiusLg),
-              border: Border.all(color: tokens.warning.withValues(alpha: 0.4)),
-            ),
-            child: Padding(
-              padding: tokens.cardPadding,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        Text('Recent synthesis jobs', style: theme.textTheme.titleSmall),
+        SizedBox(height: tokens.spaceSm),
+        for (final job in jobs)
+          Padding(
+            padding: EdgeInsets.only(bottom: tokens.spaceXs),
+            child: Material(
+              color: tokens.surface,
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(tokens.radiusMd),
+                side: BorderSide(color: tokens.borderSubtle),
+              ),
+              child: ExpansionTile(
+                key: ValueKey(job.id),
+                tilePadding: EdgeInsets.symmetric(horizontal: tokens.spaceMd),
+                childrenPadding: EdgeInsets.fromLTRB(
+                  tokens.spaceMd,
+                  0,
+                  tokens.spaceMd,
+                  tokens.spaceMd,
+                ),
+                title: Text(
+                  '${job.sourceId} / r${job.sourceRevision}',
+                  style: theme.textTheme.labelLarge,
+                ),
+                subtitle: Text(_jobSummary(job)),
+                expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                expandedAlignment: Alignment.centerLeft,
                 children: [
-                  Text(
-                    snapshot.health == EvidenceHealth.sourceRemoved
-                        ? 'The account was removed because its source was deleted.'
-                        : 'This account is stale because its transcript changed.',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: tokens.warning,
-                    ),
-                  ),
-                  SizedBox(height: tokens.spaceXs),
-                  if (c.sources.isEmpty)
-                    const Text(
-                      'Add a finalized transcript before rebuilding this account.',
-                    )
-                  else
+                  SelectableText('Job ${job.id} · ${job.attempts} claim(s)'),
+                  if (job.totalWindows case final total?) ...[
                     Text(
-                      c.backgroundSynthesisEnabled &&
-                              !c.backgroundSynthesisWaiting &&
-                              !c.backgroundSynthesisPaused
-                          ? 'Background synthesis can rebuild it from the current transcript.'
-                          : 'Select Synthesize once to repair it from the current transcript.',
+                      '${job.completedWindows ?? total} of $total windows reviewed',
                     ),
+                    if (job.receipt == null &&
+                        job.status != 'cancelled' &&
+                        job.reason != 'long_scope_limit')
+                      Text(switch (job.completedWindows ?? 0) {
+                        final done when done < total =>
+                          '${total - done} windows and reconciliation remaining.',
+                        _ when job.reconciliationSaved =>
+                          'Publication remaining.',
+                        _ => 'Reconciliation and publication remaining.',
+                      }),
+                  ],
+                  if (job.hasUncheckpointedAttempt &&
+                      job.status != 'cancelled' &&
+                      job.reason != 'long_scope_limit')
+                    const Text(
+                      'This stage was admitted and has no saved result. It may have '
+                      'incurred a charge. If interrupted, use Run next window step to retry.',
+                    ),
+                  if (job.receipt case final receipt?) ...[
+                    SelectableText(
+                      'Receipt ${receipt.operationId} · sequence ${receipt.sequence}',
+                    ),
+                    SelectableText(
+                      'Covered revisions\n${job.coverage.map((ref) => '${ref.sourceId} / r${ref.revision}').join('\n')}',
+                    ),
+                  ],
                 ],
               ),
             ),
-          )
-        else if (snapshot.page case final page?) ...[
-          Row(
-            children: [
-              Icon(Icons.verified_outlined, size: 17, color: tokens.success),
-              SizedBox(width: tokens.spaceXs),
-              Text(
-                'Account revision ${snapshot.revision} · Evidence linked',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: tokens.success,
-                ),
-              ),
-            ],
           ),
-          SizedBox(height: tokens.spaceMd),
-          for (final block in page.blocks)
-            Padding(
-              padding: EdgeInsets.only(bottom: tokens.spaceMd),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: tokens.surface,
-                  borderRadius: BorderRadius.circular(tokens.radiusLg),
-                  border: Border.all(color: tokens.borderSubtle),
-                ),
-                child: Padding(
-                  padding: tokens.cardPadding,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(block.heading, style: theme.textTheme.titleMedium),
-                      SizedBox(height: tokens.spaceSm),
-                      SelectableText(
-                        block.body,
-                        style: theme.textTheme.bodyLarge,
-                      ),
-                      if (block.evidence.isNotEmpty) ...[
-                        SizedBox(height: tokens.spaceMd),
-                        Wrap(
-                          spacing: tokens.spaceSm,
-                          runSpacing: tokens.spaceXs,
-                          children: [
-                            for (final (i, ref) in block.evidence.indexed)
-                              ActionChip(
-                                backgroundColor: tokens.citationBg,
-                                side: BorderSide(color: tokens.citationBorder),
-                                avatar: Icon(
-                                  Icons.subdirectory_arrow_right,
-                                  size: 15,
-                                  color: tokens.citationText,
-                                ),
-                                label: Text(
-                                  'Source ${i + 1} · r${ref.revision}'
-                                  '${ref.startUtf16 == null ? '' : ' · ${ref.startUtf16}–${ref.endUtf16}'}',
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: tokens.citationText,
-                                  ),
-                                ),
-                                onPressed: _synthesizing || _openingCitation
-                                    ? null
-                                    : () => _jumpToCitation(ref),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ] else
-          const Text(
-            'This account is unavailable because its evidence is unavailable.',
-          ),
-        if (jobs.isNotEmpty) ...[
-          SizedBox(height: tokens.spaceMd),
-          Divider(color: tokens.borderSubtle),
-          SizedBox(height: tokens.spaceSm),
-          Text('Recent synthesis jobs', style: theme.textTheme.titleSmall),
-          SizedBox(height: tokens.spaceSm),
-          for (final job in jobs)
-            Padding(
-              padding: EdgeInsets.only(bottom: tokens.spaceXs),
-              child: Material(
-                color: tokens.surface,
-                clipBehavior: Clip.antiAlias,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(tokens.radiusMd),
-                  side: BorderSide(color: tokens.borderSubtle),
-                ),
-                child: ExpansionTile(
-                  key: ValueKey(job.id),
-                  tilePadding: EdgeInsets.symmetric(horizontal: tokens.spaceMd),
-                  childrenPadding: EdgeInsets.fromLTRB(
-                    tokens.spaceMd,
-                    0,
-                    tokens.spaceMd,
-                    tokens.spaceMd,
-                  ),
-                  title: Text(
-                    '${job.sourceId} / r${job.sourceRevision}',
-                    style: theme.textTheme.labelLarge,
-                  ),
-                  subtitle: Text(_jobSummary(job)),
-                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                  expandedAlignment: Alignment.centerLeft,
-                  children: [
-                    SelectableText('Job ${job.id} · ${job.attempts} claim(s)'),
-                    if (job.totalWindows case final total?) ...[
-                      Text(
-                        '${job.completedWindows ?? total} of $total windows reviewed',
-                      ),
-                      if (job.receipt == null &&
-                          job.status != 'cancelled' &&
-                          job.reason != 'long_scope_limit')
-                        Text(switch (job.completedWindows ?? 0) {
-                          final done when done < total =>
-                            '${total - done} windows and reconciliation remaining.',
-                          _ when job.reconciliationSaved =>
-                            'Publication remaining.',
-                          _ => 'Reconciliation and publication remaining.',
-                        }),
-                    ],
-                    if (job.hasUncheckpointedAttempt &&
-                        job.status != 'cancelled' &&
-                        job.reason != 'long_scope_limit')
-                      const Text(
-                        'This stage was admitted and has no saved result. It may have '
-                        'incurred a charge. If interrupted, use Run next window step to retry.',
-                      ),
-                    if (job.receipt case final receipt?) ...[
-                      SelectableText(
-                        'Receipt ${receipt.operationId} · sequence ${receipt.sequence}',
-                      ),
-                      SelectableText(
-                        'Covered revisions\n${job.coverage.map((ref) => '${ref.sourceId} / r${ref.revision}').join('\n')}',
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-        ],
       ],
     );
   }
@@ -2428,69 +2703,84 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     required List<SourceSnapshot> rows,
     required List<MeetingNote> notes,
     required int headsUpCount,
+    required bool docked,
   }) {
     final tokens = AgpThemeTokens.of(context);
+    final section = _marginTab == _MarginTab.notes
+        ? MeetingDetailTab.notes
+        : MeetingDetailTab.headsUp;
     return Material(
       color: tokens.sidebarSurface,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              tokens.spaceMd,
-              tokens.spaceSm,
-              tokens.spaceMd,
-              tokens.spaceSm,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: SegmentedButton<_MarginTab>(
-                    showSelectedIcon: false,
-                    style: ButtonStyle(
-                      visualDensity: VisualDensity.compact,
-                      padding: const WidgetStatePropertyAll(
-                        EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      child: Semantics(
+        container: true,
+        label: 'Notes and Heads Up',
+        explicitChildNodes: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsetsDirectional.fromSTEB(
+                tokens.spaceSm + 2,
+                tokens.spaceSm,
+                tokens.spaceXs,
+                tokens.spaceSm,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: _DetailTabBar(
+                          selected: section,
+                          onSelected: (tab) => setState(
+                            () => _marginTab = tab == MeetingDetailTab.notes
+                                ? _MarginTab.notes
+                                : _MarginTab.headsUp,
+                          ),
+                          tabs: [
+                            (MeetingDetailTab.notes, 'Notes', notes.length),
+                            (
+                              MeetingDetailTab.headsUp,
+                              'Heads Up',
+                              headsUpCount,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    segments: [
-                      ButtonSegment<_MarginTab>(
-                        value: _MarginTab.notes,
-                        label: Text(
-                          notes.isEmpty ? 'Notes' : 'Notes (${notes.length})',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      ButtonSegment<_MarginTab>(
-                        value: _MarginTab.headsUp,
-                        label: Text(
-                          headsUpCount == 0
-                              ? 'Follow-ups'
-                              : 'Follow-ups ($headsUpCount)',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                    selected: {_marginTab},
-                    onSelectionChanged: (values) =>
-                        setState(() => _marginTab = values.first),
                   ),
-                ),
-              ],
+                  IconButton(
+                    key: const ValueKey('meeting-panel-close'),
+                    tooltip: docked
+                        ? 'Hide Notes and Heads Up'
+                        : 'Close Notes and Heads Up',
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 18,
+                    icon: Icon(
+                      docked ? Icons.keyboard_double_arrow_right : Icons.close,
+                    ),
+                    onPressed: () => docked
+                        ? _setPanelOpen(false)
+                        : setState(() => _slideOverOpen = false),
+                  ),
+                ],
+              ),
             ),
-          ),
-          Divider(height: 1, color: tokens.borderSubtle),
-          Expanded(
-            child: _marginTab == _MarginTab.notes
-                ? _buildNotesPane(
-                    context,
-                    rows: rows,
-                    notes: notes,
-                    inlineTab: false,
-                  )
-                : _buildHeadsUpPane(context, inlineTab: false),
-          ),
-        ],
+            Divider(height: 1, color: tokens.borderSubtle),
+            Expanded(
+              child: _marginTab == _MarginTab.notes
+                  ? _buildNotesPane(
+                      context,
+                      rows: rows,
+                      notes: notes,
+                      inlineTab: false,
+                    )
+                  : _buildHeadsUpPane(context, inlineTab: false),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2919,6 +3209,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
 // Sub-widgets
 // =============================================================================
 
+/// A 26 px header fact chip.
 class _MetaBadge extends StatelessWidget {
   const _MetaBadge({
     required this.icon,
@@ -2934,95 +3225,144 @@ class _MetaBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
     final fg = highlighted ? tokens.recording : tokens.textSecondary;
-    final bg = highlighted ? tokens.recordingSoft : tokens.surfaceSubtle;
-    return DecoratedBox(
-      decoration: BoxDecoration(
+    final bg = highlighted ? tokens.recordingSoft : tokens.surface;
+    return Container(
+      height: 26,
+      padding: const EdgeInsets.symmetric(horizontal: 9),
+      decoration: ShapeDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(tokens.radiusSm),
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: highlighted
+                ? tokens.recording.withValues(alpha: 0.35)
+                : tokens.borderSubtle,
+          ),
+        ),
       ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 13, color: fg),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall
-                    ?.copyWith(color: fg),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: fg),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: highlighted ? fg : tokens.textPrimary,
+                fontWeight: FontWeight.w500,
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _WorkspaceTabButton extends StatelessWidget {
-  const _WorkspaceTabButton({
-    required this.icon,
-    required this.label,
+/// Segmented tabs: a filled segment plus semibold text marks the one
+/// selected tab, so the state is not shown by colour alone.
+class _DetailTabBar extends StatelessWidget {
+  const _DetailTabBar({
     required this.selected,
-    required this.onPressed,
-    this.badgeCount = 0,
+    required this.onSelected,
+    required this.tabs,
   });
 
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback? onPressed;
-  final int badgeCount;
+  final MeetingDetailTab selected;
+  final ValueChanged<MeetingDetailTab> onSelected;
+  final List<(MeetingDetailTab, String, int)> tabs;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
-    return TextButton.icon(
-      onPressed: onPressed,
-      style: TextButton.styleFrom(
-        backgroundColor: selected ? tokens.accentSoft : Colors.transparent,
-        foregroundColor: selected ? tokens.accent : tokens.textSecondary,
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(tokens.radiusMd),
-          side: BorderSide(
-            color: selected
-                ? tokens.accent.withValues(alpha: 0.35)
-                : Colors.transparent,
-          ),
+    final radius = BorderRadius.circular(tokens.radiusMd);
+    final inner = BorderRadius.circular(math.max(0, tokens.radiusMd - 3));
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: tokens.surfaceSubtle,
+          borderRadius: radius,
+          border: Border.all(color: tokens.borderSubtle),
         ),
-      ),
-      icon: Icon(icon, size: 16),
-      label: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(label),
-          if (badgeCount > 0) ...[
-            const SizedBox(width: 6),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: selected ? tokens.accent : tokens.surfaceSubtle,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                child: Text(
-                  '$badgeCount',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: selected
-                        ? tokens.accentForeground
-                        : tokens.textSecondary,
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (tab, label, count) in tabs)
+                Semantics(
+                  selected: tab == selected,
+                  button: true,
+                  label: count > 0 ? '$label, $count' : label,
+                  onTap: () => onSelected(tab),
+                  excludeSemantics: true,
+                  child: Material(
+                    color: tab == selected
+                        ? tokens.surface
+                        : Colors.transparent,
+                    elevation: tab == selected ? 1 : 0,
+                    shadowColor: tokens.borderStrong.withValues(alpha: 0.4),
+                    borderRadius: inner,
+                    child: InkWell(
+                      borderRadius: inner,
+                      onTap: () => onSelected(tab),
+                      child: Container(
+                        height: 28,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        alignment: Alignment.center,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              label,
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                color: tab == selected
+                                    ? tokens.textPrimary
+                                    : tokens.textSecondary,
+                                fontWeight: tab == selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                            if (count > 0) ...[
+                              const SizedBox(width: 6),
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: tab == selected
+                                      ? tokens.accentSoft
+                                      : tokens.surface,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                  ),
+                                  child: Text(
+                                    '$count',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: tab == selected
+                                          ? tokens.accent
+                                          : tokens.textSecondary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-          ],
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -3034,7 +3374,6 @@ class _TranscriptTurnCard extends StatefulWidget {
     required this.meetingTimezone,
     required this.active,
     required this.highlighted,
-    required this.alwaysShowActions,
     required this.busy,
     required this.linkedNoteCount,
     required this.onSelect,
@@ -3047,7 +3386,6 @@ class _TranscriptTurnCard extends StatefulWidget {
   final String meetingTimezone;
   final bool active;
   final bool highlighted;
-  final bool alwaysShowActions;
   final bool busy;
   final int linkedNoteCount;
   final VoidCallback onSelect;
@@ -3073,6 +3411,57 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
     return palette[hash % palette.length];
   }
 
+  /// One widget per line. Arabic lines read right to left; imported lines
+  /// that start with "Name:" show the name in bold.
+  List<Widget> _paragraphs(
+    ThemeData theme,
+    AgpThemeTokens tokens, {
+    required bool parseSpeakers,
+  }) {
+    final style = theme.textTheme.bodyLarge?.copyWith(
+      height: 1.55,
+      color: tokens.textPrimary,
+    );
+    final lines = widget.source.content.split('\n');
+    return [
+      for (final line in lines)
+        if (line.trim().isEmpty)
+          const SizedBox(height: 6)
+        else
+          Builder(
+            builder: (context) {
+              final turn = parseSpeakers
+                  ? splitSpeakerLine(line)
+                  : (speaker: null, text: line);
+              final direction = paragraphDirection(turn.text);
+              if (turn.speaker case final speaker?) {
+                return Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        // Isolate the name so "Rana:" stays intact on
+                        // right-to-left lines.
+                        text: direction == TextDirection.rtl
+                            ? '\u2066$speaker:\u2069 '
+                            : '$speaker: ',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: _speakerTint(tokens, speaker),
+                        ),
+                      ),
+                      TextSpan(text: turn.text),
+                    ],
+                  ),
+                  textDirection: direction,
+                  style: style,
+                );
+              }
+              return Text(line, textDirection: direction, style: style);
+            },
+          ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -3088,8 +3477,11 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
         (isGeneratedTranscript(source)
             ? 'Generated transcript'
             : 'Imported transcript');
-    final speakerColor = _speakerTint(tokens, speakerLabel);
-    final showInlineActions = widget.alwaysShowActions || _hovered;
+    final mono = theme.textTheme.labelSmall?.copyWith(
+      fontFamily: 'monospace',
+      fontFamilyFallback: const ['Consolas', 'DejaVu Sans Mono', 'Menlo'],
+      color: tokens.citationText,
+    );
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -3097,71 +3489,57 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
       child: Material(
         color: widget.highlighted
             ? tokens.accentSoft.withValues(alpha: tokens.isDark ? 0.45 : 0.55)
-            : widget.active
-            ? tokens.surfaceElevated
             : _hovered
-            ? tokens.surfaceHover.withValues(alpha: 0.45)
-            : tokens.surface,
+            ? tokens.surfaceHover.withValues(alpha: 0.35)
+            : Colors.transparent,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(tokens.radiusLg),
-          side: BorderSide(
-            color: widget.highlighted
-                ? tokens.accent
-                : widget.active
-                ? tokens.borderStrong
-                : tokens.borderSubtle,
-            width: widget.highlighted ? 1.5 : 1.0,
-          ),
+          borderRadius: BorderRadius.circular(tokens.radiusMd),
+          side: widget.highlighted
+              ? BorderSide(color: tokens.accent, width: 1.5)
+              : BorderSide.none,
         ),
-        child: Padding(
-          padding: EdgeInsets.all(tokens.spaceMd),
+        child: Container(
+          // The selected segment gets a quiet leading bar, not a card.
+          decoration: BoxDecoration(
+            border: BorderDirectional(
+              start: BorderSide(
+                color: widget.active && !widget.highlighted
+                    ? tokens.borderStrong
+                    : Colors.transparent,
+                width: 3,
+              ),
+            ),
+          ),
+          padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Turn header: speaker badge + timestamp + linked notes / menu
-              InkWell(
-                borderRadius: BorderRadius.circular(tokens.radiusSm),
-                onTap: widget.onSelect,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
+              // Speaker, time and the segment's menu on one line.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(tokens.radiusSm),
+                      onTap: widget.onSelect,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
                         child: Wrap(
                           spacing: tokens.spaceSm,
-                          runSpacing: tokens.spaceXs,
+                          runSpacing: 2,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: speakerColor.withValues(
-                                  alpha: tokens.isDark ? 0.22 : 0.12,
-                                ),
-                                borderRadius: BorderRadius.circular(
-                                  tokens.radiusSm,
-                                ),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                child: Text(
-                                  speakerLabel,
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    color: speakerColor,
-                                  ),
-                                ),
-                              ),
-                            ),
                             Text(
-                              timeLabel,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: tokens.textMuted,
+                              speakerLabel,
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                color: speech == null
+                                    ? tokens.textSecondary
+                                    : _speakerTint(tokens, speakerLabel),
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
+                            Text(timeLabel, style: mono),
                             if (speech != null)
                               Text(
                                 speech.route,
@@ -3174,104 +3552,98 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
                           ],
                         ),
                       ),
-                      if (widget.linkedNoteCount > 0 &&
-                          widget.onTapNotes != null)
-                        TextButton.icon(
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            foregroundColor: tokens.accent,
-                          ),
-                          onPressed: widget.onTapNotes,
-                          icon: const Icon(
-                            Icons.sticky_note_2_outlined,
-                            size: 14,
-                          ),
-                          label: Text(
-                            '${widget.linkedNoteCount} ${widget.linkedNoteCount == 1 ? 'note' : 'notes'}',
-                          ),
+                    ),
+                  ),
+                  if (widget.linkedNoteCount > 0 && widget.onTapNotes != null)
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
                         ),
-                      if (!showInlineActions)
-                        PopupMenuButton<String>(
-                          tooltip: 'Transcript segment actions',
-                          icon: Icon(
-                            Icons.more_horiz,
-                            size: 18,
-                            color: tokens.textMuted,
-                          ),
-                          onSelected: (value) {
-                            if (value == 'edit') widget.onEdit();
-                            if (value == 'delete') widget.onDelete();
-                          },
-                          itemBuilder: (_) => [
-                            PopupMenuItem(
-                              value: 'edit',
-                              enabled: !widget.busy,
-                              child: const Text('Edit text'),
+                        foregroundColor: tokens.accent,
+                      ),
+                      onPressed: widget.onTapNotes,
+                      icon: const Icon(Icons.sticky_note_2_outlined, size: 14),
+                      label: Text(
+                        '${widget.linkedNoteCount} ${widget.linkedNoteCount == 1 ? 'note' : 'notes'}',
+                      ),
+                    ),
+                  PopupMenuButton<String>(
+                    tooltip: 'Transcript segment actions',
+                    style: IconButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    icon: Icon(
+                      Icons.more_horiz,
+                      size: 18,
+                      color: tokens.textMuted,
+                    ),
+                    onSelected: (value) {
+                      if (value == 'edit') widget.onEdit();
+                      if (value == 'delete') widget.onDelete();
+                    },
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: 'edit',
+                        enabled: !widget.busy,
+                        child: const Row(
+                          children: [
+                            Icon(Icons.edit_outlined, size: 17),
+                            SizedBox(width: 10),
+                            Text('Edit text'),
+                          ],
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'delete',
+                        enabled: !widget.busy,
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.delete_outline,
+                              size: 17,
+                              color: tokens.danger,
                             ),
-                            PopupMenuItem(
-                              value: 'delete',
-                              enabled: !widget.busy,
-                              child: const Text('Delete text'),
+                            const SizedBox(width: 10),
+                            Text(
+                              'Delete text',
+                              style: TextStyle(color: tokens.danger),
                             ),
                           ],
                         ),
+                      ),
                     ],
                   ),
-                ),
+                ],
               ),
-              SizedBox(height: tokens.spaceSm),
-              // Transcript text body
-              SelectionArea(
-                child: Text(
-                  source.content,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    height: 1.6,
-                    color: tokens.textPrimary,
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                child: SelectionArea(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: _paragraphs(
+                      theme,
+                      tokens,
+                      parseSpeakers: speech == null,
+                    ),
                   ),
                 ),
               ),
-              // Contextual action bar (shown on active/hovered/single turn)
-              if (showInlineActions) ...[
-                SizedBox(height: tokens.spaceSm),
-                Wrap(
-                  spacing: tokens.spaceSm,
-                  runSpacing: tokens.spaceXs,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    TextButton.icon(
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        foregroundColor: tokens.textSecondary,
-                      ),
-                      onPressed: widget.busy ? null : widget.onEdit,
-                      icon: const Icon(Icons.edit_outlined, size: 15),
-                      label: const Text('Edit text'),
-                    ),
-                    TextButton.icon(
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        foregroundColor: tokens.danger,
-                      ),
-                      onPressed: widget.busy ? null : widget.onDelete,
-                      icon: const Icon(Icons.delete_outline, size: 15),
-                      label: const Text('Delete text'),
-                    ),
-                  ],
-                ),
-              ],
-              if (widget.active) ...[
+              if (widget.active)
                 Theme(
                   data: theme.copyWith(dividerColor: Colors.transparent),
                   child: ExpansionTile(
+                    shape: const Border(),
+                    collapsedShape: const Border(),
+                    dense: true,
+                    visualDensity: VisualDensity.compact,
                     tilePadding: EdgeInsets.zero,
                     childrenPadding: EdgeInsets.only(bottom: tokens.spaceXs),
                     title: Text(
                       'Transcript details',
-                      style: theme.textTheme.labelMedium?.copyWith(
+                      style: theme.textTheme.labelSmall?.copyWith(
                         color: tokens.textMuted,
                       ),
                     ),
@@ -3305,7 +3677,6 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
                     ],
                   ),
                 ),
-              ],
             ],
           ),
         ),
@@ -3755,3 +4126,109 @@ String _synthesisReason(String? code) => switch (code) {
   null => 'No details available.',
   _ => 'Synthesis stopped ($code).',
 };
+
+/// The edge between the main view and the side panel. Drag it to resize the
+/// panel; screen readers and the keyboard can nudge it too.
+class _PanelResizeHandle extends StatefulWidget {
+  const _PanelResizeHandle({
+    required this.width,
+    required this.onChanged,
+    required this.onCommitted,
+  });
+
+  final double width;
+  final ValueChanged<double> onChanged;
+  final ValueChanged<double> onCommitted;
+
+  @override
+  State<_PanelResizeHandle> createState() => _PanelResizeHandleState();
+}
+
+class _PanelResizeHandleState extends State<_PanelResizeHandle> {
+  static const double _step = 24;
+  bool _hovered = false;
+  double? _dragWidth;
+
+  double _clamp(double width) => width
+      .clamp(
+        UiPreferences.minMeetingPanelWidth,
+        UiPreferences.maxMeetingPanelWidth,
+      )
+      .toDouble();
+
+  void _nudge(double delta) => widget.onCommitted(_clamp(widget.width + delta));
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final active = _hovered || _dragWidth != null;
+    return Semantics(
+      label: 'Resize Notes and Heads Up panel',
+      value: '${widget.width.round()} pixels',
+      increasedValue: '${_clamp(widget.width + _step).round()} pixels',
+      decreasedValue: '${_clamp(widget.width - _step).round()} pixels',
+      onIncrease: () => _nudge(_step),
+      onDecrease: () => _nudge(-_step),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.resizeColumn,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          key: const ValueKey('meeting-panel-resize'),
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: (_) =>
+              setState(() => _dragWidth = widget.width),
+          onHorizontalDragUpdate: (details) {
+            // The panel sits at the end edge, so dragging toward the start
+            // makes it wider.
+            final delta = rtl ? details.delta.dx : -details.delta.dx;
+            final next = _clamp((_dragWidth ?? widget.width) + delta);
+            setState(() => _dragWidth = next);
+            widget.onChanged(next);
+          },
+          onHorizontalDragEnd: (_) {
+            final width = _dragWidth ?? widget.width;
+            setState(() => _dragWidth = null);
+            widget.onCommitted(width);
+          },
+          onDoubleTap: () =>
+              widget.onCommitted(UiPreferences.defaultMeetingPanelWidth),
+          child: SizedBox(
+            width: 7,
+            child: Center(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                width: active ? 3 : 1,
+                color: active ? tokens.accent : tokens.borderSubtle,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Slides the narrow-layout panel in from the end edge.
+class _SlideIn extends StatelessWidget {
+  const _SlideIn({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 1, end: 0),
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, child) => FractionalTranslation(
+        translation: Offset(rtl ? -t : t, 0),
+        child: child,
+      ),
+      child: child,
+    );
+  }
+}

@@ -105,6 +105,7 @@ void _expectMenu(
   Finder trigger,
   Map<String, IconData> items, {
   bool above = false,
+  bool atRowEnd = false,
 }) {
   final button = tester.getRect(trigger);
   final popup = Theme.of(tester.element(trigger)).popupMenuTheme;
@@ -119,7 +120,18 @@ void _expectMenu(
   final menu = tester.getRect(surface);
   expect(material.color, popup.color);
   expect(material.shape, popup.shape);
-  expect(menu.left, closeTo(button.left, 0.5));
+  if (atRowEnd) {
+    // A trigger at the end of a row opens its menu toward the start and
+    // keeps it on screen.
+    final view = tester.view;
+    expect(menu.left, lessThanOrEqualTo(button.left + 0.5));
+    expect(
+      menu.right,
+      lessThanOrEqualTo(view.physicalSize.width / view.devicePixelRatio),
+    );
+  } else {
+    expect(menu.left, closeTo(button.left, 0.5));
+  }
   if (above) {
     expect(menu.bottom, lessThanOrEqualTo(button.top));
   } else {
@@ -1125,7 +1137,7 @@ void main() {
           'Summary report (Word)': Icons.description_outlined,
           'Audio (WAV): whole meeting': Icons.audio_file_outlined,
           'Audio clips (WAV)…': Icons.audio_file_outlined,
-        });
+        }, atRowEnd: true);
         expect(
           tester
               .widget<MenuItemButton>(

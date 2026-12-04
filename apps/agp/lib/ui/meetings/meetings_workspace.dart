@@ -13,17 +13,20 @@ import '../../desktop_notes.dart';
 import '../../desktop_saved_recordings.dart';
 import '../../desktop_speech_dialog.dart';
 import '../../desktop_speech_run.dart';
+import '../preferences/ui_preferences_store.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'meeting_detail_workspace.dart';
+import 'meeting_facts.dart';
 import 'meeting_import_sheet.dart';
 import '../duo/duo_loader.dart';
 import '../duo/duo_mark.dart';
 
 /// Unified Meetings library and workspace.
 ///
-/// Combines the Meetings header, live cross-meeting transcript search,
-/// responsive master-detail meeting picker (`< 850px` dialog picker vs
-/// `>= 850px` inline master list), and [MeetingDetailWorkspace].
+/// Combines a compact Meetings header, live cross-meeting transcript search,
+/// quick filters, a dense date-grouped meeting list, and
+/// [MeetingDetailWorkspace]. Below 760 px the list is full width and opening
+/// a meeting shows its detail with a back button.
 class MeetingsWorkspace extends StatefulWidget {
   const MeetingsWorkspace({
     super.key,
@@ -36,12 +39,14 @@ class MeetingsWorkspace extends StatefulWidget {
     this.onScopeInChat,
     this.onOpenConnections,
     this.onImportTranscript,
+    this.onRecordMeeting,
     this.onMeetingDeleted,
     this.onAct,
     this.showImportButton = true,
     this.highlightedSourceId,
     this.highlightedRevision,
     this.highlightNonce = 0,
+    this.uiPreferences,
   });
 
   final DesktopController controller;
@@ -53,6 +58,9 @@ class MeetingsWorkspace extends StatefulWidget {
   final ValueChanged<String>? onScopeInChat;
   final VoidCallback? onOpenConnections;
   final Future<void> Function()? onImportTranscript;
+
+  /// Starts recording a meeting. The empty library offers it when set.
+  final VoidCallback? onRecordMeeting;
   final ValueChanged<String>? onMeetingDeleted;
   final Future<void> Function(Future<void> Function() action)? onAct;
 
@@ -68,15 +76,30 @@ class MeetingsWorkspace extends StatefulWidget {
   final int? highlightedRevision;
   final int highlightNonce;
 
+  /// Remembers the meeting page's Notes and Heads Up panel state.
+  final UiPreferencesStore? uiPreferences;
+
   @override
   State<MeetingsWorkspace> createState() => _MeetingsWorkspaceState();
 }
 
 class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
-  static const double _splitBreakpoint = 850;
-  static const double _compactHeaderBreakpoint = 640;
+  static const double _splitBreakpoint = 760;
+  static const double _compactHeaderBreakpoint = 700;
+  static const double _listWidth = 300;
 
   final TextEditingController _searchController = TextEditingController();
+  final TextEditingController _titleController = TextEditingController();
+  String _titleQuery = '';
+  MeetingFilter _filter = MeetingFilter.all;
+
+  /// On narrow screens, the meeting whose detail the user closed to see the
+  /// list. Selecting any meeting opens its detail again.
+  String? _narrowListFor;
+
+  /// Facts for meetings opened in this session, keyed by meeting id.
+  final Map<String, MeetingFacts> _facts = {};
+  List<SourceSnapshot>? _factsSources;
   Timer? _searchDebounce;
   List<SourceSnapshot>? _searchHits;
   bool _searching = false;
@@ -103,6 +126,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
       _highlightedSourceId = widget.highlightedSourceId;
       _highlightedRevision = widget.highlightedRevision;
       _highlightNonce++;
+      _narrowListFor = null;
     }
   }
 
@@ -110,6 +134,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
   void dispose() {
     _searchDebounce?.cancel();
     _searchController.dispose();
+    _titleController.dispose();
     super.dispose();
   }
 
@@ -132,11 +157,11 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     }
   }
 
-  List<Meeting> get _libraryMeetings {
+  List<Meeting> _libraryMeetings(Map<String, NotesCapture> captures) {
     final meetings = <String, Meeting>{
       for (final meeting in c.meetings) meeting.id: meeting,
     };
-    for (final capture in c.notes.captures) {
+    for (final capture in captures.values) {
       meetings.putIfAbsent(
         capture.id,
         () => recordingMeeting(capture.id, capture.startedAt),
@@ -145,9 +170,9 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     return meetings.values.toList();
   }
 
-  String? _recordingState(Meeting meeting) {
+  String? _recordingState(Meeting meeting, Map<String, NotesCapture> captures) {
     final id = recordingIdForMeeting(meeting);
-    final capture = c.notes.captures.where((item) => item.id == id).firstOrNull;
+    final capture = captures[id];
     if (capture == null && meeting.recordingId == null) return null;
     if (capture?.open == true) return 'Recording';
     if (widget.speech?.jobRecording == id) return 'Transcribing';
@@ -218,20 +243,26 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
   }
 
   Future<void> _selectMeeting(Meeting meeting) => _act(() async {
-    await c.selectMeeting(meeting);
-    if (!mounted) return;
+    // Drop the previous meeting's highlight before the switch is announced,
+    // so it never decides the new meeting's opening tab.
     setState(() {
+      _narrowListFor = null;
       _highlightedSourceId = null;
       _highlightedRevision = null;
     });
+    await c.selectMeeting(meeting);
   });
 
   Future<void> _jumpToSearchHit(SourceSnapshot hit) => _act(() async {
     final source = hit.input;
-    final targetMeeting = _libraryMeetings
-        .where((m) => m.id == source.meetingId)
-        .firstOrNull;
+    final targetMeeting = _libraryMeetings({
+      for (final capture in c.notes.captures) capture.id: capture,
+    }).where((m) => m.id == source.meetingId).firstOrNull;
     if (targetMeeting != null && c.selectedMeeting?.id != targetMeeting.id) {
+      setState(() {
+        _highlightedSourceId = null;
+        _highlightedRevision = null;
+      });
       await c.selectMeeting(targetMeeting);
     }
     await c.inspectCitation(
@@ -240,6 +271,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     if (!mounted) return;
     _clearSearch();
     setState(() {
+      _narrowListFor = null;
       _highlightedSourceId = source.sourceId;
       _highlightedRevision = source.revision;
       _highlightNonce++;
@@ -288,96 +320,376 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     });
   }
 
+  bool _needsAttention(MeetingRowStatus? status) =>
+      status == MeetingRowStatus.needsRetry;
+
+  bool _matchesFilter(
+    Meeting meeting,
+    MeetingRowStatus? status,
+    DateTime weekStart,
+  ) => switch (_filter) {
+    MeetingFilter.all => true,
+    MeetingFilter.thisWeek => !meeting.startedAt.toLocal().isBefore(weekStart),
+    MeetingFilter.recorded => status != MeetingRowStatus.imported,
+    MeetingFilter.imported => status == MeetingRowStatus.imported,
+    MeetingFilter.needsAttention => _needsAttention(status),
+  };
+
+  void _clearFilters() {
+    _titleController.clear();
+    setState(() {
+      _filter = MeetingFilter.all;
+      _titleQuery = '';
+    });
+  }
+
+  /// Remembers facts for meetings whose transcript was opened in this
+  /// session, so their rows can show duration, speakers and languages.
+  void _rememberFacts() {
+    final id = c.sourcesMeetingId;
+    if (id == null || identical(_factsSources, c.sources)) return;
+    _factsSources = c.sources;
+    _facts[id] = MeetingFacts.from(c.sources);
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: Listenable.merge([c, widget.speech, widget.headsUp]),
       builder: (context, _) {
         final tokens = AgpThemeTokens.of(context);
-        final meetings = _libraryMeetings;
+        final captures = {
+          for (final capture in c.notes.captures) capture.id: capture,
+        };
+        final meetings = _libraryMeetings(captures);
         final selected = c.selectedMeeting;
+        _rememberFacts();
 
         return Material(
           color: tokens.canvas,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildWorkspaceHeader(context, meetings),
-              if (_searchHits != null || _searching)
-                _buildCrossMeetingResults(context, meetings),
-              Divider(height: 1, color: tokens.borderSubtle),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    if (meetings.isEmpty) {
-                      return _buildEmptyLibrary(context);
-                    }
-                    final split = constraints.maxWidth >= _splitBreakpoint;
-                    final picker = _ThemedMeetingPicker(
-                      meetings: meetings,
-                      selected: selected,
-                      status: _recordingState,
-                      onSelected: _selectMeeting,
-                      inline: split,
-                    );
-                    final detail = selected == null
-                        ? Center(
-                            child: Text(
-                              'Select a meeting to inspect its transcript, summary, and notes.',
-                              style: Theme.of(context).textTheme.bodyMedium
-                                  ?.copyWith(color: tokens.textSecondary),
-                            ),
-                          )
-                        : MeetingDetailWorkspace(
-                            controller: c,
-                            meeting: selected,
-                            capture: widget.capture,
-                            speech: widget.speech,
-                            recordings: widget.recordings,
-                            headsUp: widget.headsUp,
-                            onCalendarDraft: widget.onCalendarDraft,
-                            onScopeInChat: widget.onScopeInChat,
-                            onOpenConnections: widget.onOpenConnections,
-                            onDeleteMeeting: _handleDeleteMeeting,
-                            onAct: _act,
-                            recordingStatus: _recordingState(selected),
-                            highlightedSourceId: _highlightedSourceId,
-                            highlightedRevision: _highlightedRevision,
-                            highlightNonce: _highlightNonce,
-                          );
-
-                    if (split) {
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          SizedBox(width: 268, child: picker),
-                          VerticalDivider(width: 1, color: tokens.borderSubtle),
-                          Expanded(child: detail),
-                        ],
-                      );
-                    }
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            tokens.spaceMd,
-                            tokens.spaceSm,
-                            tokens.spaceMd,
-                            tokens.spaceSm,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final narrow = constraints.maxWidth < _splitBreakpoint;
+              final showDetailOnly =
+                  narrow && selected != null && _narrowListFor != selected.id;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildWorkspaceHeader(context, meetings),
+                  if (_searchHits != null || _searching)
+                    _buildCrossMeetingResults(context, meetings),
+                  if (meetings.isNotEmpty && !showDetailOnly)
+                    _buildFilterChips(context),
+                  Divider(height: 1, color: tokens.borderSubtle),
+                  Expanded(
+                    child: meetings.isEmpty
+                        ? _buildEmptyLibrary(context)
+                        : _buildBody(
+                            context,
+                            meetings: meetings,
+                            captures: captures,
+                            selected: selected,
+                            narrow: narrow,
+                            showDetailOnly: showDetailOnly,
                           ),
-                          child: picker,
-                        ),
-                        Expanded(child: detail),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ],
+                  ),
+                ],
+              );
+            },
           ),
         );
       },
+    );
+  }
+
+  Widget _buildBody(
+    BuildContext context, {
+    required List<Meeting> meetings,
+    required Map<String, NotesCapture> captures,
+    required Meeting? selected,
+    required bool narrow,
+    required bool showDetailOnly,
+  }) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    Widget detail() => selected == null
+        ? Center(
+            child: Padding(
+              padding: EdgeInsets.all(tokens.spaceLg),
+              child: Text(
+                'Choose a meeting to read its summary, transcript and notes.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: tokens.textSecondary,
+                ),
+              ),
+            ),
+          )
+        : MeetingDetailWorkspace(
+            controller: c,
+            meeting: selected,
+            capture: widget.capture,
+            speech: widget.speech,
+            recordings: widget.recordings,
+            headsUp: widget.headsUp,
+            onCalendarDraft: widget.onCalendarDraft,
+            onScopeInChat: widget.onScopeInChat,
+            onOpenConnections: widget.onOpenConnections,
+            onDeleteMeeting: _handleDeleteMeeting,
+            onAct: _act,
+            recordingStatus: _recordingState(selected, captures),
+            highlightedSourceId: _highlightedSourceId,
+            highlightedRevision: _highlightedRevision,
+            highlightNonce: _highlightNonce,
+            uiPreferences: widget.uiPreferences,
+          );
+
+    if (showDetailOnly) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              tokens.spaceXs,
+              tokens.spaceXs,
+              tokens.spaceSm,
+              0,
+            ),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: tokens.textSecondary,
+                ),
+                onPressed: () => setState(() => _narrowListFor = selected!.id),
+                icon: const Icon(Icons.arrow_back, size: 16),
+                label: const Text('All meetings'),
+              ),
+            ),
+          ),
+          Expanded(child: detail()),
+        ],
+      );
+    }
+
+    final list = _buildMeetingList(context, meetings, captures, selected);
+    if (narrow) return list;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(width: _listWidth, child: list),
+        VerticalDivider(width: 1, color: tokens.borderSubtle),
+        Expanded(child: detail()),
+      ],
+    );
+  }
+
+  Widget _buildFilterChips(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    return SizedBox(
+      height: 40,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.fromLTRB(tokens.spaceMd, 6, tokens.spaceMd, 8),
+        children: [
+          for (final filter in MeetingFilter.values)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 6),
+              child: Semantics(
+                selected: _filter == filter,
+                button: true,
+                child: Material(
+                  color: _filter == filter
+                      ? tokens.surfaceSelected
+                      : tokens.surface,
+                  shape: StadiumBorder(
+                    side: BorderSide(
+                      color: _filter == filter
+                          ? tokens.borderStrong
+                          : tokens.borderSubtle,
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => setState(() => _filter = filter),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 11),
+                      child: Center(
+                        widthFactor: 1,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_filter == filter) ...[
+                              Icon(
+                                Icons.check,
+                                size: 13,
+                                color: tokens.textPrimary,
+                              ),
+                              const SizedBox(width: 4),
+                            ],
+                            Text(
+                              filter.label,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: _filter == filter
+                                    ? tokens.textPrimary
+                                    : tokens.textSecondary,
+                                fontWeight: _filter == filter
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMeetingList(
+    BuildContext context,
+    List<Meeting> meetings,
+    Map<String, NotesCapture> captures,
+    Meeting? selected,
+  ) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    final localizations = MaterialLocalizations.of(context);
+    final now = DateTime.now();
+    final weekStart = startOfWeek(now, localizations);
+    final rows = <({Meeting meeting, MeetingRowStatus? status})>[];
+    for (final meeting in meetings) {
+      final status = MeetingRowStatus.fromRecordingStatus(
+        _recordingState(meeting, captures),
+      );
+      if (!_matchesFilter(meeting, status, weekStart)) continue;
+      if (_titleQuery.isNotEmpty &&
+          !meetingDisplayTitle(
+            context,
+            meeting,
+          ).toLowerCase().contains(_titleQuery)) {
+        continue;
+      }
+      rows.add((meeting: meeting, status: status));
+    }
+    rows.sort((a, b) {
+      final date = b.meeting.startedAt.compareTo(a.meeting.startedAt);
+      return date == 0 ? a.meeting.id.compareTo(b.meeting.id) : date;
+    });
+
+    final items = <Widget>[];
+    String? group;
+    for (final row in rows) {
+      final heading = meetingDateGroup(
+        row.meeting.startedAt,
+        now,
+        localizations,
+      );
+      if (heading != group) {
+        group = heading;
+        items.add(
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              tokens.spaceSm + 2,
+              items.isEmpty ? tokens.spaceXs : tokens.spaceSm + 2,
+              tokens.spaceSm,
+              tokens.spaceXs,
+            ),
+            child: Semantics(
+              header: true,
+              child: Text(
+                heading.toUpperCase(),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: tokens.textMuted,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.6,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+      items.add(
+        _MeetingRow(
+          meeting: row.meeting,
+          status: row.status,
+          facts: _facts[row.meeting.id],
+          today: heading == 'Today' || heading == 'Yesterday',
+          active: row.meeting.id == selected?.id,
+          onTap: () => _selectMeeting(row.meeting),
+        ),
+      );
+    }
+
+    return Material(
+      color: tokens.sidebarSurface,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              tokens.spaceSm,
+              tokens.spaceSm,
+              tokens.spaceSm,
+              tokens.spaceXs,
+            ),
+            child: _CompactSearchField(
+              controller: _titleController,
+              hint: 'Search meeting titles',
+              onChanged: (value) =>
+                  setState(() => _titleQuery = value.trim().toLowerCase()),
+              onClear: _titleQuery.isEmpty
+                  ? null
+                  : () {
+                      _titleController.clear();
+                      setState(() => _titleQuery = '');
+                    },
+            ),
+          ),
+          Expanded(
+            child: rows.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(tokens.spaceMd),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _titleQuery.isNotEmpty
+                                ? 'No matching meeting titles.'
+                                : 'No meetings match this filter.',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: tokens.textMuted,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _clearFilters,
+                            child: const Text('Clear filters'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : ListView(
+                    padding: EdgeInsets.fromLTRB(
+                      tokens.spaceXs,
+                      0,
+                      tokens.spaceXs,
+                      tokens.spaceMd,
+                    ),
+                    children: items,
+                  ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -385,167 +697,150 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     final theme = Theme.of(context);
     final tokens = AgpThemeTokens.of(context);
 
-    final searchField = TextField(
+    final searchField = _CompactSearchField(
       controller: _searchController,
+      hint: 'Find exact words across transcripts',
       onChanged: _onSearchChanged,
       onSubmitted: (_) => _runSearch(),
-      decoration: InputDecoration(
-        hintText: 'Search across all meeting transcripts…',
-        labelText: 'Find exact words across transcripts',
-        prefixIcon: const Icon(Icons.search, size: 18),
-        suffixIcon: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (_searchController.text.isNotEmpty || _searchHits != null)
-              IconButton(
-                tooltip: 'Clear search',
-                icon: const Icon(Icons.clear, size: 18),
-                onPressed: _clearSearch,
-              ),
-            IconButton(
-              tooltip: 'Search transcripts',
-              icon: const Icon(Icons.arrow_forward, size: 18),
-              onPressed: _runSearch,
-            ),
-          ],
-        ),
-      ),
+      onClear: _searchController.text.isNotEmpty || _searchHits != null
+          ? _clearSearch
+          : null,
+      onGo: _runSearch,
     );
 
-    final importButton = widget.showImportButton
-        ? FilledButton.tonalIcon(
-            onPressed: c.busy ? null : _handleImport,
-            icon: const Icon(Icons.upload_file_outlined, size: 17),
-            label: const Text('Import text'),
-          )
-        : null;
+    final compactButton = TextButton.styleFrom(
+      visualDensity: VisualDensity.compact,
+      foregroundColor: tokens.textSecondary,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+    );
+    final actions = <Widget>[
+      if (widget.capture case final capture?) ...[
+        TextButtonTheme(
+          data: TextButtonThemeData(style: compactButton),
+          child: DesktopMeetingRecordsButton(
+            workspace: c.directory,
+            inspectMedia: capture.inspectMedia,
+          ),
+        ),
+        if (widget.recordings != null && widget.speech != null)
+          ListenableBuilder(
+            listenable: Listenable.merge([capture, capture.controls]),
+            builder: (context, _) => TextButton.icon(
+              style: compactButton,
+              onPressed: c.busy || !capture.canConfigure
+                  ? null
+                  : () => showSpeechBatch(
+                      context,
+                      widget.speech!,
+                      widget.recordings!,
+                      onSettings: widget.onOpenConnections,
+                    ),
+              icon: const Icon(Icons.subtitles_outlined, size: 16),
+              label: const Text('Transcribe'),
+            ),
+          ),
+      ],
+      if (widget.headsUp case final headsUp? when meetings.isEmpty)
+        TextButton.icon(
+          style: compactButton,
+          onPressed: () => showHeadsUp(
+            context,
+            headsUp,
+            onCalendarDraft: widget.onCalendarDraft,
+            integrations: c.integrations,
+          ),
+          icon: const Icon(Icons.flag_outlined, size: 16),
+          label: const Text('Heads Up'),
+        ),
+      if (widget.showImportButton)
+        TextButton.icon(
+          style: compactButton,
+          onPressed: c.busy ? null : _handleImport,
+          icon: const Icon(Icons.upload_file_outlined, size: 16),
+          label: const Text('Import text'),
+        ),
+    ];
+
+    final title = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Meetings', style: theme.textTheme.titleLarge),
+        SizedBox(width: tokens.spaceSm),
+        Semantics(
+          label: '${meetings.length} meetings',
+          excludeSemantics: true,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: tokens.surfaceSubtle,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: tokens.borderSubtle),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+              child: Text(
+                '${meetings.length}',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: tokens.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < _compactHeaderBreakpoint;
+        final padding = EdgeInsets.fromLTRB(
+          tokens.spaceMd,
+          tokens.spaceSm,
+          tokens.spaceMd,
+          compact ? tokens.spaceXs : tokens.spaceSm,
+        );
+        if (compact) {
+          return Padding(
+            padding: padding,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    title,
+                    SizedBox(width: tokens.spaceMd),
+                    Expanded(child: searchField),
+                  ],
+                ),
+                if (actions.isNotEmpty)
+                  Wrap(
+                    spacing: tokens.spaceXs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: actions,
+                  ),
+              ],
+            ),
+          );
+        }
         return Padding(
-          padding: EdgeInsets.fromLTRB(
-            tokens.spaceLg,
-            tokens.spaceMd,
-            tokens.spaceLg,
-            tokens.spaceMd,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (compact) ...[
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Meetings library',
-                        style: theme.textTheme.headlineSmall,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (importButton != null) ...[
-                      SizedBox(width: tokens.spaceSm),
-                      importButton,
-                    ],
-                  ],
-                ),
-                SizedBox(height: tokens.spaceSm),
-                searchField,
-              ] else
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Text(
-                      'Meetings library',
-                      style: theme.textTheme.headlineSmall,
-                    ),
-                    SizedBox(width: tokens.spaceSm),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: tokens.surfaceSubtle,
-                        borderRadius: BorderRadius.circular(tokens.radiusSm),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        child: Text(
-                          '${meetings.length}',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: tokens.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: tokens.spaceLg),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 380),
-                          child: searchField,
-                        ),
-                      ),
-                    ),
-                    if (importButton != null) ...[
-                      SizedBox(width: tokens.spaceSm),
-                      importButton,
-                    ],
-                  ],
-                ),
-              if (widget.capture != null ||
-                  (widget.headsUp != null && meetings.isEmpty)) ...[
-                SizedBox(height: tokens.spaceSm),
-                Wrap(
-                  spacing: tokens.spaceSm,
-                  runSpacing: tokens.spaceXs,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (widget.capture case final capture?) ...[
-                      DesktopMeetingRecordsButton(
-                        workspace: c.directory,
-                        inspectMedia: capture.inspectMedia,
-                      ),
-                      if (widget.recordings != null && widget.speech != null)
-                        ListenableBuilder(
-                          listenable: Listenable.merge([
-                            capture,
-                            capture.controls,
-                          ]),
-                          builder: (context, _) => TextButton.icon(
-                            onPressed: c.busy || !capture.canConfigure
-                                ? null
-                                : () => showSpeechBatch(
-                                    context,
-                                    widget.speech!,
-                                    widget.recordings!,
-                                    onSettings: widget.onOpenConnections,
-                                  ),
-                            icon: const Icon(
-                              Icons.subtitles_outlined,
-                              size: 17,
-                            ),
-                            label: const Text('Transcribe'),
-                          ),
-                        ),
-                    ],
-                    if (widget.headsUp case final headsUp?
-                        when meetings.isEmpty)
-                      TextButton.icon(
-                        onPressed: () => showHeadsUp(
-                          context,
-                          headsUp,
-                          onCalendarDraft: widget.onCalendarDraft,
-                          integrations: c.integrations,
-                        ),
-                        icon: const Icon(Icons.flag_outlined, size: 17),
-                        label: const Text('Meeting heads-up'),
-                      ),
-                  ],
+          padding: padding,
+          child: SizedBox(
+            height: 36,
+            child: Row(
+              children: [
+                title,
+                const Spacer(),
+                ...actions,
+                SizedBox(width: tokens.spaceSm),
+                Flexible(
+                  flex: 3,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 340),
+                    child: searchField,
+                  ),
                 ),
               ],
-            ],
+            ),
           ),
         );
       },
@@ -713,61 +1008,71 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
   Widget _buildEmptyLibrary(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = AgpThemeTokens.of(context);
+    final record = widget.onRecordMeeting;
+    final importLabel = const Text('Import a transcript');
+    const importIcon = Icon(Icons.upload_file_outlined, size: 17);
     return Center(
       child: SingleChildScrollView(
         padding: tokens.pagePadding,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: tokens.surface,
-              borderRadius: BorderRadius.circular(tokens.radiusXl),
-              border: Border.all(color: tokens.borderSubtle),
-            ),
-            child: Padding(
-              padding: EdgeInsets.all(tokens.spaceXl),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const DuoMark(
+                key: ValueKey('duo-meetings-empty'),
+                size: 104,
+                pose: DuoPose.waving,
+              ),
+              SizedBox(height: tokens.spaceMd),
+              Text(
+                'No meetings yet',
+                style: theme.textTheme.titleLarge,
+                textAlign: TextAlign.center,
+              ),
+              SizedBox(height: tokens.spaceXs),
+              Text(
+                'Record a meeting or import a transcript to start.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: tokens.textSecondary,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              SizedBox(height: tokens.spaceLg),
+              Wrap(
+                spacing: tokens.spaceSm,
+                runSpacing: tokens.spaceSm,
+                alignment: WrapAlignment.center,
                 children: [
-                  const DuoMark(
-                    key: ValueKey('duo-meetings-empty'),
-                    size: 88,
-                    pose: DuoPose.waving,
-                  ),
-                  SizedBox(height: tokens.spaceMd),
-                  Text(
-                    'Your meetings library is empty',
-                    style: theme.textTheme.titleLarge,
-                    textAlign: TextAlign.center,
-                  ),
-                  SizedBox(height: tokens.spaceSm),
-                  Text(
-                    "Bring me a transcript and I'll remember what was said. Or add an example to look around.",
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: tokens.textSecondary,
+                  if (record != null) ...[
+                    FilledButton.icon(
+                      onPressed: record,
+                      icon: const Icon(Icons.mic_none_rounded, size: 17),
+                      label: const Text('Record a meeting'),
                     ),
-                    textAlign: TextAlign.center,
-                  ),
-                  SizedBox(height: tokens.spaceLg),
-                  Wrap(
-                    spacing: tokens.spaceSm,
-                    runSpacing: tokens.spaceSm,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      FilledButton.icon(
-                        onPressed: c.busy ? null : _handleImport,
-                        icon: const Icon(Icons.upload_file_outlined, size: 17),
-                        label: const Text('Import transcript'),
-                      ),
-                      OutlinedButton(
-                        onPressed: c.busy ? null : () => _act(c.seedSynthetic),
-                        child: const Text('Add synthetic example'),
-                      ),
-                    ],
-                  ),
+                    OutlinedButton.icon(
+                      onPressed: c.busy ? null : _handleImport,
+                      icon: importIcon,
+                      label: importLabel,
+                    ),
+                  ] else
+                    FilledButton.icon(
+                      onPressed: c.busy ? null : _handleImport,
+                      icon: importIcon,
+                      label: importLabel,
+                    ),
                 ],
               ),
-            ),
+              SizedBox(height: tokens.spaceXs),
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: tokens.textSecondary,
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: c.busy ? null : () => _act(c.seedSynthetic),
+                child: const Text('Try an example meeting'),
+              ),
+            ],
           ),
         ),
       ),
@@ -775,245 +1080,265 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
   }
 }
 
-/// Themed master-detail meeting picker preserving #5 contract:
-/// - `TextField('Search meeting titles')`
-/// - `'No matching meeting titles.'`
-/// - Narrow (`!inline`): `ListTile` trigger opening an `AlertDialog` with `ListTile`s
-/// - Wide (`inline`): inline master list with no `AlertDialog`
-class _ThemedMeetingPicker extends StatelessWidget {
-  const _ThemedMeetingPicker({
-    required this.meetings,
-    required this.selected,
-    required this.onSelected,
-    required this.inline,
-    this.status,
+/// A 36 px search field with an optional clear and go button.
+class _CompactSearchField extends StatelessWidget {
+  const _CompactSearchField({
+    required this.controller,
+    required this.hint,
+    required this.onChanged,
+    this.onSubmitted,
+    this.onClear,
+    this.onGo,
   });
 
-  final List<Meeting> meetings;
-  final Meeting? selected;
-  final ValueChanged<Meeting> onSelected;
-  final bool inline;
-  final String? Function(Meeting)? status;
+  final TextEditingController controller;
+  final String hint;
+  final ValueChanged<String> onChanged;
+  final ValueChanged<String>? onSubmitted;
+  final VoidCallback? onClear;
+  final VoidCallback? onGo;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
-    final count =
-        '${meetings.length} ${meetings.length == 1 ? 'meeting' : 'meetings'} in library';
-
-    if (inline) {
-      return Material(
-        color: tokens.sidebarSurface,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            tokens.spaceMd,
-            tokens.spaceMd,
-            tokens.spaceMd,
-            0,
-          ),
-          child: _ThemedMeetingList(
-            meetings: meetings,
-            selected: selected,
-            onSelected: onSelected,
-            status: status,
-            count: count,
-          ),
-        ),
-      );
-    }
-
-    return Material(
-      color: tokens.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(tokens.radiusMd),
-        side: BorderSide(color: tokens.borderSubtle),
-      ),
-      child: ListTile(
-        dense: true,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(tokens.radiusMd),
-        ),
-        leading: Icon(
-          Icons.calendar_today_outlined,
-          size: 18,
-          color: tokens.accent,
-        ),
-        title: Text(
-          selected == null
-              ? 'Choose a meeting'
-              : meetingDisplayTitle(context, selected!),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Text(count),
-        trailing: const Icon(Icons.expand_more, size: 20),
-        onTap: () async {
-          final meeting = await showDialog<Meeting>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: const Text('Choose a meeting'),
-              content: SizedBox(
-                width: 440,
-                height: 360,
-                child: _ThemedMeetingList(
-                  meetings: meetings,
-                  selected: selected,
-                  status: status,
-                  onSelected: (meeting) => Navigator.pop(context, meeting),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Close'),
-                ),
-              ],
-            ),
-          );
-          if (context.mounted && meeting != null) onSelected(meeting);
-        },
-      ),
-    );
-  }
-}
-
-class _ThemedMeetingList extends StatefulWidget {
-  const _ThemedMeetingList({
-    required this.meetings,
-    required this.selected,
-    required this.onSelected,
-    this.count,
-    this.status,
-  });
-
-  final List<Meeting> meetings;
-  final Meeting? selected;
-  final ValueChanged<Meeting> onSelected;
-  final String? count;
-  final String? Function(Meeting)? status;
-
-  @override
-  State<_ThemedMeetingList> createState() => _ThemedMeetingListState();
-}
-
-class _ThemedMeetingListState extends State<_ThemedMeetingList> {
-  String _query = '';
-
-  @override
-  Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final tokens = AgpThemeTokens.of(context);
-    final rows =
-        widget.meetings
-            .where(
-              (m) => meetingDisplayTitle(
-                context,
-                m,
-              ).toLowerCase().contains(_query),
-            )
-            .toList()
-          ..sort((a, b) {
-            final date = b.startedAt.compareTo(a.startedAt);
-            return date == 0 ? a.id.compareTo(b.id) : date;
-          });
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TextField(
-          autofocus: widget.count == null,
-          decoration: const InputDecoration(
-            labelText: 'Search meeting titles',
-            prefixIcon: Icon(Icons.search, size: 18),
+    const iconConstraints = BoxConstraints.tightFor(width: 30, height: 30);
+    final radius = BorderRadius.circular(tokens.radiusMd);
+    return SizedBox(
+      height: 36,
+      child: TextField(
+        controller: controller,
+        onChanged: onChanged,
+        onSubmitted: onSubmitted,
+        style: theme.textTheme.bodyMedium,
+        textAlignVertical: TextAlignVertical.center,
+        decoration: InputDecoration(
+          isDense: true,
+          filled: true,
+          fillColor: tokens.surface,
+          hintText: hint,
+          hintStyle: theme.textTheme.bodySmall?.copyWith(
+            color: tokens.textMuted,
           ),
-          onChanged: (value) =>
-              setState(() => _query = value.trim().toLowerCase()),
-        ),
-        if (widget.count case final count?)
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              tokens.spaceXs,
-              tokens.spaceSm,
-              0,
-              tokens.spaceXs,
-            ),
-            child: Text(
-              count,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: tokens.textMuted,
-              ),
-            ),
-          )
-        else
-          SizedBox(height: tokens.spaceSm),
-        Expanded(
-          child: rows.isEmpty
-              ? Center(
-                  child: Text(
-                    'No matching meeting titles.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: tokens.textMuted,
-                    ),
-                  ),
-                )
-              : ListView.builder(
-                  itemCount: rows.length,
-                  itemBuilder: (context, index) {
-                    final meeting = rows[index];
-                    final active = meeting.id == widget.selected?.id;
-                    final subtitle =
-                        widget.status?.call(meeting) ??
-                        MaterialLocalizations.of(context)
-                            .formatMediumDate(meeting.startedAt.toLocal());
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: ListTile(
-                        dense: true,
-                        selected: active,
-                        selectedTileColor: tokens.surfaceSelected,
-                        selectedColor: tokens.textPrimary,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(tokens.radiusMd),
-                          side: active
-                              ? BorderSide(
-                                  color: tokens.accent.withValues(alpha: 0.35),
-                                )
-                              : BorderSide.none,
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 2,
-                        ),
-                        title: Text(
-                          meetingDisplayTitle(context, meeting),
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            color: active ? tokens.accent : tokens.textPrimary,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          subtitle,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: tokens.textSecondary,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: active
-                            ? Icon(
-                                Icons.chevron_right,
-                                size: 17,
-                                color: tokens.accent,
-                              )
-                            : null,
-                        onTap: () => widget.onSelected(meeting),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+          border: OutlineInputBorder(
+            borderRadius: radius,
+            borderSide: BorderSide(color: tokens.borderSubtle),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: radius,
+            borderSide: BorderSide(color: tokens.borderSubtle),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: radius,
+            borderSide: BorderSide(color: tokens.accent, width: 1.5),
+          ),
+          prefixIcon: Icon(Icons.search, size: 17, color: tokens.textMuted),
+          prefixIconConstraints: const BoxConstraints.tightFor(
+            width: 34,
+            height: 36,
+          ),
+          suffixIconConstraints: const BoxConstraints(maxHeight: 36),
+          suffixIcon: onClear == null && onGo == null
+              ? null
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (onClear != null)
+                      IconButton(
+                        tooltip: 'Clear search',
+                        constraints: iconConstraints,
+                        padding: EdgeInsets.zero,
+                        iconSize: 16,
+                        icon: const Icon(Icons.clear),
+                        onPressed: onClear,
                       ),
-                    );
-                  },
+                    if (onGo != null)
+                      IconButton(
+                        tooltip: 'Search transcripts',
+                        constraints: iconConstraints,
+                        padding: EdgeInsets.zero,
+                        iconSize: 16,
+                        icon: const Icon(Icons.arrow_forward),
+                        onPressed: onGo,
+                      ),
+                    const SizedBox(width: 3),
+                  ],
                 ),
         ),
-      ],
+      ),
+    );
+  }
+}
+
+/// A dense library row: title, then date, facts, language badges and status.
+class _MeetingRow extends StatelessWidget {
+  const _MeetingRow({
+    required this.meeting,
+    required this.status,
+    required this.facts,
+    required this.today,
+    required this.active,
+    required this.onTap,
+  });
+
+  final Meeting meeting;
+  final MeetingRowStatus? status;
+  final MeetingFacts? facts;
+
+  /// Today and Yesterday rows show the time instead of the date.
+  final bool today;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    final localizations = MaterialLocalizations.of(context);
+    final started = meeting.startedAt.toLocal();
+    final time = localizations.formatTimeOfDay(
+      TimeOfDay.fromDateTime(started),
+      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+    );
+    final meta = [
+      today ? time : '${localizations.formatShortMonthDay(started)} · $time',
+      ?facts?.durationLabel,
+      if ((facts?.speakers ?? 0) > 0) ?facts?.peopleLabel,
+    ].join(' · ');
+    final muted = theme.textTheme.labelSmall?.copyWith(color: tokens.textMuted);
+    final title = meetingDisplayTitle(context, meeting);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Semantics(
+        selected: active,
+        button: true,
+        child: Material(
+          color: active ? tokens.surfaceSelected : Colors.transparent,
+          clipBehavior: Clip.antiAlias,
+          borderRadius: BorderRadius.circular(8),
+          child: InkWell(
+            onTap: onTap,
+            hoverColor: tokens.surfaceHover,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      width: 3,
+                      margin: const EdgeInsets.symmetric(vertical: 8),
+                      decoration: BoxDecoration(
+                        color: active ? tokens.accent : Colors.transparent,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(9, 8, 10, 8),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: tokens.textPrimary,
+                                fontWeight: active
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    meta,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: muted,
+                                  ),
+                                ),
+                                for (final code
+                                    in facts?.languages ?? const <String>[])
+                                  Padding(
+                                    padding: const EdgeInsetsDirectional.only(
+                                      start: 4,
+                                    ),
+                                    child: _TinyBadge(
+                                      label: languageBadge(code),
+                                      foreground: tokens.textSecondary,
+                                      background: tokens.surfaceSubtle,
+                                      semanticsLabel: languageName(code),
+                                    ),
+                                  ),
+                                if (status case final status?)
+                                  Padding(
+                                    padding: const EdgeInsetsDirectional.only(
+                                      start: 4,
+                                    ),
+                                    child: _TinyBadge(
+                                      label: status.label,
+                                      foreground: status.colors(tokens).$1,
+                                      background: status.colors(tokens).$2,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TinyBadge extends StatelessWidget {
+  const _TinyBadge({
+    required this.label,
+    required this.foreground,
+    required this.background,
+    this.semanticsLabel,
+  });
+
+  final String label;
+  final Color foreground;
+  final Color background;
+  final String? semanticsLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+        child: Text(
+          label,
+          semanticsLabel: semanticsLabel,
+          maxLines: 1,
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            color: foreground,
+            fontSize: 10,
+            fontWeight: FontWeight.w600,
+            height: 1.3,
+          ),
+        ),
+      ),
     );
   }
 }

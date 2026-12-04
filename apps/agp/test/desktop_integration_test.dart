@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:agp/desktop_agent_actions.dart';
+import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_evidence.dart';
 import 'package:agp/desktop_provider_profiles.dart';
@@ -10,7 +11,9 @@ import 'package:agp/main.dart';
 import 'package:agp/ui/settings/settings_overlay.dart';
 import 'package:agp/transcript_limits.dart';
 import 'package:agp_agent/agp_agent.dart';
+import 'package:agp_capture/agp_capture.dart';
 import 'package:agp_chat/agp_chat.dart';
+import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
@@ -55,6 +58,25 @@ SessionProvider offlineProvider() => SessionProvider(
   'explicit-model-id',
   'OFFLINE-ONLY-SECRET',
 );
+
+class _NoAudioCapture implements CaptureBackend {
+  @override
+  Future<CaptureDiscovery> discover() async =>
+      const CaptureDiscovery(true, [], []);
+
+  @override
+  Future<CaptureRecording> startRolling({
+    required MediaLibrary library,
+    required CaptureTarget target,
+    required String sessionId,
+    required String trackId,
+    required PcmFormat format,
+    required int segmentFrames,
+    int startFrame = 0,
+    CapturePcmTap? onPcm,
+    String epochId = 'initial',
+  }) => throw UnsupportedError('No audio route is chosen in this test.');
+}
 
 void main() {
   late Directory dir;
@@ -126,6 +148,39 @@ void main() {
     expect(await c.memory.readSource(source.sourceId, revision: 1), isNull);
   });
 
+  testWidgets('the empty Meetings page offers Record through the app', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final capture = (await tester.runAsync(
+      () => DesktopCaptureHost.open(
+        dir,
+        capture: _NoAudioCapture(),
+        companionWindowSupported: false,
+      ),
+    ))!;
+    addTearDown(capture.close);
+    expect(capture.controls.canStart, isFalse);
+    await tester.pumpWidget(AgpApp(controller: c, capture: capture));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Meetings'));
+    await tester.pumpAndSettle();
+    expect(find.text('No meetings yet'), findsOneWidget);
+
+    await tester.tap(find.text('Record a meeting'));
+    await tester.pump();
+    expect(
+      find.text('Choose which audio to record from the arrow next to Record.'),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    // The app started the capture poll; stop it inside the test clock.
+    await tester.runAsync(capture.close);
+  });
+
   testWidgets('edit, delete text, and delete meeting through Meetings', (
     tester,
   ) async {
@@ -179,6 +234,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Speaker 1'), findsOneWidget);
     expect(find.text('4.0–7.2 s'), findsOneWidget);
+    // Open the menu in real async so its dialog's database work runs there.
+    await tester.runAsync(
+      () => tester.tap(find.byTooltip('Transcript segment actions')),
+    );
+    await tester.pumpAndSettle();
     await tester.runAsync(() => tester.tap(find.text('Edit text')));
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -217,6 +277,11 @@ void main() {
     expect(c.selectedSource!.input.startMs, source.startMs);
     expect(c.selectedSource!.input.endMs, source.endMs);
     expect(find.text('We will meet on Tuesday.'), findsOneWidget);
+    // Open the menu in real async so its dialog's database work runs there.
+    await tester.runAsync(
+      () => tester.tap(find.byTooltip('Transcript segment actions')),
+    );
+    await tester.pumpAndSettle();
     await tester.runAsync(() => tester.tap(find.text('Delete text')));
     await tester.pumpAndSettle();
     await commit(
@@ -227,6 +292,9 @@ void main() {
       await expectLater(readSavedExcerpt(c.memory, ref), throwsStateError);
       expect(c.notes.list(meeting.id), hasLength(1));
     });
+    // Open the menu in real async so its dialog's database work runs there.
+    await tester.runAsync(() => tester.tap(find.byTooltip('More actions')));
+    await tester.pumpAndSettle();
     await tester.runAsync(() => tester.tap(find.text('Delete meeting')));
     await tester.pumpAndSettle();
     await commit(
@@ -1467,7 +1535,7 @@ void main() {
     expect(c.meetings.single.title, 'UI synthetic import');
     expect(c.selectedSource!.input.content == text, isTrue);
     expect(find.text('Import transcript text'), findsNothing);
-    expect(find.text('Meetings library'), findsOneWidget);
+    expect(find.text('Find exact words across transcripts'), findsOneWidget);
     expect(find.text('UI synthetic import'), findsWidgets);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
@@ -1883,16 +1951,17 @@ void main() {
         'Ask a question or follow up',
       );
       expect(composer, findsOneWidget);
-      expect(find.text('Meetings library'), findsNothing);
+      expect(find.text('Find exact words across transcripts'), findsNothing);
       expect(find.text('Import text'), findsOneWidget);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      expect(find.text('Meetings library'), findsOneWidget);
+      expect(find.text('Find exact words across transcripts'), findsOneWidget);
       expect(composer, findsNothing);
-      await tester.tap(find.text(c.meetings.single.title).first);
+      // Narrow: the open meeting shows with a way back to the list.
+      await tester.tap(find.text('All meetings'));
       await tester.pumpAndSettle();
       final titleSearch = find.widgetWithText(
         TextField,
@@ -1903,13 +1972,10 @@ void main() {
       expect(find.text('No matching meeting titles.'), findsOneWidget);
       await tester.enterText(titleSearch, c.meetings.single.title);
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.widgetWithText(ListTile, c.meetings.single.title),
-        ),
-      );
-      await tester.pumpAndSettle();
+      await tester.tap(find.text(c.meetings.single.title).last);
+      // The transcript shows Duo loading until SQLite replies, so pump
+      // instead of settling.
+      await tester.pump();
       // SQLite runs on a real isolate. Let its reply pass through the widget
       // clock before navigating away and closing the workspace.
       for (var i = 0; i < 100 && c.selectedSource == null; i++) {
@@ -1939,7 +2005,7 @@ void main() {
       tester.view.physicalSize = const Size(1280, 900);
       await tester.pumpAndSettle();
       expect(find.text('Who owns the room booking?'), findsOneWidget);
-      expect(find.text('Meetings library'), findsNothing);
+      expect(find.text('Find exact words across transcripts'), findsNothing);
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);

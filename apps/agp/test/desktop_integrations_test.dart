@@ -839,7 +839,7 @@ void main() {
       await tester.tap(find.byKey(SettingsOverlayHost.closeButtonKey));
       await tester.pumpAndSettle();
       await tap('Meetings');
-      await tap('Meeting heads-up');
+      await tap('Heads Up');
       await tap('Send the agenda');
       await tap('Dismiss');
       await tap('Move the venue booking to December 2');
@@ -907,7 +907,7 @@ void main() {
 
       await open();
       await tap('Meetings');
-      await tap('Meeting heads-up');
+      await tap('Heads Up');
       expect(find.text('Send the agenda'), findsNothing);
       await tap('Show dismissed');
       expect(find.text('Send the agenda'), findsOneWidget);
