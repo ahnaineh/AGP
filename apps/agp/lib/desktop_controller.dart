@@ -132,7 +132,7 @@ class SavedTurn {
       }
     }
     var token = _citationToken;
-    while (text.contains('\\uE000$token:')) {
+    while (text.contains('\uE000$token:')) {
       token = newId();
     }
     final display = StringBuffer();
@@ -158,7 +158,7 @@ class SavedTurn {
             ..write(text.substring(offset, start))
             ..write(buffer.substring(0, buffer.length - marker.length));
           for (final number in numbers) {
-            display.write('\\uE000$token:$number\\uE001');
+            display.write('\uE000$token:$number\uE001');
           }
           offset = end;
         }

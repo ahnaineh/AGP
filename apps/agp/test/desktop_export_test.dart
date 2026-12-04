@@ -352,7 +352,7 @@ void main() {
       expect(turn.citationView.markdown, startsWith(literalAnswer));
       expect(
         turn.citationView.markdown,
-        contains('\\uE000${turn.citationView.token}:1\\uE001'),
+        contains('\uE000${turn.citationView.token}:1\uE001'),
       );
       turn.encodedAnswer = jsonEncode(
         {...turn.answer!}
@@ -641,7 +641,7 @@ void main() {
     expect(view.text, text);
     expect(
       view.markdown,
-      'Unmapped [1]. Second \\uE000${view.token}:1\\uE001, then first \\uE000${view.token}:2\\uE001.',
+      'Unmapped [1]. Second \uE000${view.token}:1\uE001, then first \uE000${view.token}:2\uE001.',
     );
     expect(view.sources.whereType<SourceRef>().map((ref) => ref.sourceId), [
       'second',
