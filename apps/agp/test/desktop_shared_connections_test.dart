@@ -792,7 +792,7 @@ void main() {
     }
 
     await tap('Settings');
-    await tap('Connections');
+    await tap('AI models');
     await tap('Add connection');
     expect(find.text('Remember in the system keyring'), findsNothing);
     expect(find.byType(CheckboxListTile), findsNothing);
@@ -852,16 +852,14 @@ void main() {
     }
 
     await tap('Settings');
-    await tap('Connections');
+    await tap('AI models');
     expect(find.text('Work OpenRouter'), findsOneWidget);
     expect(find.text('Connected · reconnects at startup'), findsOneWidget);
     await captureEvidence(tester, frame, 'connections');
-    await tap('Advanced');
-    await tap('Model overrides');
+    // Per-role overrides sit under "Use for" on the same page.
     expect(find.text('Heads-up'), findsOneWidget);
     expect(c.providerForRole(ProviderRole.headsUp)?.modelId, 'fixture/chat');
     await captureEvidence(tester, frame, 'model-overrides');
-    await tap('Connections');
     await tester.tap(find.text('Disconnect').first);
     // Disconnecting is saved to disk, which needs real time to finish.
     for (var i = 0; i < 200 && c.changingProvider; i++) {

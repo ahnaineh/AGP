@@ -965,14 +965,14 @@ void main() {
     await tester.pumpWidget(AgpApp(controller: controller));
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Advanced'));
+    await tester.tap(find.text('Privacy & data'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Background synthesis'));
+    expect(find.text('Background synthesis'), findsOneWidget);
+    final details = find.text('What background synthesis sends');
+    await tester.ensureVisible(details);
+    await tester.tap(details);
     await tester.pumpAndSettle();
-    final enable = find.widgetWithText(
-      FilledButton,
-      'Enable background synthesis',
-    );
+    final enable = find.widgetWithText(FilledButton, 'Turn on');
     expect(tester.widget<FilledButton>(enable).onPressed, isNull);
 
     configure();
@@ -997,7 +997,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.backgroundSynthesisEnabled, isTrue);
 
-    await tester.tap(find.text('Turn off background synthesis'));
+    await tester.tap(find.text('Turn off'));
     await tester.pumpAndSettle();
     expect(controller.backgroundSynthesisEnabled, isFalse);
     await tester.pumpWidget(const SizedBox());

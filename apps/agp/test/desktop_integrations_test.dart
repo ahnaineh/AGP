@@ -802,15 +802,15 @@ void main() {
       await open(replay: true);
       await tap('Settings');
       for (final (section, content) in [
-        ('Connections', 'Add connection'),
+        ('AI models', 'Add connection'),
         (
-          'Transcription',
-          'Transcription requires a Linux recording workspace.',
+          'Recording & transcription',
+          'Transcription requires a recording workspace.',
         ),
-        ('Memory & notes', 'Personal memory'),
+        ('Privacy & data', 'Personal memory'),
         ('Integrations', 'Connected apps'),
-        ('Advanced', 'Model overrides'),
-        ('Chat provider', 'Add a compatible model in Connections.'),
+        ('Advanced', 'Workspace details'),
+        ('AI models', 'Add a compatible model in Connections.'),
       ]) {
         await tap(section);
         expect(find.text(content), findsWidgets);

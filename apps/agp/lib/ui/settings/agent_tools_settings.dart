@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../desktop_agent_actions.dart';
 import '../../desktop_mcp.dart';
 import '../theme/agp_theme_tokens.dart';
+import 'settings_kit.dart';
 
 Widget _card(BuildContext context, {required Widget child}) {
   final tokens = AgpThemeTokens.of(context);
@@ -17,7 +18,8 @@ Widget _card(BuildContext context, {required Widget child}) {
   );
 }
 
-/// Settings row: "Agent actions" — Ask me or Auto-accept.
+/// Settings → AI models: "Agent actions", Ask me or Auto-accept, as one
+/// dense row. The full explanation sits in the ⓘ tooltip.
 class AgentActionsSetting extends StatelessWidget {
   const AgentActionsSetting({super.key, required this.actions});
   final DesktopAgentActions actions;
@@ -27,57 +29,24 @@ class AgentActionsSetting extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) {
-    final tokens = AgpThemeTokens.of(context);
-    final theme = Theme.of(context);
-    return ListenableBuilder(
-      listenable: actions,
-      builder: (context, _) => _card(
-        context,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Agent actions', style: theme.textTheme.titleMedium),
-            SizedBox(height: tokens.spaceXs),
-            Text(
-              actions.mode == AgentActionMode.ask
-                  ? 'Duo shows what it will do and waits for you before it '
-                        'adds notes, saves memories, creates events, posts '
-                        'messages or runs plugin tools that change things.'
-                  : 'Duo adds notes, saves memories, creates events, posts '
-                        'messages and runs plugin tools without asking, and '
-                        'shows a receipt in the chat. Reading never asks.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: tokens.textMuted,
-              ),
-            ),
-            SizedBox(height: tokens.spaceMd),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: SegmentedButton<AgentActionMode>(
-                key: selectorKey,
-                segments: [
-                  for (final mode in AgentActionMode.values)
-                    ButtonSegment(
-                      value: mode,
-                      label: Text(mode.label),
-                      icon: Icon(
-                        mode == AgentActionMode.ask
-                            ? Icons.front_hand_outlined
-                            : Icons.bolt_outlined,
-                      ),
-                    ),
-                ],
-                selected: {actions.mode},
-                onSelectionChanged: (selected) =>
-                    actions.setMode(selected.single),
-              ),
-            ),
-          ],
-        ),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: actions,
+    builder: (context, _) => SettingsRow(
+      label: 'Agent actions',
+      helper: actions.mode == AgentActionMode.ask
+          ? 'Duo asks before it changes anything.'
+          : 'Duo acts without asking and shows a receipt.',
+      info:
+          'Covers adding notes, saving memories, creating events, posting '
+          'messages and plugin tools that change things. Reading never asks.',
+      control: SettingsSegments<AgentActionMode>(
+        key: selectorKey,
+        value: actions.mode,
+        options: {for (final mode in AgentActionMode.values) mode: mode.label},
+        onChanged: actions.setMode,
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// Settings → Integrations: MCP servers (plugins) from a pasted
