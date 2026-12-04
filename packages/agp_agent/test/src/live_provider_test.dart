@@ -149,6 +149,52 @@ void main() {
     },
   );
 
+  test(
+    'an OpenRouter choice error with an inline zero and no ID stays approximate',
+    () async {
+      ProviderUsage? recorded;
+      final client = MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'model': 'offline/model',
+            'choices': [
+              {
+                'index': 0,
+                'finish_reason': 'error',
+                'error': {'code': 502, 'message': 'Upstream failed'},
+                'message': {'role': 'assistant', 'content': ''},
+              },
+            ],
+            'usage': {'prompt_tokens': 12, 'completion_tokens': 0, 'cost': 0},
+          }),
+          200,
+        ),
+      );
+      addTearDown(client.close);
+      final registration = LiveModelRegistration(
+        ai: ai,
+        provider: LiveProvider.openrouter,
+        credential: ProviderCredential(
+          LiveProvider.openrouter,
+          'sk-or-v1-offline-choice-error',
+        ),
+        journal: journal,
+        modelName: 'offline/model',
+        upstream: 'offline',
+        client: client,
+        beginUsage: (_, _, _, {audioUsdPerMinute}) =>
+            (_, usage, {audioSeconds}) => recorded = usage,
+      );
+      await expectLater(
+        registration.generate(ModelRequest(messages: [])),
+        throwsA(isA<AgentFailure>()),
+      );
+      expect(recorded?.cost, 0);
+      expect(recorded?.generation, isNull);
+      expect(recorded?.unconfirmedCharge, isTrue);
+    },
+  );
+
   test('short OpenRouter keys fail configuration before admission', () {
     expect(
       () => ProviderCredential(LiveProvider.openrouter, 'messages'),

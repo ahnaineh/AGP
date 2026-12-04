@@ -83,4 +83,25 @@ void main() {
       expect(anthropic.rateLimits?.tokensRemaining, 30000);
     },
   );
+  for (final id in ['', 'not-a-generation', null]) {
+    test('an unusable generation ID "$id" keeps the late receipt', () async {
+      final credential = ProviderCredential(
+        LiveProvider.openrouter,
+        'fixture-late-receipt-key',
+        usageScope: 'fixture-connection',
+      );
+      Future<ProviderUsage?> late() async => null;
+      final usage = const ProviderUsage().withOpenRouterReceipt(
+        credential,
+        id,
+        lookup: true,
+        successfulBody: false,
+        lateReceipt: late,
+      );
+      expect(usage.generation, isNull);
+      expect(usage.unconfirmedCharge, isTrue);
+      expect(usage.reconciliation, same(late));
+      expect(usage.pendingConnectionId, 'fixture-connection');
+    });
+  }
 }

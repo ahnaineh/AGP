@@ -198,6 +198,7 @@ class ProviderCredential {
       usage: null,
       missing: false,
       authorizationRejected: false,
+      rateLimited: false,
       retryAfter: null,
     );
     if (!_validGenerationId(id)) return unavailable;
@@ -218,6 +219,7 @@ class ProviderCredential {
           usage: null,
           missing: true,
           authorizationRejected: false,
+          rateLimited: false,
           retryAfter: null,
         );
       }
@@ -226,6 +228,7 @@ class ProviderCredential {
           usage: null,
           missing: false,
           authorizationRejected: true,
+          rateLimited: false,
           retryAfter: null,
         );
       }
@@ -234,6 +237,7 @@ class ProviderCredential {
           usage: null,
           missing: false,
           authorizationRejected: false,
+          rateLimited: response.statusCode == 429,
           retryAfter: _retryAfter(
             response.headers['retry-after'],
             _httpDate(response.headers['date']) ?? now ?? DateTime.now(),
@@ -257,6 +261,7 @@ class ProviderCredential {
             ),
             missing: false,
             authorizationRejected: false,
+            rateLimited: false,
             retryAfter: null,
           );
         }
@@ -718,7 +723,9 @@ class LiveModelRegistration {
         headersUs = clock.elapsedMicroseconds;
         httpStatus = incoming.statusCode;
         if (provider == LiveProvider.openrouter) {
-          generationId = incoming.headers['x-generation-id'];
+          generationId = ProviderUsage.openRouterGenerationHeader(
+            incoming.headers['x-generation-id'],
+          );
         }
         final body = await http.ByteStream(
           incoming.stream.map((chunk) {
@@ -742,7 +749,16 @@ class LiveModelRegistration {
       GenerationUsage? observedUsage;
       try {
         data = jsonDecode(response.body) as Map<String, dynamic>;
-        errorBody = data['error'] != null;
+        // OpenRouter can report an upstream failure on a choice of an HTTP 200.
+        errorBody =
+            data['error'] != null ||
+            (data['choices'] is List &&
+                (data['choices'] as List).any(
+                  (choice) =>
+                      choice is Map &&
+                      (choice['error'] != null ||
+                          choice['finish_reason'] == 'error'),
+                ));
         if (completeUsage != null) {
           if (provider == LiveProvider.openrouter) {
             generationId =

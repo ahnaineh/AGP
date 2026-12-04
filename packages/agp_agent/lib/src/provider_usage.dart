@@ -6,6 +6,7 @@ typedef OpenRouterGenerationResult = ({
   ProviderUsage? usage,
   bool missing,
   bool authorizationRejected,
+  bool rateLimited,
   Duration? retryAfter,
 });
 
@@ -79,7 +80,10 @@ class ProviderUsage {
     Future<ProviderUsage?> Function()? lateReceipt,
   }) {
     if (id == null || !credential._validGenerationId(id)) {
-      return lookup ? withUnconfirmedCharge() : this;
+      // A late body may still carry the ID that this response lacked.
+      return lookup || lateReceipt != null
+          ? withUnconfirmedCharge(lateReceipt, credential.usageScope)
+          : this;
     }
     return _withReceipt(
       unconfirmed: lookup,
@@ -123,6 +127,10 @@ class ProviderUsage {
 
   static bool _isGenerationId(String id) =>
       id.length <= 256 && _generationId.hasMatch(id);
+
+  /// The `x-generation-id` header, or null when it is empty or unrecognised.
+  static String? openRouterGenerationHeader(String? value) =>
+      value != null && _isGenerationId(value) ? value : null;
 
   static String? openRouterGenerationId(Map<String, dynamic> response) {
     final error = response['error'];

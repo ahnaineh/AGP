@@ -239,7 +239,9 @@ Future<Map<String, dynamic>> _routerJson(
   Future<Map<String, dynamic>> receive() async {
     final response = await transport.send(request);
     status = response.statusCode;
-    generationId = response.headers['x-generation-id'];
+    generationId = ProviderUsage.openRouterGenerationHeader(
+      response.headers['x-generation-id'],
+    );
     if (observeUsage != null && response.statusCode != 200) {
       try {
         observeUsage(

@@ -16,11 +16,19 @@ class _PendingReceipt {
   final abort = Completer<void>();
   Duration nextAttempt;
   int attempts = 0;
+
+  /// Duplicates dispatched through other connections on the same key.
+  final alternates = <OpenRouterUsageReceipt>[];
+
+  void cancel() {
+    if (!abort.isCompleted) abort.complete();
+  }
 }
 
 class _ReceiptQueue {
   final pending = <int, _PendingReceipt>{};
   Duration cooldown = Duration.zero;
+  int throttles = 0;
   Timer? timer;
   bool busy = false;
 }
@@ -31,12 +39,26 @@ extension DesktopUsageReceipts on DesktopUsage {
     _deletedConnections.add(id);
     final abandoned = <int>{};
     for (final entry in _receiptQueues.entries.toList()) {
-      entry.value.pending.removeWhere((row, job) {
-        if (job.receipt.connectionId != id) return false;
-        job.abort.complete();
-        abandoned.add(row);
-        return true;
-      });
+      final pending = entry.value.pending;
+      for (final MapEntry(key: row, value: job) in pending.entries.toList()) {
+        job.alternates.removeWhere((receipt) => receipt.connectionId == id);
+        if (job.receipt.connectionId != id) continue;
+        job.cancel();
+        if (job.alternates.isEmpty) {
+          pending.remove(row);
+          abandoned.add(row);
+        } else {
+          // Another connection on the same key saw this generation.
+          pending[row] =
+              _PendingReceipt(
+                  job.alternates.first,
+                  job.dispatchedAt,
+                  _elapsed(),
+                )
+                ..attempts = job.attempts
+                ..alternates.addAll(job.alternates.skip(1));
+        }
+      }
       _armQueue(entry.key, entry.value);
     }
     _lateConnections.removeWhere((row, connection) {
@@ -44,6 +66,7 @@ extension DesktopUsageReceipts on DesktopUsage {
       abandoned.add(row);
       return true;
     });
+    _forgetDeletedConnections();
     try {
       for (final row in abandoned) {
         _endReceipt(row);
@@ -59,7 +82,7 @@ extension DesktopUsageReceipts on DesktopUsage {
     for (final queue in _receiptQueues.values) {
       queue.timer?.cancel();
       for (final job in queue.pending.values) {
-        job.abort.complete();
+        job.cancel();
       }
       queue.pending.clear();
     }
@@ -97,6 +120,10 @@ extension DesktopUsageReceipts on DesktopUsage {
         !receipt.lookup &&
         receipt.authority == OpenRouterCostAuthority.successfulBody;
     final alreadyPending = canonical['state'] == 'reconciling';
+    // A confirmed charge is final. A weaker duplicate cannot reopen it.
+    final settled =
+        canonical['state'] == 'complete' &&
+        previous >= OpenRouterCostAuthority.successfulBody.index;
     if (!discard &&
         usage.cost != null &&
         rank >= previous &&
@@ -126,9 +153,7 @@ extension DesktopUsageReceipts on DesktopUsage {
         ],
       );
     }
-    if (receipt.lookup &&
-        pending &&
-        previous < OpenRouterCostAuthority.generationEndpoint.index) {
+    if (receipt.lookup && pending && !settled) {
       _db.execute(
         "UPDATE provider_usage SET state = 'reconciling' WHERE id = ?",
         [original],
@@ -145,10 +170,15 @@ extension DesktopUsageReceipts on DesktopUsage {
   ) {
     final fingerprint = receipt.credential.usageFingerprint;
     final queue = _receiptQueues.putIfAbsent(fingerprint, _ReceiptQueue.new);
-    queue.pending.putIfAbsent(
-      id,
-      () => _PendingReceipt(receipt, dispatchedAt, _elapsed()),
-    );
+    final existing = queue.pending[id];
+    if (existing == null) {
+      queue.pending[id] = _PendingReceipt(receipt, dispatchedAt, _elapsed());
+    } else if (receipt.connectionId != existing.receipt.connectionId &&
+        existing.alternates.every(
+          (other) => other.connectionId != receipt.connectionId,
+        )) {
+      existing.alternates.add(receipt);
+    }
     _armQueue(fingerprint, queue);
   }
 
@@ -203,7 +233,20 @@ extension DesktopUsageReceipts on DesktopUsage {
       );
       if (_closed || !identical(_receiptQueues[fingerprint], queue)) return;
       final completedAt = _elapsed();
-      if (result.retryAfter case final delay?) {
+      // A 429 without Retry-After still slows every lookup on this key.
+      final delay =
+          result.retryAfter ??
+          (result.rateLimited
+              ? Duration(
+                  milliseconds:
+                      _receiptBackoff[min(
+                        queue.throttles,
+                        _receiptBackoff.length - 1,
+                      )],
+                )
+              : null);
+      queue.throttles = result.rateLimited ? queue.throttles + 1 : 0;
+      if (delay != null) {
         final until = completedAt + delay;
         if (until > queue.cooldown) queue.cooldown = until;
       }
@@ -266,6 +309,12 @@ extension DesktopUsageReceipts on DesktopUsage {
   }
 
   void _endReceipt(int id) {
+    // An abandoned lookup never erases a charge the provider confirmed.
+    _db.execute(
+      "UPDATE provider_usage SET state = 'complete' WHERE id = ? "
+      "AND state = 'reconciling' AND estimated = 0 AND cost_authority >= ?",
+      [id, OpenRouterCostAuthority.successfulBody.index],
+    );
     _db.execute(
       """
       UPDATE provider_usage SET state = 'complete', cost = NULL, estimated = 0,
