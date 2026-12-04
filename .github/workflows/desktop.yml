@@ -61,7 +61,19 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get --enforce-lockfile
-      - run: flutter build windows --release
+      - run: >-
+          flutter build windows --release
+          --dart-define="AGP_GOOGLE_DESKTOP_CLIENT_ID=$env:AGP_GOOGLE_DESKTOP_CLIENT_ID"
+          --dart-define="AGP_GOOGLE_DESKTOP_CLIENT_SECRET=$env:AGP_GOOGLE_DESKTOP_CLIENT_SECRET"
+          --dart-define="AGP_GOOGLE_DESKTOP_WRITE=$env:AGP_GOOGLE_DESKTOP_WRITE"
+          --dart-define="AGP_SLACK_DESKTOP_CLIENT_ID=$env:AGP_SLACK_DESKTOP_CLIENT_ID"
+          --dart-define="AGP_SLACK_DESKTOP_WRITE=$env:AGP_SLACK_DESKTOP_WRITE"
+        env:
+          AGP_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.AGP_GOOGLE_DESKTOP_CLIENT_ID }}
+          AGP_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.AGP_GOOGLE_DESKTOP_CLIENT_SECRET }}
+          AGP_GOOGLE_DESKTOP_WRITE: ${{ vars.AGP_GOOGLE_DESKTOP_WRITE || 'false' }}
+          AGP_SLACK_DESKTOP_CLIENT_ID: ${{ vars.AGP_SLACK_DESKTOP_CLIENT_ID }}
+          AGP_SLACK_DESKTOP_WRITE: ${{ vars.AGP_SLACK_DESKTOP_WRITE || 'false' }}
       - name: Verify packaged native E5 and desktop hybrid search
         run: |
           $env:AGP_E5_TEST_INSTALLATION = (Resolve-Path 'build/windows/x64/runner/Release/data/embedding-models').Path
@@ -102,6 +114,7 @@ jobs:
         run: bash tool/build_linux_release.sh
         env:
           AGP_GOOGLE_DESKTOP_CLIENT_ID: ${{ vars.AGP_GOOGLE_DESKTOP_CLIENT_ID }}
+          AGP_GOOGLE_DESKTOP_CLIENT_SECRET: ${{ secrets.AGP_GOOGLE_DESKTOP_CLIENT_SECRET }}
           AGP_SLACK_DESKTOP_CLIENT_ID: ${{ vars.AGP_SLACK_DESKTOP_CLIENT_ID }}
           AGP_GOOGLE_DESKTOP_WRITE: ${{ vars.AGP_GOOGLE_DESKTOP_WRITE || 'false' }}
           AGP_SLACK_DESKTOP_WRITE: ${{ vars.AGP_SLACK_DESKTOP_WRITE || 'false' }}
