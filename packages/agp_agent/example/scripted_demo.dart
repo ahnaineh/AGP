@@ -67,6 +67,10 @@ AssistantAgent<dynamic> scriptedAgent(
   SemanticScores? semanticScores,
   int maxToolResultCharacters = 7000,
   bool singleRetrieval = false,
+  List<HostTool> hostTools = const [],
+  AgentActionGate? approveAction,
+  void Function(AgentAction action, Object? error)? onActionFinished,
+  bool asksBeforeActions = true,
 }) {
   final model = ai.defineModel(
     name: name,
@@ -83,6 +87,10 @@ AssistantAgent<dynamic> scriptedAgent(
     semanticScores: semanticScores,
     maxToolResultCharacters: maxToolResultCharacters,
     singleRetrieval: singleRetrieval,
+    hostTools: hostTools,
+    approveAction: approveAction,
+    onActionFinished: onActionFinished,
+    asksBeforeActions: asksBeforeActions,
     semanticLocality: ModelLocality.synthetic,
     capabilities: ModelCapabilities(
       modelName: model.name,

@@ -22,6 +22,7 @@ import 'ui/settings/models_and_keys_section.dart';
 import 'ui/settings/privacy_data_section.dart';
 import 'ui/settings/usage_page.dart';
 import 'ui/theme/agp_theme_tokens.dart';
+import 'ui/settings/agent_tools_settings.dart';
 
 enum _Section {
   appearance('Appearance', Icons.palette_outlined),
@@ -306,6 +307,8 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
             subtitle: 'Review read/write session permissions for calendars and messaging tools.',
           ),
           DesktopIntegrationSettings(c.integrations),
+          SizedBox(height: tokens.spaceMd),
+          McpServersSection(mcp: c.mcp),
         ],
       ),
       _Section.privacy => Column(

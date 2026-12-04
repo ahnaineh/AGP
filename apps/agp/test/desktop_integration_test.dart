@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:agp/desktop_agent_actions.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_evidence.dart';
 import 'package:agp/desktop_provider_profiles.dart';
@@ -61,6 +62,8 @@ void main() {
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('agp-desktop-test-');
     c = await DesktopController.open(dir);
+    // These tests let the assistant write without the approval card.
+    await c.agentActions.setMode(AgentActionMode.auto);
   });
   tearDown(() async {
     await c.close();
