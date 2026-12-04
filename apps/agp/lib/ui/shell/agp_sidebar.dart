@@ -894,11 +894,23 @@ class _AgpSidebarState extends State<AgpSidebar> {
         if (recent.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: Text(
-              'No meetings yet.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: tokens.textMuted,
-              ),
+            child: Row(
+              children: [
+                const DuoMark(
+                  key: ValueKey('duo-sidebar-empty'),
+                  size: 24,
+                  pose: DuoPose.waving,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'No meetings yet.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.textMuted,
+                    ),
+                  ),
+                ),
+              ],
             ),
           )
         else

@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:agp/desktop_capture.dart';
 import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_notes.dart';
+import 'package:agp/ui/duo/duo_loader.dart';
+import 'package:agp/ui/duo/duo_mark.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
 import 'package:agp/ui/recording/audio_popover.dart';
 import 'package:agp/ui/recording/floating_recording_pill.dart';
@@ -700,6 +702,12 @@ void main() {
         expect(find.text('Note'), findsOneWidget);
         expect(find.byTooltip('Pause recording'), findsOneWidget);
         expect(find.byTooltip('Stop recording'), findsOneWidget);
+        // Duo listens while recording, beside the live dot.
+        DuoPose recordingPose() => tester
+            .widget<DuoMark>(find.byKey(const ValueKey('recording-duo')))
+            .pose;
+        expect(recordingPose(), DuoPose.listening);
+        expect(find.byType(AgpLiveRecordingDot), findsOneWidget);
 
         // Open inline quick-note popover right above the pill.
         await tester.tap(find.text('Note'));
@@ -728,6 +736,8 @@ void main() {
         await tester.pump();
         expect(find.text('Paused'), findsOneWidget);
         expect(find.byTooltip('Resume recording'), findsOneWidget);
+        await tester.pump(DuoMark.poseTransition);
+        expect(recordingPose(), DuoPose.idle);
 
         await tester.tap(find.byTooltip('Resume recording'));
         await tester.pump();
@@ -754,6 +764,13 @@ void main() {
         );
         await tester.pump();
         expect(find.text('Transcribing meeting…'), findsOneWidget);
+        // The transcribing spinner is Duo's loader, still labelled.
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(find.byType(DuoLoader), findsOneWidget);
+        expect(
+          tester.widget<DuoLoader>(find.byType(DuoLoader)).semanticLabel,
+          'Transcribing',
+        );
       },
     );
 

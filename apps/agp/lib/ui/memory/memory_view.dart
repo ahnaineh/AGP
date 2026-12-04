@@ -4,6 +4,7 @@ import '../../desktop_controller.dart';
 import '../../desktop_notes_dialog.dart';
 import '../../desktop_personal_memory.dart';
 import '../theme/agp_theme_tokens.dart';
+import '../duo/duo_mark.dart';
 
 /// Top-level Personal Memory workspace promoted out of Settings.
 ///
@@ -694,7 +695,11 @@ class _MemoryViewState extends State<MemoryView> {
         padding: EdgeInsets.all(tokens.spaceXl),
         child: Column(
           children: [
-            Icon(Icons.psychology_outlined, size: 32, color: tokens.textMuted),
+            const DuoMark(
+              key: ValueKey('duo-memory-empty'),
+              size: 72,
+              pose: DuoPose.waving,
+            ),
             SizedBox(height: tokens.spaceMd),
             Text(
               'Nothing saved yet',
@@ -703,7 +708,7 @@ class _MemoryViewState extends State<MemoryView> {
             ),
             SizedBox(height: tokens.spaceXs),
             Text(
-              'Add a lasting preference here or tell the assistant in chat when session sharing is enabled.',
+              "Add a lasting preference here, or tell me in chat when session sharing is on. I'll keep it in mind.",
               style: theme.textTheme.bodySmall?.copyWith(
                 color: tokens.textSecondary,
               ),

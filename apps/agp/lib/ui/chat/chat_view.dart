@@ -23,6 +23,8 @@ import '../theme/agp_theme_tokens.dart';
 import 'answer_blocks.dart';
 import 'chat_composer.dart';
 import 'evidence_inspector.dart';
+import '../duo/duo_mark.dart';
+import '../duo/duo_reaction.dart';
 
 /// Callback to open the Notes dialog for a meeting or specific correction note.
 typedef OpenNotesCallback = Future<void> Function({
@@ -96,6 +98,10 @@ class ChatViewState extends State<ChatView> {
   final _bookmarksScroll = ScrollController();
 
   bool _bookmarksOnly = false;
+
+  /// Runs seen in progress here; when one succeeds Duo briefly reacts.
+  final Set<String> _liveRunIds = {};
+  final Set<String> _freshAnswerIds = {};
   int _visibleTurnCount = _conversationPage;
   Set<String>? _readingRunIds;
   String? _scopedMeetingId;
@@ -417,6 +423,18 @@ class ChatViewState extends State<ChatView> {
     });
   }
 
+  void _trackFreshAnswers(List<SavedTurn> turns) {
+    for (final turn in turns) {
+      if (!turn.status.isTerminal) {
+        _liveRunIds.add(turn.runId);
+      } else if (_liveRunIds.remove(turn.runId) &&
+          turn.status == RunStatus.succeeded &&
+          turn.answer?['status'] != 'not_found') {
+        _freshAnswerIds.add(turn.runId);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final listenables = <Listenable?>[
@@ -429,6 +447,7 @@ class ChatViewState extends State<ChatView> {
       builder: (context, _) {
         final prefs = _effectivePreferences();
         final allTurns = _conversationTurns();
+        _trackFreshAnswers(allTurns);
         final bookmarks = allTurns.where((t) => t.bookmarked).toList();
         final reading = _readingRunIds;
         final visible = reading == null
@@ -722,11 +741,20 @@ class ChatViewState extends State<ChatView> {
                             color: tokens.danger.withValues(alpha: 0.3),
                           ),
                         ),
-                        child: Text(
-                          error,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: tokens.danger,
-                          ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const DuoMark(size: 22, pose: DuoPose.error),
+                            SizedBox(width: tokens.spaceSm),
+                            Expanded(
+                              child: Text(
+                                error,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: tokens.danger,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -821,6 +849,10 @@ class ChatViewState extends State<ChatView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (savedAnswer case final answer?) ...[
+                if (answer['status'] == 'not_found') ...[
+                  const DuoNotFoundNote(),
+                  SizedBox(height: tokens.spaceSm),
+                ],
                 AnswerBlocksView(
                   blocks: parseAnswerBlocks(answer['text'] as String),
                   answerId: turn.runId,
@@ -1161,6 +1193,12 @@ class ChatViewState extends State<ChatView> {
           ),
         if (answer != null && answer['localNoteAction'] != true)
           _ReplyModelButton(answer: answer),
+        if (_freshAnswerIds.contains(turn.runId))
+          DuoReaction(
+            key: ValueKey('duo-found/${turn.runId}'),
+            semanticLabel: 'Answer found',
+            onFinished: () => _freshAnswerIds.remove(turn.runId),
+          ),
       ],
     );
   }
@@ -1237,16 +1275,21 @@ class _TurnTerminalNotice extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 1),
-            child: Icon(
-              isFailed
-                  ? Icons.error_outline_rounded
-                  : Icons.stop_circle_outlined,
-              size: 16,
-              color: isFailed ? tokens.danger : tokens.textSecondary,
+          if (isFailed)
+            const DuoMark(
+              key: ValueKey('duo-error'),
+              size: 28,
+              pose: DuoPose.error,
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(
+                Icons.stop_circle_outlined,
+                size: 16,
+                color: tokens.textSecondary,
+              ),
             ),
-          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -1312,17 +1355,10 @@ class _EmptyChatWelcome extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: tokens.accentSoft,
-                borderRadius: BorderRadius.circular(tokens.radiusMd),
-              ),
-              child: Icon(
-                Icons.graphic_eq_rounded,
-                size: 22,
-                color: tokens.accent,
-              ),
+            const DuoMark(
+              key: ValueKey('duo-welcome'),
+              size: 72,
+              pose: DuoPose.waving,
             ),
             SizedBox(height: tokens.spaceMd),
             Text(
@@ -1334,8 +1370,8 @@ class _EmptyChatWelcome extends StatelessWidget {
             SizedBox(height: tokens.spaceXs + 2),
             Text(
               meetings.isEmpty
-                  ? 'Import a transcript to ask about decisions, owners, and follow-ups.'
-                  : 'Find a decision, a follow-up, or what someone said — always grounded in your transcripts.',
+                  ? "Hi, I'm Duo. Bring me a transcript and ask me about decisions, owners and follow-ups."
+                  : "Ask me for a decision, a follow-up or what someone said. I'll show you where it was said.",
               style: theme.textTheme.bodyLarge?.copyWith(
                 color: tokens.textSecondary,
               ),
@@ -1461,21 +1497,12 @@ class _LiveTurnStatusState extends State<_LiveTurnStatus> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (var i = 0; i < 3; i++)
-                Padding(
-                  padding: const EdgeInsets.only(right: 3),
-                  child: Container(
-                    width: 5,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: (i == _step || _timer == null)
-                          ? tokens.accent
-                          : tokens.accent.withValues(alpha: 0.3),
-                    ),
-                  ),
-                ),
-              const SizedBox(width: 5),
+              DuoMark(
+                key: const ValueKey('duo-searching'),
+                size: 24,
+                pose: widget.cancelling ? DuoPose.idle : DuoPose.searching,
+              ),
+              const SizedBox(width: 6),
               Text(
                 '$label$suffix',
                 style: theme.textTheme.bodySmall?.copyWith(
@@ -1535,6 +1562,31 @@ class _ReplyModelButtonState extends State<_ReplyModelButton> {
         ),
         child: Text(model, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
+    );
+  }
+}
+
+/// Duo's note above an answer that found nothing in the meetings.
+class DuoNotFoundNote extends StatelessWidget {
+  const DuoNotFoundNote({super.key});
+
+  static const String message = "I couldn't find that in your meetings.";
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    return Row(
+      children: [
+        const DuoMark(size: 36, pose: DuoPose.notFound),
+        SizedBox(width: tokens.spaceSm),
+        Flexible(
+          child: Text(
+            message,
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(color: tokens.textSecondary),
+          ),
+        ),
+      ],
     );
   }
 }

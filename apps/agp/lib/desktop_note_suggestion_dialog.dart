@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'desktop_note_suggestions.dart';
 import 'desktop_notes.dart';
+import 'ui/duo/duo_loader.dart';
 
 Future<void> showNoteSuggestion(
   BuildContext context,
@@ -144,7 +145,7 @@ class _ReviewNoteState extends State<_ReviewNote> {
                 ),
                 if (service.running) ...[
                   const SizedBox(height: 12),
-                  const LinearProgressIndicator(),
+                  const DuoLoader.inline(),
                 ],
                 if (_status case final status?) ...[
                   const SizedBox(height: 12),

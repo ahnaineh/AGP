@@ -10,6 +10,8 @@ import '../../desktop_notes.dart';
 import '../../desktop_speech_run.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'audio_popover.dart';
+import '../duo/duo_loader.dart';
+import '../duo/duo_mark.dart';
 
 /// Callback invoked when the user saves a quick timestamped note from
 /// [FloatingRecordingPill].
@@ -373,6 +375,17 @@ class _FloatingRecordingPillState extends State<FloatingRecordingPill> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                // Duo listens while recording and rests while paused.
+                if (!narrow && (isRecording || isPaused)) ...[
+                  DuoMark(
+                    key: const ValueKey('recording-duo'),
+                    size: 26,
+                    pose: isRecording ? DuoPose.listening : DuoPose.idle,
+                    animate: isRecording,
+                  ),
+                  const SizedBox(width: 6),
+                ],
+
                 // Pulsing live dot
                 if (isRecording)
                   AgpLiveRecordingDot(
@@ -387,14 +400,7 @@ class _FloatingRecordingPillState extends State<FloatingRecordingPill> {
                     pulsing: false,
                   )
                 else
-                  SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: tokens.accent,
-                    ),
-                  ),
+                  const DuoLoader(size: 18),
                 SizedBox(width: narrow ? 6 : 8),
 
                 // Monotonic tabular elapsed timer
@@ -531,14 +537,7 @@ class _FloatingRecordingPillState extends State<FloatingRecordingPill> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                SizedBox(
-                  width: 13,
-                  height: 13,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: tokens.info,
-                  ),
-                ),
+                const DuoLoader(size: 18, semanticLabel: 'Transcribing'),
                 const SizedBox(width: 9),
                 Flexible(
                   child: Semantics(

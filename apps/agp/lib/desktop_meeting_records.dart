@@ -8,6 +8,7 @@ import 'desktop_meeting_records_controller.dart';
 import 'desktop_recording_media.dart';
 import 'desktop_workspace.dart';
 import 'ui/theme/agp_theme_tokens.dart';
+import 'ui/duo/duo_loader.dart';
 
 /// Opens the organizer using the host's reconciled media entries.
 final class DesktopMeetingRecordsButton extends StatelessWidget {
@@ -365,7 +366,7 @@ final class _DesktopMeetingRecordsPageState
                         ),
                         if (_busy) ...[
                           SizedBox(height: tokens.spaceSm),
-                          const LinearProgressIndicator(),
+                          const DuoLoader.inline(),
                         ],
                         if (_error case final error?) ...[
                           SizedBox(height: tokens.spaceSm),
