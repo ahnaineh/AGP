@@ -838,6 +838,7 @@ class LiveModelRegistration {
       timer?.cancel();
       unlink?.call();
       final mayHaveBilled =
+          provider != LiveProvider.local &&
           bodyWritten &&
           !succeeded &&
           providerUsage.cost == null &&

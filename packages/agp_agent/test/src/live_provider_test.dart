@@ -643,6 +643,49 @@ void main() {
       expect(registration.reservedDollars, greaterThan(0));
     },
   );
+  for (final stopped in [true, false]) {
+    test(
+      'local inference retains known zero cost after ${stopped ? 'Stop' : 'timeout'}',
+      () async {
+        final client = _AbortingClient(sendBody: true);
+        final cancel = CancellationController();
+        ProviderUsage? recorded;
+        final registration = LiveModelRegistration(
+          ai: ai,
+          provider: LiveProvider.local,
+          credential: ProviderCredential(LiveProvider.local, ''),
+          journal: journal,
+          modelName: 'llama3.2',
+          client: client,
+          limits: ProviderLimits(
+            timeout: Duration(milliseconds: stopped ? 10000 : 100),
+          ),
+          beginUsage: (_, _, _, {audioUsdPerMinute}) =>
+              (_, usage, {audioSeconds}) => recorded = usage,
+        );
+        final result = expectLater(
+          registration.generate(
+            ModelRequest(messages: []),
+            cancel: cancel.token,
+          ),
+          throwsA(
+            isA<AgentFailure>().having(
+              (error) => error.code,
+              'code',
+              stopped ? 'cancelled' : 'provider_timeout',
+            ),
+          ),
+        );
+        await client.bodySent.future;
+        if (stopped) cancel.cancel();
+        await result;
+        expect(recorded, isNotNull);
+        expect(recorded!.unconfirmedCharge, isFalse);
+        expect(recorded!.reconciliation, isNull);
+      },
+    );
+  }
+
   test(
     'truncated body retains unknown usage even with complete JSON',
     () async {
@@ -1051,9 +1094,17 @@ void main() {
 }
 
 class _AbortingClient extends http.BaseClient {
+  _AbortingClient({this.sendBody = false});
+
+  final bool sendBody;
+  final bodySent = Completer<void>();
   final aborted = Completer<void>();
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    if (sendBody) {
+      expect(await request.finalize().toBytes(), isNotEmpty);
+      bodySent.complete();
+    }
     await (request as http.Abortable).abortTrigger;
     aborted.complete();
     throw http.RequestAbortedException();
