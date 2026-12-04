@@ -630,16 +630,8 @@ class DesktopController extends ChangeNotifier {
       controller.notes.recoverInterruptedCaptures();
       await controller._syncRecordingTimeline(project: false);
       await controller.refresh();
+      controller.usage.openExistingLedger();
       await controller._providerProfiles.load();
-      unawaited(
-        controller.usage.resumePendingOpenRouter(
-          (id) => controller._providerProfiles.authorizeUsageReceipt(
-            id,
-            (connectionId) => controller._connectionCredentials[connectionId],
-          ),
-          connectionIdFor: controller._providerProfiles.usageConnectionId,
-        ),
-      );
       await controller._restoreBackgroundSynthesis();
       await controller.embeddings.restore();
       return controller;

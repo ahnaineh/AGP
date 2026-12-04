@@ -1,58 +1,71 @@
 part of 'desktop_usage.dart';
 
-const _receiptLifetime = Duration(hours: 24);
+const _visibilityWindow = Duration(seconds: 60);
 const _receiptBackoff = [250, 1000, 3000, 10000, 30000, 120000, 300000];
 
-String _generationHash(String id) => sha256.convert(utf8.encode(id)).toString();
+String _generationHash(OpenRouterUsageReceipt receipt) => sha256
+    .convert(
+      utf8.encode('${receipt.credential.usageFingerprint}:${receipt.id}'),
+    )
+    .toString();
+
+class _PendingReceipt {
+  _PendingReceipt(this.receipt, this.dispatchedAt, this.nextAttempt);
+  final OpenRouterUsageReceipt receipt;
+  final Duration dispatchedAt;
+  final abort = Completer<void>();
+  Duration nextAttempt;
+  int attempts = 0;
+}
+
+class _ReceiptQueue {
+  final pending = <int, _PendingReceipt>{};
+  Duration cooldown = Duration.zero;
+  Timer? timer;
+  bool busy = false;
+}
 
 extension DesktopUsageReceipts on DesktopUsage {
-  /// Reopen persistent receipts without bypassing a previously recorded delay.
-  Future<void> resumePendingOpenRouter(
-    Future<ProviderCredential?> Function(String id) authorize, {
-    http.Client? transport,
-    String? Function(String)? connectionIdFor,
-  }) {
-    _authorizeReceipt = authorize;
-    _restartTransport = transport;
-    if (connectionIdFor != null && !_closed) {
-      try {
-        for (final row in _db.select("""
-          SELECT id, generation_scope FROM provider_usage
-          WHERE state = 'reconciling' AND generation_scope IS NOT NULL
-        """)) {
-          final scope = row['generation_scope'] as String;
-          final id = connectionIdFor(scope);
-          if (id == null) {
-            _endReceipt(row['id'] as int);
-          } else if (id != scope) {
-            _db.execute(
-              'UPDATE provider_usage SET generation_scope = ? WHERE id = ?',
-              [id, row['id']],
-            );
-          }
-        }
-      } on SqliteException {
-        writeFailed = true;
-        _changed();
-      }
-    }
-    return _runReceipts();
-  }
-
   void connectionDeleted(String id) {
     if (_closed) return;
+    _deletedConnections.add(id);
+    final abandoned = <int>{};
+    for (final entry in _receiptQueues.entries.toList()) {
+      entry.value.pending.removeWhere((row, job) {
+        if (job.receipt.connectionId != id) return false;
+        job.abort.complete();
+        abandoned.add(row);
+        return true;
+      });
+      _armQueue(entry.key, entry.value);
+    }
+    _lateConnections.removeWhere((row, connection) {
+      if (connection != id) return false;
+      abandoned.add(row);
+      return true;
+    });
     try {
-      for (final row in _db.select(
-        "SELECT id FROM provider_usage WHERE state = 'reconciling' AND generation_scope = ?",
-        [id],
-      )) {
-        _endReceipt(row['id'] as int);
+      for (final row in abandoned) {
+        _endReceipt(row);
       }
-      _scheduleReceipts();
+      if (abandoned.isNotEmpty) _checkpointReceiptDeletion();
     } on SqliteException {
       writeFailed = true;
       _changed();
     }
+  }
+
+  void _clearReceiptQueues() {
+    for (final queue in _receiptQueues.values) {
+      queue.timer?.cancel();
+      for (final job in queue.pending.values) {
+        job.abort.complete();
+      }
+      queue.pending.clear();
+    }
+    _receiptQueues.clear();
+    _lateConnections.clear();
+    _checkpointTimer?.cancel();
   }
 
   bool _recordDuplicate(
@@ -60,287 +73,222 @@ extension DesktopUsageReceipts on DesktopUsage {
     bool success,
     ProviderUsage usage,
     OpenRouterUsageReceipt receipt,
-  ) {
+    String hash,
+    Duration dispatchedAt, {
+    required bool pending,
+    required bool discard,
+  }) {
     final rows = _db.select(
-      'SELECT id, state, generation_scope, cost_authority, occurred_ms FROM provider_usage WHERE generation_hash = ? AND id != ?',
-      [_generationHash(receipt.id), id],
+      'SELECT id, state, cost_authority FROM provider_usage WHERE generation_hash = ?',
+      [hash],
     );
     if (rows.isEmpty) return false;
     final canonical = rows.single;
     final original = canonical['id'] as int;
+    final previous = canonical['cost_authority'] as int;
     final rank = receipt.authority.index;
-    final previousRank = canonical['cost_authority'] as int;
-    _db.execute(
-      "UPDATE provider_usage SET success = ?, state = 'duplicate', cost = 0 WHERE id = ?",
-      [success ? 1 : 0, id],
-    );
-    final sameConnection =
-        receipt.connectionId == canonical['generation_scope'];
-    final canRetry =
-        receipt.lookup &&
-        sameConnection &&
-        previousRank < OpenRouterCostAuthority.generationEndpoint.index &&
-        (canonical['occurred_ms'] as int) >
-            _now().millisecondsSinceEpoch - _receiptLifetime.inMilliseconds;
-    final canStoreInline =
-        receipt.authority != OpenRouterCostAuthority.errorBody ||
-        canonical['state'] == 'reconciling' ||
-        canRetry;
-    if (usage.cost != null && rank >= previousRank && canStoreInline) {
-      final confirmed =
-          !receipt.lookup &&
-          receipt.authority == OpenRouterCostAuthority.successfulBody;
+    if (original != id) {
+      _db.execute(
+        "UPDATE provider_usage SET success = ?, state = 'duplicate', cost = 0 WHERE id = ?",
+        [success ? 1 : 0, id],
+      );
+    }
+    final confirmed =
+        !receipt.lookup &&
+        receipt.authority == OpenRouterCostAuthority.successfulBody;
+    final alreadyPending = canonical['state'] == 'reconciling';
+    if (!discard &&
+        usage.cost != null &&
+        rank >= previous &&
+        (receipt.authority != OpenRouterCostAuthority.errorBody ||
+            pending ||
+            alreadyPending)) {
       _db.execute(
         """
-        UPDATE provider_usage SET cost = ?, cost_authority = ?, estimated = 0,
+        UPDATE provider_usage SET cost = ?, cost_authority = ?, estimated = ?,
           input_tokens = coalesce(?, input_tokens), output_tokens = coalesce(?, output_tokens),
           total_tokens = coalesce(?, total_tokens), audio_seconds = coalesce(?, audio_seconds),
           reported_audio = CASE WHEN ? IS NULL THEN reported_audio ELSE 1 END,
-          state = CASE WHEN ? THEN 'complete' ELSE state END,
-          generation_id = CASE WHEN ? THEN NULL ELSE generation_id END,
-          next_attempt_at = CASE WHEN ? THEN NULL ELSE next_attempt_at END
+          state = CASE WHEN ? THEN 'complete' ELSE state END
         WHERE id = ?
       """,
         [
           usage.cost,
           rank,
+          usage.unconfirmedCharge ? 1 : 0,
           usage.inputTokens,
           usage.outputTokens,
           usage.totalTokens,
           usage.audioSeconds,
           usage.audioSeconds,
           confirmed ? 1 : 0,
-          confirmed ? 1 : 0,
-          confirmed ? 1 : 0,
           original,
         ],
       );
-      if (confirmed) {
-        _receiptTransports.remove(original);
-        if (canonical['state'] == 'reconciling') _checkpointReceiptDeletion();
-      }
     }
-    if (canRetry) {
-      // A fresh response may make a previously missing generation available.
-      // An existing cooldown remains in force on duplicate dispatches.
+    if (receipt.lookup &&
+        pending &&
+        previous < OpenRouterCostAuthority.generationEndpoint.index) {
       _db.execute(
-        """
-        UPDATE provider_usage SET state = 'reconciling', generation_id = ?,
-          next_attempt_at = ?, lookup_attempts = 0
-        WHERE id = ? AND state = 'complete'
-          AND occurred_ms > ?
-      """,
-        [
-          receipt.id,
-          _now().millisecondsSinceEpoch,
-          original,
-          _now().millisecondsSinceEpoch - _receiptLifetime.inMilliseconds,
-        ],
+        "UPDATE provider_usage SET state = 'reconciling' WHERE id = ?",
+        [original],
       );
-      if (_db.updatedRows > 0 || canonical['state'] == 'reconciling') {
-        _receiptTransports.putIfAbsent(original, () => receipt);
-      }
+      _enqueueReceipt(original, receipt, dispatchedAt);
     }
     return true;
   }
 
-  void _scheduleReceipts() {
-    _receiptTimer?.cancel();
-    if (_closed || _receiptWork != null) return;
-    try {
-      final due =
-          _db
-                  .select(
-                    """
-      SELECT min(min(occurred_ms + ?, CASE
-        WHEN generation_id IS NULL OR (generation_scope IS NOT NULL AND ? = 0)
-        THEN occurred_ms + ? ELSE coalesce(next_attempt_at, 0) END)) AS due
-      FROM provider_usage WHERE state = 'reconciling'
-    """,
-                    [
-                      _receiptLifetime.inMilliseconds,
-                      _authorizeReceipt == null ? 0 : 1,
-                      _receiptLifetime.inMilliseconds,
-                    ],
-                  )
-                  .single['due']
-              as int?;
-      if (due != null) {
-        final delay = Duration(
-          milliseconds: max(0, due - _now().millisecondsSinceEpoch),
+  void _enqueueReceipt(
+    int id,
+    OpenRouterUsageReceipt receipt,
+    Duration dispatchedAt,
+  ) {
+    final fingerprint = receipt.credential.usageFingerprint;
+    final queue = _receiptQueues.putIfAbsent(fingerprint, _ReceiptQueue.new);
+    queue.pending.putIfAbsent(
+      id,
+      () => _PendingReceipt(receipt, dispatchedAt, _elapsed()),
+    );
+    _armQueue(fingerprint, queue);
+  }
+
+  void _armQueue(String fingerprint, _ReceiptQueue queue) {
+    queue.timer?.cancel();
+    if (_closed || queue.busy) return;
+    final now = _elapsed();
+    if (queue.pending.isEmpty && queue.cooldown <= now) {
+      _receiptQueues.remove(fingerprint);
+      return;
+    }
+    final next = queue.pending.values
+        .map((job) => job.nextAttempt)
+        .fold<Duration?>(
+          null,
+          (first, next) => first == null || next < first ? next : first,
         );
-        _receiptTimer = Timer(delay, () => unawaited(_runReceipts()));
+    final due = next == null || queue.cooldown > next ? queue.cooldown : next;
+    queue.timer = Timer(
+      due > now ? due - now : Duration.zero,
+      () => unawaited(_lookupReceipt(fingerprint, queue)),
+    );
+  }
+
+  Future<void> _lookupReceipt(String fingerprint, _ReceiptQueue queue) async {
+    if (_closed || !identical(_receiptQueues[fingerprint], queue)) return;
+    final now = _elapsed();
+    final entry = queue.pending.entries
+        .where((e) => e.value.nextAttempt <= now)
+        .firstOrNull;
+    if (entry == null || queue.cooldown > now) {
+      _armQueue(fingerprint, queue);
+      return;
+    }
+    final id = entry.key;
+    final job = entry.value;
+    queue.busy = true;
+    try {
+      if (_db.select(
+        "SELECT id FROM provider_usage WHERE id = ? AND state = 'reconciling'",
+        [id],
+      ).isEmpty) {
+        queue.pending.remove(id);
+        return;
+      }
+      final result = await job.receipt.credential.lookupOpenRouterGeneration(
+        job.receipt.id,
+        transport: job.receipt.transport,
+        // Resolve absolute HTTP dates without consulting a changed wall clock.
+        now: _receiptEpoch.add(_elapsed()),
+        abortTrigger: job.abort.future,
+      );
+      if (_closed || !identical(_receiptQueues[fingerprint], queue)) return;
+      final completedAt = _elapsed();
+      if (result.retryAfter case final delay?) {
+        final until = completedAt + delay;
+        if (until > queue.cooldown) queue.cooldown = until;
+      }
+      if (!identical(queue.pending[id], job)) return;
+      if (result.usage case final usage?) {
+        queue.pending.remove(id);
+        _settleReceipt(id, usage);
+      } else if (result.missing &&
+          completedAt - job.dispatchedAt >= _visibilityWindow) {
+        queue.pending.remove(id);
+        _endReceipt(id);
+        _checkpointReceiptDeletion();
+      } else {
+        final delay = Duration(
+          milliseconds:
+              _receiptBackoff[min(job.attempts++, _receiptBackoff.length - 1)],
+        );
+        final next = completedAt + delay;
+        final visible = job.dispatchedAt + _visibilityWindow;
+        job.nextAttempt = result.missing && next > visible ? visible : next;
       }
     } on SqliteException {
+      queue.pending.remove(id);
       writeFailed = true;
       _changed();
+    } finally {
+      queue.busy = false;
+      if (identical(_receiptQueues[fingerprint], queue)) {
+        _armQueue(fingerprint, queue);
+      }
     }
   }
 
-  Future<void> _runReceipts() {
-    if (_closed) return Future.value();
-    if (_receiptWork case final current?) return current;
-    final generation = _generation;
-    return _receiptWork =
-        Future<void>.microtask(() async {
-          if (_closed || generation != _generation) return;
-          try {
-            final now = _now().millisecondsSinceEpoch;
-            final rows = _db.select(
-              """
-          SELECT id, occurred_ms, generation_id, generation_scope, lookup_attempts
-          FROM provider_usage WHERE state = 'reconciling' AND (
-            occurred_ms <= ? OR (generation_id IS NOT NULL AND coalesce(next_attempt_at, 0) <= ?
-              AND (generation_scope IS NULL OR ? = 1))
-          ) ORDER BY id
-        """,
-              [
-                now - _receiptLifetime.inMilliseconds,
-                now,
-                _authorizeReceipt == null ? 0 : 1,
-              ],
-            );
-            for (final row in rows) {
-              if (_closed || generation != _generation) return;
-              await _lookupReceipt(row, generation);
-            }
-          } on SqliteException {
-            writeFailed = true;
-            _changed();
-          }
-        }).whenComplete(() {
-          _receiptWork = null;
-          _scheduleReceipts();
-        });
-  }
-
-  Future<void> _lookupReceipt(Row row, int generation) async {
-    final id = row['id'] as int;
-    final receiptId = row['generation_id'] as String?;
-    final scope = row['generation_scope'] as String?;
-    final expires =
-        (row['occurred_ms'] as int) + _receiptLifetime.inMilliseconds;
-    bool active() =>
-        !_closed &&
-        generation == _generation &&
-        _db.select(
-          "SELECT id FROM provider_usage WHERE id = ? AND state = 'reconciling'",
-          [id],
-        ).isNotEmpty;
-
-    if (!active()) return;
-    if (_now().millisecondsSinceEpoch >= expires) {
-      _endReceipt(id);
-      return;
-    }
-    if (receiptId == null) return;
-
-    final runtime = _receiptTransports[id];
-    OpenRouterGenerationResult? result;
-    try {
-      final credential = scope == null
-          ? runtime?.sessionCredential
-          : await _authorizeReceipt!(scope);
-      if (!active()) return;
-      if (_now().millisecondsSinceEpoch >= expires) {
-        _endReceipt(id);
-        return;
-      }
-      if (credential == null && scope != null) {
-        _endReceipt(id);
-        return;
-      }
-      if (credential != null) {
-        if (scope != null &&
-            credential.usageScope != null &&
-            credential.usageScope != scope) {
-          // A previous schema stored the keyring slot. Replace it with the connection ID.
-          _db.execute(
-            'UPDATE provider_usage SET generation_scope = ? WHERE id = ?',
-            [credential.usageScope, id],
-          );
-        }
-        result = await credential.lookupOpenRouterGeneration(
-          receiptId,
-          transport: runtime?.transport ?? _restartTransport,
-          now: _now(),
-        );
-      }
-    } catch (_) {
-      // Locked and unavailable credentials are retried.
-    }
-    if (_closed || generation != _generation) return;
-    if (_now().millisecondsSinceEpoch >= expires) {
-      if (active()) _endReceipt(id);
-      return;
-    }
-    if (result?.usage case final usage?) {
-      _db.execute(
-        """
-        UPDATE provider_usage SET state = 'complete', cost = ?, cost_authority = ?,
-          generation_id = NULL, next_attempt_at = NULL, estimated = 0,
-          input_tokens = coalesce(?, input_tokens), output_tokens = coalesce(?, output_tokens),
-          total_tokens = CASE WHEN ? IS NOT NULL AND ? IS NOT NULL THEN ? + ? ELSE total_tokens END,
-          cache_savings = coalesce(?, cache_savings)
-        WHERE id = ? AND (state = 'reconciling' OR cost_authority >= ?)
-      """,
-        [
-          usage.cost,
-          OpenRouterCostAuthority.generationEndpoint.index,
-          usage.inputTokens,
-          usage.outputTokens,
-          usage.inputTokens,
-          usage.outputTokens,
-          usage.inputTokens,
-          usage.outputTokens,
-          usage.cacheSavings,
-          id,
-          OpenRouterCostAuthority.successfulBody.index,
-        ],
-      );
-      _receiptTransports.remove(id);
-      _checkpointReceiptDeletion();
-      _changed();
-    } else if (active()) {
-      if (result?.missing == true) {
-        _endReceipt(id);
-        return;
-      }
-      final attempt = row['lookup_attempts'] as int;
-      final backoff = _receiptBackoff[min(attempt, _receiptBackoff.length - 1)];
-      final delay = max(backoff, result?.retryAfter?.inMilliseconds ?? 0);
-      _db.execute(
-        'UPDATE provider_usage SET next_attempt_at = ?, lookup_attempts = ? WHERE id = ?',
-        [_now().millisecondsSinceEpoch + delay, attempt + 1, id],
-      );
-      _changed();
-    }
+  void _settleReceipt(int id, ProviderUsage usage) {
+    _db.execute(
+      """
+      UPDATE provider_usage SET state = 'complete', cost = ?, cost_authority = ?, estimated = 0,
+        input_tokens = coalesce(?, input_tokens), output_tokens = coalesce(?, output_tokens),
+        total_tokens = CASE WHEN ? IS NOT NULL AND ? IS NOT NULL THEN ? + ? ELSE total_tokens END,
+        cache_savings = coalesce(?, cache_savings)
+      WHERE id = ? AND (state = 'reconciling' OR cost_authority >= ?)
+    """,
+      [
+        usage.cost,
+        OpenRouterCostAuthority.generationEndpoint.index,
+        usage.inputTokens,
+        usage.outputTokens,
+        usage.inputTokens,
+        usage.outputTokens,
+        usage.inputTokens,
+        usage.outputTokens,
+        usage.cacheSavings,
+        id,
+        OpenRouterCostAuthority.successfulBody.index,
+      ],
+    );
+    _checkpointReceiptDeletion();
+    _changed();
   }
 
   void _endReceipt(int id) {
     _db.execute(
       """
-      UPDATE provider_usage SET state = 'complete', generation_id = NULL, next_attempt_at = NULL,
-        cost = CASE WHEN cost_authority < ? THEN NULL ELSE cost END,
-        cost_authority = CASE WHEN cost_authority < ? THEN 0 ELSE cost_authority END
-      WHERE id = ?
+      UPDATE provider_usage SET state = 'complete', cost = NULL, estimated = 0,
+        cost_authority = 0, cache_savings = NULL, input_cost = NULL, read_cost = NULL,
+        write_cost = NULL, output_cost = NULL
+      WHERE id = ? AND state = 'reconciling'
     """,
-      [
-        OpenRouterCostAuthority.successfulBody.index,
-        OpenRouterCostAuthority.successfulBody.index,
-        id,
-      ],
+      [id],
     );
-    _receiptTransports.remove(id);
-    _checkpointReceiptDeletion();
     _changed();
   }
 
   void _checkpointReceiptDeletion() {
-    // Clear older WAL frames when possible without waiting on a report reader.
+    _checkpointTimer?.cancel();
+    if (_closed) return;
     _db.execute('PRAGMA busy_timeout = 0');
     try {
-      _db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
+      final status = _db.select('PRAGMA wal_checkpoint(TRUNCATE)').single;
+      if (status['busy'] != 0) {
+        _checkpointTimer = Timer(
+          const Duration(milliseconds: 250),
+          _checkpointReceiptDeletion,
+        );
+      }
     } finally {
       _db.execute('PRAGMA busy_timeout = 2000');
     }

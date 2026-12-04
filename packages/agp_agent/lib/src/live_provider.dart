@@ -125,6 +125,9 @@ class ProviderCredential {
   final LiveProvider provider;
   final String _value;
   final String? usageScope;
+  late final usageFingerprint = sha256
+      .convert(utf8.encode('agp-openrouter-credential:$_value'))
+      .toString();
 
   ProviderCredential withUsageScope(String scope) =>
       ProviderCredential(provider, _value, usageScope: scope);
@@ -189,14 +192,16 @@ class ProviderCredential {
     String id, {
     http.Client? transport,
     DateTime? now,
+    Future<void>? abortTrigger,
   }) async {
     const unavailable = (usage: null, missing: false, retryAfter: null);
     if (!_validGenerationId(id)) return unavailable;
     final client = transport ?? http.Client();
     try {
-      final request = http.Request(
+      final request = http.AbortableRequest(
         'GET',
         Uri.https('openrouter.ai', '/api/v1/generation', {'id': id}),
+        abortTrigger: abortTrigger,
       );
       authorizeOpenRouter(request);
       final response = await client
@@ -212,7 +217,7 @@ class ProviderCredential {
           missing: false,
           retryAfter: _retryAfter(
             response.headers['retry-after'],
-            now ?? DateTime.now(),
+            _httpDate(response.headers['date']) ?? now ?? DateTime.now(),
           ),
         );
       }
@@ -244,23 +249,32 @@ class ProviderCredential {
     }
   }
 
-  Duration? _retryAfter(String? header, DateTime now) {
-    if (header == null) return null;
-    final value = header.trim();
-    const maximum = Duration(hours: 1);
-    if (RegExp(r'^[0-9]+$').hasMatch(value)) {
-      final seconds = int.tryParse(value);
-      return seconds == null ? null : Duration(seconds: min(seconds, 3600));
-    }
+  DateTime? _httpDate(String? value) {
+    if (value == null) return null;
     try {
-      final delay = HttpDate.parse(value).difference(now);
-      if (delay.isNegative) return Duration.zero;
-      return delay > maximum ? maximum : delay;
+      return HttpDate.parse(value);
     } on FormatException {
       return null;
     } on HttpException {
       return null;
     }
+  }
+
+  Duration? _retryAfter(String? header, DateTime now) {
+    if (header == null) return null;
+    final value = header.trim();
+    const maximum = Duration(hours: 1);
+    if (RegExp(r'^[0-9]+$').hasMatch(value)) {
+      final seconds = BigInt.parse(value);
+      return Duration(
+        seconds: seconds > BigInt.from(3600) ? 3600 : seconds.toInt(),
+      );
+    }
+    final date = _httpDate(value);
+    if (date == null) return null;
+    final delay = date.difference(now);
+    if (delay.isNegative) return Duration.zero;
+    return delay > maximum ? maximum : delay;
   }
 
   @override
@@ -589,6 +603,7 @@ class LiveModelRegistration {
     var providerUsage = const ProviderUsage();
     var succeeded = false;
     var bodyWritten = false;
+    var errorBody = false;
     var interrupted = false;
     String? generationId;
     final clock = Stopwatch()..start();
@@ -707,6 +722,7 @@ class LiveModelRegistration {
       GenerationUsage? observedUsage;
       try {
         data = jsonDecode(response.body) as Map<String, dynamic>;
+        errorBody = data['error'] != null;
         if (completeUsage != null) {
           if (provider == LiveProvider.openrouter) {
             generationId =
@@ -836,15 +852,16 @@ class LiveModelRegistration {
           providerUsage = providerUsage.withOpenRouterReceipt(
             _credential,
             generationId,
-            lookup: !succeeded || providerUsage.cost == null,
-            successfulBody: httpStatus == 200,
+            lookup: !succeeded || errorBody || providerUsage.cost == null,
+            successfulBody: httpStatus == 200 && !errorBody,
             transport: _client,
           );
-        } else if (mayHaveBilled) {
-          // An ID may never arrive before the abort. Do not invent a charge.
-          providerUsage = providerUsage.withUnconfirmedCharge(
-            interrupted ? () async => null : null,
-          );
+        } else if (mayHaveBilled ||
+            (provider == LiveProvider.openrouter &&
+                !succeeded &&
+                (httpStatus != 200 || errorBody || interrupted) &&
+                providerUsage.cost != null)) {
+          providerUsage = providerUsage.withUnconfirmedCharge();
         }
       }
       completeUsage?.call(succeeded, providerUsage);

@@ -150,16 +150,18 @@ Future<List<SpeechWord>> transcribeOpenRouter(
   var unconfirmed = false;
   var successfulBody = false;
   Future<ProviderUsage?> Function()? lateReceipt;
-  ProviderUsage recordedUsage() => generationId != null
+  ProviderUsage recordedUsage({Future<ProviderUsage?> Function()? grace}) =>
+      generationId != null
       ? usage.withOpenRouterReceipt(
           route.credential,
           generationId,
-          lookup: !succeeded || usage.cost == null,
+          lookup: !succeeded || !successfulBody || usage.cost == null,
           successfulBody: successfulBody,
           transport: client,
+          lateReceipt: grace,
         )
-      : unconfirmed && usage.cost == null
-      ? usage.withUnconfirmedCharge()
+      : unconfirmed || grace != null || (usage.cost != null && !successfulBody)
+      ? usage.withUnconfirmedCharge(grace, route.credential.usageScope)
       : usage;
   try {
     final data = await _routerJson(
@@ -168,7 +170,7 @@ Future<List<SpeechWord>> transcribeOpenRouter(
       client: client,
       timeout: const Duration(minutes: 5),
       observeUsage: (data, id, status) {
-        successfulBody = status == 200;
+        successfulBody = status == 200 && data['error'] == null;
         generationId = ProviderUsage.openRouterGenerationId(data) ?? id;
         usage = ProviderUsage.fromResponse(LiveProvider.openrouter, data);
       },
@@ -206,9 +208,7 @@ Future<List<SpeechWord>> transcribeOpenRouter(
   } finally {
     complete?.call(
       succeeded,
-      lateReceipt != null
-          ? usage.withUnconfirmedCharge(lateReceipt)
-          : recordedUsage(),
+      recordedUsage(grace: lateReceipt),
       audioSeconds: audioSeconds,
     );
   }

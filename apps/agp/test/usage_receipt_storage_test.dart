@@ -1,165 +1,199 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_usage.dart';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+import 'desktop_provider_profiles_test.dart' show ControlledKeyring;
+
+const _rawId = 'gen-session-with-active-reader';
+final _credential = ProviderCredential(
+  LiveProvider.openrouter,
+  'session-fixture-receipt-key',
+);
+
 void main() {
-  const generationId = 'gen-session-receipt';
-  final fixtureStart = DateTime.now().toUtc();
-  late DateTime clock;
   late Directory workspace;
   late DesktopUsage ledger;
-  late RequestJournal journal;
-
   setUp(() {
-    clock = fixtureStart;
     workspace = Directory.systemTemp.createTempSync();
-    ledger = DesktopUsage(workspace, now: () => clock);
-    journal = RequestJournal.create('${workspace.path}/journal');
+    ledger = DesktopUsage(workspace);
   });
   tearDown(() {
     ledger.dispose();
-    journal.close();
     workspace.deleteSync(recursive: true);
   });
 
-  Row saved() {
-    final db = sqlite3.open('${workspace.path}/${DesktopUsage.fileName}');
-    try {
-      return db.select('SELECT * FROM provider_usage').single;
-    } finally {
-      db.close();
-    }
-  }
+  String dbPath() => '${workspace.path}/${DesktopUsage.fileName}';
+  UsageTotals total(DesktopUsage ledger) =>
+      ledger.report(from: DateTime(2020), through: DateTime(2040)).total;
 
-  Future<void> dispatch(
-    http.Response Function() lookup, {
-    String? scope,
-  }) async {
-    final client = MockClient((r) async {
-      if (r.method == 'POST') {
-        return http.Response('{"id":"$generationId"}', 408);
-      }
-      return lookup();
-    });
+  void dispatch(MockClient client) {
     addTearDown(client.close);
-    final registration = LiveModelRegistration(
-      ai: Genkit(),
-      provider: LiveProvider.openrouter,
-      credential: ProviderCredential(
-        LiveProvider.openrouter,
-        'fixture-session-key-receipt',
-        usageScope: scope,
+    ledger.begin(
+      LiveProvider.openrouter,
+      'openai/gpt-5-mini',
+      UsageFeature.chat,
+    )!(
+      false,
+      const ProviderUsage().withOpenRouterReceipt(
+        _credential,
+        _rawId,
+        lookup: true,
+        successfulBody: false,
+        transport: client,
       ),
-      journal: journal,
-      modelName: 'openai/gpt-5-mini',
-      upstream: 'openai',
-      client: client,
-      beginUsage: ledger.begin,
     );
-    await expectLater(
-      registration.generate(ModelRequest(messages: [])),
-      throwsA(isA<AgentFailure>()),
-    );
-    await Future<void>.delayed(const Duration(milliseconds: 80));
   }
-
-  test('a settled session-only receipt drops its raw generation ID', () async {
-    await dispatch(() => http.Response('{"data":{"total_cost":0.047}}', 200));
-    for (final file in workspace.listSync().whereType<File>()) {
-      expect(
-        String.fromCharCodes(file.readAsBytesSync()),
-        isNot(contains(generationId)),
-      );
-    }
-    ledger.dispose();
-    ledger = DesktopUsage(workspace, now: () => clock);
-    final total = ledger.report(from: clock, through: clock).total;
-    expect(total.cost, .047);
-    expect(saved()['generation_id'], isNull);
-  });
-
-  test('a missing generation ends pending without a retry', () async {
-    var gets = 0;
-    await dispatch(() {
-      gets++;
-      return http.Response('{}', 404);
-    });
-    final total = ledger.report(from: clock, through: clock).total;
-    expect(total.unknownCosts, 1);
-    expect(total.pendingCosts, 0);
-    expect(gets, 1);
-  });
 
   test(
-    'a pending generation expires after 24 hours without another lookup',
+    'a crash snapshot opens pending rows as unknown without a restart lookup',
     () async {
-      final credential = ProviderCredential(
-        LiveProvider.openrouter,
-        'fixture-session-key-receipt',
-        usageScope: 'saved-connection',
-      );
-      await ledger.resumePendingOpenRouter((_) async => credential);
-      await dispatch(
-        () => http.Response('{}', 429, headers: {'retry-after': '3600'}),
-        scope: 'saved-connection',
-      );
-      final dispatched = clock;
-      expect(
-        ledger.report(from: dispatched, through: clock).total.pendingCosts,
-        1,
-      );
-
-      ledger.dispose();
-      clock = clock.add(const Duration(hours: 24));
-      ledger = DesktopUsage(workspace, now: () => clock);
+      final hit = Completer<void>();
       var gets = 0;
-      final client = MockClient((_) async {
-        gets++;
-        return http.Response('{"data":{"total_cost":0.047}}', 200);
-      });
-      addTearDown(client.close);
-      await ledger.resumePendingOpenRouter(
-        (_) async => credential,
-        transport: client,
+      dispatch(
+        MockClient((_) async {
+          gets++;
+          if (!hit.isCompleted) hit.complete();
+          return http.Response('{}', 429, headers: {'retry-after': '3600'});
+        }),
       );
-      final total = ledger.report(from: dispatched, through: clock).total;
-      expect(total.pendingCosts, 0);
-      expect(total.unknownCosts, 1);
-      expect(gets, 0);
+      await hit.future;
+      expect(total(ledger).pendingCosts, 1);
+      final crashed = Directory('${workspace.path}/snapshot')..createSync();
+      final original = sqlite3.open(dbPath());
+      try {
+        original.execute('VACUUM INTO ?', [
+          '${crashed.path}/${DesktopUsage.fileName}',
+        ]);
+      } finally {
+        original.close();
+      }
+      await http.runWithClient(
+        () async {
+          final reopened = await DesktopController.open(
+            crashed,
+            providerKeyring: ControlledKeyring(),
+          );
+          try {
+            final db = sqlite3.open('${crashed.path}/${DesktopUsage.fileName}');
+            try {
+              expect(
+                db.select('SELECT state FROM provider_usage').single['state'],
+                'complete',
+              );
+            } finally {
+              db.close();
+            }
+            final report = total(reopened.usage);
+            expect(report.pendingCosts, 0);
+            expect(report.unknownCosts, 1);
+            expect(report.approximateCost, isTrue);
+            expect(gets, 1);
+          } finally {
+            await reopened.close();
+          }
+        },
+        () => MockClient((_) async {
+          gets++;
+          return http.Response('{"data":{"total_cost":0.047}}', 200);
+        }),
+      );
     },
   );
 
-  for (final (label, header, delay) in [
-    ('numeric', '86400', const Duration(hours: 1)),
-    (
-      'HTTP date',
-      HttpDate.format(fixtureStart.add(const Duration(days: 2))),
-      const Duration(hours: 1),
-    ),
-    (
-      'overflowing',
-      '9999999999999999999999999999999999999999',
-      const Duration(milliseconds: 250),
-    ),
-    ('invalid', 'not a date', const Duration(milliseconds: 250)),
-  ]) {
-    test('$label Retry-After is clamped or falls back to backoff', () async {
-      await dispatch(
-        () => http.Response('{}', 429, headers: {'retry-after': header}),
+  test('opening a workspace leaves existing tables intact and adds no lookup columns', () {
+    final existing = sqlite3.open(dbPath());
+    try {
+      existing.execute('CREATE TABLE workspace_fixture (value TEXT NOT NULL)');
+      existing.execute("INSERT INTO workspace_fixture VALUES ('keep')");
+    } finally {
+      existing.close();
+    }
+    ledger.begin(LiveProvider.local, 'fixture', UsageFeature.chat)!(
+      true,
+      const ProviderUsage(),
+    );
+    final db = sqlite3.open(dbPath());
+    try {
+      final columns = db
+          .select('PRAGMA table_info(provider_usage)')
+          .map((r) => r['name']);
+      expect(
+        columns,
+        isNot(
+          contains(
+            anyOf(
+              'next_attempt_at',
+              'generation_id',
+              'generation_scope',
+              'lookup_attempts',
+            ),
+          ),
+        ),
       );
-      final next =
-          saved().entries
-                  .where((cell) => cell.key == 'next_attempt_at')
-                  .firstOrNull
-                  ?.value
-              as int?;
-      expect(next, clock.add(delay).millisecondsSinceEpoch);
-    });
-  }
+      expect(db.select('SELECT cost FROM provider_usage').single['cost'], 0);
+      expect(
+        db.select('SELECT value FROM workspace_fixture').single['value'],
+        'keep',
+      );
+    } finally {
+      db.close();
+    }
+  });
+
+  test(
+    'settlement retries the WAL checkpoint after a report releases its reader',
+    () async {
+      final started = Completer<void>(), response = Completer<http.Response>();
+      dispatch(
+        MockClient((_) async {
+          started.complete();
+          return response.future;
+        }),
+      );
+      await started.future;
+      final reader = sqlite3.open(dbPath(), mode: OpenMode.readOnly);
+      try {
+        reader.execute('BEGIN');
+        reader.select('SELECT count(*) FROM provider_usage');
+        response.complete(http.Response('{"data":{"total_cost":0.047}}', 200));
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        expect(total(ledger).cost, .047);
+        reader.execute('COMMIT');
+      } finally {
+        reader.close();
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      final wal = File('${dbPath()}-wal');
+      expect(wal.existsSync() ? wal.lengthSync() : 0, 0);
+      expect(
+        workspace.listSync().whereType<File>().any(
+          (file) => latin1.decode(file.readAsBytesSync()).contains(_rawId),
+        ),
+        isFalse,
+      );
+    },
+  );
+
+  test('overflowing decimal Retry-After waits one hour', () async {
+    var gets = 0;
+    dispatch(
+      MockClient((_) async {
+        gets++;
+        return gets == 1
+            ? http.Response('{}', 429, headers: {'retry-after': '9' * 40})
+            : http.Response('{"data":{"total_cost":0.047}}', 200);
+      }),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 410));
+    expect(gets, 1);
+    expect(total(ledger).pendingCosts, 1);
+  });
 }

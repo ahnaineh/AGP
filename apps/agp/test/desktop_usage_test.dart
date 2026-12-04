@@ -44,11 +44,13 @@ void main() {
   late Directory workspace;
   late DateTime now;
   late DesktopUsage ledger;
+  late Duration clock;
 
   setUp(() {
     workspace = Directory.systemTemp.createTempSync();
     now = DateTime(2026, 12, 3, 12);
-    ledger = DesktopUsage(workspace, now: () => now);
+    clock = Duration.zero;
+    ledger = DesktopUsage(workspace, now: () => now, elapsed: () => clock);
   });
   tearDown(() {
     ledger.dispose();
@@ -173,67 +175,6 @@ void main() {
     },
   );
 
-  test(
-    'pending generation survives reopening before a second lookup session',
-    () async {
-      await ledger.resumePendingOpenRouter(
-        (scope) async => ProviderCredential(
-          LiveProvider.openrouter,
-          'fixture-key-for-accounting',
-        ),
-      );
-      final delayed = Completer<http.Response>();
-      final lookup = Completer<void>();
-      final client = MockClient((request) {
-        if (request.method == 'POST') {
-          return Future.value(http.Response('{"id":"gen-reopen"}', 408));
-        }
-        if (!lookup.isCompleted) lookup.complete();
-        return delayed.future;
-      });
-      final journal = RequestJournal.create(p.join(workspace.path, 'reopen'));
-      addTearDown(journal.close);
-      final registration = LiveModelRegistration(
-        ai: Genkit(),
-        provider: LiveProvider.openrouter,
-        credential: ProviderCredential(
-          LiveProvider.openrouter,
-          'fixture-key-for-accounting',
-          usageScope: 'saved-fixture',
-        ),
-        journal: journal,
-        modelName: 'openai/gpt-5-mini',
-        upstream: 'openai',
-        client: client,
-        beginUsage: ledger.begin,
-      );
-      await expectLater(
-        registration.generate(ModelRequest(messages: [])),
-        throwsA(isA<AgentFailure>()),
-      );
-      await lookup.future;
-      expect(report().total.pendingCosts, 1);
-      ledger.dispose();
-      ledger = DesktopUsage(workspace, now: () => now);
-      delayed.complete(http.Response('{"data":{"total_cost":0.047}}', 200));
-      expect(report().total.pendingCosts, 1);
-      final retry = MockClient((request) async {
-        expect(request.url.queryParameters, {'id': 'gen-reopen'});
-        return http.Response('{"data":{"total_cost":0.047}}', 200);
-      });
-      addTearDown(retry.close);
-      await ledger.resumePendingOpenRouter((scope) async {
-        expect(scope, 'saved-fixture');
-        return ProviderCredential(
-          LiveProvider.openrouter,
-          'fixture-key-for-accounting',
-        );
-      }, transport: retry);
-      expect(report().total.cost, .047);
-      expect(report().total.pendingCosts, 0);
-    },
-  );
-
   for (final reachable in [true, false]) {
     test(
       reachable
@@ -309,12 +250,12 @@ void main() {
         expect(report().total.pendingCosts, 1);
         expect(report().total.unknownCosts, 0);
         await body.close();
-        final start = now;
         final deadline = Stopwatch()..start();
         while (lookups < (reachable ? 2 : 3) &&
             deadline.elapsed < const Duration(seconds: 4)) {
           await Future<void>.delayed(const Duration(milliseconds: 20));
-          now = start.add(deadline.elapsed);
+          clock = deadline.elapsed;
+          if (!reachable && lookups >= 2) clock += const Duration(seconds: 60);
         }
         await Future<void>.delayed(const Duration(milliseconds: 20));
         expect(lookups, reachable ? 2 : 3);
@@ -509,12 +450,8 @@ void main() {
               'feature',
               'success',
               'state',
-              'generation_id',
-              'generation_scope',
               'generation_hash',
               'cost_authority',
-              'lookup_attempts',
-              'next_attempt_at',
               'input_tokens',
               'cache_read_tokens',
               'cache_write_tokens',

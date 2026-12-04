@@ -53,7 +53,9 @@ void main() {
 
   for (final restart in [false, true]) {
     test(
-      'a rejected response with inline zero is reconciled; restart=$restart',
+      restart
+          ? 'quit turns a provisional charge unknown with no lookup on startup'
+          : 'a rejected response with inline zero is reconciled in session',
       () async {
         final first = Completer<void>(), answer = Completer<http.Response>();
         var newGets = 0;
@@ -79,9 +81,11 @@ void main() {
             answer.complete(finalAmount());
             await Future<void>.delayed(const Duration(milliseconds: 120));
             final result = total();
-            expect(result.cost, .047);
+            expect(result.cost, restart ? null : .047);
             expect(result.pendingCosts, 0);
-            expect(newGets, restart ? 1 : 0);
+            expect(result.unknownCosts, restart ? 1 : 0);
+            expect(result.approximateCost, restart);
+            expect(newGets, 0);
           },
           () => MockClient((_) async {
             newGets++;

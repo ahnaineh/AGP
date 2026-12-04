@@ -396,55 +396,6 @@ class ProviderProfiles {
     );
   }
 
-  String? usageConnectionId(String id) => _profiles
-      .where(
-        (p) =>
-            p.provider == LiveProvider.openrouter &&
-            (p.id == id || p._keyId == id),
-      )
-      .firstOrNull
-      ?.id;
-
-  Future<ProviderCredential?> authorizeUsageReceipt(
-    String id,
-    ProviderCredential? Function(String) session,
-  ) async {
-    // Also accept the opaque keyring slot used by the previous ledger schema.
-    final original = _profiles
-        .where(
-          (p) =>
-              p.provider == LiveProvider.openrouter &&
-              (p.id == id || p._keyId == id),
-        )
-        .firstOrNull;
-    if (original == null) return null;
-    var profile = original;
-    while (true) {
-      final slot = profile._keyId;
-      if (slot == null) {
-        final credential = session(profile.id);
-        if (credential != null) return credential;
-        throw const ProviderProfileException('Connection key is unavailable.');
-      }
-
-      final key = await _keyring.read(slot);
-      final current = _profiles
-          .where(
-            (p) => p.id == profile.id && p.provider == LiveProvider.openrouter,
-          )
-          .firstOrNull;
-      if (current == null) return null;
-      if (current._keyId == slot) {
-        return ProviderCredential(
-          LiveProvider.openrouter,
-          key,
-          usageScope: current.id,
-        );
-      }
-      profile = current;
-    }
-  }
-
   void _checkRoute(
     ProviderRole role,
     ProviderRoute route,

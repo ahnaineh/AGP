@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
 
 import 'package:agp/desktop_controller.dart';
@@ -8,226 +8,169 @@ import 'package:agp_agent/agp_agent.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:sqlite3/sqlite3.dart';
 
 import 'desktop_provider_profiles_test.dart' show ControlledKeyring;
 
-const firstKey = 'gate-fixture-original-openrouter';
-const secondKey = 'gate-fixture-unrelated-openrouter';
-const gen = 'gen-round4-controller-receipt';
-http.Response failedInference() => http.Response(
-  jsonEncode({
-    'id': gen,
-    'error': {'code': 422},
-  }),
-  422,
-);
-http.Response delayedReceipt(String seconds) =>
-    http.Response('{}', 429, headers: {'retry-after': seconds});
-http.Response billed() => http.Response('{"data":{"total_cost":0.047}}', 200);
+class _HeldLookup extends http.BaseClient {
+  final started = Completer<void>();
+  final released = Completer<void>();
+  bool aborted = false;
 
-Future<void> waitFor(bool Function() condition) async {
-  final clock = Stopwatch()..start();
-  while (!condition() && clock.elapsed < const Duration(seconds: 4)) {
-    await Future<void>.delayed(const Duration(milliseconds: 10));
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    await request.finalize().drain<void>();
+    if (request.method == 'POST') {
+      return http.StreamedResponse(
+        Stream.value('{"id":"gen-held-lookup","error":{"code":408}}'.codeUnits),
+        408,
+      );
+    }
+    started.complete();
+    if (request case http.Abortable(:final abortTrigger?)) {
+      await Future.any([
+        abortTrigger.then((_) => aborted = true),
+        released.future,
+      ]);
+    } else {
+      await released.future;
+    }
+    return http.StreamedResponse(const Stream.empty(), 499);
   }
-  expect(
-    condition(),
-    isTrue,
-    reason: 'Timed out waiting for the scripted state',
-  );
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  late DesktopController app;
-  late Directory directory;
+  const saved = 'fixture-remembered-for-usage';
+  const other = 'fixture-user-entered-key';
+  const id = 'gen-which-connection';
+  late Directory dir;
   late ControlledKeyring ring;
-  late String a, b;
-  final waits = <int>[];
+  late DesktopController app;
+  late String profile;
+  UsageTotals totals() =>
+      app.usage.report(from: DateTime(2020), through: DateTime(2040)).total;
+  String kind(http.Request r) => r.headers['authorization'] == 'Bearer $saved'
+      ? 'remembered'
+      : r.headers['authorization'] == 'Bearer $other'
+      ? 'replacement'
+      : 'other';
+  http.Response timedOut() =>
+      http.Response('{"id":"$id","error":{"code":408}}', 408);
+  http.Response available() =>
+      http.Response('{"data":{"total_cost":0.047}}', 200);
   setUp(() async {
-    waits.clear();
-    directory = Directory.systemTemp.createTempSync('r4-saved-');
+    dir = Directory.systemTemp.createTempSync();
     ring = ControlledKeyring();
-    app = await DesktopController.open(directory, providerKeyring: ring);
-    for (final (label, key) in [('A', firstKey), ('B', secondKey)]) {
-      await app.saveProviderProfile(
-        name: label,
-        provider: LiveProvider.openrouter,
-        model: '',
-        keyChange: ProfileKeyChange.remember,
-        key: key,
-        authorizeForSession: true,
-      );
-    }
-    a = app.providerProfiles.firstWhere((p) => p.name == 'A').id;
-    b = app.providerProfiles.firstWhere((p) => p.name == 'B').id;
+    app = await DesktopController.open(dir, providerKeyring: ring);
+    await app.saveProviderProfile(
+      name: 'Router',
+      provider: LiveProvider.openrouter,
+      model: '',
+      keyChange: ProfileKeyChange.remember,
+      key: saved,
+      authorizeForSession: true,
+    );
+    profile = app.providerProfiles.single.id;
     await app.assignProviderRole(ProviderRole.chat, (
-      connectionId: a,
+      connectionId: profile,
       model: 'openai/gpt-5-mini',
       upstream: 'openai',
     ));
   });
   tearDown(() async {
     await app.close();
-    if (directory.existsSync()) directory.deleteSync(recursive: true);
+    dir.deleteSync(recursive: true);
   });
-  UsageTotals total() =>
-      app.usage.report(from: DateTime(2020), through: DateTime(2040)).total;
-  Future<void> ask(MockClient transport) async {
-    await app.ask('Hello', client: transport);
-    expect(total().requests, 1);
-    expect(total().failures, 1);
-  }
 
-  Future<void> reopen() async {
-    await app.close();
-    app = await DesktopController.open(directory, providerKeyring: ring);
-  }
-
-  Future<void> leavePending() async {
-    await ask(
-      MockClient((request) async {
-        if (request.method == 'POST') return failedInference();
-        expect(request.headers['authorization'], 'Bearer $firstKey');
-        return delayedReceipt('3600');
+  test('a session override with a remembered connection looks up its own generation', () async {
+    await app.disconnectConnection(profile);
+    await app.authorizeConnection(profile, sessionKey: other);
+    final trace = <String>[];
+    await app.ask(
+      'Hello',
+      client: MockClient((r) async {
+        final who = kind(r);
+        trace.add('${r.method} $who');
+        if (r.method == 'POST') return timedOut();
+        return who == 'replacement'
+            ? available()
+            : http.Response('{"error":{"code":404}}', 404);
       }),
     );
-    expect(total().pendingCosts, 1);
-  }
-
-  int? scheduledAttempt() {
-    final db = sqlite3.open('${directory.path}/${DesktopUsage.fileName}');
-    try {
-      return db
-              .select(
-                "SELECT next_attempt_at FROM provider_usage WHERE state = 'reconciling'",
-              )
-              .single['next_attempt_at']
-          as int?;
-    } finally {
-      db.close();
-    }
-  }
-
-  Future<void> reopenAfterCooldown() async {
-    await app.close();
-    final db = sqlite3.open('${directory.path}/${DesktopUsage.fileName}');
-    try {
-      // Advance the eligibility of the fixture without waiting an hour.
-      db.execute(
-        "UPDATE provider_usage SET next_attempt_at = 0 WHERE state = 'reconciling'",
-      );
-    } finally {
-      db.close();
-    }
-    app = await DesktopController.open(directory, providerKeyring: ring);
-  }
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    final t = totals();
+    expect(trace, ['POST replacement', 'GET replacement']);
+    expect(t.cost, .047);
+  });
 
   test(
-    'deleting a saved connection during backoff stops new authenticated GETs',
+    'rotation leaves an existing receipt on the exact dispatch key',
     () async {
-      final calls = <String?>[];
-      await ask(
-        MockClient((r) async {
-          if (r.method == 'POST') return failedInference();
-          calls.add(r.headers['authorization']);
-          return delayedReceipt('1');
+      final first = Completer<void>();
+      final trace = <String>[];
+      await app.ask(
+        'Hello',
+        client: MockClient((r) async {
+          final who = kind(r);
+          trace.add('${r.method} $who');
+          if (r.method == 'POST') return timedOut();
+          if (!first.isCompleted) {
+            first.complete();
+            return http.Response('{}', 429, headers: {'retry-after': '1'});
+          }
+          return who == 'remembered' ? available() : http.Response('{}', 403);
         }),
       );
-      await waitFor(() => calls.isNotEmpty);
-      expect(calls, ['Bearer $firstKey']);
-      await app.assignProviderRole(ProviderRole.chat, (
-        connectionId: b,
-        model: 'openai/gpt-5-mini',
-        upstream: 'openai',
-      ));
-      await app.deleteProviderProfile(a);
-      expect(total().unknownCosts, 1);
-      expect(total().pendingCosts, 0);
-      expect(ring.items.containsValue(firstKey), false);
-      await Future<void>.delayed(const Duration(milliseconds: 1100));
-      expect(calls, ['Bearer $firstKey']);
+      await first.future.timeout(const Duration(seconds: 3));
+      await app.saveProviderProfile(
+        id: profile,
+        name: 'Router',
+        provider: LiveProvider.openrouter,
+        model: '',
+        keyChange: ProfileKeyChange.remember,
+        key: other,
+        authorizeForSession: false,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 1350));
+      final t = totals();
+      expect(trace, ['POST remembered', 'GET remembered', 'GET remembered']);
+      expect(t.cost, .047);
     },
   );
 
-  test('deleting a saved connection before startup does not substitute another key', () async {
-    await leavePending();
-    await app.assignProviderRole(ProviderRole.chat, (
-      connectionId: b,
-      model: 'openai/gpt-5-mini',
-      upstream: 'openai',
-    ));
-    await app.deleteProviderProfile(a);
-    var gets = 0;
-    await http.runWithClient(
-      () async {
-        await reopen();
-        expect(total().unknownCosts, 1);
-        expect(gets, 0);
-      },
-      () => MockClient((_) async {
-        gets++;
-        return billed();
-      }),
-    );
-  });
-
-  test('Retry-After 3600 survives restart without an early lookup', () async {
-    final dispatched = DateTime.now().millisecondsSinceEpoch;
-    await ask(
-      MockClient((r) async {
-        if (r.method == 'POST') return failedInference();
-        waits.add(DateTime.now().millisecondsSinceEpoch);
-        return delayedReceipt('3600');
-      }),
-    );
-    await waitFor(() => waits.isNotEmpty);
-    await waitFor(() => (scheduledAttempt() ?? 0) - dispatched >= 3600000);
-    final original = scheduledAttempt();
-    await http.runWithClient(
-      () async {
-        await reopen();
-        await Future<void>.delayed(const Duration(milliseconds: 120));
-        expect(total().pendingCosts, 1);
-        expect(scheduledAttempt(), original);
-        expect(waits, hasLength(1));
-        await reopenAfterCooldown();
-        await waitFor(() => total().pendingCosts == 0);
-        expect(total().cost, .047);
-      },
-      () => MockClient((r) async {
-        expect(r.headers['authorization'], 'Bearer $firstKey');
-        waits.add(DateTime.now().millisecondsSinceEpoch);
-        return billed();
-      }),
-    );
-  });
-
   test(
-    'a temporarily locked keyring does not discard the only pending receipt',
+    'deleting a connection during backoff abandons its receipt immediately',
     () async {
-      await leavePending();
+      final first = Completer<void>();
       var gets = 0;
-      await http.runWithClient(
-        () async {
-          ring.readProblem = KeyringProblem.locked;
-          await reopenAfterCooldown();
-          await waitFor(() => (scheduledAttempt() ?? 0) > 0);
-          expect(total().pendingCosts, 1);
-          expect(total().unknownCosts, 0);
-          expect(gets, 0);
-          ring.readProblem = null;
-          await reopenAfterCooldown();
-          await waitFor(() => total().pendingCosts == 0);
-          expect(total().cost, .047);
-          expect(gets, 1);
-        },
-        () => MockClient((_) async {
-          gets++;
-          return billed();
-        }),
-      );
+      final client = MockClient((r) async {
+        if (r.method == 'POST') return timedOut();
+        gets++;
+        if (!first.isCompleted) first.complete();
+        return http.Response('{}', 429, headers: {'retry-after': '1'});
+      });
+      addTearDown(client.close);
+      await app.ask('Hello', client: client);
+      await first.future.timeout(const Duration(seconds: 3));
+      await app.assignProviderRole(ProviderRole.chat, null);
+      await app.deleteProviderProfile(profile);
+      expect(totals().unknownCosts, 1);
+      expect(totals().pendingCosts, 0);
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      expect(gets, 1);
     },
   );
+  test('deleting a connection aborts its in-flight lookup', () async {
+    final client = _HeldLookup();
+    addTearDown(() {
+      client.released.complete();
+      client.close();
+    });
+    await app.ask('Hello', client: client);
+    await client.started.future.timeout(const Duration(seconds: 2));
+    await app.assignProviderRole(ProviderRole.chat, null);
+    await app.deleteProviderProfile(profile);
+    expect(totals().unknownCosts, 1);
+    expect(client.aborted, isTrue);
+  });
 }

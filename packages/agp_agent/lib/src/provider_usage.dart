@@ -18,20 +18,18 @@ enum OpenRouterCostAuthority {
 class OpenRouterUsageReceipt {
   OpenRouterUsageReceipt._(
     this.id,
-    this.connectionId,
+    this.credential,
     this.lookup,
     this.authority,
     this.transport,
-    this.sessionCredential,
   );
 
   final String id;
-  final String? connectionId;
+  final ProviderCredential credential;
+  String? get connectionId => credential.usageScope;
   final bool lookup;
   final OpenRouterCostAuthority authority;
   final http.Client? transport;
-  // Only unscoped calls can use the ephemeral supplied credential.
-  final ProviderCredential? sessionCredential;
 }
 
 /// Only normalized accounting fields cross into the desktop usage store.
@@ -49,6 +47,7 @@ class ProviderUsage {
     this.unconfirmedCharge = false,
     this.reconciliation,
     this.generation,
+    this.pendingConnectionId,
   });
 
   /// Total input, including cache reads and writes.
@@ -59,10 +58,16 @@ class ProviderUsage {
   final bool unconfirmedCharge;
   final Future<ProviderUsage?> Function()? reconciliation;
   final OpenRouterUsageReceipt? generation;
+  final String? pendingConnectionId;
 
   ProviderUsage withUnconfirmedCharge([
     Future<ProviderUsage?> Function()? lookup,
-  ]) => _withReceipt(unconfirmed: true, lookup: lookup);
+    String? connectionId,
+  ]) => _withReceipt(
+    unconfirmed: true,
+    lookup: lookup,
+    connectionId: connectionId,
+  );
 
   ProviderUsage withOpenRouterReceipt(
     ProviderCredential credential,
@@ -70,15 +75,17 @@ class ProviderUsage {
     required bool lookup,
     required bool successfulBody,
     http.Client? transport,
+    Future<ProviderUsage?> Function()? lateReceipt,
   }) {
     if (id == null || !credential._validGenerationId(id)) {
       return lookup ? withUnconfirmedCharge() : this;
     }
     return _withReceipt(
-      unconfirmed: lookup && cost == null,
+      unconfirmed: lookup,
+      lookup: lateReceipt,
       generation: OpenRouterUsageReceipt._(
         id,
-        credential.usageScope,
+        credential,
         lookup,
         cost == null
             ? OpenRouterCostAuthority.none
@@ -86,7 +93,6 @@ class ProviderUsage {
             ? OpenRouterCostAuthority.successfulBody
             : OpenRouterCostAuthority.errorBody,
         transport,
-        credential.usageScope == null ? credential : null,
       ),
     );
   }
@@ -95,6 +101,7 @@ class ProviderUsage {
     required bool unconfirmed,
     OpenRouterUsageReceipt? generation,
     Future<ProviderUsage?> Function()? lookup,
+    String? connectionId,
   }) => ProviderUsage(
     inputTokens: inputTokens,
     cacheReadTokens: cacheReadTokens,
@@ -108,6 +115,7 @@ class ProviderUsage {
     unconfirmedCharge: unconfirmed,
     reconciliation: lookup,
     generation: generation,
+    pendingConnectionId: connectionId,
   );
 
   static final _generationId = RegExp(r'^gen-[A-Za-z0-9_-]+$');
