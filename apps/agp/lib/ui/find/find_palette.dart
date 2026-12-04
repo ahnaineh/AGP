@@ -247,10 +247,24 @@ class _FindPaletteState extends State<FindPalette> {
         hits = const [];
       }
       if (!mounted || generation != _generation) return;
+      // Transcript rows insert above chats and Ask, so keep the highlighted
+      // item selected by identity rather than by position.
+      final before = _results();
+      final selected = _index < before.length ? before[_index] : null;
       setState(() {
         _transcriptHits = hits;
         _transcriptQuery = text;
         _searching = false;
+        if (selected != null) {
+          final after = _results().indexWhere(
+            (item) =>
+                identical(item, selected) ||
+                (item.group == selected.group &&
+                    item.title == selected.title &&
+                    item.subtitle == selected.subtitle),
+          );
+          if (after >= 0) _index = after;
+        }
       });
     });
   }
@@ -286,16 +300,32 @@ class _FindPaletteState extends State<FindPalette> {
   void _move(int delta, int count) {
     if (count == 0) return;
     setState(() => _index = (_index + delta) % count);
+    _revealSelected(delta, count, retry: true);
+  }
+
+  void _revealSelected(int delta, int count, {required bool retry}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final context = _selectedKey.currentContext;
-      if (context != null && mounted) {
+      if (context != null) {
         Scrollable.ensureVisible(
           context,
           alignmentPolicy: delta > 0
               ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
               : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
         );
+        return;
       }
+      // The row is outside the built range, e.g. after wrapping around.
+      // Jump to the nearer end so it gets built, then reveal it.
+      if (!retry || !_scroll.hasClients) return;
+      final position = _scroll.position;
+      _scroll.jumpTo(
+        _index < count / 2
+            ? position.minScrollExtent
+            : position.maxScrollExtent,
+      );
+      _revealSelected(delta, count, retry: false);
     });
   }
 
