@@ -159,6 +159,20 @@ class SourceInput {
   final int? startMs;
   final int? endMs;
   final List<TranscriptWordTiming> wordTimings;
+
+  /// The language the speech provider reported for most of this source's
+  /// words (a short tag such as `en` or `ar`).
+  final String? language;
+
+  /// The languages the recording was configured to transcribe, as a user
+  /// set them. Empty when none was named (automatic detection).
+  final List<String> configuredLanguages;
+
+  /// The languages this source's passages are known to be in: the reported
+  /// one, else the configured ones. Empty when unknown. Search uses them to
+  /// choose translation targets.
+  List<String> get passageLanguages =>
+      language == null ? configuredLanguages : [language!];
   final String? reason;
   final List<SourceRef> replaces;
   SourceInput({
@@ -177,9 +191,12 @@ class SourceInput {
     this.startMs,
     this.endMs,
     List<TranscriptWordTiming> wordTimings = const [],
+    this.language,
+    List<String> configuredLanguages = const [],
     this.reason,
     List<SourceRef> replaces = const [],
   }) : wordTimings = List.unmodifiable(wordTimings),
+       configuredLanguages = List.unmodifiable(configuredLanguages),
        replaces = List.unmodifiable(replaces) {
     _id(eventId, 'eventId');
     _id(sourceId, 'sourceId');
@@ -187,6 +204,11 @@ class SourceInput {
     _id(content, 'content');
     if (meetingId != null) _id(meetingId!, 'meetingId');
     if (speakerPersonId != null) _id(speakerPersonId!, 'speakerPersonId');
+    for (final tag in [?language, ...this.configuredLanguages]) {
+      if (!RegExp(r'^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$').hasMatch(tag)) {
+        throw ArgumentError.value(tag, 'language');
+      }
+    }
     if (!const [
       'unknown',
       'suggested',
@@ -247,6 +269,9 @@ class SourceInput {
         for (final word in wordTimings)
           [word.startChar, word.endChar, word.startMs, word.endMs],
       ],
+    'language': ?language,
+    if (configuredLanguages.isNotEmpty)
+      'configured_languages': configuredLanguages,
     if (reason != null) 'reason': reason,
     'replaces': replaces.map((v) => v.toJson()).toList(),
   };
@@ -268,6 +293,8 @@ class SourceInput {
       'start_ms',
       'end_ms',
       'word_timings',
+      'language',
+      'configured_languages',
       'reason',
       'replaces',
     ];
@@ -304,10 +331,58 @@ class SourceInput {
             _ => throw const FormatException('Invalid transcript word timing'),
           },
       ],
+      language: json['language'] as String?,
+      configuredLanguages: [
+        for (final tag in json['configured_languages'] as List? ?? const [])
+          tag as String,
+      ],
       reason: json['reason'] as String?,
       replaces: _list(json['replaces'], SourceRef.fromJson),
     );
   }
+}
+
+/// Orders archived transcript passages on their capture clock. Older ASR
+/// IDs encode the frame and ordinal as separate numeric path components.
+int compareTranscriptSources(SourceInput left, SourceInput right) {
+  final date = left.recordedAt.compareTo(right.recordedAt);
+  if (date != 0) return date;
+
+  ({int epoch, String clock, int frame, int ordinal})? position(
+    SourceInput input,
+  ) {
+    final parts = input.sourceId.split('/');
+    if (input.kind != SourceKind.transcript ||
+        parts.length != 7 ||
+        parts[0] != 'asr') {
+      return null;
+    }
+    final legacyFrame = int.tryParse(parts[5]);
+    final legacyOrdinal = int.tryParse(parts[6]);
+    return (
+      epoch: parts[3] == 'initial'
+          ? 0
+          : int.tryParse(parts[3].split('-').last) ?? 0,
+      clock: legacyFrame != null ? parts[2] : '',
+      frame: legacyFrame ?? input.startMs ?? 0,
+      ordinal: legacyOrdinal ?? 0,
+    );
+  }
+
+  final a = position(left), b = position(right);
+  if (a == null || b == null) {
+    if (a != null) return 1;
+    if (b != null) return -1;
+    return left.sourceId.compareTo(right.sourceId);
+  }
+  final epoch = a.epoch.compareTo(b.epoch);
+  if (epoch != 0) return epoch;
+  final clock = a.clock.compareTo(b.clock);
+  if (clock != 0) return clock;
+  final frame = a.frame.compareTo(b.frame);
+  if (frame != 0) return frame;
+  final ordinal = a.ordinal.compareTo(b.ordinal);
+  return ordinal != 0 ? ordinal : left.sourceId.compareTo(right.sourceId);
 }
 
 class SourceSnapshot {
@@ -345,21 +420,25 @@ class Meeting {
   final String title;
   final DateTime startedAt;
   final String timezone;
+  final String? recordingId;
   Meeting({
     required this.id,
     required this.title,
     required this.startedAt,
     required this.timezone,
+    this.recordingId,
   }) {
     _id(id, 'id');
     _id(title, 'title');
     _id(timezone, 'timezone');
+    if (recordingId case final id?) _id(id, 'recordingId');
   }
   Map<String, dynamic> toJson() => {
     'id': id,
     'title': title,
     'started_at': startedAt.toUtc().toIso8601String(),
     'timezone': timezone,
+    'recording_id': ?recordingId,
   };
   factory Meeting.fromJson(Map<String, dynamic> json) {
     return Meeting(
@@ -367,6 +446,7 @@ class Meeting {
       title: json['title'] as String,
       startedAt: parseTimestamp(json['started_at']),
       timezone: json['timezone'] as String,
+      recordingId: json['recording_id'] as String?,
     );
   }
 }

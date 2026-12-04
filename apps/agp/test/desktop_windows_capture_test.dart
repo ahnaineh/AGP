@@ -233,7 +233,7 @@ void main() {
     final taps = <(int, int)>[];
     final recording = await start(
       system,
-      onPcm: (frame, pcm, _) => taps.add((frame, pcm.length)),
+      onPcm: (_, frame, pcm, _) => taps.add((frame, pcm.length)),
     );
     final stream = runner.started.single;
     runner.pcm(stream, 3, 2);

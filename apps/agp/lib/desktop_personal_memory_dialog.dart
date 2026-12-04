@@ -5,14 +5,6 @@ import 'desktop_personal_memory.dart';
 import 'desktop_settings_form.dart';
 import 'ui/theme/agp_theme_tokens.dart';
 
-Future<void> showPersonalMemorySettings(
-  BuildContext context,
-  DesktopController controller,
-) => showDialog<void>(
-  context: context,
-  builder: (_) => PersonalMemorySettingsPanel(controller),
-);
-
 /// Shows the personal memory entries an answer relied on.
 Future<void> showPersonalReplyEvidence(
   BuildContext context,

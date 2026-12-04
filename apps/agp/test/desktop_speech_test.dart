@@ -54,12 +54,15 @@ void main() {
   var memoryClosed = false;
   final format = PcmFormat(sampleRate: rate, channels: 2);
 
-  SpeechProfile profile(SpeechProvider provider) {
+  SpeechProfile profile(
+    SpeechProvider provider, {
+    SpeechOption language = SpeechOption.bilingual,
+  }) {
     final p = profiles.profile(provider);
     return (
       provider: provider,
       model: p.model,
-      language: SpeechOption.bilingual,
+      language: language,
       python: '',
       whisper: '',
       diarizer: '',
@@ -105,12 +108,20 @@ void main() {
     await root.delete(recursive: true);
   });
 
-  Future<void> saveAudio({bool gap = false, int tailSeconds = 3}) async {
+  Future<void> saveAudio({
+    bool gap = false,
+    int tailSeconds = 3,
+    bool singleWav = true,
+  }) async {
     final library = await MediaLibrary.open(libraryRoot: media);
     try {
       for (final (index, frames, start) in [
-        (1, rate * 25, 0),
-        (2, rate * tailSeconds, rate * (gap ? 30 : 25)),
+        if (singleWav)
+          (1, rate * (25 + tailSeconds), 0)
+        else ...[
+          (1, rate * 25, 0),
+          (2, rate * tailSeconds, rate * (gap ? 30 : 25)),
+        ],
       ]) {
         final writer = await library.begin(
           SegmentSpec(
@@ -163,9 +174,12 @@ void main() {
   Future<void> archiveDeepgram(
     List<SpeechWord> words, {
     int tailSeconds = 3,
+    SpeechOption language = SpeechOption.bilingual,
   }) async {
-    fixture.deepgramFinal = words;
-    final deepgram = profile(SpeechProvider.deepgram);
+    fixture
+      ..deepgramFinal = words
+      ..deepgramLanguage = language;
+    final deepgram = profile(SpeechProvider.deepgram, language: language);
     await profiles.validateAndSave(deepgram, 'fixture-dg');
     await saveAudio(tailSeconds: tailSeconds);
     await run.batch(id, deepgram);
@@ -197,6 +211,70 @@ void main() {
       captureClock.elapsed,
     );
     await _until(() => liveTurns.isNotEmpty);
+  }
+
+  test(
+    'a turn keeps a language reported for more than half of its words',
+    () async {
+      expect(speechLanguage('en-US'), 'en');
+      expect(speechLanguage('AR'), 'ar');
+      expect(speechLanguage('multi'), isNull);
+      expect(speechLanguage(7), isNull);
+      await archiveDeepgram([
+        speechWord(0.0, 0.5, 'Shipping', '0', language: 'en-US'),
+        speechWord(0.5, 1.0, 'yalla', '0', language: 'ar'),
+        speechWord(1.0, 1.5, 'invoice.', '0', language: 'en'),
+        // A tie is not more than half: the configured languages stand.
+        speechWord(25.0, 25.5, 'فاتورة', '1', language: 'ar'),
+        speechWord(25.5, 26.0, 'shipping.', '1', language: 'en'),
+        // A plurality without a majority is not enough either.
+        speechWord(26.0, 26.5, 'الشحن', '1', language: 'ar'),
+        speechWord(26.5, 27.0, 'وصلت.', '1'),
+      ]);
+      final sources = await memory.listSources(meetingId: id);
+      expect(
+        {for (final s in sources) s.input.speakerLabel: s.input.language},
+        {'Speaker 1': 'en', 'Speaker 2': null},
+      );
+      // Speaker 2 counts as the recording's configured Arabic + English.
+      expect(await memory.archiveLanguages(), [
+        (language: 'en', passages: 2),
+        (language: 'ar', passages: 1),
+      ]);
+    },
+  );
+
+  test('Speechmatics per-word languages are kept per turn', () async {
+    fixture.speechmaticsLanguages = ['en', 'ar', 'en'];
+    final p = profile(SpeechProvider.speechmatics);
+    await profiles.validateAndSave(p, 'fixture-sm');
+    await saveAudio();
+    await run.batch(id, p);
+    final sources = await memory.listSources(meetingId: id);
+    expect(
+      {for (final s in sources) s.input.content: s.input.language},
+      {'Orchard plan': 'en', 'Cedar budget': 'ar', 'Orchard returns': 'en'},
+    );
+  });
+
+  for (final (option, expected) in [
+    (SpeechOption.english, ['en']),
+    (SpeechOption.bilingual, ['ar', 'en']),
+    (SpeechOption.multilingual, <String>[]),
+  ]) {
+    test('unreported turns keep every configured language: $option', () async {
+      await archiveDeepgram([
+        speechWord(0.0, 0.5, 'Shipping', '0'),
+        speechWord(0.5, 1.0, 'invoice.', '0'),
+      ], language: option);
+      final source = (await memory.listSources(meetingId: id)).single.input;
+      expect(source.language, isNull);
+      expect(source.configuredLanguages, expected);
+      // No language is guessed from the text: unknown adds nothing.
+      expect(await memory.archiveLanguages(), [
+        for (final language in expected) (language: language, passages: 1),
+      ]);
+    });
   }
 
   test('the archive keeps a sentence crossing 12 s and 64 words', () async {
@@ -531,20 +609,22 @@ void main() {
     expect(polls, ['/jobs/$accepted']);
   });
 
-  test('local batch forwards packed gaps and archives capture-clock bounds', () async {
+  test('local batch keeps each WAV on its capture clock', () async {
     // This executable stands in for Python/model inference. It checks the
     // host boundary independently; neural timing rejection has Python controls.
     final interpreter = File('${root.path}/fixture-python');
     await interpreter.writeAsString(r'''#!/usr/bin/python3
-import json, sys
+import json, sys, wave
 from pathlib import Path
 if sys.argv[2] == 'probe':
     sys.exit(0)
 assert sys.argv[2] == 'transcribe'
-assert json.loads(sys.argv[8]) == [25.0]
-Path(sys.argv[7]).write_text(json.dumps([
-    {'start': 25.5, 'end': 26.0, 'text': 'Gap mapped passage', 'speaker': None}
-]))
+assert json.loads(sys.argv[8]) == []
+with wave.open(sys.argv[6], 'rb') as wav:
+    words = [] if wav.getnframes() > 3 * 48000 else [
+        {'start': 0.5, 'end': 1.0, 'text': 'Gap mapped passage', 'speaker': None}
+    ]
+Path(sys.argv[7]).write_text(json.dumps(words))
 ''');
     final permissions = await Process.run('chmod', ['+x', interpreter.path]);
     expect(permissions.exitCode, 0);
@@ -558,7 +638,7 @@ Path(sys.argv[7]).write_text(json.dumps([
       diarizer: models.path,
     );
     await profiles.validateAndSave(local, '');
-    await saveAudio(gap: true);
+    await saveAudio(gap: true, singleWav: false);
     await run.batch(id, local);
     final source = (await memory.findSources('Gap mapped passage'))
         .single
@@ -573,20 +653,35 @@ Path(sys.argv[7]).write_text(json.dumps([
     (SpeechProvider.speechmatics, 'fixture-sm'),
     (SpeechProvider.deepgram, 'fixture-dg'),
   ]) {
-    test(
-      '${provider.label} batch uploads one whole track across two WAVs',
-      () async {
-        final p = profile(provider);
-        await profiles.validateAndSave(p, key);
-        expect(profiles.dispatch, SpeechDispatch.manual);
-        await saveAudio();
-        await run.batch(id, p);
-        await run.batch(id, p);
-        await checkRestart(batch: true);
-        expect(fixture.batches, 1);
-        expect(fixture.streams, 0);
-      },
-    );
+    test('${provider.label} batch uploads each WAV once', () async {
+      final p = profile(provider);
+      await profiles.validateAndSave(p, key);
+      expect(profiles.dispatch, SpeechDispatch.manual);
+      fixture.batchByWav = true;
+      await saveAudio(singleWav: false);
+      await run.batch(id, p);
+      await run.batch(id, p);
+      final rows = await memory.listSources(meetingId: id);
+      final first = rows
+          .singleWhere((row) => row.input.content == 'Orchard plan')
+          .input;
+      final second = rows
+          .singleWhere((row) => row.input.content == 'Cedar budget')
+          .input;
+      expect(first.startMs, 100);
+      expect(second.startMs, 26000);
+      expect(speechSource(second)?.speaker, 'Speaker 2');
+      expect(
+        await memory.captureWavForSource(first.sourceId),
+        '$id/playbackStream/initial/part-1',
+      );
+      expect(
+        await memory.captureWavForSource(second.sourceId),
+        '$id/playbackStream/initial/part-2',
+      );
+      expect(fixture.batches, 2);
+      expect(fixture.streams, 0);
+    });
 
     test(
       '${provider.label} live separates interim/final and archives both speakers on stop',
@@ -622,6 +717,61 @@ Path(sys.argv[7]).write_text(json.dumps([
       },
     );
   }
+
+  test('live capture binds passages to the WAV sent on each socket', () async {
+    await profiles.validateAndSave(
+      profile(SpeechProvider.deepgram),
+      'fixture-dg',
+    );
+    profiles.setDispatch(SpeechDispatch.live);
+    final library = await MediaLibrary.open(libraryRoot: media);
+    final digests = <String, String>{};
+    try {
+      for (final (index, start) in [(1, 0), (2, rate * 5)]) {
+        final spec = SegmentSpec(
+          sessionId: id,
+          trackId: 'playbackStream',
+          epochId: 'initial',
+          segmentId: 'part-$index',
+          relativePath: '$id/playbackStream/part-$index.wav',
+          format: format,
+          maxFrames: rate,
+          startFrame: start,
+        );
+        final writer = await library.begin(spec);
+        await writer.write(Uint8List(rate * format.bytesPerFrame));
+        digests[spec.identity] = (await writer.finalize()).sha256!;
+      }
+    } finally {
+      await library.close();
+    }
+    run.startCapture(id);
+    final first = '$id/playbackStream/initial/part-1';
+    final second = '$id/playbackStream/initial/part-2';
+    for (final (wav, start, index) in [(first, 0, 1), (second, rate * 5, 2)]) {
+      run.addPcm(
+        'playbackStream',
+        'initial',
+        format,
+        start,
+        Uint8List(rate * format.bytesPerFrame),
+        captureClock.elapsed,
+        wavId: wav,
+      );
+      await _until(() => fixture.streams == index);
+    }
+    run.endCapture(id, false);
+    await run.wait();
+    final rows = await memory.listSources(meetingId: id);
+    expect(rows, hasLength(4));
+    expect(await memory.boundCaptureWavDigests(id), digests);
+    for (final row in rows) {
+      expect(
+        await memory.captureWavForSource(row.input.sourceId),
+        row.input.startMs! < 5000 ? first : second,
+      );
+    }
+  });
 
   group('live captions', () {
     List<LiveCaptionLine> drafts() => [

@@ -95,7 +95,7 @@ BEGIN
             VALUE "InternalName", "agp" "\0"
             VALUE "LegalCopyright", "Copyright (C) AGP contributors" "\0"
             VALUE "OriginalFilename", "agp.exe" "\0"
-            VALUE "ProductName", "AGP Meeting notebook" "\0"
+            VALUE "ProductName", "Duo" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

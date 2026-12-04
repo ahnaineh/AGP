@@ -4,6 +4,17 @@ import 'models.dart';
 /// by when they were said (for "latest"/"originally" questions).
 enum SearchOrder { relevance, newest, oldest }
 
+/// Another wording of a search query, such as a translation, with its own
+/// optional semantic scores. Searched with the request's filters.
+class QueryVariant {
+  QueryVariant(this.query, {Map<(String, int, int), double>? vectorScores})
+    : vectorScores = vectorScores == null
+          ? null
+          : Map.unmodifiable(vectorScores);
+  final String query;
+  final Map<(String, int, int), double>? vectorScores;
+}
+
 class ChunkSearchRequest {
   ChunkSearchRequest({
     this.query = '',
@@ -20,7 +31,9 @@ class ChunkSearchRequest {
     this.limit = 8,
     this.candidateLimit = 100,
     Map<(String, int, int), double>? vectorScores,
-  }) : meetingIds = meetingIds == null ? null : Set.unmodifiable(meetingIds),
+    List<QueryVariant> alternatives = const [],
+  }) : alternatives = List.unmodifiable(alternatives),
+       meetingIds = meetingIds == null ? null : Set.unmodifiable(meetingIds),
        speakers = speakers == null ? null : Set.unmodifiable(speakers),
        kinds = kinds == null ? null : Set.unmodifiable(kinds),
        vectorScores = vectorScores == null
@@ -52,6 +65,16 @@ class ChunkSearchRequest {
   /// Optional semantic scores keyed by `(source id, revision, chunk index)`,
   /// from an embedding index. Fused with BM25 by reciprocal rank.
   final Map<(String, int, int), double>? vectorScores;
+
+  /// Extra wordings of [query] (for example translations into the archive's
+  /// languages). Each is searched like the query itself and fused with it.
+  final List<QueryVariant> alternatives;
+
+  /// The query and its alternatives, original first.
+  List<QueryVariant> get variants => [
+    QueryVariant(query, vectorScores: vectorScores),
+    ...alternatives,
+  ];
   bool get browsing => query.trim().isEmpty;
 }
 
@@ -135,10 +158,12 @@ class ReleaseReport {
     required List<SourceRef> superseded,
     required List<SourceRef> withdrawn,
     List<SourceRef> unavailable = const [],
+    List<SourceRef> retained = const [],
   }) : current = List.unmodifiable(current),
        superseded = List.unmodifiable(superseded),
        withdrawn = List.unmodifiable(withdrawn),
-       unavailable = List.unmodifiable(unavailable);
+       unavailable = List.unmodifiable(unavailable),
+       retained = List.unmodifiable(retained);
 
   /// Active at the cited revision, or explicitly historical.
   final List<SourceRef> current;
@@ -152,4 +177,7 @@ class ReleaseReport {
   /// Stored, but this build cannot read the revision (for example one the
   /// derived-index rebuild skipped). Never shown, so never released.
   final List<SourceRef> unavailable;
+
+  /// Citation markers only. No matching source body is available.
+  final List<SourceRef> retained;
 }

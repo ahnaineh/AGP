@@ -8,6 +8,7 @@ import 'package:schemantic/schemantic.dart';
 import 'core.dart';
 import 'presentation.dart';
 import 'prompts.dart';
+import 'query_translation.dart';
 
 part 'tools.dart';
 
@@ -112,6 +113,7 @@ class AssistantAnswer {
     status: status,
     sources: [
       ...report.current,
+      ...report.retained,
       for (final r in report.superseded)
         SourceRef(
           sourceId: r.sourceId,
@@ -155,6 +157,7 @@ class AssistantOutcome {
     required this.modelCalls,
     required this.toolCalls,
     required this.encodingCalls,
+    this.translationCalls = 0,
     required this.recoveredErrors,
     required this.peakContextCharacters,
     this.usedPrivateEvidence = false,
@@ -170,6 +173,9 @@ class AssistantOutcome {
   final String? failure;
   final List<TurnUsage> usage;
   final int modelCalls, toolCalls, encodingCalls, recoveredErrors;
+
+  /// Search-query translation calls, successful or not.
+  final int translationCalls;
   final int peakContextCharacters;
 
   /// Personal memory changes made during this answer (already applied).
@@ -191,6 +197,7 @@ class AssistantOutcome {
     'model_calls': modelCalls,
     'tool_calls': toolCalls,
     'encoding_calls': encodingCalls,
+    'translation_calls': translationCalls,
     'recovered_errors': recoveredErrors,
     'peak_context_characters': peakContextCharacters,
     'usage': usage.map((u) => u.toJson()).toList(),
@@ -214,6 +221,7 @@ class AssistantAgent<C> {
     required this.capabilities,
     this.semanticScores,
     this.semanticLocality = ModelLocality.sameMachine,
+    this.queryTranslator,
     this.userNotes,
     this.onUserNotesShown,
     this.notesWriter,
@@ -237,6 +245,11 @@ class AssistantAgent<C> {
   final ModelCapabilities capabilities;
   final SemanticScores? semanticScores;
   final ModelLocality semanticLocality;
+
+  /// Translates each search query into the languages of the archive, so a
+  /// question finds meetings held in another language. Null searches the
+  /// query as written. A failed translation searches it as written too.
+  final QueryTranslator? queryTranslator;
   final UserNotesReader? userNotes;
   final void Function(List<UserNote> notes)? onUserNotesShown;
   final MeetingNotesWriter? notesWriter;
@@ -293,6 +306,9 @@ class AssistantAgent<C> {
       budget: budget,
       cancel: controller.token,
       encodingAllowed: permitted.contains(semanticLocality),
+      translationAllowed:
+          queryTranslator == null ||
+          permitted.contains(queryTranslator!.locality),
     )..maxResultCharacters = maxToolResultCharacters;
     final names = toolbox.names;
     final activeHostTools = toolbox.activeHostTools;
@@ -332,6 +348,7 @@ class AssistantAgent<C> {
           modelCalls: models,
           toolCalls: tools,
           encodingCalls: toolbox.encodings,
+          translationCalls: toolbox.translations,
           recoveredErrors: errors,
           peakContextCharacters: peak,
           saved: toolbox.saved,

@@ -250,8 +250,6 @@ extension ChunkSearch on MemoryStore {
       ], semantic: false);
     }
 
-    final lexical = <_ChunkKey, double>{};
-    final match = r.includeLexical ? ftsQuery(r.query, exact: r.exact) : null;
     // For newest/oldest, keep the newest/oldest matches rather than the most
     // relevant ones, so a later decision ranked low by BM25 is not dropped.
     final chronological = r.order != SearchOrder.relevance;
@@ -260,58 +258,116 @@ extension ChunkSearch on MemoryStore {
         ? 'v.recorded_at $direction, COALESCE(c.offset_start_ms, 0) $direction, '
               'c.chunk_index $direction'
         : 's';
-    if (match != null) {
-      final rows = await _rows(
-        'SELECT c.source_id, c.revision, c.chunk_index, bm25(retrieval_fts, 1.0, 0.5) AS s '
-        'FROM retrieval_fts f JOIN retrieval_chunks c ON c.source_id = f.source_id '
-        'AND c.revision = f.revision AND c.chunk_index = f.chunk_index $joins '
-        'WHERE retrieval_fts MATCH ? AND $filter ORDER BY $lexicalOrder LIMIT ?',
-        [match, ...args, r.candidateLimit],
-      );
-      for (final row in rows) {
-        // bm25() is lower-is-better; negate it.
-        lexical[_key(row)] = -row.read<double>('s');
-      }
-    }
-    // Semantic candidates must also satisfy the filters.
-    final semantic = <_ChunkKey, double>{};
-    if (!r.exact && r.vectorScores != null && r.vectorScores!.isNotEmpty) {
-      final rows = await _rows(
-        'SELECT c.source_id, c.revision, c.chunk_index FROM retrieval_chunks c $joins WHERE $filter',
-        args,
-      );
-      for (final row in rows) {
-        final key = _key(row);
-        final score = r.vectorScores![key];
-        if (score != null) semantic[key] = score;
-      }
-    }
-    final fused = <_ChunkKey, double>{};
+    // Chunks that satisfy the filters, for semantic candidates; read once.
+    Set<_ChunkKey>? inScope;
+    // When each candidate was said (microseconds), for tie-breaks.
+    final spoken = <_ChunkKey, int>{};
+    int when(QueryRow row) =>
+        row.read<int>('recorded_at') +
+        (row.readNullable<int>('offset_start_ms') ?? 0) * 1000;
+    // One order everywhere scores are ranked: higher score, then said more
+    // recently, then by id. Ties never fall to sort order, so adding a
+    // wording cannot reorder what the query alone ranks.
+    int Function(_ChunkKey, _ChunkKey) byScore(Map<_ChunkKey, double> s) =>
+        (a, b) {
+          final score = s[b]!.compareTo(s[a]!);
+          if (score != 0) return score;
+          final recent = (spoken[b] ?? 0).compareTo(spoken[a] ?? 0);
+          if (recent != 0) return recent;
+          final source = a.$1.compareTo(b.$1);
+          if (source != 0) return source;
+          return a.$2 != b.$2 ? a.$2.compareTo(b.$2) : a.$3.compareTo(b.$3);
+        };
+    // Each wording (the query, then any translations) fuses its own BM25 and
+    // semantic candidates by reciprocal rank, as a single query always has.
     final matchedBy = <_ChunkKey, Set<String>>{};
-    void fuse(Map<_ChunkKey, double> branch, String name) {
-      final ranked = branch.keys.toList()
-        ..sort((a, b) => branch[b]!.compareTo(branch[a]!));
-      for (final (i, key) in ranked.take(r.candidateLimit).indexed) {
-        fused[key] = (fused[key] ?? 0) + 1 / (60 + i + 1);
-        (matchedBy[key] ??= {}).add(name);
+    final perVariant = <Map<_ChunkKey, double>>[];
+    var anySemantic = false;
+    for (final variant in r.variants) {
+      final lexical = <_ChunkKey, double>{};
+      final match = r.includeLexical
+          ? ftsQuery(variant.query, exact: r.exact)
+          : null;
+      if (match != null) {
+        final rows = await _rows(
+          'SELECT c.source_id, c.revision, c.chunk_index, v.recorded_at, '
+          'c.offset_start_ms, bm25(retrieval_fts, 1.0, 0.5) AS s '
+          'FROM retrieval_fts f JOIN retrieval_chunks c ON c.source_id = f.source_id '
+          'AND c.revision = f.revision AND c.chunk_index = f.chunk_index $joins '
+          'WHERE retrieval_fts MATCH ? AND $filter ORDER BY $lexicalOrder LIMIT ?',
+          [match, ...args, r.candidateLimit],
+        );
+        for (final row in rows) {
+          // bm25() is lower-is-better; negate it.
+          lexical[_key(row)] = -row.read<double>('s');
+          spoken[_key(row)] = when(row);
+        }
+      }
+      // Semantic candidates must also satisfy the filters.
+      final semantic = <_ChunkKey, double>{};
+      final scores = variant.vectorScores;
+      if (!r.exact && scores != null && scores.isNotEmpty) {
+        if (inScope == null) {
+          inScope = {};
+          for (final row in await _rows(
+            'SELECT c.source_id, c.revision, c.chunk_index, v.recorded_at, '
+            'c.offset_start_ms FROM retrieval_chunks c $joins WHERE $filter',
+            args,
+          )) {
+            inScope.add(_key(row));
+            spoken[_key(row)] = when(row);
+          }
+        }
+        for (final key in inScope) {
+          if (scores[key] case final score?) semantic[key] = score;
+        }
+      }
+      anySemantic |= semantic.isNotEmpty;
+      final own = <_ChunkKey, double>{};
+      void fuse(Map<_ChunkKey, double> branch, String name) {
+        final ranked = branch.keys.toList()..sort(byScore(branch));
+        for (final (i, key) in ranked.take(r.candidateLimit).indexed) {
+          final score = 1 / (60 + i + 1);
+          own[key] = (own[key] ?? 0) + score;
+          (matchedBy[key] ??= {}).add(name);
+        }
+      }
+
+      fuse(lexical, 'lexical');
+      // Semantic scores exist for every chunk; in time order only the closest
+      // ones count as matches.
+      fuse(
+        chronological
+            ? {
+                for (final key
+                    in (semantic.keys.toList()..sort(byScore(semantic))).take(
+                      math.max(r.limit * 3, 15),
+                    ))
+                  key: semantic[key]!,
+              }
+            : semantic,
+        'semantic',
+      );
+      // A wording that found nothing takes no part in either pass.
+      if (own.isNotEmpty) perVariant.add(own);
+    }
+    // Several wordings fuse by reciprocal rank again, each ranked list with
+    // weight one, so a translation counts as much as the query and adding
+    // translations never scales the query's own contribution down. With one
+    // wording that found anything, its own ranking and scores stand as they
+    // would without translation.
+    final fused = perVariant.length == 1
+        ? perVariant.single
+        : <_ChunkKey, double>{};
+    if (perVariant.length > 1) {
+      for (final own in perVariant) {
+        final ranked = own.keys.toList()..sort(byScore(own));
+        for (final (i, key) in ranked.indexed) {
+          fused[key] = (fused[key] ?? 0) + 1 / (60 + i + 1);
+        }
       }
     }
-
-    fuse(lexical, 'lexical');
-    // Semantic scores exist for every chunk; in time order only the closest
-    // ones count as matches.
-    fuse(
-      chronological
-          ? Map.fromEntries(
-              (semantic.entries.toList()
-                    ..sort((a, b) => b.value.compareTo(a.value)))
-                  .take(math.max(r.limit * 3, 15)),
-            )
-          : semantic,
-      'semantic',
-    );
-    final ranked = fused.keys.toList()
-      ..sort((a, b) => fused[b]!.compareTo(fused[a]!));
+    final ranked = fused.keys.toList()..sort(byScore(fused));
     // Time order sorts every match before truncating.
     final pool = chronological ? ranked : ranked.take(r.limit);
     final passages = [
@@ -320,19 +376,52 @@ extension ChunkSearch on MemoryStore {
     ];
     passages.sort(
       (a, b) => switch (r.order) {
-        SearchOrder.relevance =>
-          b.score != a.score
-              ? b.score.compareTo(a.score)
-              : b.spokenAt.compareTo(a.spokenAt),
+        // The same order as byScore.
+        SearchOrder.relevance => byScore(fused)(_keyOf(a), _keyOf(b)),
         SearchOrder.newest => b.spokenAt.compareTo(a.spokenAt),
         SearchOrder.oldest => a.spokenAt.compareTo(b.spokenAt),
       },
     );
     return ChunkSearchResult(
       passages.take(r.limit).toList(),
-      semantic: semantic.isNotEmpty,
+      semantic: anySemantic,
     );
   });
+
+  /// Known languages of the passages of current, active sources, most
+  /// passages first (see [SourceInput.passageLanguages]). A passage
+  /// recorded with several configured languages counts for each; passages
+  /// of unknown language are not counted.
+  Future<List<({String language, int passages})>> archiveLanguages() => _read(
+    () async {
+      final counts = <String, int>{};
+      for (final row in await _rows(
+        'SELECT c.languages, count(*) AS n FROM retrieval_chunks c '
+        'JOIN source_heads h ON h.id = c.source_id AND h.revision = c.revision '
+        "WHERE h.state = 'active' AND c.languages IS NOT NULL "
+        'GROUP BY c.languages',
+      )) {
+        // Each language once per passage, by its primary subtag.
+        for (final language in MemoryDatabase.decodeLanguages(
+          row.read<String>('languages'),
+        )) {
+          counts[language] = (counts[language] ?? 0) + row.read<int>('n');
+        }
+      }
+      return [
+        for (final e
+            in counts.entries.toList()..sort(
+              (a, b) => b.value != a.value
+                  ? b.value.compareTo(a.value)
+                  : a.key.compareTo(b.key),
+            ))
+          (language: e.key, passages: e.value),
+      ];
+    },
+  );
+
+  static _ChunkKey _keyOf(ChunkPassage p) =>
+      (p.ref.sourceId, p.ref.revision, p.chunkIndex);
 
   static _ChunkKey _key(QueryRow row) => (
     row.read<String>('source_id'),
@@ -520,11 +609,15 @@ extension ChunkSearch on MemoryStore {
   });
 
   /// Current state of cited references, for release decisions.
-  Future<ReleaseReport> checkCitations(List<SourceRef> refs) => _read(() async {
+  Future<ReleaseReport> checkCitations(
+    List<SourceRef> refs, {
+    Set<String> allowRetentionTombstones = const {},
+  }) => _read(() async {
     final current = <SourceRef>[],
         superseded = <SourceRef>[],
         withdrawn = <SourceRef>[],
-        unavailable = <SourceRef>[];
+        unavailable = <SourceRef>[],
+        retained = <SourceRef>[];
     for (final ref in refs) {
       // The same check that reads and reopens source text.
       final stored = await _storedRevision(
@@ -546,7 +639,15 @@ extension ChunkSearch on MemoryStore {
         }
       }
       if (stored == null) {
-        withdrawn.add(ref);
+        if (allowRetentionTombstones.isNotEmpty &&
+            allowRetentionTombstones.contains(
+              await sourceMeetingId(ref.sourceId),
+            ) &&
+            await sourceDeletedByRetention(ref.sourceId)) {
+          retained.add(ref);
+        } else {
+          withdrawn.add(ref);
+        }
       } else if (stored.$2 == null) {
         // Stored, but it does not read back as itself: it can never be
         // shown, so it is withheld rather than released.
@@ -563,6 +664,7 @@ extension ChunkSearch on MemoryStore {
       superseded: superseded,
       withdrawn: withdrawn,
       unavailable: unavailable,
+      retained: retained,
     );
   });
 }
@@ -639,12 +741,28 @@ extension CitationFence on MemoryStore {
     Future<T> Function(ReleaseReport report) publish, {
     required List<SourceRef> delivered,
     required int expectedPolicy,
+    Set<String> allowRetentionTombstones = const {},
   }) => _write(() async {
     if (await policyVersion != expectedPolicy) {
       _fail('policy_denied', 'Processing policy changed');
     }
-    final dependencies = await checkCitations(delivered);
-    final report = await checkCitations(citations);
+    final dependencies = await checkCitations(
+      delivered,
+      allowRetentionTombstones: allowRetentionTombstones,
+    );
+    final report = await checkCitations(
+      citations,
+      allowRetentionTombstones: allowRetentionTombstones,
+    );
+    if (dependencies.retained.any(
+      (ref) => !report.retained.any(
+        (citation) =>
+            citation.sourceId == ref.sourceId &&
+            citation.revision == ref.revision,
+      ),
+    )) {
+      _fail('evidence_withdrawn', 'Uncited evidence was deleted by retention');
+    }
     if (dependencies.withdrawn.isNotEmpty || report.withdrawn.isNotEmpty) {
       _fail('evidence_withdrawn', 'A delivered source was removed');
     }

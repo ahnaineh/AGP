@@ -64,7 +64,7 @@ Future<MemoryStore> materializeArabicBenchmark(Benchmark benchmark) async {
   );
   try {
     for (final meeting in benchmark.meetings) {
-      await store.ingestMeetingSource(meeting.meeting, meeting.source);
+      await store.ingestMeetingSource(meeting.meeting, meeting.source());
     }
     db.createFunction(
       functionName: 'benchmark_arabic_search',
