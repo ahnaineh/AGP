@@ -2602,7 +2602,7 @@ void main() {
       );
       expect(
         find.text(
-          "You'll be signed out of connected accounts, and AGP will restart with an empty workspace.",
+          "You'll be signed out of connected accounts, and Duo will restart with an empty workspace.",
         ),
         findsOneWidget,
       );

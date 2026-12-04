@@ -9,7 +9,6 @@ import 'desktop_capture_panel.dart';
 import 'desktop_controller.dart';
 import 'desktop_integration_settings.dart';
 import 'desktop_note_suggestion_dialog.dart';
-import 'desktop_personal_memory_dialog.dart';
 import 'desktop_provider_dialog.dart';
 import 'desktop_provider_profiles.dart';
 import 'desktop_settings_form.dart';
@@ -20,18 +19,16 @@ import 'ui/settings/appearance_settings_section.dart';
 import 'ui/settings/embedding_model_panel.dart';
 import 'ui/settings/models_and_keys_section.dart';
 import 'ui/settings/privacy_data_section.dart';
+import 'ui/settings/settings_kit.dart';
 import 'ui/settings/usage_page.dart';
 import 'ui/theme/agp_theme_tokens.dart';
 
 enum _Section {
   appearance('Appearance', Icons.palette_outlined),
-  chat('Chat provider', Icons.chat_bubble_outline),
-  connections('Connections', Icons.hub_outlined),
-  usage('Usage', Icons.insights_outlined),
-  speech('Transcription', Icons.subtitles_outlined),
-  memory('Memory & notes', Icons.notes_outlined),
-  integrations('Integrations', Icons.extension_outlined),
+  aiModels('AI models', Icons.hub_outlined),
+  recording('Recording & transcription', Icons.mic_none_outlined),
   privacy('Privacy & data', Icons.privacy_tip_outlined),
+  integrations('Integrations', Icons.extension_outlined),
   advanced('Advanced', Icons.tune);
 
   const _Section(this.label, this.icon);
@@ -49,6 +46,7 @@ class DesktopSettingsPage extends StatefulWidget {
     this.uiPreferences,
     this.retention,
     this.resetWorkspace,
+    this.onOpenMemory,
     required this.leave,
   });
 
@@ -59,10 +57,17 @@ class DesktopSettingsPage extends StatefulWidget {
   final UiPreferencesStore? uiPreferences;
   final DesktopRetention? retention;
   final Future<void> Function(DataReset)? resetWorkspace;
+
+  /// Opens the Memory page, where personal memory is managed.
+  final VoidCallback? onOpenMemory;
   final VoidCallback leave;
 
   static const ValueKey<String> breadcrumbKey = ValueKey<String>(
     'settings-breadcrumb-header',
+  );
+
+  static const ValueKey<String> personalMemoryLinkKey = ValueKey<String>(
+    'settings-personal-memory-link',
   );
 
   @override
@@ -101,7 +106,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
     super.dispose();
   }
 
-  void openConnections() => _select(_Section.connections);
+  void openConnections() => _select(_Section.aiModels);
 
   void _select(_Section section) => setState(() {
     _selected = section;
@@ -125,292 +130,182 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
     }
   }
 
-  Widget _sectionHeader(
-    BuildContext context, {
-    required String eyebrow,
-    required String title,
-    String? subtitle,
-  }) {
-    final tokens = AgpThemeTokens.of(context);
-    final theme = Theme.of(context);
-    return Padding(
-      padding: EdgeInsets.only(right: 40, bottom: tokens.spaceMd),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            eyebrow.toUpperCase(),
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: tokens.accent,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.7,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            title,
-            style: theme.textTheme.titleLarge?.copyWith(
-              color: tokens.textPrimary,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          if (subtitle != null) ...[
-            SizedBox(height: tokens.spaceXs),
-            Text(
-              subtitle,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: tokens.textSecondary,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _surfaceCard(BuildContext context, {required Widget child}) {
-    final tokens = AgpThemeTokens.of(context);
-    return Material(
-      color: tokens.surfaceElevated,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(tokens.radiusLg),
-        side: BorderSide(color: tokens.borderSubtle),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(padding: tokens.cardPadding, child: child),
-    );
-  }
-
-  Widget _expansionCard(
-    BuildContext context, {
-    required Widget title,
-    Widget? subtitle,
-    required List<Widget> children,
-    EdgeInsetsGeometry? childrenPadding,
-  }) {
-    final tokens = AgpThemeTokens.of(context);
-    return Padding(
-      padding: EdgeInsets.only(bottom: tokens.spaceSm + 2),
-      child: Material(
-        color: tokens.surfaceElevated,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(tokens.radiusLg),
-          side: BorderSide(color: tokens.borderSubtle),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: ExpansionTile(
-          shape: const Border(),
-          collapsedShape: const Border(),
-          title: title,
-          subtitle: subtitle,
-          childrenPadding: childrenPadding,
-          children: children,
-        ),
-      ),
-    );
-  }
-
   Widget _panel(BuildContext context, _Section section) {
     final c = widget.controller;
-    final tokens = AgpThemeTokens.of(context);
     return switch (section) {
       _Section.appearance => AppearanceSettingsSection(
         store: _preferencesStore,
       ),
-      _Section.chat => ChatProviderSettingsSection(
+      _Section.aiModels => AiModelsSettingsSection(controller: c),
+      _Section.recording => _recording(context),
+      _Section.privacy => _PrivacyPage(
         controller: c,
-        onOpenConnections: openConnections,
-      ),
-      _Section.connections => ConnectionsSettingsSection(
-        controller: c,
-        onOpenChatProvider: () => _select(_Section.chat),
-      ),
-      _Section.usage => UsagePage(
-        ledger: c.usage,
-        routerKeys: [
-          for (final profile in c.providerProfiles)
-            if (c.connectionCredential(profile.id) case final credential?
-                when profile.provider == LiveProvider.openrouter)
-              (label: profile.name, credential: credential),
-        ],
-      ),
-      _Section.speech => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _sectionHeader(
-            context,
-            eyebrow: 'Audio & speech',
-            title: 'Speech & transcription',
-            subtitle: 'Configure local or cloud transcription engines for recorded meetings.',
-          ),
-          _surfaceCard(
-            context,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (widget.profiles == null)
-                  const Text(
-                    'Transcription requires a Linux recording workspace.',
-                  )
-                else ...[
-                  ProviderRolePanel(c, ProviderRole.transcription),
-                  const Divider(height: 32),
-                  ListenableBuilder(
-                    listenable: widget.profiles!,
-                    builder: (context, _) =>
-                        SpeechSettingsPanel(widget.profiles!),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-      _Section.memory => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _sectionHeader(
-            context,
-            eyebrow: 'Workspace memory',
-            title: 'Memory, notes & personal recall',
-            subtitle: 'Control which model assists note refinement and what AGP remembers across sessions.',
-          ),
-          _surfaceCard(
-            context,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ProviderRolePanel(c, ProviderRole.memory),
-                const Divider(height: 32),
-                ProviderRolePanel(c, ProviderRole.noteSuggestions),
-                const SizedBox(height: 8),
-                AutomaticNoteSuggestionConsent(service: c.noteSuggestions),
-                const Divider(height: 32),
-                Text(
-                  'Personal memory',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                PersonalMemorySettingsPanel(c),
-              ],
-            ),
-          ),
-        ],
+        retention: widget.retention,
+        resetWorkspace: widget.resetWorkspace,
+        onOpenMemory: widget.onOpenMemory,
       ),
       _Section.integrations => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _sectionHeader(
-            context,
-            eyebrow: 'External tools',
-            title: 'Connected integrations',
-            subtitle: 'Review read/write session permissions for calendars and messaging tools.',
+          const SettingsPageHeader(
+            title: 'Integrations',
+            subtitle: 'Calendars and messaging apps Duo can read or write.',
           ),
+          const SizedBox(height: 16),
           DesktopIntegrationSettings(c.integrations),
         ],
       ),
-      _Section.privacy => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _sectionHeader(
-            context,
-            eyebrow: 'Workspace controls',
-            title: 'Privacy & data',
-          ),
-          if (widget.retention case final retention?)
-            PrivacyDataSection(
-              retention: retention,
-              resetWorkspace: widget.resetWorkspace!,
-            ),
+      _Section.advanced => _advanced(context),
+    };
+  }
+
+  Widget _recording(BuildContext context) {
+    final c = widget.controller;
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SettingsPageHeader(
+          title: 'Recording & transcription',
+          subtitle: 'How Duo records meetings and turns speech into text.',
+        ),
+        if (widget.capture case final host?) ...[
+          const SettingsGroupTitle('Recording controls'),
+          DesktopCapturePanel(controller: host.controls, host: host),
         ],
-      ),
-      _Section.advanced => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _sectionHeader(
-            context,
-            eyebrow: 'Workspace controls',
-            title: 'Overrides, synthesis & workspace',
-            subtitle: 'Configure per-role model overrides, background synthesis consent, and workspace paths.',
-          ),
-          _expansionCard(
-            context,
-            title: const Text('Model overrides'),
-            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        if (widget.headsUpSetting case final setting?) ...[
+          const SettingsGroupTitle('While you record'),
+          SettingsGroup(
             children: [
-              ProviderRolePanel(c, ProviderRole.compaction),
-              const Divider(height: 24),
-              ProviderRolePanel(c, ProviderRole.headsUp),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                // Match the dense rows used across Settings.
+                child: ListTileTheme.merge(
+                  dense: true,
+                  titleTextStyle: theme.textTheme.bodyMedium?.copyWith(
+                    color: tokens.textPrimary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  subtitleTextStyle: theme.textTheme.bodySmall?.copyWith(
+                    color: tokens.textSecondary,
+                  ),
+                  child: setting,
+                ),
+              ),
             ],
           ),
-          _expansionCard(
-            context,
-            title: const Text('Background synthesis'),
-            subtitle: Text(c.backgroundSynthesisEnabled ? 'On' : 'Off'),
-            children: [SynthesisSettingsPanel(c)],
+        ],
+        const SettingsGroupTitle('Transcription'),
+        if (widget.profiles case final profiles?) ...[
+          SettingsGroup(
+            children: [
+              ProviderRoleRow(
+                c,
+                ProviderRole.transcription,
+                label: 'Transcription model',
+                info: 'Uses the local speech engine unless you pick a cloud model.',
+              ),
+            ],
           ),
-          if (widget.capture case final host?)
-            _expansionCard(
-              context,
-              title: const Text('Recording controls'),
-              children: [
-                DesktopCapturePanel(
-                  controller: host.controls,
-                  host: host,
-                  headsUpSetting: widget.headsUpSetting,
+          const SizedBox(height: 10),
+          ListenableBuilder(
+            listenable: profiles,
+            builder: (context, _) => SpeechSettingsPanel(profiles),
+          ),
+        ] else
+          const SettingsGroup(
+            children: [
+              SettingsRow(
+                label: 'Speech engine',
+                helper: 'Transcription requires a Linux recording workspace.',
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _advanced(BuildContext context) {
+    final c = widget.controller;
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SettingsPageHeader(
+          title: 'Advanced',
+          subtitle: 'Local search model and workspace location.',
+        ),
+        if (c.embeddings.supported) ...[
+          const SettingsGroupTitle('Search'),
+          SettingsGroup(
+            children: [
+              if (c.embeddings.optedIn && c.embeddings.message != null)
+                SettingsRow(
+                  label: c.embeddings.status,
+                  helper: c.embeddings.message,
+                  helperColor: tokens.warning,
+                  control: TextButton.icon(
+                    onPressed: c.embeddings.opening || c.embeddings.building
+                        ? null
+                        : c.embeddings.resume,
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('Retry local indexing'),
+                  ),
                 ),
-              ],
-            ),
-          if (c.embeddings.supported &&
-              c.embeddings.optedIn &&
-              c.embeddings.message != null) ...[
-            SizedBox(height: tokens.spaceSm),
-            _surfaceCard(
-              context,
+              ExpansionTile(
+                shape: const Border(),
+                collapsedShape: const Border(),
+                tilePadding: const EdgeInsets.symmetric(horizontal: 14),
+                childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                title: Text(
+                  'Embedding model',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: tokens.textPrimary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                subtitle: Text(
+                  c.embeddings.model.displayName,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: tokens.textSecondary,
+                  ),
+                ),
+                children: [EmbeddingModelPanel(c.embeddings)],
+              ),
+            ],
+          ),
+        ],
+        const SettingsGroupTitle('Workspace details'),
+        SettingsGroup(
+          children: [
+            Padding(
+              padding: settingsGroupPadding,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(c.embeddings.status),
-                  Text(c.embeddings.message!),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: c.embeddings.opening || c.embeddings.building
-                          ? null
-                          : c.embeddings.resume,
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('Retry local indexing'),
+                  Text(
+                    'Workspace folder',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: tokens.textPrimary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  SelectableText(
+                    c.directory.path,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.textSecondary,
                     ),
                   ),
                 ],
               ),
             ),
-            SizedBox(height: tokens.spaceSm),
           ],
-          if (c.embeddings.supported)
-            _expansionCard(
-              context,
-              title: const Text('Embedding model'),
-              subtitle: Text(c.embeddings.model.displayName),
-              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              children: [EmbeddingModelPanel(c.embeddings)],
-            ),
-          _expansionCard(
-            context,
-            title: const Text('Workspace details'),
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: SelectableText(c.directory.path),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    };
+        ),
+      ],
+    );
   }
 
   Widget _sidebarItem(BuildContext context, _Section section) {
@@ -420,17 +315,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
     final c = widget.controller;
 
     Widget? trailing;
-    if (section == _Section.chat) {
-      trailing = Container(
-        width: 7,
-        height: 7,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: c.configuration != null ? tokens.success : tokens.borderStrong,
-        ),
-      );
-    } else if (section == _Section.connections &&
-        c.providerProfiles.isNotEmpty) {
+    if (section == _Section.aiModels && c.providerProfiles.isNotEmpty) {
       trailing = Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
         decoration: BoxDecoration(
@@ -439,6 +324,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
         ),
         child: Text(
           '${c.providerProfiles.length}',
+          semanticsLabel: '${c.providerProfiles.length} connections',
           style: theme.textTheme.labelSmall?.copyWith(
             color: selected ? tokens.accent : tokens.textMuted,
             fontWeight: FontWeight.w700,
@@ -490,23 +376,6 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _sidebarGroupHeader(BuildContext context, String label) {
-    final tokens = AgpThemeTokens.of(context);
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 12, 10, 5),
-      child: Text(
-        label,
-        style: theme.textTheme.labelSmall?.copyWith(
-          color: tokens.textMuted,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.7,
-          fontSize: 10.5,
         ),
       ),
     );
@@ -584,19 +453,8 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(10, 6, 10, 16),
                 children: [
-                  _sidebarGroupHeader(context, 'PERSONALIZE'),
-                  _sidebarItem(context, _Section.appearance),
-                  _sidebarGroupHeader(context, 'MODELS & KEYS'),
-                  _sidebarItem(context, _Section.chat),
-                  _sidebarItem(context, _Section.connections),
-                  _sidebarGroupHeader(context, 'WORKSPACE'),
-                  _sidebarItem(context, _Section.usage),
-                  _sidebarItem(context, _Section.speech),
-                  _sidebarItem(context, _Section.memory),
-                  _sidebarItem(context, _Section.integrations),
-                  if (widget.retention != null)
-                    _sidebarItem(context, _Section.privacy),
-                  _sidebarItem(context, _Section.advanced),
+                  for (final section in _Section.values)
+                    _sidebarItem(context, section),
                 ],
               ),
             ),
@@ -631,8 +489,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
               runSpacing: 6,
               children: [
                 for (final section in _Section.values)
-                  if (section != _Section.privacy || widget.retention != null)
-                    _narrowChip(context, section),
+                  _narrowChip(context, section),
               ],
             ),
           ),
@@ -657,25 +514,25 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
           else
             TickerMode(
               enabled: _selected == section,
-              child: section == _Section.usage
-                  ? SettingsScroll(
-                      alignment: Alignment.topCenter,
-                      maxWidth: UsagePage.maxWidth,
-                      child: _panel(context, section),
-                    )
-                  : Navigator(
-                      key: _stacks[section],
-                      observers: [_observers[section]!],
-                      onGenerateRoute: (_) => MaterialPageRoute<void>(
-                        builder: (_) => SettingsScroll(
-                          maxWidth: section == _Section.appearance ? 820 : 670,
-                          child: ListenableBuilder(
-                            listenable: widget.controller,
-                            builder: (context, _) => _panel(context, section),
-                          ),
-                        ),
-                      ),
+              child: Navigator(
+                key: _stacks[section],
+                observers: [_observers[section]!],
+                onGenerateRoute: (_) => MaterialPageRoute<void>(
+                  builder: (_) => SettingsScroll(
+                    maxWidth: switch (section) {
+                      _Section.appearance => 820,
+                      // Usage charts lay out wider; the Data tab keeps to
+                      // the normal content width.
+                      _Section.privacy => UsagePage.maxWidth,
+                      _ => settingsContentWidth,
+                    },
+                    child: ListenableBuilder(
+                      listenable: widget.controller,
+                      builder: (context, _) => _panel(context, section),
                     ),
+                  ),
+                ),
+              ),
             ),
       ],
     );
@@ -819,4 +676,109 @@ class _SectionStackObserver extends NavigatorObserver {
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
       _sync();
+}
+
+enum _PrivacyTab { data, usage }
+
+/// Privacy & data: what Duo keeps and sends (Data), and provider usage.
+class _PrivacyPage extends StatefulWidget {
+  const _PrivacyPage({
+    required this.controller,
+    required this.retention,
+    required this.resetWorkspace,
+    required this.onOpenMemory,
+  });
+
+  final DesktopController controller;
+  final DesktopRetention? retention;
+  final Future<void> Function(DataReset)? resetWorkspace;
+  final VoidCallback? onOpenMemory;
+
+  @override
+  State<_PrivacyPage> createState() => _PrivacyPageState();
+}
+
+class _PrivacyPageState extends State<_PrivacyPage> {
+  _PrivacyTab _tab = _PrivacyTab.data;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    final tokens = AgpThemeTokens.of(context);
+    final sharing = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SettingsGroupTitle('Sent to AI providers'),
+        SettingsGroup(
+          children: [
+            AutomaticNoteSuggestionConsent(service: c.noteSuggestions),
+            SynthesisSettingsPanel(c),
+            SettingsRow(
+              key: DesktopSettingsPage.personalMemoryLinkKey,
+              label: 'Personal memory',
+              helper:
+                  '${c.personalMemoryEnabled ? 'On' : 'Off'} · Manage it on the Memory page',
+              onTap: widget.onOpenMemory,
+              control: widget.onOpenMemory == null
+                  ? null
+                  : Icon(
+                      Icons.arrow_forward_rounded,
+                      size: 17,
+                      color: tokens.textSecondary,
+                    ),
+            ),
+          ],
+        ),
+      ],
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SettingsPageHeader(
+          title: 'Privacy & data',
+          subtitle: 'What Duo keeps on this computer and what it sends.',
+        ),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SettingsSegments<_PrivacyTab>(
+            value: _tab,
+            options: const {
+              _PrivacyTab.data: 'Data',
+              _PrivacyTab.usage: 'Usage',
+            },
+            onChanged: (tab) => setState(() => _tab = tab),
+          ),
+        ),
+        if (_tab == _PrivacyTab.data)
+          Align(
+            alignment: Alignment.topLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: settingsContentWidth),
+              child: switch (widget.retention) {
+                final retention? => PrivacyDataSection(
+                  retention: retention,
+                  resetWorkspace: widget.resetWorkspace!,
+                  sharing: sharing,
+                ),
+                null => sharing,
+              },
+            ),
+          )
+        else ...[
+          const SizedBox(height: 16),
+          UsagePage(
+            showTitle: false,
+            ledger: c.usage,
+            routerKeys: [
+              for (final profile in c.providerProfiles)
+                if (c.connectionCredential(profile.id) case final credential?
+                    when profile.provider == LiveProvider.openrouter)
+                  (label: profile.name, credential: credential),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
 }

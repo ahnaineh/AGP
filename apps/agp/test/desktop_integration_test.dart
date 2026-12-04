@@ -6,6 +6,7 @@ import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_evidence.dart';
 import 'package:agp/desktop_provider_profiles.dart';
 import 'package:agp/main.dart';
+import 'package:agp/desktop_settings_page.dart';
 import 'package:agp/transcript_limits.dart';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_chat/agp_chat.dart';
@@ -1532,7 +1533,7 @@ void main() {
     expect(c.readyRoutes(ProviderRole.chat).map((route) => route.model), [
       'offline-openai',
     ]);
-    await tester.tap(find.text('Chat'));
+    await tester.tap(outsideSettings('Chat'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Choose a model'));
     await tester.pumpAndSettle();
@@ -1829,16 +1830,16 @@ void main() {
       }
 
       await tap('Settings');
-      await tap('Connections');
+      await tap('AI models');
       await tap('Edit');
       expect(find.byType(AlertDialog), findsNothing);
       final field = find.widgetWithText(TextField, 'Connection name');
       await tester.enterText(field, 'Draft office');
-      await tap('Advanced');
+      await tap('Privacy & data');
       expect(find.text('Background synthesis'), findsOneWidget);
       tester.view.physicalSize = const Size(390, 640);
       await tester.pumpAndSettle();
-      await tap('Connections');
+      await tap('AI models');
       expect(find.text('Draft office'), findsOneWidget);
       await tap('Meetings');
       await tap('Settings');
@@ -1847,7 +1848,10 @@ void main() {
       expect(find.text('Office'), findsOneWidget);
       expect(c.providerProfiles.single.modelId, 'saved-model');
       expect(c.configuration, isNull);
-      await tap('Chat');
+      final chat = outsideSettings('Chat');
+      await tester.ensureVisible(chat);
+      await tester.tap(chat);
+      await tester.pumpAndSettle();
       expect(find.text('Ask a question or follow up'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -1930,16 +1934,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.text('Workspace settings'), findsOneWidget);
-      await tester.tap(find.text('Connections'));
+      await tester.tap(find.text('AI models'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add connection'));
       await tester.pumpAndSettle();
       final name = find.widgetWithText(TextField, 'Connection name');
       await tester.enterText(name, 'Work draft');
-      await tester.tap(find.text('Memory & notes'));
+      await tester.tap(find.text('Privacy & data'));
       await tester.pumpAndSettle();
-      expect(find.text('Remember what I tell you'), findsOneWidget);
-      await tester.tap(find.text('Connections'));
+      // Personal memory toggles live on the Memory page; Settings links there.
+      expect(find.text('Personal memory'), findsOneWidget);
+      expect(find.text('Remember what I tell you'), findsNothing);
+      await tester.tap(find.text('AI models'));
       await tester.pumpAndSettle();
       expect(find.text('Work draft'), findsOneWidget);
       await tester.tap(name);
@@ -1963,3 +1969,11 @@ void main() {
     },
   );
 }
+
+/// "Chat" is also a role under Settings → AI models; this finds the app's own.
+Finder outsideSettings(String label) => find.byElementPredicate(
+  (element) =>
+      element.widget is Text &&
+      (element.widget as Text).data == label &&
+      element.findAncestorWidgetOfExactType<DesktopSettingsPage>() == null,
+);
