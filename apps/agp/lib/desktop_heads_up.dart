@@ -33,6 +33,9 @@ typedef CalendarDraftHandoff = Future<void> Function(HeadsUpCalendarDraft);
 
 enum HeadsUpKind { proposal, agreed, corrected, conflict, action }
 
+/// Whether the user has looked at a Heads Up item's latest revision.
+enum HeadsUpSeen { unseen, updated, seen }
+
 typedef HeadsUpEvidence = ({FinalizedSpeechTurn turn, String quote});
 
 /// A structured action from the catalogue. [args] is null when the model's
@@ -107,6 +110,9 @@ class DesktopHeadsUp extends ChangeNotifier {
           visible INTEGER NOT NULL, updated INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS items_meeting ON items(meeting, updated DESC);
+        CREATE TABLE IF NOT EXISTS seen (
+          id TEXT PRIMARY KEY, meeting TEXT NOT NULL, revisions INTEGER NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS metrics (
           id INTEGER PRIMARY KEY, meeting TEXT NOT NULL, outcome TEXT NOT NULL,
           elapsed_ms INTEGER, received INTEGER NOT NULL, accepted INTEGER NOT NULL
@@ -716,6 +722,7 @@ class DesktopHeadsUp extends ChangeNotifier {
     _transaction(() {
       _db.execute('INSERT OR IGNORE INTO deleted_meetings VALUES (?)', [id]);
       _db.execute('DELETE FROM items WHERE meeting=?', [id]);
+      _db.execute('DELETE FROM seen WHERE meeting=?', [id]);
       _db.execute('DELETE FROM metrics WHERE meeting=?', [id]);
       _db.execute('DELETE FROM calendar_audio_clocks WHERE meeting=?', [id]);
     });
@@ -747,6 +754,47 @@ class DesktopHeadsUp extends ChangeNotifier {
     } on SqliteException {
       return 0;
     }
+  }
+
+  /// How far the user has looked at [item]: [HeadsUpSeen.unseen] until it
+  /// is opened, [HeadsUpSeen.updated] when a newer revision arrived since.
+  HeadsUpSeen seen(HeadsUpItem item) {
+    try {
+      final revisions =
+          _db.select('SELECT revisions FROM seen WHERE id = ?', [
+                item.id,
+              ]).firstOrNull?['revisions']
+              as int?;
+      if (revisions == null) return HeadsUpSeen.unseen;
+      return revisions >= item.history.length
+          ? HeadsUpSeen.seen
+          : HeadsUpSeen.updated;
+    } on SqliteException {
+      return HeadsUpSeen.seen;
+    }
+  }
+
+  /// Records that the user has seen the current revision of [items].
+  void markSeen(Iterable<HeadsUpItem> items) {
+    final pending = [
+      for (final item in items)
+        if (seen(item) != HeadsUpSeen.seen) item,
+    ];
+    if (pending.isEmpty) return;
+    try {
+      _transaction(() {
+        for (final item in pending) {
+          _db.execute(
+            'INSERT INTO seen VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE '
+            'SET revisions = MAX(revisions, excluded.revisions)',
+            [item.id, item.meetingId, item.history.length],
+          );
+        }
+      });
+    } on SqliteException {
+      return;
+    }
+    notifyListeners();
   }
 
   void edit(HeadsUpItem item, String title) {

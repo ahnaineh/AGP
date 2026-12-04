@@ -1,20 +1,26 @@
 import 'package:flutter/material.dart';
 
 import 'desktop_heads_up.dart';
-import 'desktop_heads_up_actions.dart';
 import 'desktop_heads_up_calendar.dart';
 import 'desktop_integration_review.dart';
 import 'desktop_integrations.dart';
-import 'desktop_speech_run.dart' show speechEpochName, speechRouteName;
 import 'iana_time_zones.dart';
+import 'ui/duo/duo_mark.dart';
+import 'ui/heads_up/heads_up_card.dart';
+import 'ui/heads_up/heads_up_style.dart';
 import 'ui/theme/agp_theme_tokens.dart';
 
+/// Opens the Heads Up review. [focusItemId] scrolls to and highlights one
+/// item (e.g. opened from a pop-up); [calendarItemId] also opens that item's
+/// calendar draft.
 Future<void> showHeadsUp(
   BuildContext context,
   DesktopHeadsUp detector, {
   String? meetingId,
   CalendarDraftHandoff? onCalendarDraft,
   DesktopIntegrations? integrations,
+  String? focusItemId,
+  String? calendarItemId,
 }) => showDialog<void>(
   context: context,
   builder: (_) => _HeadsUpReview(
@@ -22,6 +28,8 @@ Future<void> showHeadsUp(
     meetingId: meetingId,
     onCalendarDraft: onCalendarDraft,
     integrations: integrations,
+    focusItemId: focusItemId ?? calendarItemId,
+    calendarItemId: calendarItemId,
   ),
 );
 
@@ -31,12 +39,16 @@ class _HeadsUpReview extends StatefulWidget {
     this.meetingId,
     this.onCalendarDraft,
     this.integrations,
+    this.focusItemId,
+    this.calendarItemId,
   });
 
   final DesktopHeadsUp detector;
   final String? meetingId;
   final CalendarDraftHandoff? onCalendarDraft;
   final DesktopIntegrations? integrations;
+  final String? focusItemId;
+  final String? calendarItemId;
 
   @override
   State<_HeadsUpReview> createState() => _HeadsUpReviewState();
@@ -45,7 +57,51 @@ class _HeadsUpReview extends StatefulWidget {
 class _HeadsUpReviewState extends State<_HeadsUpReview> {
   String? _selected;
   bool _dismissed = false;
+  HeadsUpGrouping _grouping = HeadsUpGrouping.kind;
   final _calendarReceipts = <String, IntegrationReceipt>{};
+  final _scroll = ScrollController();
+  final _focusKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.focusItemId == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final meeting = widget.meetingId;
+      final item = meeting == null
+          ? null
+          : widget.detector
+                .items(meeting)
+                .where((item) => item.id == widget.focusItemId)
+                .firstOrNull;
+      if (item == null) return;
+      if (item.dismissed && !_dismissed) setState(() => _dismissed = true);
+      _change(() => widget.detector.markSeen([item]));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final target = _focusKey.currentContext;
+        if (target != null) {
+          Scrollable.ensureVisible(
+            target,
+            alignment: 0.1,
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 250),
+          );
+        }
+        if (widget.calendarItemId == item.id && headsUpCanCalendar(item)) {
+          _calendar(item, headsUpCalendarFields(item));
+        }
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -62,344 +118,200 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
       final drafts = {
         for (final item in visible) item.id: headsUpCalendarFields(item),
       };
+      final listed = visible.toList();
+      final newCount = listed
+          .where(
+            (item) =>
+                !item.dismissed && detector.seen(item) != HeadsUpSeen.seen,
+          )
+          .length;
+      HeadsUpStatus statusOf(HeadsUpItem item) =>
+          headsUpStatus(item, detector.seen(item));
       return AlertDialog(
-        title: const Text('Meeting heads-up'),
-        content: SizedBox(
-          width: 620,
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              if (widget.meetingId == null && meetings.isNotEmpty)
-                Padding(
-                  padding: EdgeInsets.only(bottom: tokens.spaceMd),
-                  child: InputDecorator(
-                    decoration: const InputDecoration(
-                      labelText: 'Recording',
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        isExpanded: true,
-                        value: meeting,
-                        onChanged: (value) => setState(() => _selected = value),
-                        items: [
-                          for (final id in meetings)
-                            DropdownMenuItem(
-                              value: id,
-                              child: Text(_recordingLabel(id)),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              if (widget.meetingId != null)
-                if (detector.issue case final issue?)
-                  Padding(
-                    padding: EdgeInsets.only(bottom: tokens.spaceMd),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: tokens.warningSoft,
-                        borderRadius: BorderRadius.circular(tokens.radiusMd),
-                        border: Border.all(
-                          color: tokens.warning.withValues(alpha: 0.35),
-                        ),
-                      ),
-                      child: Padding(
-                        padding: EdgeInsets.all(tokens.spaceSm + 2),
-                        child: Text(
-                          issue,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: tokens.warning,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              Padding(
-                padding: EdgeInsets.only(bottom: tokens.spaceXs),
-                child: Material(
-                  color: tokens.surfaceSubtle,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(tokens.radiusMd),
-                    side: BorderSide(color: tokens.borderSubtle),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: ListTile(
-                    dense: true,
-                    visualDensity: VisualDensity.compact,
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: tokens.spaceMd,
-                    ),
-                    title: Text(
-                      'Your time zone',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        color: tokens.textPrimary,
-                      ),
-                    ),
-                    subtitle: Text(
-                      zone.isEmpty
-                          ? 'Set it so meeting dates can become calendar events'
-                          : zone,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: tokens.textSecondary,
-                      ),
-                    ),
-                    trailing: Icon(
-                      Icons.edit_outlined,
-                      size: 18,
+        titlePadding: EdgeInsets.fromLTRB(
+          tokens.spaceLg + 8,
+          tokens.spaceLg + 4,
+          tokens.spaceLg + 8,
+          0,
+        ),
+        title: Row(
+          children: [
+            const DuoMark(size: 34, pose: DuoPose.headsUp, animate: false),
+            SizedBox(width: tokens.spaceSm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Meeting heads-up'),
+                  Text(
+                    _summary(listed),
+                    style: theme.textTheme.bodySmall?.copyWith(
                       color: tokens.textSecondary,
                     ),
-                    onTap: () => _editTimeZone(zone),
                   ),
-                ),
+                ],
               ),
-              if (visible.isEmpty)
-                Padding(
-                  padding: EdgeInsets.symmetric(vertical: tokens.spaceSm),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: tokens.surfaceSubtle,
-                      borderRadius: BorderRadius.circular(tokens.radiusMd),
-                      border: Border.all(color: tokens.borderSubtle),
-                    ),
-                    child: Padding(
-                      padding: EdgeInsets.all(tokens.spaceMd),
-                      child: Text(
-                        'No follow-ups to review yet.',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: tokens.textMuted,
-                        ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 640,
+          // Built eagerly (one meeting's items) so Open can scroll to any
+          // item, including ones below the first screen.
+          child: SingleChildScrollView(
+            controller: _scroll,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (widget.meetingId == null && meetings.isNotEmpty)
+                  Padding(
+                    padding: EdgeInsets.only(bottom: tokens.spaceMd),
+                    child: InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'Recording',
+                        contentPadding: EdgeInsets.symmetric(horizontal: 12),
                       ),
-                    ),
-                  ),
-                ),
-              for (final item in visible)
-                Builder(
-                  builder: (context) {
-                    final kind = item.history.last.kind;
-                    final draft = drafts[item.id]!;
-                    final (Color kindBg, Color kindFg) = switch (kind) {
-                      HeadsUpKind.agreed => (
-                        tokens.successSoft,
-                        tokens.success,
-                      ),
-                      HeadsUpKind.corrected => (tokens.infoSoft, tokens.info),
-                      HeadsUpKind.conflict => (
-                        tokens.warningSoft,
-                        tokens.warning,
-                      ),
-                      HeadsUpKind.action => (tokens.accentSoft, tokens.accent),
-                      HeadsUpKind.proposal => (
-                        tokens.surfaceSubtle,
-                        tokens.textSecondary,
-                      ),
-                    };
-                    return Padding(
-                      padding: EdgeInsets.only(bottom: tokens.spaceXs),
-                      child: Material(
-                        color: tokens.surface,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(tokens.radiusMd),
-                          side: BorderSide(color: tokens.borderSubtle),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: ExpansionTile(
-                          key: ValueKey(item.id),
-                          initiallyExpanded: draft.event != null,
-                          shape: const Border(),
-                          collapsedShape: const Border(),
-                          tilePadding: EdgeInsets.symmetric(
-                            horizontal: tokens.spaceMd,
-                          ),
-                          leading: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: kindBg,
-                              borderRadius: BorderRadius.circular(
-                                tokens.radiusSm,
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          isExpanded: true,
+                          value: meeting,
+                          onChanged: (value) =>
+                              setState(() => _selected = value),
+                          items: [
+                            for (final id in meetings)
+                              DropdownMenuItem(
+                                value: id,
+                                child: Text(_recordingLabel(id)),
                               ),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.all(6),
-                              child: Icon(
-                                Icons.flag_outlined,
-                                size: 17,
-                                color: kindFg,
-                              ),
-                            ),
-                          ),
-                          title: Text(
-                            headsUpTitle(item),
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              color: item.dismissed
-                                  ? tokens.textMuted
-                                  : tokens.textPrimary,
-                            ),
-                          ),
-                          subtitle: Text(
-                            [
-                              _kind(item.history.last, draft),
-                              if (item.editedTitle != null) 'Edited',
-                              if (item.dismissed) 'Dismissed',
-                            ].join(' · '),
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: kindFg,
-                            ),
-                          ),
-                          childrenPadding: EdgeInsets.fromLTRB(
-                            tokens.spaceMd,
-                            0,
-                            tokens.spaceMd,
-                            tokens.spaceSm,
-                          ),
-                          expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _Revision(
-                              item.history.last,
-                              showTitle: item.editedTitle != null,
-                              showFullTurns: draft.event != null,
-                            ),
-                            if (item.history.length > 1)
-                              ExpansionTile(
-                                key: ValueKey('${item.id}-history'),
-                                shape: const Border(),
-                                collapsedShape: const Border(),
-                                tilePadding: EdgeInsets.zero,
-                                title: Text(
-                                  'Earlier versions',
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    color: tokens.textSecondary,
-                                  ),
-                                ),
-                                expandedCrossAxisAlignment:
-                                    CrossAxisAlignment.start,
-                                children: [
-                                  for (final revision
-                                      in item.history.reversed.skip(1))
-                                    _Revision(revision, showTitle: true),
-                                ],
-                              ),
-                            if (_calendarReceipts[item.id] case final receipt?)
-                              Padding(
-                                padding: EdgeInsets.only(
-                                  bottom: tokens.spaceSm,
-                                ),
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: tokens.successSoft,
-                                    borderRadius: BorderRadius.circular(
-                                      tokens.radiusMd,
-                                    ),
-                                    border: Border.all(
-                                      color: tokens.success.withValues(
-                                        alpha: 0.3,
-                                      ),
-                                    ),
-                                  ),
-                                  child: Padding(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: tokens.spaceMd,
-                                      vertical: tokens.spaceXs + 2,
-                                    ),
-                                    child: Wrap(
-                                      spacing: tokens.spaceSm,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: [
-                                        Text(
-                                          'Calendar event confirmed',
-                                          style: theme.textTheme.labelMedium
-                                              ?.copyWith(color: tokens.success),
-                                        ),
-                                        if (receipt.sourceUrl case final url?)
-                                          TextButton(
-                                            onPressed: () async {
-                                              try {
-                                                await widget.integrations!
-                                                    .openUrl(url);
-                                              } catch (_) {
-                                                if (context.mounted) {
-                                                  ScaffoldMessenger.of(context)
-                                                      .showSnackBar(
-                                                        const SnackBar(
-                                                          content: Text(
-                                                            'Could not open the event.',
-                                                          ),
-                                                        ),
-                                                      );
-                                                }
-                                              }
-                                            },
-                                            child: const Text('Open event'),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            Wrap(
-                              spacing: tokens.spaceSm,
-                              runSpacing: tokens.spaceXs,
-                              children: [
-                                if (!item.dismissed)
-                                  TextButton(
-                                    onPressed: () => _edit(item),
-                                    child: const Text('Edit title'),
-                                  ),
-                                TextButton(
-                                  onPressed: () => _change(
-                                    () =>
-                                        detector.dismiss(item, !item.dismissed),
-                                  ),
-                                  child: Text(
-                                    item.dismissed ? 'Restore' : 'Dismiss',
-                                  ),
-                                ),
-                                if (!item.dismissed &&
-                                    const {
-                                      HeadsUpKind.agreed,
-                                      HeadsUpKind.corrected,
-                                      HeadsUpKind.action,
-                                    }.contains(kind))
-                                  TextButton.icon(
-                                    style: TextButton.styleFrom(
-                                      backgroundColor: tokens.accentSoft,
-                                      foregroundColor: tokens.accent,
-                                    ),
-                                    onPressed: () => _calendar(item, draft),
-                                    icon: const Icon(
-                                      Icons.event_outlined,
-                                      size: 17,
-                                    ),
-                                    label: Text(
-                                      draft.start.isNotEmpty &&
-                                              draft.event != null
-                                          ? 'Approve event'
-                                          : 'Calendar draft',
-                                    ),
-                                  ),
-                              ],
-                            ),
                           ],
                         ),
                       ),
+                    ),
+                  ),
+                if (widget.meetingId != null)
+                  if (detector.issue case final issue?)
+                    Padding(
+                      padding: EdgeInsets.only(bottom: tokens.spaceMd),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: tokens.warningSoft,
+                          borderRadius: BorderRadius.circular(tokens.radiusMd),
+                          border: Border.all(
+                            color: tokens.warning.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Padding(
+                          padding: EdgeInsets.all(tokens.spaceSm + 2),
+                          child: Text(
+                            issue,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: tokens.warning,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                Padding(
+                  padding: EdgeInsets.only(bottom: tokens.spaceSm),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: HeadsUpToolbar(
+                          grouping: _grouping,
+                          onGrouping: (value) =>
+                              setState(() => _grouping = value),
+                          newCount: newCount,
+                          onMarkAllSeen: () => _change(
+                            () => detector.markSeen(
+                              listed.where((item) => !item.dismissed),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Tooltip(
+                        message: zone.isEmpty
+                            ? 'Set your time zone so meeting dates can become '
+                                  'calendar events'
+                            : 'Your time zone: $zone',
+                        child: TextButton.icon(
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            foregroundColor: zone.isEmpty
+                                ? tokens.warning
+                                : tokens.textSecondary,
+                          ),
+                          onPressed: () => _editTimeZone(zone),
+                          icon: const Icon(Icons.public, size: 15),
+                          label: Text(
+                            zone.isEmpty ? 'Your time zone' : zone,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (listed.isEmpty)
+                  Padding(
+                    padding: EdgeInsets.symmetric(vertical: tokens.spaceSm),
+                    child: HeadsUpEmptyState(live: widget.meetingId != null),
+                  ),
+                ...headsUpListChildren(
+                  context: context,
+                  items: listed,
+                  grouping: _grouping,
+                  card: (item) {
+                    final draft = drafts[item.id]!;
+                    final focused = item.id == widget.focusItemId;
+                    return HeadsUpItemCard(
+                      key: focused ? _focusKey : ValueKey(item.id),
+                      item: item,
+                      status: statusOf(item),
+                      draft: draft,
+                      focused: focused,
+                      initiallyExpanded: draft.event != null,
+                      calendarReceipt: _calendarReceipts[item.id],
+                      onSeen: () => _change(() => detector.markSeen([item])),
+                      onEditTitle: () => _edit(item),
+                      onToggleDismiss: () => _change(
+                        () => detector.dismiss(item, !item.dismissed),
+                      ),
+                      onCalendarDraft: () {
+                        _change(() => detector.markSeen([item]));
+                        _calendar(item, draft);
+                      },
+                      onOpenReceiptUrl: (url) async {
+                        try {
+                          await widget.integrations!.openUrl(url);
+                        } catch (_) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Could not open the event.'),
+                              ),
+                            );
+                          }
+                        }
+                      },
                     );
                   },
                 ),
-              if (items.any((item) => item.dismissed))
-                CheckboxListTile(
-                  value: _dismissed,
-                  onChanged: (value) => setState(() => _dismissed = value!),
-                  title: Text(
-                    'Show dismissed',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: tokens.textPrimary,
+                if (items.any((item) => item.dismissed))
+                  CheckboxListTile(
+                    value: _dismissed,
+                    onChanged: (value) => setState(() => _dismissed = value!),
+                    title: Text(
+                      'Show dismissed',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: tokens.textPrimary,
+                      ),
                     ),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
                   ),
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                ),
-            ],
+              ],
+            ),
           ),
         ),
         actions: [
@@ -411,6 +323,20 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
       );
     },
   );
+
+  static String _summary(List<HeadsUpItem> items) {
+    final open = items.where((item) => !item.dismissed).toList();
+    if (open.isEmpty) return 'Nothing to review';
+    final counts = <HeadsUpKind, int>{};
+    for (final item in open) {
+      counts.update(item.history.last.kind, (n) => n + 1, ifAbsent: () => 1);
+    }
+    return [
+      for (final kind in headsUpKindOrder)
+        if (counts[kind] case final n?)
+          '$n ${n == 1 ? headsUpKindName(kind).toLowerCase() : headsUpKindPlural(kind).toLowerCase()}',
+    ].join(' · ');
+  }
 
   Future<void> _edit(HeadsUpItem item) async {
     final title = await showDialog<String>(
@@ -535,113 +461,6 @@ String _recordingLabel(String id) {
   if (micros == null) return id;
   final local = DateTime.fromMicrosecondsSinceEpoch(micros).toLocal();
   return 'Recording · ${local.toString().substring(0, 16)}';
-}
-
-/// With a [draft], a structured action shows what the draft will contain.
-String _kind(HeadsUpRevision revision, [HeadsUpCalendarFields? draft]) {
-  if (revision.action case final action?) {
-    if (headsUpAction(action.name) case final type?) {
-      return [
-        type.label,
-        if (action.args case final args?
-            when draft == null || (draft.event?.date.isNotEmpty ?? false))
-          type.describe(args)
-        else
-          'Date and time need review',
-      ].join(' · ');
-    }
-  }
-  return switch (revision.kind) {
-    HeadsUpKind.proposal => 'Proposal',
-    HeadsUpKind.agreed => 'Agreement',
-    HeadsUpKind.corrected => 'Correction',
-    HeadsUpKind.conflict => 'Conflicting accounts',
-    HeadsUpKind.action => 'Action',
-  };
-}
-
-class _Revision extends StatelessWidget {
-  const _Revision(
-    this.revision, {
-    required this.showTitle,
-    this.showFullTurns = false,
-  });
-  final HeadsUpRevision revision;
-  final bool showTitle;
-  final bool showFullTurns;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AgpThemeTokens.of(context);
-    final textTheme = Theme.of(context).textTheme;
-    return Padding(
-      padding: EdgeInsets.only(bottom: tokens.spaceXs),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (showTitle)
-            Text(
-              '${_kind(revision)} · ${revision.title}',
-              style: textTheme.titleSmall?.copyWith(color: tokens.textPrimary),
-            ),
-          for (final source in revision.evidence)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: tokens.surfaceSubtle,
-                  border: Border(
-                    left: BorderSide(color: tokens.accent, width: 2.5),
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 4, 8, 4),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${source.turn.speaker} · '
-                        '${speechRouteName(source.turn.track)} · '
-                        '${_meetingOffset(source.turn.startMs)} · '
-                        '${_seconds(source.turn.startMs)}–${_seconds(source.turn.endMs)} s · '
-                        '${speechEpochName(source.turn.epoch)}'
-                        ' · Connection ${source.turn.connection}',
-                        style: textTheme.labelSmall?.copyWith(
-                          color: tokens.textMuted,
-                        ),
-                      ),
-                      SelectableText(
-                        '“${source.quote}”',
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: tokens.textPrimary,
-                        ),
-                      ),
-                      if (showFullTurns && source.quote != source.turn.text)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: SelectableText(
-                            'Full turn: “${source.turn.text}”',
-                            style: textTheme.bodySmall?.copyWith(
-                              color: tokens.textSecondary,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-String _seconds(int ms) => (ms / 1000).toStringAsFixed(2);
-
-String _meetingOffset(int ms) {
-  final seconds = ms ~/ 1000;
-  return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
 }
 
 class _EditTitle extends StatelessWidget {
