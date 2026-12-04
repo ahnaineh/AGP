@@ -228,6 +228,13 @@ class ChatViewState extends State<ChatView> {
       // The list builds lazily: step towards older turns until it is built.
       if (attempt >= 80 || !_chatScroll.hasClients) return;
       final position = _chatScroll.position;
+      // The list is reversed, so stepping forward only reaches older turns.
+      // Start from the newest turn so a newer target is not skipped.
+      if (attempt == 0 && position.pixels > 0) {
+        _chatScroll.jumpTo(0);
+        _scrollToReveal(attempt + 1);
+        return;
+      }
       if (position.pixels >= position.maxScrollExtent) return;
       _chatScroll.jumpTo(
         math.min(
