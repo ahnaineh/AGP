@@ -5,6 +5,7 @@ import '../../export/export_direction.dart';
 import '../../export/export_document.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'export_file.dart';
+import 'export_menu.dart';
 
 class ReportCard extends StatefulWidget {
   const ReportCard({
@@ -91,15 +92,17 @@ class _ReportCardState extends State<ReportCard> {
                   icon: const Icon(Icons.file_download_outlined, size: 17),
                   label: const Text('Download PDF'),
                 ),
-                MenuAnchor(
-                  menuChildren: [
-                    MenuItemButton(
+                ExportMenu(
+                  items: [
+                    ExportMenuItem(
+                      icon: Icons.description_outlined,
+                      label: 'Word (.docx)',
                       onPressed: () => _download(ExportFormat.docx),
-                      child: const Text('Word (.docx)'),
                     ),
-                    MenuItemButton(
+                    ExportMenuItem(
+                      icon: Icons.description_outlined,
+                      label: 'Markdown (.md)',
                       onPressed: () => _download(ExportFormat.markdown),
-                      child: const Text('Markdown (.md)'),
                     ),
                   ],
                   builder: (context, menu, _) => OutlinedButton.icon(

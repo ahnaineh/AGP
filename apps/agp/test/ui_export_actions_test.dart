@@ -6,6 +6,7 @@ import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/ui/chat/answer_blocks.dart';
 import 'package:agp/ui/chat/chat_view.dart';
+import 'package:agp/ui/export/export_menu.dart';
 import 'package:agp/ui/meetings/meeting_detail_workspace.dart';
 import 'package:agp/ui/theme/agp_palettes.dart';
 import 'package:agp/ui/theme/agp_theme_tokens.dart';
@@ -62,16 +63,59 @@ class _CaptureBackend implements CaptureBackend {
 
 const _exportSurface = ValueKey('export-test-surface');
 
-Widget _app(Widget child) => RepaintBoundary(
-  key: _exportSurface,
-  child: MaterialApp(
-    debugShowCheckedModeBanner: false,
-    theme: buildAgpThemeData(
-      tokens: AgpPalettes.warmEditorial.tokensFor(Brightness.light),
+class _ScreenshotBinding extends AutomatedTestWidgetsFlutterBinding {
+  @override
+  bool get disableShadows => false;
+}
+
+Widget _app(Widget child, {Brightness brightness = Brightness.light}) =>
+    RepaintBoundary(
+      key: _exportSurface,
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: buildAgpThemeData(
+          tokens: AgpPalettes.warmEditorial.tokensFor(brightness),
+        ),
+        home: Scaffold(body: child),
+      ),
+    );
+
+void _expectMenu(
+  WidgetTester tester,
+  Finder trigger,
+  Map<String, IconData> items, {
+  bool above = false,
+}) {
+  final button = tester.getRect(trigger);
+  final popup = Theme.of(tester.element(trigger)).popupMenuTheme;
+  final firstItem = find.widgetWithText(MenuItemButton, items.keys.first);
+  final surface = find.ancestor(
+    of: firstItem,
+    matching: find.byWidgetPredicate(
+      (widget) => widget is Material && widget.elevation == popup.elevation,
     ),
-    home: Scaffold(body: child),
-  ),
-);
+  );
+  final material = tester.widget<Material>(surface);
+  final menu = tester.getRect(surface);
+  expect(material.color, popup.color);
+  expect(material.shape, popup.shape);
+  expect(menu.left, closeTo(button.left, 0.5));
+  if (above) {
+    expect(menu.bottom, lessThanOrEqualTo(button.top));
+  } else {
+    expect(menu.top, greaterThanOrEqualTo(button.bottom));
+  }
+  expect(tester.getSize(firstItem).height, closeTo(36, 1));
+  for (final MapEntry(:key, :value) in items.entries) {
+    final item = tester.widget<MenuItemButton>(
+      find.widgetWithText(MenuItemButton, key),
+    );
+    expect(
+      item.leadingIcon,
+      isA<Icon>().having((icon) => icon.icon, 'icon', value),
+    );
+  }
+}
 
 Future<void> _captureMenu(WidgetTester tester, String name) async {
   final directory = Platform.environment['AGP_EXPORT_SCREENSHOTS'];
@@ -124,7 +168,11 @@ Future<File> _export(
 }
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+  if (Platform.environment['AGP_EXPORT_SCREENSHOTS'] == null) {
+    TestWidgetsFlutterBinding.ensureInitialized();
+  } else {
+    _ScreenshotBinding();
+  }
   setUpAll(() async {
     if (Platform.environment['AGP_EXPORT_SCREENSHOTS'] == null) return;
     final lato = FontLoader('Lato');
@@ -179,73 +227,6 @@ void main() {
     await controller.refresh();
     await controller.selectMeeting(meeting);
   }
-
-  testWidgets(
-    'meeting Export menu disables missing audio and saves all document formats',
-    (tester) async {
-      await tester.runAsync(seedMeeting);
-      await tester.pumpWidget(
-        _app(MeetingDetailWorkspace(controller: controller, meeting: meeting)),
-      );
-      Future<void> openMenu() async {
-        await tester.tap(find.widgetWithText(OutlinedButton, 'Export'));
-        await tester.pumpAndSettle();
-      }
-
-      await openMenu();
-      for (final label in [
-        'Transcript (Markdown)',
-        'Summary report (PDF)',
-        'Summary report (Word)',
-        'Audio (WAV)',
-      ]) {
-        expect(find.text(label), findsOneWidget);
-      }
-      expect(
-        tester
-            .widget<MenuItemButton>(
-              find.widgetWithText(MenuItemButton, 'Audio (WAV)'),
-            )
-            .onPressed,
-        isNull,
-      );
-      expect(find.byTooltip('No audio saved for this meeting'), findsOneWidget);
-      await _captureMenu(tester, 'meeting-export-menu.png');
-      final transcript = await _export(
-        tester,
-        directory,
-        'Transcript (Markdown)',
-        'Design pilot – 2026-02-07.md',
-      );
-      expect(
-        transcript.readAsStringSync(),
-        contains('Layla · 00:00:01.000–00:00:03.000 · Launch on Tuesday.'),
-      );
-      await openMenu();
-      final pdf = await _export(
-        tester,
-        directory,
-        'Summary report (PDF)',
-        'Design pilot – 2026-02-07.pdf',
-      );
-      expect(latin1.decode(pdf.readAsBytesSync()), startsWith('%PDF-'));
-      await openMenu();
-      final word = await _export(
-        tester,
-        directory,
-        'Summary report (Word)',
-        'Design pilot – 2026-02-07.docx',
-      );
-      final archive = ZipDecoder().decodeBytes(
-        word.readAsBytesSync(),
-        verify: true,
-      );
-      final content = XmlDocument.parse(
-        utf8.decode(archive.findFile('word/document.xml')!.content),
-      );
-      expect(content.innerText, contains('Meeting account'));
-    },
-  );
 
   testWidgets('meeting exports an intact retained WAV', (tester) async {
     // A PCM16 mono WAV with one silent sample.
@@ -302,67 +283,196 @@ void main() {
     expect(wav.readAsBytesSync(), original);
   });
 
-  testWidgets(
-    'answer action offers document formats and preserves numbered sources',
-    (tester) async {
-      await tester.runAsync(seedMeeting);
-      controller.turns = [
-        SavedTurn('answer', 'When is the launch?')
-          ..status = RunStatus.succeeded
-          ..encodedAnswer = jsonEncode({
-            'version': 2,
-            'status': 'answered',
-            'text': 'Launch on Tuesday [1].',
-            'provider': 'fixture',
-            'model': 'offline',
-            'modelCalls': 1,
-            'toolCalls': 1,
-            'sourceSequence': 1,
-            'evidence': [
-              SourceRef(sourceId: source.sourceId, revision: 1).toJson(),
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'meeting Export menu in ${brightness.name} disables missing audio and saves all document formats',
+      (tester) async {
+        await tester.runAsync(seedMeeting);
+        await tester.pumpWidget(
+          _app(
+            MeetingDetailWorkspace(controller: controller, meeting: meeting),
+            brightness: brightness,
+          ),
+        );
+        final trigger = find.widgetWithText(OutlinedButton, 'Export');
+        Future<void> openMenu() async {
+          await tester.tap(trigger);
+          await tester.pumpAndSettle();
+        }
+
+        await openMenu();
+        _expectMenu(tester, trigger, {
+          'Transcript (Markdown)': Icons.description_outlined,
+          'Summary report (PDF)': Icons.picture_as_pdf_outlined,
+          'Summary report (Word)': Icons.description_outlined,
+          'Audio (WAV)': Icons.audio_file_outlined,
+        });
+        expect(
+          tester
+              .widget<MenuItemButton>(
+                find.widgetWithText(MenuItemButton, 'Audio (WAV)'),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(
+          find.byTooltip('No audio saved for this meeting'),
+          findsOneWidget,
+        );
+        expect(find.text('No audio saved for this meeting'), findsOneWidget);
+        await _captureMenu(
+          tester,
+          'meeting-export-menu-${brightness.name}.png',
+        );
+        final transcript = await _export(
+          tester,
+          directory,
+          'Transcript (Markdown)',
+          'Design pilot – 2026-02-07.md',
+        );
+        expect(
+          transcript.readAsStringSync(),
+          contains('Layla · 00:00:01.000–00:00:03.000 · Launch on Tuesday.'),
+        );
+        await openMenu();
+        final pdf = await _export(
+          tester,
+          directory,
+          'Summary report (PDF)',
+          'Design pilot – 2026-02-07.pdf',
+        );
+        expect(latin1.decode(pdf.readAsBytesSync()), startsWith('%PDF-'));
+        await openMenu();
+        final word = await _export(
+          tester,
+          directory,
+          'Summary report (Word)',
+          'Design pilot – 2026-02-07.docx',
+        );
+        final archive = ZipDecoder().decodeBytes(
+          word.readAsBytesSync(),
+          verify: true,
+        );
+        final content = XmlDocument.parse(
+          utf8.decode(archive.findFile('word/document.xml')!.content),
+        );
+        expect(content.innerText, contains('Meeting account'));
+      },
+    );
+
+    testWidgets(
+      'answer action in ${brightness.name} offers document formats and preserves numbered sources',
+      (tester) async {
+        await tester.runAsync(seedMeeting);
+        controller.turns = [
+          SavedTurn('answer', 'When is the launch?')
+            ..status = RunStatus.succeeded
+            ..encodedAnswer = jsonEncode({
+              'version': 2,
+              'status': 'answered',
+              'text': 'Launch on Tuesday [1].',
+              'provider': 'fixture',
+              'model': 'offline',
+              'modelCalls': 1,
+              'toolCalls': 1,
+              'sourceSequence': 1,
+              'evidence': [
+                SourceRef(sourceId: source.sourceId, revision: 1).toJson(),
+              ],
+            }),
+        ];
+        final question = TextEditingController();
+        final focus = FocusNode();
+        addTearDown(question.dispose);
+        addTearDown(focus.dispose);
+        await tester.pumpWidget(
+          _app(
+            ChatView(
+              controller: controller,
+              questionController: question,
+              questionFocus: focus,
+              onAct: (action) => action(),
+              onOpenConnections: () {},
+            ),
+            brightness: brightness,
+          ),
+        );
+        Finder action(String tooltip) => find.ancestor(
+          of: find.byTooltip(tooltip),
+          matching: find.byType(IconButton),
+        );
+
+        final trigger = action('Export answer');
+        final bookmark = action('Bookmark answer');
+        final copy = action('Copy answer');
+        expect(tester.getSize(trigger), tester.getSize(bookmark));
+        expect(tester.getSize(trigger), tester.getSize(copy));
+        expect(tester.getTopLeft(trigger).dy, tester.getTopLeft(bookmark).dy);
+        expect(
+          tester.getTopLeft(trigger).dx - tester.getTopRight(bookmark).dx,
+          tester.getTopLeft(bookmark).dx - tester.getTopRight(copy).dx,
+        );
+        await tester.tap(trigger);
+        await tester.pumpAndSettle();
+        _expectMenu(tester, trigger, {
+          'Markdown': Icons.description_outlined,
+          'PDF': Icons.picture_as_pdf_outlined,
+          'Word': Icons.description_outlined,
+        });
+        await _captureMenu(tester, 'answer-export-menu-${brightness.name}.png');
+        final date = DateTime.now().toIso8601String().split('T').first;
+        final markdown = await _export(
+          tester,
+          directory,
+          'Markdown',
+          'When is the launch – $date.md',
+        );
+        expect(
+          markdown.readAsStringSync(),
+          allOf(
+            contains(r'Launch on Tuesday \[1\].'),
+            contains('## Sources'),
+            contains('Design: pilot'),
+            contains('Layla'),
+            contains('> Launch on Tuesday.'),
+          ),
+        );
+      },
+    );
+  }
+
+  testWidgets('export menu flips above a trigger near the bottom', (
+    tester,
+  ) async {
+    const triggerKey = ValueKey('low-export-trigger');
+    await tester.pumpWidget(
+      _app(
+        Align(
+          alignment: Alignment.bottomLeft,
+          child: ExportMenu(
+            items: [
+              ExportMenuItem(
+                icon: Icons.description_outlined,
+                label: 'Word',
+                onPressed: () {},
+              ),
             ],
-          }),
-      ];
-      final question = TextEditingController();
-      final focus = FocusNode();
-      addTearDown(question.dispose);
-      addTearDown(focus.dispose);
-      await tester.pumpWidget(
-        _app(
-          ChatView(
-            controller: controller,
-            questionController: question,
-            questionFocus: focus,
-            onAct: (action) => action(),
-            onOpenConnections: () {},
+            builder: (context, menu, _) => OutlinedButton(
+              key: triggerKey,
+              onPressed: menu.open,
+              child: const Text('Export'),
+            ),
           ),
         ),
-      );
-      await tester.tap(find.byTooltip('Export answer'));
-      await tester.pumpAndSettle();
-      for (final label in ['Markdown', 'PDF', 'Word']) {
-        expect(find.text(label), findsOneWidget);
-      }
-      await _captureMenu(tester, 'answer-export-menu.png');
-      final date = DateTime.now().toIso8601String().split('T').first;
-      final markdown = await _export(
-        tester,
-        directory,
-        'Markdown',
-        'When is the launch – $date.md',
-      );
-      expect(
-        markdown.readAsStringSync(),
-        allOf(
-          contains(r'Launch on Tuesday \[1\].'),
-          contains('## Sources'),
-          contains('Design: pilot'),
-          contains('Layla'),
-          contains('> Launch on Tuesday.'),
-        ),
-      );
-    },
-  );
+      ),
+    );
+    final trigger = find.byKey(triggerKey);
+    await tester.tap(trigger);
+    await tester.pumpAndSettle();
+    _expectMenu(tester, trigger, {
+      'Word': Icons.description_outlined,
+    }, above: true);
+  });
 
   testWidgets('visual card saves PNG and a local declarative SVG', (
     tester,

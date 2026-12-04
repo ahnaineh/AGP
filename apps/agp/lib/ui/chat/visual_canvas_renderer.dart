@@ -4261,16 +4261,18 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
                         label: Text(_copied ? 'Copied' : 'Copy'),
                       ),
                     ),
-                    TextButton(
+                    TextButton.icon(
                       onPressed: () => _saveVisual(ExportFormat.png),
                       style: actionButtonStyle,
-                      child: const Text('Save as PNG'),
+                      icon: const Icon(Icons.image_outlined, size: 15),
+                      label: const Text('Save as PNG'),
                     ),
                     if (_isSvg && _doc.rootSvg != null)
-                      TextButton(
+                      TextButton.icon(
                         onPressed: () => _saveVisual(ExportFormat.svg),
                         style: actionButtonStyle,
-                        child: const Text('Save as SVG'),
+                        icon: const Icon(Icons.image_outlined, size: 15),
+                        label: const Text('Save as SVG'),
                       ),
                     Tooltip(
                       message: 'Expand interactive preview',

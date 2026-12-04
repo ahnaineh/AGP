@@ -21,6 +21,7 @@ import '../../desktop_workspace.dart';
 import '../../export/desktop_export.dart';
 import '../../export/export_document.dart';
 import '../export/export_file.dart';
+import '../export/export_menu.dart';
 import '../export/report_card.dart';
 import '../preferences/ui_preferences.dart';
 import '../theme/agp_theme_tokens.dart';
@@ -1115,6 +1116,14 @@ class ChatViewState extends State<ChatView> {
     final sourceCount = evidence.length + notes.length;
     final preferences = turn.personalEvidence;
 
+    Future<void> export(ExportFormat format) => downloadDocument(
+      context,
+      title: turn.question,
+      date: DateTime.now(),
+      format: format,
+      load: () => loadChatReport(c, [turn], answerOnly: true),
+    );
+
     return Wrap(
       spacing: 2,
       runSpacing: 2,
@@ -1122,7 +1131,7 @@ class ChatViewState extends State<ChatView> {
       children: [
         IconButton(
           tooltip: text == null ? 'Copy question' : 'Copy answer',
-          icon: const Icon(Icons.content_copy_rounded, size: 17),
+          icon: const Icon(Icons.content_copy_rounded, size: 18),
           color: tokens.textMuted,
           visualDensity: VisualDensity.compact,
           onPressed: () => widget.onAct(
@@ -1144,29 +1153,31 @@ class ChatViewState extends State<ChatView> {
                   ),
           ),
         if (text != null)
-          PopupMenuButton<ExportFormat>(
-            tooltip: 'Export answer',
-            padding: EdgeInsets.zero,
-            icon: Icon(
-              Icons.file_download_outlined,
-              size: 18,
+          ExportMenu(
+            builder: (context, menu, _) => IconButton(
+              tooltip: 'Export answer',
+              icon: const Icon(Icons.file_download_outlined, size: 18),
               color: tokens.textMuted,
+              visualDensity: VisualDensity.compact,
+              onPressed: menu.isOpen ? menu.close : menu.open,
             ),
-            itemBuilder: (context) => const [
-              PopupMenuItem(
-                value: ExportFormat.markdown,
-                child: Text('Markdown'),
+            items: [
+              ExportMenuItem(
+                icon: Icons.description_outlined,
+                label: 'Markdown',
+                onPressed: () => export(ExportFormat.markdown),
               ),
-              PopupMenuItem(value: ExportFormat.pdf, child: Text('PDF')),
-              PopupMenuItem(value: ExportFormat.docx, child: Text('Word')),
+              ExportMenuItem(
+                icon: Icons.picture_as_pdf_outlined,
+                label: 'PDF',
+                onPressed: () => export(ExportFormat.pdf),
+              ),
+              ExportMenuItem(
+                icon: Icons.description_outlined,
+                label: 'Word',
+                onPressed: () => export(ExportFormat.docx),
+              ),
             ],
-            onSelected: (format) => downloadDocument(
-              context,
-              title: turn.question,
-              date: DateTime.now(),
-              format: format,
-              load: () => loadChatReport(c, [turn], answerOnly: true),
-            ),
           ),
         if (sourceCount > 0)
           TextButton.icon(

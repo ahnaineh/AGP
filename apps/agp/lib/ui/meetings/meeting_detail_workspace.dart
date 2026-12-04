@@ -27,6 +27,7 @@ import '../../desktop_speech_run.dart';
 import '../../export/desktop_export.dart';
 import '../../iana_time_zones.dart';
 import '../export/export_file.dart';
+import '../export/export_menu.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'meeting_import_sheet.dart';
 
@@ -1317,7 +1318,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       future: available ? _savedAudio(capture) : null,
       builder: (context, snapshot) {
         final entries = snapshot.data ?? const <RecoveryEntry>[];
-        return MenuAnchor(
+        return ExportMenu(
           onOpen: available && snapshot.connectionState == ConnectionState.done
               ? () => setState(() => _loadAudioFor(capture))
               : null,
@@ -1329,21 +1330,26 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
             label: const Text('Export'),
             onPressed: menu.isOpen ? menu.close : menu.open,
           ),
-          menuChildren: [
-            MenuItemButton(
+          items: [
+            ExportMenuItem(
+              icon: Icons.description_outlined,
+              label: 'Transcript (Markdown)',
               onPressed: () => export(ExportFormat.markdown),
-              child: const Text('Transcript (Markdown)'),
             ),
-            MenuItemButton(
+            ExportMenuItem(
+              icon: Icons.picture_as_pdf_outlined,
+              label: 'Summary report (PDF)',
               onPressed: () => export(ExportFormat.pdf),
-              child: const Text('Summary report (PDF)'),
             ),
-            MenuItemButton(
+            ExportMenuItem(
+              icon: Icons.description_outlined,
+              label: 'Summary report (Word)',
               onPressed: () => export(ExportFormat.docx),
-              child: const Text('Summary report (Word)'),
             ),
             if (available && entries.isNotEmpty)
-              MenuItemButton(
+              ExportMenuItem(
+                icon: Icons.audio_file_outlined,
+                label: 'Audio (WAV)',
                 onPressed: () async {
                   final current = await _loadSavedAudio(capture)
                       .catchError((Object _) => <RecoveryEntry>[]);
@@ -1358,12 +1364,12 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                   }
                   await _exportAudio(capture, current);
                 },
-                child: const Text('Audio (WAV)'),
               )
             else
-              const Tooltip(
-                message: 'No audio saved for this meeting',
-                child: MenuItemButton(child: Text('Audio (WAV)')),
+              const ExportMenuItem(
+                icon: Icons.audio_file_outlined,
+                label: 'Audio (WAV)',
+                disabledReason: 'No audio saved for this meeting',
               ),
           ],
         );
