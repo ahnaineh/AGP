@@ -148,18 +148,16 @@ double? _usageNumber(Object? value, {bool signed = false}) =>
     : null;
 
 /// The host starts a row at dispatch and completes that same row at outcome.
-typedef BeginProviderUsage = CompleteProviderUsage? Function(
-  LiveProvider provider,
-  String model,
-  UsageFeature feature, {
-  double? audioUsdPerMinute,
-});
+typedef BeginProviderUsage =
+    CompleteProviderUsage? Function(
+      LiveProvider provider,
+      String model,
+      UsageFeature feature, {
+      double? audioUsdPerMinute,
+    });
 
-typedef CompleteProviderUsage = void Function(
-  bool success,
-  ProviderUsage usage, {
-  double? audioSeconds,
-});
+typedef CompleteProviderUsage =
+    void Function(bool success, ProviderUsage usage, {double? audioSeconds});
 
 typedef ProviderRateLimits = ({
   int? requests,
