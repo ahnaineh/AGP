@@ -39,8 +39,9 @@ def run(binary, output, workspace):
                 if not active:
                     return None
                 chunks = db.execute(
-                    "SELECT source_id, vector FROM embedding_chunks "
-                    "WHERE generation_id = ? AND vector IS NOT NULL ORDER BY ordinal",
+                    "SELECT source_id, vector FROM embedding_spans "
+                    "WHERE generation_id = ? AND vector IS NOT NULL "
+                    "ORDER BY source_id, ordinal, part",
                     active,
                 ).fetchall()
                 return active[0], chunks

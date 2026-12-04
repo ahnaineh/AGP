@@ -34,10 +34,7 @@ const archiveFormatVersion = 5;
 const derivedIndexVersion =
     '$chunkingVersion;embedding-parts-v1;arabic-fold-v1;passage-languages-v1';
 
-/// Derived tables of earlier formats. Dropped whenever derived data is
-/// rebuilt, so nothing an older layout recorded (including diagnostics) can
-/// outlive the migration, and a still-connected older writer finds no table
-/// to write into.
+/// Derived tables of earlier formats, in drop order.
 const _legacyDerivedTables = [
   'embedding_chunks',
   'embedding_manifests',
@@ -55,7 +52,7 @@ class MemoryDatabase extends _$MemoryDatabase {
 
   /// Brings derived indexes up to date before the first query; set by the
   /// owning store.
-  Future<void> Function(OpeningDetails details)? maintainDerivedIndexes;
+  Future<void> Function(bool needsUpgrade)? maintainDerivedIndexes;
 
   @override
   int get schemaVersion => archiveFormatVersion;
@@ -74,20 +71,13 @@ class MemoryDatabase extends _$MemoryDatabase {
       await _initializeArchiveIdentity();
       await writeDerivedMarkers();
     }),
-    onUpgrade: (m, from, to) async {
-      if (from > to) {
-        throw MemoryException(
-          code: 'unsupported_archive_format',
-          message:
-              'Archive format $from is newer than this build supports ($to)',
-        );
-      }
-      // Recognized older format: the rebuild in beforeOpen publishes the new
-      // header together with the rebuilt indexes.
+    onUpgrade: (_, from, to) async {
+      if (from > to) throw newerArchiveFormat();
+      // The rebuild in beforeOpen publishes the indexes and format together.
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
-      await maintainDerivedIndexes?.call(details);
+      await maintainDerivedIndexes?.call(details.hadUpgrade);
     },
   );
 
@@ -102,15 +92,15 @@ class MemoryDatabase extends _$MemoryDatabase {
     derivedIndexSkips,
   ];
 
-  /// Drops every derived table of this and earlier formats and creates the
-  /// current ones empty. Only valid inside the rebuild transaction.
+  /// Drops every derived table and recreates the current ones in the
+  /// rebuild transaction.
   Future<void> recreateDerivedTables() async {
-    final drop = [
+    final current = derivedTables.reversed
+        .whereType<TableInfo<Table, Object?>>();
+    for (final table in [
       ..._legacyDerivedTables,
-      for (final entity in derivedTables.reversed)
-        if (entity is TableInfo) entity.actualTableName,
-    ];
-    for (final table in drop) {
+      for (final entity in current) entity.actualTableName,
+    ]) {
       await customStatement('DROP TABLE IF EXISTS $table');
     }
     final migrator = createMigrator();
@@ -201,8 +191,8 @@ QueryExecutor archiveExecutor(File file, {DatabaseSetup? setup}) =>
 
 /// Opens the archive for its single writer: sets the busy timeout and takes
 /// an exclusive SQLite lock before anything reads the file, then reads the
-/// header under that lock so a concurrent creator cannot race the migration
-/// decision. A read-only opener takes no lock and makes the connection
+/// header under that lock so a concurrent creator cannot race migration.
+/// A read-only opener takes no lock and makes the connection
 /// `query_only`, so nothing it runs can write. Every open failure is reported
 /// to [onFailure] as a [MemoryException] before it propagates, because
 /// drift's isolate channel reduces errors raised while opening to their text.
@@ -234,7 +224,6 @@ final class ArchiveOpener implements QueryExecutorUser {
   }
 
   Future<void> _open(QueryExecutor executor) async {
-    final int version;
     await executor.ensureOpen(this);
     // The busy timeout precedes every statement that touches the file.
     await executor.runCustom('PRAGMA busy_timeout = $_lockWaitMs');
@@ -250,19 +239,15 @@ final class ArchiveOpener implements QueryExecutorUser {
       await executor.runCustom('COMMIT');
     }
     final rows = await executor.runSelect('PRAGMA user_version', const []);
-    version = rows.single.values.single as int;
-    if (readOnly && version != schemaVersion) {
-      throw version > schemaVersion
-          ? MemoryException(
-              code: 'unsupported_archive_format',
-              message:
-                  'Archive format $version is newer than this build supports '
-                  '($schemaVersion)',
-            )
-          : MemoryException(
-              code: 'archive_read_only',
-              message: 'Archive needs an upgrade; open it for writing first',
-            );
+    final version = rows.single.values.single as int;
+    if (version > schemaVersion) throw newerArchiveFormat();
+    if (readOnly && version < schemaVersion) {
+      throw MemoryException(
+        code: 'archive_read_only',
+        message: version == 0
+            ? 'Archive needs initialization; open it for writing first'
+            : 'Archive needs an upgrade; open it for writing first',
+      );
     }
     return _inner.beforeOpen(
       executor,
@@ -270,6 +255,13 @@ final class ArchiveOpener implements QueryExecutorUser {
     );
   }
 }
+
+MemoryException newerArchiveFormat() => MemoryException(
+  code: 'unsupported_archive_format',
+  message:
+      'This notebook was created by a newer version of AGP. '
+      'Update AGP to open it.',
+);
 
 MemoryException archiveInUse() => MemoryException(
   code: 'archive_in_use',

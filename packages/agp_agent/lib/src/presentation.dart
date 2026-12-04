@@ -96,13 +96,6 @@ final class AnswerPresentationRow {
   };
 }
 
-/// A chart value the UI can draw: a plain finite number
-/// such as "-12" or "3.5" (no separators, units or words).
-bool isChartNumber(String value) {
-  final n = double.tryParse(value.trim());
-  return n != null && n.isFinite;
-}
-
 /// A complete number in the quoted evidence, including its sign. When the
 /// original passage is available, a quote cannot crop the sign or digits.
 bool chartQuoteHasNumber(String quote, String value, {String? passage}) {

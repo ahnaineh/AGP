@@ -131,11 +131,9 @@ CREATE TABLE archive_identity (
 );
 
 -- Derived indexes: everything below is rebuilt from `source_versions` and
--- holds nothing canonical. When `derived_indexes` or the archive format
--- disagrees with this build, every table in this section is dropped and
--- recreated wholesale (see `MemoryDatabase.derivedTables`). The physical names
--- change with the layout so that a writer from an older build that is still
--- connected cannot add rows in its own layout after the migration.
+-- holds nothing canonical. Within the current archive format, missing markers
+-- or a stale format marker in `derived_indexes` cause the store to recreate
+-- each table in this section (see `MemoryDatabase.derivedTables`).
 
 -- Retrieval units: speaker-turn windows of one source revision. Chunks of every
 -- retained revision are kept so historical citations stay readable; only the

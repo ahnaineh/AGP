@@ -100,8 +100,6 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
 
   void openConnections() => _select(_Section.connections);
 
-  void openAppearance() => _select(_Section.appearance);
-
   void _select(_Section section) => setState(() {
     _selected = section;
     _visited.add(section);

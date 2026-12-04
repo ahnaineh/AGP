@@ -93,6 +93,12 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
       ),
     );
   } catch (error) {
+    final message = switch (error) {
+      MemoryException(code: 'unsupported_archive_format', :final message) =>
+        message,
+      UnsafeWorkspacePath(:final message) => message,
+      _ => 'Close any other AGP window and reopen the app. If this continues, check disk space, workspace permissions and the system keyring. A confirmed reset resumes when the workspace opens.',
+    };
     runApp(
       MaterialApp(
         debugShowCheckedModeBanner: false,
@@ -116,9 +122,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
                         style: Theme.of(context).textTheme.headlineSmall,
                       ),
                       const SizedBox(height: 8),
-                      SelectableText(
-                        error is UnsafeWorkspacePath ? error.message : 'Close any other AGP window and reopen the app. If this continues, check disk space, workspace permissions and the system keyring. A confirmed reset resumes when the workspace opens.',
-                      ),
+                      SelectableText(message),
                     ],
                   ),
                 ),
