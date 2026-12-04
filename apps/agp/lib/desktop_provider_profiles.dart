@@ -387,7 +387,34 @@ class ProviderProfiles {
                       'Enter a session-only key.',
                     )
                   : await _keyring.read(slot));
-    return ProviderCredential(profile.provider, key);
+    return ProviderCredential(
+      profile.provider,
+      key,
+      usageScope:
+          profile.provider == LiveProvider.openrouter && sessionKey == null
+          ? slot
+          : null,
+    );
+  }
+
+  Future<ProviderCredential?> authorizeUsageReceipt(String scope) async {
+    for (final profile in _profiles) {
+      if (profile.provider == LiveProvider.openrouter &&
+          profile._keyId == scope) {
+        return authorize(profile.id);
+      }
+    }
+    return null;
+  }
+
+  ProviderCredential bindSavedUsageReceipt(
+    String id,
+    ProviderCredential credential,
+  ) {
+    final slot = find(id)._keyId;
+    return slot != null && credential.provider == LiveProvider.openrouter
+        ? credential.withUsageScope(slot)
+        : credential;
   }
 
   void _checkRoute(

@@ -276,10 +276,18 @@ class SpeechCloud {
       final deadline = Stopwatch()..start();
       var delay = 1;
       while (deadline.elapsed < const Duration(hours: 2)) {
-        final state = await _http(http.Request('GET', job), profile, key);
+        final state = await _http(
+          http.Request('GET', job),
+          profile,
+          key,
+          observe: (_, data) {
+            if (data == null) return;
+            final reported = ProviderUsage.fromResponse(provider, data);
+            if (reported.hasReportedUsage) usage = reported;
+          },
+        );
         switch (state['job']?['status']) {
           case 'done':
-            usage = ProviderUsage.fromResponse(provider, state);
             final result = await _http(
               http.Request(
                 'GET',
@@ -726,15 +734,18 @@ class SpeechSocket {
   void _finishUsage(bool success) {
     final finish = _usage;
     _usage = null;
+    final sent = _bytesSent / (_sampleRate * 2);
+    final fallback = _lastFinalEnd;
     finish?.call(
       success,
       ProviderUsage(
         audioSeconds:
-            _observedUsage.audioSeconds ?? (success ? null : _lastFinalEnd),
+            _observedUsage.audioSeconds ??
+            (success || fallback == null ? null : min(sent, fallback)),
         cost: _observedUsage.cost,
-        unconfirmedCharge: !success,
+        unconfirmedCharge: !success && _bytesSent > 0,
       ),
-      audioSeconds: _bytesSent / (_sampleRate * 2),
+      audioSeconds: sent,
     );
   }
 

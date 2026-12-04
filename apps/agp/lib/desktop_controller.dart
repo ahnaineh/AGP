@@ -631,6 +631,11 @@ class DesktopController extends ChangeNotifier {
       await controller._syncRecordingTimeline(project: false);
       await controller.refresh();
       await controller._providerProfiles.load();
+      unawaited(
+        controller.usage.resumePendingOpenRouter(
+          controller._providerProfiles.authorizeUsageReceipt,
+        ),
+      );
       await controller._restoreBackgroundSynthesis();
       await controller.embeddings.restore();
       return controller;
@@ -772,7 +777,9 @@ class DesktopController extends ChangeNotifier {
       key: key,
     );
     if (credential != null && !_closing) {
-      _connectionCredentials[saved.id] = credential;
+      _connectionCredentials[saved.id] = keyChange == ProfileKeyChange.remember
+          ? _providerProfiles.bindSavedUsageReceipt(saved.id, credential)
+          : credential;
     } else if (id != null) {
       _connectionCredentials.remove(id);
     }

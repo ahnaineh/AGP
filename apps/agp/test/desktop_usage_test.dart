@@ -12,6 +12,34 @@ import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
+// Models a transport waiting for a connection before it pulls the request body.
+class _HeldConnection extends http.BaseClient {
+  _HeldConnection(this.destination);
+
+  final Uri destination;
+  final entered = Completer<void>();
+  final release = Completer<void>();
+  final finished = Completer<void>();
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final body = request.finalize();
+    entered.complete();
+    await release.future;
+    try {
+      final bytes = await body.toBytes();
+      if (bytes.isNotEmpty) {
+        await http.post(destination, body: bytes);
+      }
+    } on http.RequestAbortedException {
+      // Cancellation while waiting must prevent the first body write.
+    } finally {
+      finished.complete();
+    }
+    return http.StreamedResponse(const Stream.empty(), 408);
+  }
+}
+
 void main() {
   late Directory workspace;
   late DateTime now;
@@ -33,6 +61,173 @@ void main() {
     provider: provider,
   );
 
+  test('Stop prevents a POST waiting on a connection', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    var posts = 0;
+    server.listen((request) async {
+      posts++;
+      await request.drain<void>();
+      await request.response.close();
+    });
+    final client = _HeldConnection(Uri.http('127.0.0.1:${server.port}', '/'));
+
+    final journal = RequestJournal.create(p.join(workspace.path, 'held'));
+    addTearDown(journal.close);
+    final registration = LiveModelRegistration(
+      ai: Genkit(),
+      provider: LiveProvider.openrouter,
+      credential: ProviderCredential(
+        LiveProvider.openrouter,
+        'fixture-key-for-accounting',
+      ),
+      journal: journal,
+      modelName: 'openai/gpt-5-mini',
+      upstream: 'openai',
+      client: client,
+      beginUsage: ledger.begin,
+    );
+    final cancel = CancellationController();
+    final cancelled = expectLater(
+      registration.generate(ModelRequest(messages: []), cancel: cancel.token),
+      throwsA(isA<AgentFailure>().having((e) => e.code, 'code', 'cancelled')),
+    );
+    await client.entered.future;
+    cancel.cancel();
+    await cancelled;
+    client.release.complete();
+    await client.finished.future;
+    expect(posts, 0);
+    expect(report().total.cost, 0);
+    expect(report().total.failures, 1);
+  });
+
+  for (final status in [408, 422]) {
+    test('HTTP $status with a generation ID is reconciled', () async {
+      final client = MockClient(
+        (request) async => request.method == 'POST'
+            ? http.Response(
+                '{"error":{"metadata":{"generation_id":"gen-error"}}}',
+                status,
+              )
+            : http.Response('{"data":{"total_cost":0.047}}', 200),
+      );
+      final journal = RequestJournal.create(p.join(workspace.path, 'error'));
+      addTearDown(journal.close);
+      final registration = LiveModelRegistration(
+        ai: Genkit(),
+        provider: LiveProvider.openrouter,
+        credential: ProviderCredential(
+          LiveProvider.openrouter,
+          'fixture-key-for-accounting',
+        ),
+        journal: journal,
+        modelName: 'openai/gpt-5-mini',
+        upstream: 'openai',
+        client: client,
+        beginUsage: ledger.begin,
+      );
+      await expectLater(
+        registration.generate(ModelRequest(messages: [])),
+        throwsA(isA<AgentFailure>()),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(report().total.cost, .047);
+    });
+  }
+
+  test(
+    'duplicate generation charges count once after reopening the ledger',
+    () async {
+      final client = MockClient(
+        (_) async =>
+            http.Response('{"id":"gen-duplicate","usage":{"cost":0.047}}', 422),
+      );
+      final journal = RequestJournal.create(p.join(workspace.path, 'dedup'));
+      addTearDown(journal.close);
+      LiveModelRegistration registration() => LiveModelRegistration(
+        ai: Genkit(),
+        provider: LiveProvider.openrouter,
+        credential: ProviderCredential(
+          LiveProvider.openrouter,
+          'fixture-key-for-accounting',
+        ),
+        journal: journal,
+        modelName: 'openai/gpt-5-mini',
+        upstream: 'openai',
+        client: client,
+        beginUsage: ledger.begin,
+      );
+      await expectLater(
+        registration().generate(ModelRequest(messages: [])),
+        throwsA(isA<AgentFailure>()),
+      );
+      ledger.dispose();
+      ledger = DesktopUsage(workspace, now: () => now);
+      await expectLater(
+        registration().generate(ModelRequest(messages: [])),
+        throwsA(isA<AgentFailure>()),
+      );
+      expect(report().total.cost, .047);
+      expect(report().total.requests, 2);
+    },
+  );
+
+  test(
+    'pending generation survives reopening before a second lookup session',
+    () async {
+      final delayed = Completer<http.Response>();
+      final lookup = Completer<void>();
+      final client = MockClient((request) {
+        if (request.method == 'POST') {
+          return Future.value(http.Response('{"id":"gen-reopen"}', 408));
+        }
+        if (!lookup.isCompleted) lookup.complete();
+        return delayed.future;
+      });
+      final journal = RequestJournal.create(p.join(workspace.path, 'reopen'));
+      addTearDown(journal.close);
+      final registration = LiveModelRegistration(
+        ai: Genkit(),
+        provider: LiveProvider.openrouter,
+        credential: ProviderCredential(
+          LiveProvider.openrouter,
+          'fixture-key-for-accounting',
+          usageScope: 'saved-fixture',
+        ),
+        journal: journal,
+        modelName: 'openai/gpt-5-mini',
+        upstream: 'openai',
+        client: client,
+        beginUsage: ledger.begin,
+      );
+      await expectLater(
+        registration.generate(ModelRequest(messages: [])),
+        throwsA(isA<AgentFailure>()),
+      );
+      await lookup.future;
+      expect(report().total.pendingCosts, 1);
+      ledger.dispose();
+      ledger = DesktopUsage(workspace, now: () => now);
+      delayed.complete(http.Response('{"data":{"total_cost":0.047}}', 200));
+      expect(report().total.pendingCosts, 1);
+      final retry = MockClient((request) async {
+        expect(request.url.queryParameters, {'id': 'gen-reopen'});
+        return http.Response('{"data":{"total_cost":0.047}}', 200);
+      });
+      addTearDown(retry.close);
+      await ledger.resumePendingOpenRouter((scope) async {
+        expect(scope, 'saved-fixture');
+        return ProviderCredential(
+          LiveProvider.openrouter,
+          'fixture-key-for-accounting',
+        );
+      }, transport: retry);
+      expect(report().total.cost, .047);
+      expect(report().total.pendingCosts, 0);
+    },
+  );
+
   for (final reachable in [true, false]) {
     test(
       reachable
@@ -44,26 +239,27 @@ void main() {
         );
         addTearDown(journal.close);
         final delivered = Completer<void>();
-        final response = Completer<http.Response>();
+        final body = StreamController<List<int>>(onListen: delivered.complete);
         var lookups = 0;
-        final client = MockClient((request) {
+        final client = MockClient.streaming((request, requestBody) async {
+          await requestBody.drain<void>();
           if (request.method == 'POST') {
-            delivered.complete();
-            return response.future;
+            return http.StreamedResponse(
+              body.stream,
+              200,
+              headers: {'x-generation-id': 'gen-fixture-123'},
+            );
           }
           expect(request.url.path, '/api/v1/generation');
           expect(request.url.queryParameters, {'id': 'gen-fixture-123'});
           if (++lookups > 1 && reachable) {
-            return Future.value(
-              http.Response(
-                jsonEncode({
-                  'data': {'total_cost': .047},
-                }),
-                200,
-              ),
+            return http.StreamedResponse(
+              Stream.value(utf8.encode('{"data":{"total_cost":0.047}}')),
+              200,
             );
           }
-          return Future.value(http.Response('{}', 404));
+          final status = lookups >= 3 ? 401 : 404;
+          return http.StreamedResponse(Stream.value(utf8.encode('{}')), status);
         });
         addTearDown(client.close);
         final registration = LiveModelRegistration(
@@ -106,7 +302,7 @@ void main() {
         );
         expect(report().total.pendingCosts, 1);
         expect(report().total.unknownCosts, 0);
-        response.complete(http.Response('{"id":"gen-fixture-123"}', 200));
+        await body.close();
         final deadline = Stopwatch()..start();
         while (lookups < (reachable ? 2 : 3) &&
             deadline.elapsed < const Duration(seconds: 4)) {
@@ -305,6 +501,8 @@ void main() {
               'feature',
               'success',
               'state',
+              'generation_id',
+              'generation_scope',
               'input_tokens',
               'cache_read_tokens',
               'cache_write_tokens',

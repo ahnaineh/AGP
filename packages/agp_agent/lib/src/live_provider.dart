@@ -14,6 +14,30 @@ import 'core.dart';
 part 'provider_usage.dart';
 part 'text_adapters.dart';
 
+// IOClient pulls this stream only after opening the connection. A request
+// stopped while it is waiting for a connection cannot yield the prompt.
+class _TrackedRequest extends http.Request with http.Abortable {
+  _TrackedRequest(Uri url, this.abortTrigger, this.isAborted, this.onBody)
+    : super('POST', url);
+
+  @override
+  final Future<void> abortTrigger;
+  final bool Function() isAborted;
+  final void Function() onBody;
+
+  @override
+  http.ByteStream finalize() {
+    final body = super.finalize();
+    return http.ByteStream(
+      body.map((bytes) {
+        if (isAborted()) throw http.RequestAbortedException(url);
+        if (bytes.isNotEmpty) onBody();
+        return bytes;
+      }),
+    );
+  }
+}
+
 enum LiveProvider {
   openai,
   gemini,
@@ -87,7 +111,8 @@ Map<String, Object> openRouterRouting(String pin) {
 
 /// Explicit host-supplied credential. Never reads environment or key files.
 class ProviderCredential {
-  ProviderCredential(this.provider, String value) : _value = value {
+  ProviderCredential(this.provider, String value, {this.usageScope})
+    : _value = value {
     if (provider == LiveProvider.openrouter && value.length < 20) {
       throw const AgentFailure('provider_configuration');
     }
@@ -99,6 +124,10 @@ class ProviderCredential {
   }
   final LiveProvider provider;
   final String _value;
+  final String? usageScope;
+
+  ProviderCredential withUsageScope(String scope) =>
+      ProviderCredential(provider, _value, usageScope: scope);
 
   static final _jsonEscape = RegExp(r'\\u([0-9a-fA-F]{4})');
 
@@ -150,6 +179,11 @@ class ProviderCredential {
     request.followRedirects = false;
   }
 
+  bool _validGenerationId(String id) =>
+      provider == LiveProvider.openrouter &&
+      ProviderUsage._isGenerationId(id) &&
+      !containsOpenRouterCredential(id);
+
   /// Bounded lookup of an accepted request's final charge. The request ID and
   /// credential stay in memory and only accounting fields are returned.
   Future<ProviderUsage?> reconcileOpenRouterGeneration(
@@ -157,18 +191,32 @@ class ProviderCredential {
     http.Client? transport,
     ProviderUsage? reported,
   }) async {
-    if (!id.startsWith('gen-') ||
-        id.length > 256 ||
-        !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(id) ||
-        containsOpenRouterCredential(id)) {
-      return null;
-    }
+    if (!_validGenerationId(id)) return null;
     final client = transport ?? http.Client();
+    const budget = Duration(minutes: 2);
+    final elapsed = Stopwatch()..start();
+    var retryAfter = Duration.zero;
     try {
-      for (final delay in [0, 250, 750]) {
-        if (delay != 0) {
-          await Future<void>.delayed(Duration(milliseconds: delay));
-        }
+      // A generation can be missing for several seconds after the request.
+      for (final delay in [
+        0,
+        250,
+        750,
+        2000,
+        5000,
+        10000,
+        20000,
+        35000,
+        45000,
+      ]) {
+        final wait = Duration(
+          milliseconds: max(delay, retryAfter.inMilliseconds),
+        );
+        if (elapsed.elapsed + wait >= budget) break;
+        if (wait > Duration.zero) await Future<void>.delayed(wait);
+        final remaining = budget - elapsed.elapsed;
+        if (remaining <= Duration.zero) break;
+        retryAfter = Duration.zero;
         final request = http.Request(
           'GET',
           Uri.https('openrouter.ai', '/api/v1/generation', {'id': id}),
@@ -178,9 +226,16 @@ class ProviderCredential {
           final response = await client
               .send(request)
               .then(http.Response.fromStream)
-              .timeout(const Duration(seconds: 5));
+              .timeout(
+                remaining < const Duration(seconds: 10)
+                    ? remaining
+                    : const Duration(seconds: 10),
+              );
           if (response.statusCode == 401 || response.statusCode == 403) break;
-          if (response.statusCode != 200) continue;
+          if (response.statusCode != 200) {
+            retryAfter = _retryAfter(response.headers['retry-after']);
+            continue;
+          }
           final json = jsonDecode(response.body);
           if (json case {'data': final Map<String, dynamic> data}) {
             final cost = _usageNumber(data['total_cost']);
@@ -212,6 +267,18 @@ class ProviderCredential {
       return null;
     } finally {
       if (transport == null) client.close();
+    }
+  }
+
+  Duration _retryAfter(String? header) {
+    if (header == null) return Duration.zero;
+    final seconds = int.tryParse(header);
+    if (seconds != null) return Duration(seconds: seconds.clamp(0, 120));
+    try {
+      final delay = HttpDate.parse(header).difference(DateTime.now());
+      return delay.isNegative ? Duration.zero : delay;
+    } on FormatException {
+      return Duration.zero;
     }
   }
 
@@ -330,9 +397,7 @@ class LiveModelRegistration {
           : ModelLocality.remote,
       toolCalling: true,
       maxContextCharacters: 32000,
-      transportCancellation:
-          client == null &&
-          (provider != LiveProvider.openrouter || beginUsage == null),
+      transportCancellation: client == null,
       constrainedJson:
           provider == LiveProvider.openai ||
           provider == LiveProvider.openrouter,
@@ -542,9 +607,7 @@ class LiveModelRegistration {
     CompleteProviderUsage? completeUsage;
     var providerUsage = const ProviderUsage();
     var succeeded = false;
-    final keepRouterReceipt =
-        provider == LiveProvider.openrouter && beginUsage != null;
-    Future<http.Response>? receipt;
+    var bodyWritten = false;
     var interrupted = false;
     String? generationId;
     final clock = Stopwatch()..start();
@@ -575,38 +638,9 @@ class LiveModelRegistration {
     String? stopCode;
     void stop(String code) {
       stopCode ??= code;
-      if (!keepRouterReceipt || sendStartedUs == null) {
-        if (!aborted.isCompleted) aborted.complete();
-        ownedClient?.close();
-      }
+      if (!aborted.isCompleted) aborted.complete();
+      ownedClient?.close();
       if (!stopped.isCompleted) stopped.completeError(AgentFailure(code));
-    }
-
-    Future<ProviderUsage?> reconcileReceipt() async {
-      ProviderUsage? reported;
-      try {
-        final response = await receipt?.timeout(const Duration(seconds: 30));
-        if (response != null) {
-          final data = jsonDecode(response.body) as Map<String, dynamic>;
-          reported = ProviderUsage.fromResponse(LiveProvider.openrouter, data);
-          if (data['id'] case final String id) generationId ??= id;
-        }
-      } catch (_) {
-        // A response header may already have supplied the generation ID.
-      } finally {
-        if (!aborted.isCompleted) aborted.complete();
-        ownedClient?.close();
-      }
-      final id = generationId;
-      if (id == null || _credential.containsOpenRouterCredential(id)) {
-        return reported?.cost == null ? null : reported;
-      }
-      return await _credential.reconcileOpenRouterGeneration(
-            id,
-            transport: _client,
-            reported: reported,
-          ) ??
-          (reported?.cost == null ? null : reported);
     }
 
     final unlink = cancel?.onCancel(() => stop('cancelled'));
@@ -618,7 +652,12 @@ class LiveModelRegistration {
               ? IOClient(HttpClient()..findProxy = (_) => 'DIRECT')
               : http.Client());
       final wire =
-          http.AbortableRequest('POST', _endpoint, abortTrigger: aborted.future)
+          _TrackedRequest(
+              _endpoint,
+              aborted.future,
+              () => aborted.isCompleted,
+              () => bodyWritten = true,
+            )
             ..followRedirects = false
             ..headers['content-type'] = 'application/json'
             ..bodyBytes = bytes;
@@ -662,7 +701,7 @@ class LiveModelRegistration {
         // returning. These times describe this interface, not network phases.
         headersUs = clock.elapsedMicroseconds;
         httpStatus = incoming.statusCode;
-        if (keepRouterReceipt) {
+        if (provider == LiveProvider.openrouter) {
           generationId = incoming.headers['x-generation-id'];
         }
         final body = await http.ByteStream(
@@ -682,13 +721,16 @@ class LiveModelRegistration {
         );
       }
 
-      receipt = receive();
-      final response = await Future.any([stopped.future, receipt]);
+      final response = await Future.any([stopped.future, receive()]);
       Map<String, dynamic>? data;
       GenerationUsage? observedUsage;
       try {
         data = jsonDecode(response.body) as Map<String, dynamic>;
         if (completeUsage != null) {
+          if (provider == LiveProvider.openrouter) {
+            generationId =
+                ProviderUsage.openRouterGenerationId(data) ?? generationId;
+          }
           providerUsage = ProviderUsage.fromResponse(
             provider,
             data,
@@ -796,6 +838,7 @@ class LiveModelRegistration {
       timer?.cancel();
       unlink?.call();
       final mayHaveBilled =
+          bodyWritten &&
           !succeeded &&
           providerUsage.cost == null &&
           (interrupted ||
@@ -805,13 +848,21 @@ class LiveModelRegistration {
                       httpStatus == 408 ||
                       httpStatus == 499 ||
                       httpStatus! >= 500)));
-      if (completeUsage != null && mayHaveBilled) {
-        providerUsage = providerUsage.withUnconfirmedCharge(
-          keepRouterReceipt ? reconcileReceipt() : null,
-        );
-      }
-      if (!mayHaveBilled || !keepRouterReceipt || completeUsage == null) {
-        ownedClient?.close();
+      ownedClient?.close();
+      if (completeUsage != null) {
+        if (provider == LiveProvider.openrouter && generationId != null) {
+          providerUsage = providerUsage.withOpenRouterReceipt(
+            _credential,
+            generationId,
+            lookup: !succeeded || providerUsage.cost == null,
+            transport: _client,
+          );
+        } else if (mayHaveBilled) {
+          // An ID may never arrive before the abort. Do not invent a charge.
+          providerUsage = providerUsage.withUnconfirmedCharge(
+            interrupted ? () async => null : null,
+          );
+        }
       }
       completeUsage?.call(succeeded, providerUsage);
     }

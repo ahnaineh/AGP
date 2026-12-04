@@ -16,6 +16,7 @@ class ProviderUsage {
     this.rateLimits,
     this.unconfirmedCharge = false,
     this.reconciliation,
+    this.generation,
   });
 
   /// Total input, including cache reads and writes.
@@ -24,11 +25,40 @@ class ProviderUsage {
   final double? cost, cacheSavings, audioSeconds;
   final ProviderRateLimits? rateLimits;
   final bool unconfirmedCharge;
-  final Future<ProviderUsage?>? reconciliation;
+  final Future<ProviderUsage?> Function()? reconciliation;
+  final ({String id, String? scope})? generation;
 
   ProviderUsage withUnconfirmedCharge([
-    Future<ProviderUsage?>? reconciliation,
-  ]) => ProviderUsage(
+    Future<ProviderUsage?> Function()? lookup,
+  ]) => _withReceipt(unconfirmed: true, lookup: lookup);
+
+  ProviderUsage withOpenRouterReceipt(
+    ProviderCredential credential,
+    String? id, {
+    required bool lookup,
+    http.Client? transport,
+  }) {
+    if (id == null || !credential._validGenerationId(id)) {
+      return lookup ? withUnconfirmedCharge() : this;
+    }
+    return _withReceipt(
+      unconfirmed: lookup && cost == null,
+      generation: (id: id, scope: credential.usageScope),
+      lookup: lookup
+          ? () => credential.reconcileOpenRouterGeneration(
+              id,
+              transport: transport,
+              reported: this,
+            )
+          : null,
+    );
+  }
+
+  ProviderUsage _withReceipt({
+    required bool unconfirmed,
+    ({String id, String? scope})? generation,
+    Future<ProviderUsage?> Function()? lookup,
+  }) => ProviderUsage(
     inputTokens: inputTokens,
     cacheReadTokens: cacheReadTokens,
     cacheWriteTokens: cacheWriteTokens,
@@ -38,9 +68,29 @@ class ProviderUsage {
     cacheSavings: cacheSavings,
     audioSeconds: audioSeconds,
     rateLimits: rateLimits,
-    unconfirmedCharge: true,
-    reconciliation: reconciliation,
+    unconfirmedCharge: unconfirmed,
+    reconciliation: lookup,
+    generation: generation,
   );
+
+  static final _generationId = RegExp(r'^gen-[A-Za-z0-9_-]+$');
+
+  static bool _isGenerationId(String id) =>
+      id.length <= 256 && _generationId.hasMatch(id);
+
+  static String? openRouterGenerationId(Map<String, dynamic> response) {
+    final error = response['error'];
+    final metadata = error is Map ? error['metadata'] : null;
+    for (final value in [
+      response['id'],
+      response['generation_id'],
+      if (error is Map) ...[error['generation_id'], error['id']],
+      if (metadata is Map) metadata['generation_id'],
+    ]) {
+      if (value is String && _isGenerationId(value)) return value;
+    }
+    return null;
+  }
 
   /// Transport counters alone do not establish billed usage.
   bool get hasReportedUsage =>
