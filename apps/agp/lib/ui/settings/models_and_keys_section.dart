@@ -108,9 +108,9 @@ class ConnectionsSettingsSection extends StatelessWidget {
         _ModelsAndKeysBanner(
           eyebrow: 'Models & keys',
           title: 'Keys & saved models',
-          description: 'Store provider connections locally, unlock keys for this session, and curate models reusable across roles.',
+          description: 'Keys stay in your system keyring and connections reconnect at startup until you disconnect them. Curate models reusable across roles.',
           statusColor: active != null ? tokens.success : tokens.textMuted,
-          statusText: '$countLabel · $unlockedCount active this session',
+          statusText: '$countLabel · $unlockedCount connected',
           actionKey: openChatProviderButtonKey,
           actionLabel: 'Assign chat model',
           actionIcon: Icons.chat_bubble_outline,

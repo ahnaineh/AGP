@@ -333,19 +333,19 @@ const _resetCopy = <DataReset, _ResetCopy>{
   ),
   DataReset.assistant: (
     title: 'Notes & personal memory',
-    summary: 'Delete assistant notes and saved memories while keeping your own notes.',
+    summary: 'Delete assistant notes and saved memories while keeping your own notes. Turns off personal memory sharing.',
     question: 'Delete notes and personal memory?',
     confirm: 'Delete notes and memories',
   ),
   DataReset.integrations: (
     title: 'Connections',
-    summary: 'Disconnect accounts and remove installed extensions.',
+    summary: 'Disconnect accounts, forget their tokens and permissions, and remove installed extensions.',
     question: 'Clear connections?',
     confirm: 'Clear connections',
   ),
   DataReset.settings: (
     title: 'Settings',
-    summary: 'Restore defaults and remove saved provider connections.',
+    summary: 'Restore defaults, remove saved provider connections and keys, and forget remembered permissions.',
     question: 'Reset settings?',
     confirm: 'Reset settings',
   ),

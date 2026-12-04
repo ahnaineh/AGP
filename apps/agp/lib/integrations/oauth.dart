@@ -168,6 +168,107 @@ class ProviderSession {
     required this.clientId,
   });
 
+  /// Rebuilds a remembered session and refreshes it silently. Throws an
+  /// [IntegrationFailure] when the provider no longer accepts it, so the user
+  /// can reconnect.
+  static Future<ProviderSession> restore({
+    required IntegrationTransport transport,
+    required IntegrationProvider provider,
+    required String principal,
+    required String secret,
+  }) async {
+    final session = ProviderSession.fromSecret(
+      transport: transport,
+      provider: provider,
+      secret: secret,
+    );
+    final stored = session.permissions;
+    final refresh = session._refresh;
+    if (refresh != null) {
+      await session.exchange({
+        'grant_type': 'refresh_token',
+        'refresh_token': refresh,
+      });
+    }
+    await session.identify();
+    if (session.principal != principal) {
+      throw const IntegrationFailure(
+        'The remembered account changed. Reconnect from Settings.',
+      );
+    }
+    session.permissions = Set.unmodifiable(stored.where(session.covers));
+    if (session.permissions.isEmpty) {
+      throw const IntegrationFailure(
+        'The provider no longer grants these permissions. Reconnect from Settings.',
+      );
+    }
+    return session;
+  }
+
+  /// Reads a remembered session without contacting the provider. Use
+  /// [restore] to make it usable, or call [revoke] to end it.
+  factory ProviderSession.fromSecret({
+    required IntegrationTransport transport,
+    required IntegrationProvider provider,
+    required String secret,
+  }) {
+    final data = jsonDecode(secret);
+    if (data case {
+      'version': 1,
+      'clientId': final String clientId,
+      'scopes': final List<dynamic> scopes,
+      'permissions': final List<dynamic> permissions,
+    }) {
+      final session = ProviderSession(
+        transport: transport,
+        provider: provider,
+        clientId: clientId,
+      );
+      session._scopes = scopes.cast<String>().toSet();
+      session.permissions = Set.unmodifiable({
+        for (final name in permissions)
+          for (final op in IntegrationOperation.values)
+            if (op.name == name && op.provider == provider) op,
+      });
+      if (data['refresh'] case final String refresh when refresh.isNotEmpty) {
+        session._refresh = refresh;
+      } else if (data['access'] case final String access
+          when access.isNotEmpty) {
+        // Slack user tokens without rotation never expire. The access token
+        // is then the only credential to remember.
+        session._access = access;
+        if (!session._calendar) session._slackAccessTokens.add(access);
+      } else {
+        throw const FormatException();
+      }
+      return session;
+    }
+    throw const FormatException();
+  }
+
+  /// The long-lived credential to keep in the system keyring: the refresh
+  /// token, or for a Slack token that never expires, the access token.
+  /// Null when nothing can be remembered.
+  String? toSecret() {
+    final refresh = _refresh;
+    final access = refresh == null && _expiry == null ? _access : null;
+    if ((refresh == null || refresh.isEmpty) &&
+        (access == null || access.isEmpty)) {
+      return null;
+    }
+    return jsonEncode({
+      'version': 1,
+      'clientId': clientId,
+      'refresh': ?refresh,
+      'access': ?access,
+      'scopes': _scopes.toList(),
+      'permissions': [for (final op in permissions) op.name],
+    });
+  }
+
+  /// Called after a refresh rotates the long-lived credential.
+  void Function()? onCredentialChanged;
+
   final IntegrationTransport transport;
   final IntegrationProvider provider;
   final String clientId;
@@ -211,6 +312,7 @@ class ProviderSession {
     final token = requiredString(result, 'access_token');
     if (!_calendar) _slackAccessTokens.add(token);
     _access = token;
+    final previousRefresh = _refresh;
     if (result['refresh_token'] case final String value when value.isNotEmpty) {
       _refresh = value;
     }
@@ -223,6 +325,7 @@ class ProviderSession {
       ),
       _ => null,
     };
+    if (!initial && _refresh != previousRefresh) onCredentialChanged?.call();
   }
 
   Future<void> identify() async {

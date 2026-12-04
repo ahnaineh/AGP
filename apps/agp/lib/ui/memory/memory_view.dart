@@ -8,8 +8,9 @@ import '../theme/agp_theme_tokens.dart';
 /// Top-level Personal Memory workspace promoted out of Settings.
 ///
 /// Offers searchable, topic-grouped cards with inline add, inline edit,
-/// version history restore, confirmed forget/delete, and the session-scoped
-/// sharing toggle that resets automatically on provider changes.
+/// version history restore, confirmed forget/delete, and the sharing toggle.
+/// Sharing is remembered for the chat model it was given for and resets
+/// when that model or its key changes.
 class MemoryView extends StatefulWidget {
   const MemoryView({
     super.key,
@@ -492,12 +493,12 @@ class _MemoryViewState extends State<MemoryView> {
             child: SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(
-                'Share personal memory this session',
+                'Share personal memory with chat',
                 style: theme.textTheme.titleMedium,
               ),
               subtitle: Text(
                 connected
-                    ? 'Permission resets when you reconnect or restart AGP.'
+                    ? 'Remembered after restart for this chat model. Changing the chat model or its key turns it off. Switch it off here at any time.'
                     : 'Connect a chat provider to turn on personal memory.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: tokens.textSecondary,
@@ -532,7 +533,7 @@ class _MemoryViewState extends State<MemoryView> {
                       children: [
                         Text(
                           'Local-first by default. Entries stay on this device. '
-                          'When session sharing is on, the assistant can look up '
+                          'When sharing is on, the assistant can look up '
                           'relevant preferences and send them to your chat provider, '
                           'and save lasting preferences you state in chat.',
                           style: theme.textTheme.bodySmall?.copyWith(
@@ -703,7 +704,7 @@ class _MemoryViewState extends State<MemoryView> {
             ),
             SizedBox(height: tokens.spaceXs),
             Text(
-              'Add a lasting preference here or tell the assistant in chat when session sharing is enabled.',
+              'Add a lasting preference here or tell the assistant in chat when sharing is on.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: tokens.textSecondary,
               ),

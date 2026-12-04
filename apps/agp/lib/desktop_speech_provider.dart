@@ -49,8 +49,8 @@ enum SpeechOption {
 
 enum SpeechDispatch {
   manual('After recording · start manually'),
-  automatic('After recording · automatically this session'),
-  live('Live · automatically this session');
+  automatic('After recording · automatically'),
+  live('Live · automatically');
 
   const SpeechDispatch(this.label);
   final String label;

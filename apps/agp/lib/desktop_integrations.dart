@@ -1,10 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import 'desktop_provider_profiles.dart'
+    show KeyringProblem, ProviderKeyring, ProviderKeyringException;
 import 'integrations/adapters.dart';
 import 'integrations/extensions.dart';
 import 'integrations/journal.dart';
@@ -110,15 +114,23 @@ final class IntegrationAdapter {
 
 /// One host instance per desktop workspace. Route trusted UI and adapters through
 /// the same instance. The supplied client, if any, remains caller-owned.
+///
+/// With a [keyring], connections and grants are remembered: the long-lived
+/// token goes to the system keyring and the grants to the workspace store.
+/// [restore] reconnects them silently at startup. Without one, they last
+/// until the host is disposed.
 class DesktopIntegrations extends ChangeNotifier {
   DesktopIntegrations(
     Directory workspace, {
     http.Client? client,
     this.openUrl = openIntegrationUrl,
     this.oauthClient = desktopOAuthClientFromBuild,
+    this.keyring,
   }) : _ownedClient = client == null ? http.Client() : null,
        _journal = IntegrationJournal(workspace) {
-    final transport = IntegrationTransport(client ?? _ownedClient!);
+    final transport = _transport = IntegrationTransport(
+      client ?? _ownedClient!,
+    );
     _oauth = IntegrationOAuth(transport);
     _adapters = ProviderAdapters(transport);
     _importer = ExtensionImporter(transport);
@@ -128,7 +140,15 @@ class DesktopIntegrations extends ChangeNotifier {
   final DesktopOAuthClient? Function(IntegrationProvider) oauthClient;
   final OpenIntegrationUrl openUrl;
   final http.Client? _ownedClient;
+
+  /// Where remembered tokens live. Null keeps connections for this run only.
+  final ProviderKeyring? keyring;
+  late final IntegrationTransport _transport;
   final IntegrationJournal _journal;
+  final _reconnect = <IntegrationProvider, String>{};
+  final _notices = <IntegrationProvider, String>{};
+  Future<void>? _restoring;
+  final _writingSlots = <String>{};
   late final IntegrationOAuth _oauth;
   late final ProviderAdapters _adapters;
   late final ExtensionImporter _importer;
@@ -148,13 +168,192 @@ class DesktopIntegrations extends ChangeNotifier {
   String? connectedAccount(IntegrationProvider provider) =>
       _sessions[provider]?.label;
 
+  /// Why a remembered connection did not reconnect at startup.
+  String? reconnectReason(IntegrationProvider provider) =>
+      _sessions.containsKey(provider) ? null : _reconnect[provider];
+
+  /// Explains a connection that could not be remembered.
+  String? rememberNotice(IntegrationProvider provider) =>
+      _sessions.containsKey(provider) ? _notices[provider] : null;
+
+  bool get remembers => keyring != null;
+
+  /// Reconnects remembered accounts and their grants without opening a
+  /// browser. A refusal leaves the account waiting for Reconnect.
+  Future<void> restore() => _restoring ??= _restore().catchError((Object _) {
+    // An unreadable store is reported when the user opens Integrations.
+  });
+
+  Future<void> _restore() async {
+    final keyring = this.keyring;
+    if (keyring == null || _closed || !_journal.exists) return;
+    await _removeRetiredSlots();
+    for (final provider in IntegrationProvider.values) {
+      if (_closed || _sessions.containsKey(provider)) continue;
+      final account = _journal.account(provider);
+      if (account == null || !_connecting.add(provider)) continue;
+      try {
+        final session = await ProviderSession.restore(
+          transport: _transport,
+          provider: provider,
+          principal: account.principal,
+          secret: await keyring.read(account.slot),
+        );
+        if (_closed) return;
+        _attach(provider, session, account.slot);
+        _restoreGrants(provider, session);
+        _reconnect.remove(provider);
+      } on IntegrationFailure catch (error) {
+        _reconnect[provider] = error.message;
+      } on Exception {
+        _reconnect[provider] = 'The saved connection could not be restored. Reconnect from Settings.';
+      } finally {
+        _connecting.remove(provider);
+      }
+      if (!_closed) notifyListeners();
+    }
+  }
+
+  void _attach(
+    IntegrationProvider provider,
+    ProviderSession session,
+    String slot,
+  ) {
+    _sessions[provider] = session;
+    session.onCredentialChanged = () =>
+        unawaited(_rewrite(provider, session, slot));
+  }
+
+  /// Keeps a rotated refresh token. A failed write only means the next
+  /// startup asks the user to reconnect.
+  Future<void> _rewrite(
+    IntegrationProvider provider,
+    ProviderSession session,
+    String slot,
+  ) async {
+    final secret = session.toSecret();
+    if (secret == null || _closed || !identical(_sessions[provider], session)) {
+      return;
+    }
+    try {
+      await keyring?.write(slot, secret);
+    } on Exception {
+      // Reconnect at the next startup restores a working token.
+    }
+  }
+
+  /// Saves the token in the keyring and the account in the workspace store.
+  Future<void> _remember(
+    IntegrationProvider provider,
+    ProviderSession session,
+  ) async {
+    final keyring = this.keyring;
+    if (keyring == null) return;
+    final secret = session.toSecret();
+    final previous = _journal.account(provider);
+    if (previous != null && previous.principal != session.principal) {
+      // Grants belong to the account they were given for.
+      _journal.removeGrants(provider);
+    }
+    if (secret == null) {
+      _notices[provider] =
+          '${provider.label} did not issue a lasting token, so this connection works only until Duo closes.';
+      if (previous != null) _journal.removeAccount(provider);
+      return;
+    }
+    final slot = _newSlot();
+    // Record the slot first so an interrupted write is still cleaned up.
+    _journal.retireSlot(slot);
+    _writingSlots.add(slot);
+    try {
+      await keyring.write(slot, secret);
+    } on Exception {
+      _writingSlots.remove(slot);
+      _notices[provider] =
+          'The system keyring is unavailable, so this connection works only until Duo closes. '
+          'Check your desktop keyring, then reconnect to remember it.';
+      if (previous != null) _journal.removeAccount(provider);
+      unawaited(_removeRetiredSlots());
+      return;
+    }
+    _writingSlots.remove(slot);
+    // A slot written after close stays retired and is removed next startup.
+    if (_closed) return;
+    _journal.saveAccount(provider, (slot: slot, principal: session.principal));
+    _journal.forgetRetiredSlot(slot);
+    _notices.remove(provider);
+    session.onCredentialChanged = () =>
+        unawaited(_rewrite(provider, session, slot));
+    unawaited(_removeRetiredSlots());
+  }
+
+  Future<void> _removeRetiredSlots() async {
+    final keyring = this.keyring;
+    if (keyring == null || _closed) return;
+    for (final slot in _journal.retiredSlots) {
+      if (_writingSlots.contains(slot)) continue;
+      if (IntegrationProvider.values.any(
+        (provider) => _journal.account(provider)?.slot == slot,
+      )) {
+        _journal.forgetRetiredSlot(slot);
+        continue;
+      }
+      try {
+        await keyring.remove(slot);
+      } on ProviderKeyringException catch (error) {
+        // A locked keyring is retried at the next startup.
+        if (error.problem != KeyringProblem.missing) continue;
+      }
+      if (_closed) return;
+      _journal.forgetRetiredSlot(slot);
+    }
+  }
+
+  static String _newSlot() {
+    final random = Random.secure();
+    return List.generate(
+      16,
+      (_) => random.nextInt(256),
+    ).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  /// Reactivates grants given to this same account. Grants given to another
+  /// account, or no longer valid, are removed.
+  void _restoreGrants(IntegrationProvider provider, ProviderSession session) {
+    for (final stored in _journal.grants(provider)) {
+      final destination = stored.destination;
+      final extensionId = stored.extensionId;
+      final valid =
+          stored.principal == session.principal &&
+          session.permissions.contains(destination.operation) &&
+          destination.operation.accepts(destination.target) &&
+          (extensionId == null ||
+              (allows(destination) &&
+                  installedExtensions.any(
+                    (item) =>
+                        item.id == extensionId &&
+                        item.requests.contains(destination),
+                  )));
+      if (!valid) {
+        _journal.removeGrant(destination, extensionId ?? '');
+        continue;
+      }
+      _grants.putIfAbsent((
+        destination: destination,
+        extensionId: extensionId,
+      ), () => _Grant(session, destination, extensionId));
+    }
+  }
+
   bool get canClear =>
       _connecting.isEmpty && _revoking.isEmpty && _inFlight.isEmpty;
   int get connectedCount => _sessions.length;
   int get extensionCount => _journal.extensionCount;
 
   Future<void> disconnectAll() async {
-    await Future.wait(_sessions.keys.toList().map(disconnect));
+    await Future.wait(
+      {..._sessions.keys, ..._reconnect.keys}.toList().map(disconnect),
+    );
   }
 
   Set<IntegrationOperation> permissions(IntegrationProvider provider) =>
@@ -200,19 +399,47 @@ class DesktopIntegrations extends ChangeNotifier {
         return;
       }
       _sessions[provider] = session;
+      _reconnect.remove(provider);
+      await _remember(provider, session);
+      if (_closed) return;
+      // Reconnecting the same account brings back its saved grants.
+      if (keyring != null) _restoreGrants(provider, session);
       notifyListeners();
     } finally {
       _connecting.remove(provider);
     }
   }
 
-  /// Removes local credentials and grants before attempting provider revocation.
-  /// True means the provider confirmed its token revocation request.
+  /// Removes local credentials and grants, including remembered ones, before
+  /// attempting provider revocation. True means the provider confirmed its
+  /// token revocation request.
   Future<bool> disconnect(IntegrationProvider provider) async {
-    final session = _sessions.remove(provider);
-    if (session == null) return false;
+    final remembered = keyring == null ? null : _journal.account(provider);
+    var session = _sessions.remove(provider);
+    _reconnect.remove(provider);
+    _notices.remove(provider);
+    if (session != null) {
+      _grants.removeWhere((_, grant) => identical(grant.session, session));
+    }
+    if (keyring != null) _journal.removeAccount(provider);
+    if (session == null && remembered != null) {
+      // A connection waiting for Reconnect is still revoked at the provider.
+      try {
+        session = ProviderSession.fromSecret(
+          transport: _transport,
+          provider: provider,
+          secret: await keyring!.read(remembered.slot),
+        );
+      } on Exception {
+        session = null;
+      }
+    }
+    unawaited(_removeRetiredSlots());
+    if (session == null) {
+      notifyListeners();
+      return false;
+    }
     _revoking.add(provider);
-    _grants.removeWhere((_, grant) => identical(grant.session, session));
     notifyListeners();
     try {
       return await session.revoke();
@@ -246,9 +473,13 @@ class DesktopIntegrations extends ChangeNotifier {
     }
     final key = (destination: destination, extensionId: extensionId);
     _grants.putIfAbsent(key, () => _Grant(session, destination, extensionId));
+    if (keyring != null) {
+      _journal.addGrant(destination, extensionId, session.principal);
+    }
     notifyListeners();
   }
 
+  /// Turning a grant off is remembered.
   void revoke(IntegrationDestination destination, {String? extensionId}) {
     _assertOpen();
     _grants.removeWhere(
@@ -256,6 +487,7 @@ class DesktopIntegrations extends ChangeNotifier {
           key.destination == destination &&
           (extensionId == null || key.extensionId == extensionId),
     );
+    if (keyring != null) _journal.removeGrant(destination, extensionId);
     notifyListeners();
   }
 
@@ -279,6 +511,7 @@ class DesktopIntegrations extends ChangeNotifier {
   void removeExtension(String id) {
     _assertOpen();
     _journal.remove(id);
+    _journal.removeExtensionGrants(id);
     _grants.removeWhere((key, _) => key.extensionId == id);
     notifyListeners();
   }

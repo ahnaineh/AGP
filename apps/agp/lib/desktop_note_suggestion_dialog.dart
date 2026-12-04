@@ -24,7 +24,7 @@ class AutomaticNoteSuggestionConsent extends StatelessWidget {
       title: const Text('Suggest note wording on save'),
       subtitle: Text(
         service.available
-            ? 'For this session, send eligible saved notes and up to three nearby finalized transcript excerpts to OpenAI Terra.'
+            ? 'Send eligible saved notes and up to three nearby finalized transcript excerpts to OpenAI Terra. Remembered after restart; changing the model route turns it off.'
             : 'Connect OpenAI to enable automatic note suggestions.',
       ),
       value: service.automaticEnabled,
@@ -124,10 +124,10 @@ class _ReviewNoteState extends State<_ReviewNote> {
                 const Divider(height: 28),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Allow Terra for this session'),
+                  title: const Text('Allow Terra'),
                   subtitle: Text(
                     service.available
-                        ? 'When you ask for a suggestion, send this note and up to three nearby finalized transcript excerpts to OpenAI.'
+                        ? 'When you ask for a suggestion, send this note and up to three nearby finalized transcript excerpts to OpenAI. Remembered after restart until you turn it off here or change the model route.'
                         : 'Connect OpenAI to use Terra for note suggestions.',
                   ),
                   value: service.enabled,

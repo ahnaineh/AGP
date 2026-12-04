@@ -180,7 +180,7 @@ class PersonalMemorySettingsPanel extends StatelessWidget {
                     ),
                     subtitle: Text(
                       connected
-                          ? 'Permission resets when you reconnect or restart AGP.'
+                          ? 'Remembered after restart for this chat model. Changing the chat model or its key turns it off. Switch it off here at any time.'
                           : 'Connect a chat provider to turn on personal memory.',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: tokens.textSecondary,

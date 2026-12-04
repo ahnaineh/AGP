@@ -86,6 +86,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
     try {
       requireUnlinkedWorkspaceStores(workspaceDir, const [
         'transcription-profiles-v1.json',
+        DesktopSpeechProfiles.dispatchFileName,
       ]);
       await speech.load();
     } catch (_) {

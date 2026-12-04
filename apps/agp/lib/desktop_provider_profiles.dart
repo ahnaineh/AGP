@@ -69,6 +69,7 @@ class ProviderProfile {
     this.modelId,
     this._keyId, {
     this.models = const [],
+    this.autoConnect = false,
   });
 
   final String id;
@@ -79,12 +80,17 @@ class ProviderProfile {
   final List<ConnectionModel> models;
   bool get remembersKey => _keyId != null;
 
+  /// Reconnects at startup from the system keyring, or without a key for
+  /// Ollama, until the user disconnects it.
+  final bool autoConnect;
+
   Map<String, Object?> _toJson() => {
     'id': id,
     'name': name,
     'provider': provider.name,
     'model': modelId,
     'keyringId': _keyId,
+    'connected': autoConnect,
     'models': [
       for (final model in models)
         {
@@ -136,7 +142,9 @@ typedef ConnectionModel = ({
 
 typedef ProviderRoute = ({String connectionId, String model, String? upstream});
 
-enum ProfileKeyChange { keep, remember, forget }
+/// Keys are always kept in the system keyring: keep the saved key, or
+/// replace it with a new one.
+enum ProfileKeyChange { keep, remember }
 
 enum KeyringProblem { locked, unavailable, missing, writeUnconfirmed }
 
@@ -151,9 +159,9 @@ class ProviderProfileException implements Exception {
 class ProviderKeyringException extends ProviderProfileException {
   ProviderKeyringException(this.problem)
     : super(switch (problem) {
-        KeyringProblem.locked => 'The system keyring is locked. Unlock it in your desktop keyring app and retry, or use a session-only key.',
-        KeyringProblem.unavailable => 'The system keyring is unavailable. Check your desktop credential store, or use a session-only key.',
-        KeyringProblem.missing => 'The remembered key is missing. Edit this connection to replace it, or use a session-only key.',
+        KeyringProblem.locked => 'The system keyring is locked. Unlock it in your desktop keyring app, then connect again.',
+        KeyringProblem.unavailable => 'The system keyring is unavailable. Check your desktop credential store, then connect again.',
+        KeyringProblem.missing => 'The saved key is missing from the system keyring. Enter the key again.',
         KeyringProblem.writeUnconfirmed => 'The keyring could not confirm the write. Retry keyring cleanup to remove any copy it saved.',
       });
 
@@ -287,6 +295,7 @@ class ProviderProfiles {
                       ),
                     ),
                 ]),
+                autoConnect: row['connected'] == true,
               ),
             );
           } else {
@@ -332,7 +341,7 @@ class ProviderProfiles {
       }
       throw const FormatException();
     } on Object {
-      loadError = 'Saved connections could not be read. You can still use chat for this session.';
+      loadError = 'Saved connections could not be read, so changes cannot be saved. You can still use a chat key until Duo closes. Repair or move provider-profiles-v1.json to save connections again.';
     }
   }
 
@@ -403,9 +412,7 @@ class ProviderProfiles {
         ? ''
         : sessionKey ??
               (slot == null
-                  ? throw const ProviderProfileException(
-                      'Enter a session-only key.',
-                    )
+                  ? throw const ProviderProfileException('Enter the API key.')
                   : await _keyring.read(slot));
     return ProviderCredential(
       profile.provider,
@@ -450,6 +457,7 @@ class ProviderProfiles {
     profile.modelId,
     profile._keyId,
     models: List.unmodifiable(models),
+    autoConnect: profile.autoConnect,
   );
 
   void _checkModel(LiveProvider provider, ConnectionModel model) {
@@ -488,6 +496,27 @@ class ProviderProfiles {
     await _persist([
       for (final item in _profiles)
         if (item.id == id) _withModels(item, models.toSet()) else item,
+    ], _retiredKeys);
+  }
+
+  /// Persists whether this connection reconnects at the next startup.
+  Future<void> setAutoConnect(String id, bool value) async {
+    final profile = find(id);
+    if (profile.autoConnect == value) return;
+    await _persist([
+      for (final item in _profiles)
+        if (item.id == id)
+          ProviderProfile._(
+            item.id,
+            item.name,
+            item.provider,
+            item.modelId,
+            item._keyId,
+            models: item.models,
+            autoConnect: value,
+          )
+        else
+          item,
     ], _retiredKeys);
   }
 
@@ -596,6 +625,14 @@ class ProviderProfiles {
                     : ModelCapability.chat,
               ),
           ],
+      // A forgotten or replaced key stops automatic reconnection until the
+      // user connects again.
+      autoConnect:
+          previous != null &&
+          previous.autoConnect &&
+          previous.provider == provider &&
+          (provider == LiveProvider.local ||
+              (slot != null && slot == previousSlot)),
     );
     await _persist(
       [

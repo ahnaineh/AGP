@@ -9,6 +9,7 @@ import 'package:agp/desktop_heads_up_calendar.dart';
 import 'package:agp/desktop_heads_up_dialog.dart';
 import 'package:agp/desktop_integration_review.dart';
 import 'package:agp/desktop_integrations.dart';
+import 'package:agp/desktop_provider_profiles.dart' show KeyringProblem;
 import 'package:agp/main.dart';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:archive/archive.dart';
@@ -20,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'desktop_provider_profiles_test.dart' show ControlledKeyring;
 import 'support/heads_up_fixture.dart';
 
 const _channel = 'C0123456789';
@@ -75,6 +77,9 @@ class _Fixture {
   bool failSlackLink = false;
   bool failSlackRevocation = false;
   bool expireCalendar = false;
+  bool slackExpires = true;
+  bool rejectRefresh = false;
+  int refreshes = 0;
   Map<String, Object?> expectedCalendarWrite = const {
     'attendees': [
       {'email': 'sam@example.test'},
@@ -88,12 +93,14 @@ class _Fixture {
   int calendarWrites = 0;
   int slackWrites = 0;
 
-  DesktopIntegrations host(Directory directory) => DesktopIntegrations(
-    directory,
-    client: client,
-    openUrl: _open,
-    oauthClient: (_) => (clientId: 'synthetic-app', write: true),
-  );
+  DesktopIntegrations host(Directory directory, {ControlledKeyring? keyring}) =>
+      DesktopIntegrations(
+        directory,
+        client: client,
+        openUrl: _open,
+        oauthClient: (_) => (clientId: 'synthetic-app', write: true),
+        keyring: keyring,
+      );
 
   Future<void> _open(Uri uri) async {
     opened.add(uri);
@@ -156,6 +163,10 @@ class _Fixture {
         } else {
           expectSync(google, isTrue);
           expectSync(form['refresh_token'], 'synthetic-calendar-refresh');
+          refreshes++;
+          if (rejectRefresh) {
+            return http.Response(jsonEncode({'error': 'invalid_grant'}), 400);
+          }
         }
         if (!google) {
           return _json({
@@ -164,7 +175,7 @@ class _Fixture {
               'access_token': 'synthetic-slack-token',
               'token_type': 'user',
               'scope': 'channels:history,groups:history,chat:write',
-              'expires_in': 3600,
+              'expires_in': ?(slackExpires ? 3600 : null),
             },
           });
         }
@@ -1110,6 +1121,141 @@ void main() {
       await tester.runAsync(controller.close);
     },
   );
+
+  group('remembered integrations', () {
+    late ControlledKeyring keyring;
+
+    setUp(() {
+      keyring = ControlledKeyring();
+      host.dispose();
+      host = fixture.host(directory, keyring: keyring);
+    });
+
+    Future<void> settle() async {
+      for (var i = 0; i < 5; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+
+    Future<void> restart() async {
+      await settle();
+      host.dispose();
+      host = fixture.host(directory, keyring: keyring);
+      await host.restore();
+      await settle();
+    }
+
+    test(
+      'a connection and its grant survive restart without a browser',
+      () async {
+        await _connect(host, IntegrationProvider.calendar);
+        host.grant(_calRead);
+        final browserOpens = fixture.opened.length;
+
+        await restart();
+        expect(fixture.opened, hasLength(browserOpens));
+        expect(fixture.refreshes, 1);
+        expect(
+          host.connectedAccount(IntegrationProvider.calendar),
+          'alex@example.test',
+        );
+        expect(host.allows(_calRead), isTrue);
+        expect(host.allows(_calWrite), isFalse);
+        expect(await _readCalendar(host), isNotEmpty);
+        expect(keyring.items, hasLength(1));
+        // Tokens live only in the keyring, never in the workspace store.
+        host.dispose();
+        for (final file in directory.listSync().whereType<File>()) {
+          final bytes = latin1.decode(await file.readAsBytes());
+          expect(
+            bytes,
+            isNot(contains('synthetic-calendar')),
+            reason: file.path,
+          );
+        }
+        host = fixture.host(directory, keyring: keyring);
+      },
+    );
+
+    test('turning a grant off stays off after restart', () async {
+      await _connect(host, IntegrationProvider.calendar);
+      host.grant(_calRead);
+      host.grant(_calWrite);
+      host.revoke(_calRead);
+      await restart();
+      expect(host.allows(_calRead), isFalse);
+      expect(host.allows(_calWrite), isTrue);
+    });
+
+    test('disconnect revokes and forgets the token and grants', () async {
+      await _connect(host, IntegrationProvider.calendar);
+      host.grant(_calRead);
+      expect(await host.disconnect(IntegrationProvider.calendar), isTrue);
+      await settle();
+      expect(keyring.items, isEmpty);
+      expect(
+        fixture.requests.where((r) => r.url.path == '/revoke'),
+        hasLength(1),
+      );
+      await restart();
+      expect(host.connectedAccount(IntegrationProvider.calendar), isNull);
+      expect(host.reconnectReason(IntegrationProvider.calendar), isNull);
+      expect(host.allows(_calRead), isFalse);
+      expect(fixture.refreshes, 0);
+    });
+
+    test('a refused refresh asks to reconnect and keeps grants for the same account', () async {
+      await _connect(host, IntegrationProvider.calendar);
+      host.grant(_calRead);
+      fixture.rejectRefresh = true;
+      await restart();
+      expect(host.connectedAccount(IntegrationProvider.calendar), isNull);
+      expect(host.reconnectReason(IntegrationProvider.calendar), isNotNull);
+      expect(host.allows(_calRead), isFalse);
+
+      fixture.rejectRefresh = false;
+      await _connect(host, IntegrationProvider.calendar);
+      expect(host.reconnectReason(IntegrationProvider.calendar), isNull);
+      expect(host.allows(_calRead), isTrue);
+    });
+
+    test(
+      'disconnecting a connection that needs reconnect still revokes it',
+      () async {
+        await _connect(host, IntegrationProvider.calendar);
+        fixture.rejectRefresh = true;
+        await restart();
+        expect(host.reconnectReason(IntegrationProvider.calendar), isNotNull);
+        expect(await host.disconnect(IntegrationProvider.calendar), isTrue);
+        await settle();
+        expect(keyring.items, isEmpty);
+        expect(host.reconnectReason(IntegrationProvider.calendar), isNull);
+        await restart();
+        expect(host.reconnectReason(IntegrationProvider.calendar), isNull);
+      },
+    );
+
+    test('a Slack token that never expires is remembered', () async {
+      fixture.slackExpires = false;
+      await _connect(host, IntegrationProvider.slack);
+      host.grant(_slackRead);
+      await restart();
+      expect(host.connectedAccount(IntegrationProvider.slack), isNotNull);
+      expect(host.allows(_slackRead), isTrue);
+    });
+
+    test('without a usable keyring the connection lasts until close', () async {
+      keyring.writeProblem = KeyringProblem.unavailable;
+      await _connect(host, IntegrationProvider.calendar);
+      expect(
+        host.rememberNotice(IntegrationProvider.calendar),
+        contains('keyring'),
+      );
+      await restart();
+      expect(host.connectedAccount(IntegrationProvider.calendar), isNull);
+      expect(host.reconnectReason(IntegrationProvider.calendar), isNull);
+    });
+  });
 }
 
 Future<void> _screenshot(

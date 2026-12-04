@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' show OpenMode, sqlite3;
 
 import 'desktop_heads_up.dart';
+import 'integrations/journal.dart';
 import 'desktop_notes.dart';
 import 'desktop_provider_profiles.dart';
 import 'desktop_retention_clock.dart';
@@ -26,7 +27,17 @@ enum DataReset {
   everything;
 
   bool get clearsProviderKeys => this == settings || this == everything;
+  bool get clearsIntegrationTokens =>
+      this == integrations || this == everything;
 }
+
+/// Remembered consents, by the reset category that covers them.
+const _personalMemoryConsent = 'personal-memory-sharing.json';
+const _settingsConsents = {
+  _personalMemoryConsent,
+  'note-suggestions-consent.json',
+  'transcription-dispatch-v1.json',
+};
 
 enum StorageCategory { recordings, meetings, chat, notes, models, other }
 
@@ -51,6 +62,7 @@ typedef _ResetPlan = ({
   List<String> paths,
   Map<String, SpeechScratchKind> speechScratch,
   Set<String> credentials,
+  Set<String> integrationCredentials,
   Set<String> deferredRecordings,
 });
 
@@ -179,6 +191,9 @@ final class DesktopDataReset {
         throw StateError('Reset could not read the provider key inventory.');
       }
     }
+    final integrationCredentials = action.clearsIntegrationTokens
+        ? IntegrationJournal.credentialSlots(workspace)
+        : const <String>{};
     final deferred = <String>{};
     if (offline) {
       for (final name in [
@@ -242,6 +257,7 @@ final class DesktopDataReset {
       paths: paths,
       speechScratch: speechScratch,
       credentials: profiles.credentialIds,
+      integrationCredentials: integrationCredentials,
       deferredRecordings: deferred,
     );
   }
@@ -277,6 +293,17 @@ final class DesktopDataReset {
         }
       }
       afterStep?.call('provider keys');
+    }
+
+    if (action.clearsIntegrationTokens) {
+      for (final id in plan.integrationCredentials) {
+        try {
+          await keyring.remove(id);
+        } on ProviderKeyringException catch (error) {
+          if (error.problem != KeyringProblem.missing) rethrow;
+        }
+      }
+      afterStep?.call('integration tokens');
     }
 
     if (action == DataReset.meetings) {
@@ -505,6 +532,8 @@ final class DesktopDataReset {
               name.endsWith('.jsonl'),
     DataReset.assistant =>
       _db(name, 'personal-memory.sqlite') ||
+          name == _personalMemoryConsent ||
+          name == '$_personalMemoryConsent.tmp' ||
           name.startsWith('note-suggestion-') && name.endsWith('.jsonl'),
     DataReset.integrations => _db(name, 'integrations-v1.sqlite3'),
     DataReset.settings =>
@@ -517,6 +546,7 @@ final class DesktopDataReset {
             'retention.json',
             'capture-routes-v1.json',
             'capture-preferences',
+            ..._settingsConsents,
           }.any((file) => name == file || name == '$file.tmp') ||
           name.startsWith('catalog-') ||
           name.startsWith('.capture-'),
