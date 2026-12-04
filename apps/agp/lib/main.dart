@@ -645,6 +645,24 @@ class _DesktopShellState extends State<DesktopShell>
     });
   }
 
+  /// Starts recording from the empty Meetings page, the same way the
+  /// sidebar Record button does.
+  void _recordMeeting() {
+    final controls = widget.capture?.controls;
+    if (controls == null) return;
+    if (controls.canStart) {
+      unawaited(controls.startManual());
+    } else {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Choose which audio to record from the arrow next to Record.',
+          ),
+        ),
+      );
+    }
+  }
+
   void _openSettings() {
     _chatKey.currentState?.closeEvidence();
     setState(() {
@@ -1145,6 +1163,9 @@ class _DesktopShellState extends State<DesktopShell>
                                         onScopeInChat: _scopeMeetingInChat,
                                         onOpenConnections: _openConnections,
                                         onImportTranscript: _import,
+                                        onRecordMeeting: widget.capture == null
+                                            ? null
+                                            : _recordMeeting,
                                         onAct: act,
                                         showImportButton: false,
                                         highlightedSourceId:

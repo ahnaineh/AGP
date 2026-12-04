@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:agp/desktop_agent_actions.dart';
+import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_evidence.dart';
 import 'package:agp/desktop_provider_profiles.dart';
@@ -10,7 +11,9 @@ import 'package:agp/main.dart';
 import 'package:agp/ui/settings/settings_overlay.dart';
 import 'package:agp/transcript_limits.dart';
 import 'package:agp_agent/agp_agent.dart';
+import 'package:agp_capture/agp_capture.dart';
 import 'package:agp_chat/agp_chat.dart';
+import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
@@ -55,6 +58,25 @@ SessionProvider offlineProvider() => SessionProvider(
   'explicit-model-id',
   'OFFLINE-ONLY-SECRET',
 );
+
+class _NoAudioCapture implements CaptureBackend {
+  @override
+  Future<CaptureDiscovery> discover() async =>
+      const CaptureDiscovery(true, [], []);
+
+  @override
+  Future<CaptureRecording> startRolling({
+    required MediaLibrary library,
+    required CaptureTarget target,
+    required String sessionId,
+    required String trackId,
+    required PcmFormat format,
+    required int segmentFrames,
+    int startFrame = 0,
+    CapturePcmTap? onPcm,
+    String epochId = 'initial',
+  }) => throw UnsupportedError('No audio route is chosen in this test.');
+}
 
 void main() {
   late Directory dir;
@@ -124,6 +146,39 @@ void main() {
     expect(c.sources, isEmpty);
     await expectLater(readSavedExcerpt(c.memory, citation), throwsStateError);
     expect(await c.memory.readSource(source.sourceId, revision: 1), isNull);
+  });
+
+  testWidgets('the empty Meetings page offers Record through the app', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final capture = (await tester.runAsync(
+      () => DesktopCaptureHost.open(
+        dir,
+        capture: _NoAudioCapture(),
+        companionWindowSupported: false,
+      ),
+    ))!;
+    addTearDown(capture.close);
+    expect(capture.controls.canStart, isFalse);
+    await tester.pumpWidget(AgpApp(controller: c, capture: capture));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Meetings'));
+    await tester.pumpAndSettle();
+    expect(find.text('No meetings yet'), findsOneWidget);
+
+    await tester.tap(find.text('Record a meeting'));
+    await tester.pump();
+    expect(
+      find.text('Choose which audio to record from the arrow next to Record.'),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    // The app started the capture poll; stop it inside the test clock.
+    await tester.runAsync(capture.close);
   });
 
   testWidgets('edit, delete text, and delete meeting through Meetings', (
