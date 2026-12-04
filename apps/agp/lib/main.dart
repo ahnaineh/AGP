@@ -59,7 +59,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
     final retainedAudio = await controller.memory.meetingsWithRetainedAudio();
     for (final id in controller.deletedMeetings.difference(retainedAudio)) {
       try {
-        await capture?.deleteMeetingAudio(id);
+        await capture?.deleteMeetingAudio(recordingIdForMeeting(id));
       } catch (_) {
         controller.reportMeetingCleanupPending();
       }

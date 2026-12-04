@@ -411,8 +411,9 @@ final class MediaLibrary {
           variables: [Variable(path), Variable(id)],
         )
         .getSingleOrNull();
-    if (row == null || row.readNullable<String>('digest') != digest)
+    if (row == null || row.readNullable<String>('digest') != digest) {
       return false;
+    }
     final spec = SegmentSpec.fromJson(
       jsonDecode(row.read<String>('metadata')) as Map<String, dynamic>,
     );
@@ -426,8 +427,9 @@ final class MediaLibrary {
 
   Future<void> deleteTranscribedWav(String id, String path, String digest) =>
       _run(() async {
-        if (_writers.isNotEmpty)
+        if (_writers.isNotEmpty) {
           throw StateError('Stop capture before deleting audio');
+        }
         if (!await _matchesTranscribedWav(id, path, digest)) return;
         await (await _file(path)).delete();
         await _db.customStatement('DELETE FROM assets WHERE relative_path=?', [
