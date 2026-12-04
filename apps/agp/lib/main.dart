@@ -24,6 +24,7 @@ import 'desktop_settings_page.dart';
 import 'desktop_speech_profiles.dart';
 import 'desktop_speech_provider.dart' show SpeechCloud;
 import 'desktop_speech_run.dart';
+import 'export/export_staging.dart';
 import 'ui/chat/chat_view.dart';
 import 'ui/meetings/meeting_import_sheet.dart';
 import 'ui/meetings/meetings_workspace.dart';
@@ -53,6 +54,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
       await controller.close();
       rethrow;
     }
+    await initializeExportCleanup(workspaceDir);
     final DesktopCaptureHost? capture;
     try {
       capture = Platform.isLinux || Platform.isWindows
@@ -285,7 +287,7 @@ class _AgpAppState extends State<AgpApp> {
     builder: (context, _) {
       final prefs = _store.preferences;
       return MaterialApp(
-        title: 'AGP',
+        title: 'Duo',
         debugShowCheckedModeBanner: false,
         themeMode: prefs.themeMode,
         theme: prefs.themeDataFor(Brightness.light),

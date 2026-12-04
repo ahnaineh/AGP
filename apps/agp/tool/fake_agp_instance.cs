@@ -97,7 +97,7 @@ public static class FakeAgp {
         className = "FLUTTER_RUNNER_WIN32_WINDOW",
       };
       RegisterClassW(ref windowClass);
-      CreateWindowExW(0, windowClass.className, "AGP Meeting notebook", 0, 0, 0, 100, 100,
+      CreateWindowExW(0, windowClass.className, "Duo", 0, 0, 0, 100, 100,
           IntPtr.Zero, IntPtr.Zero, windowClass.instance, IntPtr.Zero);
       ready.Set();
       Msg msg;

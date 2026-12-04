@@ -25,7 +25,7 @@ dependencies:
     path: ../../packages/agp_media
   agp_chat:
     path: ../../packages/agp_chat
-  archive: ^4.3.0
+  archive: ^4.5.2
   crypto: ^3.0.7
   genkit: 1.0.1
   json_schema_builder: ^0.1.0
@@ -38,7 +38,13 @@ dependencies:
   ffi: ^2.1.0
   path_provider: ^2.1.5
   file_selector: ^1.1.0
+  pdf: ^3.13.1
+  bidi: ^2.0.13
+  markdown: ^7.3.1
+  xml: ^7.1.0
 dev_dependencies:
+  file_selector_platform_interface: ^2.7.0
+  file_selector_windows: ^0.9.3+6
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
@@ -47,6 +53,8 @@ flutter:
   assets:
     - assets/transcribe_local.py
     - assets/fonts/Lato-LICENSE.txt
+    - assets/fonts/DejaVuSans-LICENSE.txt
+    - assets/fonts/DejaVuSans.ttf
   fonts:
     - family: Lato
       fonts:

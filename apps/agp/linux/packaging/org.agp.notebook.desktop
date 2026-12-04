@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Duo
+GenericName=Meeting memory
+Comment=You, and Duo at your right hand. It remembers what was said.
+Exec=agp
+Icon=org.agp.notebook
+StartupWMClass=org.agp.notebook
+Categories=Office;AudioVideo;
+Terminal=false

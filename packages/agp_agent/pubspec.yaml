@@ -12,6 +12,7 @@ dependencies:
   crypto: ^3.0.7
   genkit: 1.0.1
   http: ^1.6.0
+  markdown: ^7.3.1
   schemantic: ^1.0.0
 dev_dependencies:
   agp_memory_embeddings:

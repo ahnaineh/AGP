@@ -56,6 +56,22 @@ Avocado is the default. Each cell is light / dark.
 | `citationBorder` | `accentLine` |
 | `citationText` | `cite` |
 | `recording` | `rec` |
+| `companion` | `accent` (Duo's colour; see below) |
+
+### Duo, the character
+
+The logo is two quote marks whose tails meet in a heart: the mirrored one on the left is **you** (`accent`/`primary`), the one at your right hand is **Duo**, your second (`companion`), with a small face. The vectors are in `logo/quote-pair/`, and `logo/quote-pair/duo-character-sheet.html` shows the poses, dark themes and icon sizes. In the app the mark is drawn in code (`apps/agp/lib/ui/duo/`), so it follows the theme.
+
+`companion` must keep 3:1 contrast against `canvas` and stay visibly distinct from `accent` (OKLab distance at least 0.08); a test checks every palette. Where the `accent` above fails that, Duo uses a nearby shade:
+
+| Palette | Light | Dark |
+|---|---|---|
+| Avocado | #7F9825 (darker #9DB84A) | #A9C45A |
+| Figs | #D9668C | #FA7EA0 (brighter #E77C9F) |
+| Sea | #189CA9 (darker #3FB5C2) | #7FE3BE (seafoam; #4FC9D6 matched the primary) |
+| Sunflower | #BD8400 (ochre; #F2B705 was too light) | #9FCB62 (leaf; #F5C518 matched the primary) |
+
+App and OS icons cannot follow a theme, so they always use Avocado: a #6B3E23 tile, a #FBFCF5 "you" and a #A9C45A Duo. `apps/agp/tool/generate_duo_icons.py` regenerates them.
 
 ## Type
 

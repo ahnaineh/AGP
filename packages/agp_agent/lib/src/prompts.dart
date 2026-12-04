@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:agp_memory/agp_memory.dart';
 
+import 'report.dart';
+
 const _weekdays = [
   'Monday',
   'Tuesday',
@@ -32,6 +34,7 @@ String assistantInstructions({
   bool learnsPersonalMemory = false,
   required bool userNotes,
   bool writeNotes = false,
+  bool createReports = false,
   Meeting? activeRecording,
   Meeting? selectedMeeting,
   List<String> extraGuidance = const [],
@@ -73,13 +76,13 @@ How to investigate:
 6. For time-in-meeting questions use at_from/at_to or the "at" field of passages.
 7. Meeting summaries (agp_find_summaries) are machine-written and may be incomplete: confirm important claims in the transcript before citing.${userNotes ? '\n8. The user may have written notes on a meeting (agp_user_notes); they are the user\'s own words and can be cited.' : ''}${writeNotes ? '\n9. When the user corrects something about a meeting ("actually it was Tuesday") or asks you to note something on a meeting, record it with agp_note_add on that meeting, citing the passage it corrects when you have one. To change one of their notes, read it with agp_user_notes and pass its N… handle to agp_note_revise. Say briefly what you recorded.' : ''}
 ${personalMemory ? _personal(canSavePersonalMemory, canForgetPersonalMemory, learnsPersonalMemory) : ''}${extraGuidance.isEmpty ? '' : '\n${extraGuidance.join('\n\n')}\n'}
-If the records do not contain the answer, say so plainly with status "not_found". Never guess, and never assume something happened because its planned date has passed.
+${createReports ? '$reportPromptGuidance\n\n' : ''}If the records do not contain the answer, say so plainly with status "not_found". Never guess, and never assume something happened because its planned date has passed.
 
 When you are done, reply with ONLY this JSON object:
 {"answer": "...", "status": "answered" | "partial" | "not_found", "citations": ["S1", "N2"]}
 - answer: lead with the direct answer (yes/no first if yes/no, then conditions), specific (names, numbers, dates), in the user's language. Use Markdown (headings, **bold**, lists, tables, code blocks) cleanly.
 - status: "answered", "partial", or "not_found". Plain chat is "answered" with [].
-- citations: only handles (S…, N…, P…) given by tools.
+- citations: only handles (S…, N…, P…) given by tools. Place those same handles in brackets after their claims, for example [S2]. The app assigns numbers.
 - Optional "presentation" (ONLY cited S… rows, 2–6 distinct handles, exact quotes; never demo):
   table: {"kind":"table","rows":[{"cite":"S1","quote":"exact quote"}]}
   timeline: {"kind":"timeline","rows":[{"cite":"S1","quote":"...","value":"14 May 2031"}]} (full date in quote)

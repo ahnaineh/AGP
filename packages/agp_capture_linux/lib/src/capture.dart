@@ -352,6 +352,7 @@ final class _CaptureRun {
 
     final frameSize = segment.format.bytesPerFrame;
     final limit = segment.maxFrames * frameSize;
+    final clock = CaptureEpochClock(segment);
     var written = 0;
     var savedFrames = 0;
     var savedSegments = 0;
@@ -365,7 +366,8 @@ final class _CaptureRun {
       await verify();
       final asset = await serializeMedia(library, () {
         if (_routeIssue case final lost?) throw CaptureException(lost);
-        return _sink!.finalize();
+        final sink = _sink!;
+        return sink.finalize(captureStart: clock.startOf(sink.spec));
       });
       lastAsset = asset;
       savedFrames += asset.frames!;
@@ -415,6 +417,7 @@ final class _CaptureRun {
             1024 * 1024,
           );
           final pcm = Uint8List.sublistView(bytes, start, start + count);
+          clock.observe(receivedAt, available - start);
           await serializeMedia(library, () => _sink!.write(pcm));
           try {
             onPcm?.call(

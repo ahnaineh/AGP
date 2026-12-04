@@ -286,6 +286,32 @@ final class ChatStore {
     await _append(writer, branchId, TurnBookmarkChanged(runId, bookmarked));
   });
 
+  /// Report payloads for successful, visible turns in this branch.
+  Future<Map<String, String>> readReports(String branchId) async {
+    checkedId(branchId);
+    final rows = await _rows(
+      "SELECT p.run_id,p.payload FROM chat_reports p JOIN runs r ON r.id=p.run_id "
+      "WHERE r.branch_id=? AND r.deleted=0 AND r.status='succeeded'",
+      [branchId],
+    );
+    return {
+      for (final row in rows)
+        row.read<String>('run_id'): row.read<String>('payload'),
+    };
+  }
+
+  /// Removes generated reports from this branch for workspace data reset.
+  Future<void> deleteReports(WriterToken writer, String branchId) {
+    checkedId(branchId);
+    return _mutate(
+      writer,
+      () => _write(
+        'DELETE FROM chat_reports WHERE run_id IN (SELECT id FROM runs WHERE branch_id=?)',
+        [branchId],
+      ),
+    );
+  }
+
   /// Delete every member of a projected turn in one transaction.
   Future<void> deleteTurns(
     WriterToken writer, {
@@ -319,6 +345,7 @@ final class ChatStore {
       await _write("UPDATE runs SET request_text='',deleted=1 WHERE id=?", [
         runId,
       ]);
+      await _write('DELETE FROM chat_reports WHERE run_id=?', [runId]);
       await _write("UPDATE operations SET input='{}' WHERE run_id=?", [runId]);
       // Store only a digest for exact retries of receipts after deletion.
       // Page by operation ID so deletion does not materialize all results.
@@ -452,6 +479,7 @@ LIMIT 1
     required bool Function() isCancelled,
     ChatContext? basedOn,
     Future<void> Function()? beforeCommit,
+    String? reportPayload,
   }) => _publishTerminal(
     writer,
     runId,
@@ -461,6 +489,7 @@ LIMIT 1
     isCancelled: isCancelled,
     basedOn: basedOn,
     beforeCommit: beforeCommit,
+    reportPayload: reportPayload,
   );
 
   /// Atomically save local evidence references and the failed deadline status.
@@ -491,6 +520,7 @@ LIMIT 1
     required bool Function() isCancelled,
     ChatContext? basedOn,
     Future<void> Function()? beforeCommit,
+    String? reportPayload,
   }) => _db.exclusively(() async {
     var rejectedCommit = false;
     try {
@@ -504,6 +534,12 @@ LIMIT 1
         }
         for (final data in events) {
           await _append(writer, current.branchId, data);
+        }
+        if (reportPayload != null) {
+          await _write('INSERT INTO chat_reports VALUES (?,?)', [
+            runId,
+            reportPayload,
+          ]);
         }
         await finish(writer, runId, status, reason: reason);
         await beforeCommit?.call();

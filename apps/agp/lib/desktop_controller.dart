@@ -24,6 +24,7 @@ import 'desktop_personal_memory_learner.dart';
 import 'desktop_provider_profiles.dart';
 import 'desktop_synthesis.dart';
 import 'desktop_usage.dart';
+import 'export/desktop_report.dart';
 import 'transcript_limits.dart';
 import 'ui/preferences/ui_preferences_store.dart';
 import 'ui/preferences/ui_preferences_tool.dart';
@@ -67,12 +68,119 @@ class SavedTurn {
       if (item is String) item,
   ];
 
-  String? get meetingNoteText => answer?['text'] as String?;
+  String? get meetingNoteText => citationView.text;
+
+  int? citationNumber(Object ref) {
+    final index = citationView.sources.indexWhere(
+      (source) => switch ((source, ref)) {
+        (SourceRef a, SourceRef b) => sameReportPassage(a, b),
+        (NoteCitation a, NoteCitation b) =>
+          a.meetingId == b.meetingId &&
+              a.noteId == b.noteId &&
+              a.revision == b.revision,
+        _ => source == ref,
+      },
+    );
+    return index < 0 ? null : index + 1;
+  }
+
+  /// Generated only for the display copy. A model-written bracket or token
+  /// cannot open a source without first passing the saved citation mapping.
+  static final _citationToken = newId();
+
+  String? _citationEnvelope;
+  ({String? text, String? markdown, String? token, List<Object> sources})?
+  _citationProjection;
+
+  /// The same ordered sources and labels drive inline pills and exports.
+  ({String? text, String? markdown, String? token, List<Object> sources})
+  get citationView {
+    if (status != RunStatus.succeeded || encodedAnswer.isEmpty) {
+      return (text: null, markdown: null, token: null, sources: const []);
+    }
+    if (_citationEnvelope == encodedAnswer && _citationProjection != null) {
+      return _citationProjection!;
+    }
+    final saved = answer!;
+    final refs = [
+      for (final json in saved['evidence'] as List)
+        SourceRef.fromJson(json as Map<String, dynamic>),
+    ];
+    final text = saved['text'] as String;
+    final notes = noteCitations;
+    final personal = personalEvidence;
+    _citationEnvelope = encodedAnswer;
+    if (!saved.containsKey('citationOrder') &&
+        !saved.containsKey('citationSpans')) {
+      // Pre-mapping answers were rendered verbatim by the original widget.
+      return _citationProjection = (
+        text: text,
+        markdown: text,
+        token: null,
+        sources: List<Object>.unmodifiable([...refs, ...notes, ...personal]),
+      );
+    }
+
+    final sources = <Object>[];
+    final order = saved['citationOrder'];
+    if (order is List<Object?>) {
+      final groups = {
+        'S': refs.iterator,
+        'N': notes.iterator,
+        'P': personal.iterator,
+      };
+      for (final handle in order) {
+        if (handle is! String || handle.isEmpty) continue;
+        final group = groups[handle[0]];
+        if (group != null && group.moveNext()) sources.add(group.current);
+      }
+    }
+    var token = _citationToken;
+    while (text.contains('\uE000$token:')) {
+      token = newId();
+    }
+    final display = StringBuffer();
+    var offset = 0;
+    if (saved['citationSpans'] case final List<Object?> spans
+        when order is List<Object?> && order.length == sources.length) {
+      for (final span in spans) {
+        if (span
+            case {
+              'start': final int start,
+              'end': final int end,
+              'numbers': final List<Object?> numbers,
+            }
+            when start >= offset && end > start && end <= text.length) {
+          if (numbers.isEmpty ||
+              numbers.any((n) => n is! int || n < 1 || n > sources.length)) {
+            continue;
+          }
+          final buffer = text.substring(start, end);
+          final marker = buffer.trimLeft();
+          if (marker != '[${numbers.join(', ')}]') continue;
+          display
+            ..write(text.substring(offset, start))
+            ..write(buffer.substring(0, buffer.length - marker.length));
+          for (final number in numbers) {
+            display.write('\uE000$token:$number\uE001');
+          }
+          offset = end;
+        }
+      }
+    }
+    return _citationProjection = (
+      text: text,
+      markdown: (display..write(text.substring(offset))).toString(),
+      token: token,
+      sources: List<Object>.unmodifiable(sources),
+    );
+  }
 
   String encodedAnswer = '';
   RunStatus status = RunStatus.queued;
   String reason = '';
   bool bookmarked = false;
+  List<StoredReport> reports = const [];
   Map<String, dynamic>? get answer {
     if (status != RunStatus.succeeded || encodedAnswer.isEmpty) return null;
     final decoded = jsonDecode(encodedAnswer) as Map<String, dynamic>;
@@ -739,6 +847,15 @@ class DesktopController extends ChangeNotifier {
         default:
           break;
       }
+    }
+    final reports = await chat.readReports(branch);
+    for (final entry in reports.entries) {
+      final turn = byRun[entry.key];
+      if (turn == null || turn.status != RunStatus.succeeded) continue;
+      turn.reports = List.unmodifiable([
+        for (final doc in jsonDecode(entry.value) as List)
+          StoredReport.fromJson(doc as Map<String, dynamic>),
+      ]);
     }
     // Fail closed at load, before UI rendering, on unsupported completed payloads.
     for (final turn in byRun.values) {
@@ -1614,6 +1731,10 @@ class DesktopController extends ChangeNotifier {
     () => chat.deleteTurns(_writer, branchId: branch, runIds: [runId]),
   );
 
+  /// Removes saved reports during a workspace reset.
+  Future<void> deleteReports() =>
+      _editTurn(() => chat.deleteReports(_writer, branch));
+
   Future<void> _editTurn(Future<void> Function() edit) async {
     if (_closing || providerBusy) {
       throw StateError('Wait for the current work to finish.');
@@ -1832,7 +1953,8 @@ class DesktopController extends ChangeNotifier {
             isCancelled: isCancelled,
             limits: ContextLimits(
               maxBytes: max(
-                registration.chatContextBytes,
+                // Keep room for provider framing and structured tool replies.
+                registration.chatContextBytes - reportToolContextBytes - 384,
                 utf8.encode(jsonEncode(question)).length + 512,
               ),
               maxHistoryTurns: 16,
@@ -1975,6 +2097,7 @@ class DesktopController extends ChangeNotifier {
                 UiPreferencesTool(prefs).toHostTool(),
             ],
             readOnly: retryRunId != null,
+            enableReports: true,
           ).answer(
             run: run,
             question: context.current.text,
@@ -2004,7 +2127,7 @@ class DesktopController extends ChangeNotifier {
         );
       } else if (released != null) {
         await memory.publishWithCitations(
-          released.sources,
+          released.publicationSources,
           (report) async {
             final answer = released.withCheckedSources(report);
             final directRefs = {
@@ -2046,6 +2169,15 @@ class DesktopController extends ChangeNotifier {
               'text': answer.text,
               'status': answerStatusName(answer.status),
               'evidence': answer.sources.map((e) => e.toJson()).toList(),
+              'citationOrder': answer.citationOrder,
+              'citationSpans': [
+                for (final span in answer.citationSpans)
+                  {
+                    'start': span.start,
+                    'end': span.end,
+                    'numbers': span.numbers,
+                  },
+              ],
               if (inheritedRefs.isNotEmpty)
                 'contextEvidence': [
                   for (final ref in inheritedRefs)
@@ -2092,6 +2224,11 @@ class DesktopController extends ChangeNotifier {
               _writer,
               id,
               _answerChunks(encoded),
+              reportPayload: answer.reports.isEmpty
+                  ? null
+                  : jsonEncode(
+                      answer.reports.map(StoredReport.encode).toList(),
+                    ),
               isCancelled: isCancelled,
               basedOn: context,
               beforeCommit: () async {
