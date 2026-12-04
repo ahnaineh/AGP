@@ -52,6 +52,13 @@ def response(evidence):
     return json.dumps({"answer": "Jon will book the telescope room by Tuesday.", "citations": [evidence["cite"]]})
 
 
+def check_scoped_task(task):
+    for included in ['"id":"synthetic-planning"', "Observatory planning", "Mira"]:
+        assert included in task, "The selected meeting metadata was missing"
+    for excluded in ["fixture-other", "Other meeting", "2026-10-01", "UnrelatedSpeaker"]:
+        assert excluded not in task, "The task included metadata from an unrelated meeting"
+
+
 def acp():
     def emit(message):
         send(sys.stdout, {"jsonrpc": "2.0", **message})
@@ -60,7 +67,9 @@ def acp():
     session = json.loads(sys.stdin.readline())
     server = session["params"]["mcpServers"][0]
     emit({"id": 2, "result": {"sessionId": "fixture"}})
-    assert json.loads(sys.stdin.readline())["method"] == "session/prompt"
+    prompt = json.loads(sys.stdin.readline())
+    assert prompt["method"] == "session/prompt"
+    check_scoped_task(prompt["params"]["prompt"][0]["text"])
     for name in ["run_command", "mcp_duo_agp_read_source"]:
         emit({"id": "permission", "method": "session/request_permission",
               "params": {"sessionId": "fixture", "toolCall": {"name": name},
@@ -86,7 +95,7 @@ def peer(name):
     if name == "agy":
         return acp()
     task = sys.stdin.read()
-    assert "observatory" in task.lower()
+    check_scoped_task(task)
     if name == "codex":
         directory = Path(sys.argv[0]).parent
         scenario = (directory / "scenario").read_text()

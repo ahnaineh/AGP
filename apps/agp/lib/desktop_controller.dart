@@ -344,7 +344,14 @@ class DesktopController extends ChangeNotifier {
     this.integrations,
     this._uiPreferences,
     this.mcp,
-  );
+  ) {
+    _providerProfiles.plans.onAuthorizationLost = (id) {
+      if (_closing) return;
+      _connectionCredentials.remove(id);
+      _connectionUpdated(id);
+      notifyListeners();
+    };
+  }
   final Directory directory;
   late final usage = DesktopUsage(directory);
 
@@ -2312,6 +2319,27 @@ class DesktopController extends ChangeNotifier {
       ChatContext? answerContext;
       final run = await AnswerRun.start(memory, runId: id);
       _allowLateRetentionCitation = run.allowLateRetentionCitation;
+      final activeRecording =
+          activeRecordingId == null ||
+              _deletedMeetings.contains(activeRecordingId)
+          ? null
+          : meetings.where((m) => m.id == activeRecordingId).firstOrNull ??
+                notes.captures
+                    .where((c) => c.id == activeRecordingId && c.open)
+                    .map((c) => recordingMeeting(c.id, c.startedAt))
+                    .firstOrNull;
+      final openMeeting =
+          scopeAtSend == null || _deletedMeetings.contains(scopeAtSend)
+          ? null
+          : meetings
+                    .where((meeting) => meeting.id == scopeAtSend)
+                    .firstOrNull ??
+                (activeRecording?.id == scopeAtSend ? activeRecording : null);
+      if (config.provider.installed &&
+          scopeAtSend != null &&
+          openMeeting == null) {
+        throw const AgentFailure('evidence_withdrawn');
+      }
       PersonalMemoryTools? personalTools;
       // Revision of every note shown to the model or written by this Send.
       final deliveredNotes = <NoteLink, String>{};
@@ -2481,19 +2509,6 @@ class DesktopController extends ChangeNotifier {
               sourceRunId: id,
             )
           : null;
-      final activeRecording =
-          activeRecordingId == null ||
-              _deletedMeetings.contains(activeRecordingId)
-          ? null
-          : meetings.where((m) => m.id == activeRecordingId).firstOrNull ??
-                notes.captures
-                    .where((c) => c.id == activeRecordingId && c.open)
-                    .map((c) => recordingMeeting(c.id, c.startedAt))
-                    .firstOrNull;
-      final openMeeting =
-          scopeAtSend == null || _deletedMeetings.contains(scopeAtSend)
-          ? null
-          : meetings.where((meeting) => meeting.id == scopeAtSend).firstOrNull;
       final writableMeetings = [
         ...meetings,
         if (activeRecording != null &&

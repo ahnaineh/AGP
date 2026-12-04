@@ -165,6 +165,83 @@ void main() {
   String firstCite(Object? output) =>
       ((output! as Map)['passages'] as List).first['cite'] as String;
 
+  test(
+    'installed task instructions respect the selected meeting and active recording',
+    () async {
+      final selected = (await store.listMeetings()).single;
+      final other = Meeting(
+        id: 'other-id',
+        title: 'Other meeting',
+        startedAt: DateTime.utc(2026, 11, 15),
+        timezone: 'UTC',
+      );
+      await store.ingestMeetingSource(
+        other,
+        SourceInput(
+          eventId: 'other-event',
+          sourceId: 'other-source',
+          revision: 1,
+          kind: SourceKind.transcript,
+          meetingId: other.id,
+          content: '[00:00:01] UnrelatedSpeaker: This is another transcript.',
+          recordedAt: other.startedAt,
+          ingestedAt: other.startedAt,
+          finalized: true,
+        ),
+      );
+      final prompt = <String>[];
+      final model = modelRef<dynamic>('fixture/installed');
+      final installed = AssistantAgent(
+        ai: ai,
+        model: model,
+        capabilities: ModelCapabilities(
+          modelName: model.name,
+          locality: ModelLocality.synthetic,
+          toolCalling: true,
+          maxContextCharacters: 60000,
+        ),
+        taskRunner:
+            ({
+              required instructions,
+              required conversation,
+              required tools,
+              required cancel,
+            }) async {
+              prompt.add(instructions);
+              return '{"answer":"Hello","citations":[]}';
+            },
+      );
+      for (final scope in [selected, other, null]) {
+        final result = await installed.answer(
+          run: await AnswerRun.start(store, runId: 'task-${n++}'),
+          question: 'Hello',
+          activeRecording: other,
+          selectedMeeting: scope,
+          budget: RequestBudget(),
+          allowedLocalities: {ModelLocality.synthetic},
+        );
+        expect(result.failure, isNull);
+      }
+      final [scoped, recording, global] = prompt;
+      for (final value in [selected.title, 'Rania']) {
+        expect(scoped, contains(value));
+        expect(recording, isNot(contains(value)));
+        expect(global, contains(value));
+      }
+      for (final value in [
+        other.id,
+        other.title,
+        '2026-11-15',
+        'UnrelatedSpeaker',
+        'Active recording right now',
+      ]) {
+        expect(scoped, isNot(contains(value)));
+        expect(recording, contains(value));
+        expect(global, contains(value));
+      }
+    },
+  );
+
   test('searches, reads context and releases an exact span citation', () async {
     late String system;
     final outcome = await ask(

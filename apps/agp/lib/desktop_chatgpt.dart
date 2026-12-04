@@ -11,6 +11,7 @@ import 'package:path/path.dart' as p;
 import 'package:pointycastle/export.dart';
 
 import 'desktop_provider_profiles.dart' show ProviderProfileException;
+import 'integrations/models.dart' show IntegrationFailure;
 import 'integrations/transport.dart';
 import 'workspace_store_paths.dart';
 
@@ -18,6 +19,30 @@ const _issuer = 'https://auth.openai.com';
 const _resource = 'https://api.openai.com/v1';
 final chatGptUsageSettings = Uri.https('chatgpt.com', '/settings/usage');
 const _planScope = 'chatgpt.tokens.use.direct';
+
+// Only a token endpoint rejection with one of these codes invalidates a
+// saved refresh token. Infrastructure failures leave the grant available.
+bool _rejectedRefresh(int status, Uint8List body) {
+  if (status != 400 && status != 401 && status != 403) return false;
+  try {
+    final code = switch (jsonDecode(utf8.decode(body))) {
+      {'error': final String code} => code,
+      {'error': {'code': final String code}} => code,
+      {'code': final String code} => code,
+      _ => null,
+    };
+    return const {
+      'invalid_grant',
+      'invalid_refresh_token',
+      'token_expired',
+      'refresh_token_expired',
+      'refresh_token_invalidated',
+      'refresh_token_reused',
+    }.contains(code);
+  } on FormatException {
+    return false;
+  }
+}
 
 String _b64(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
 Uint8List _decode(String value) => base64Url.decode(base64Url.normalize(value));
@@ -35,6 +60,7 @@ class ChatGptAccounts {
   ChatGptAccounts(this.workspace, {this.client});
   final Directory workspace;
   final http.Client? client;
+  void Function(String id)? onAuthorizationLost;
   final _accounts = <String, ChatGptAccount>{};
   Completer<void>? _cancel;
   void cancelSignIn() {
@@ -120,6 +146,14 @@ class ChatGptAccounts {
   }) async {
     final result = await _request(method, uri, form: form, token: token);
     if (result.status < 200 || result.status >= 300) {
+      if (form?['grant_type'] == 'refresh_token') {
+        if (_rejectedRefresh(result.status, result.body)) {
+          throw const AgentFailure('chatgpt_authorization');
+        }
+        throw AgentFailure(
+          result.status == 429 ? 'chatgpt_limit' : 'provider_http',
+        );
+      }
       throw ProviderProfileException(switch (result.status) {
         400 || 401 || 403 => 'ChatGPT declined the account or plan permission. Reconnect in your browser.',
         429 =>
@@ -288,6 +322,11 @@ class ChatGptAccount {
   File get _file => File(p.join(owner.directory.path, '$id.session'));
   String? get email => _record['email'] as String?;
   bool get registered => _record['client_id'] is String;
+  Map<String, dynamic> get _identity => {
+    if (registered) 'client_id': _record['client_id'],
+    if (_record['sub'] != null) 'sub': _record['sub'],
+    if (email != null) 'email': email,
+  };
   bool get enabled =>
       _record['scope'] is String &&
       (_record['scope'] as String).split(' ').contains(_planScope) &&
@@ -451,18 +490,35 @@ class ChatGptAccount {
   }
 
   Future<String> _renew() async {
+    late final Map<String, dynamic> grant;
     try {
-      final grant = await _exchange({
+      grant = await _exchange({
         'grant_type': 'refresh_token',
         'client_id': _record['client_id'] as String,
         'refresh_token': _record['refresh_token'] as String,
       });
-      await _save(_tokens(grant, _record));
-      if (!enabled) throw const AgentFailure('chatgpt_authorization');
-      return _record['access_token'] as String;
-    } catch (_) {
+    } on AgentFailure catch (error) {
+      if (error.code == 'chatgpt_authorization') {
+        _record = {
+          ..._identity,
+          if (_record['id_token'] case final String hint) 'id_token': hint,
+        };
+        try {
+          await _save(_record);
+        } finally {
+          owner.onAuthorizationLost?.call(id);
+        }
+      }
+      rethrow;
+    } on IntegrationFailure {
+      throw const AgentFailure('provider_protocol_or_transport');
+    }
+    await _save(_tokens(grant, _record));
+    if (!enabled) {
+      owner.onAuthorizationLost?.call(id);
       throw const AgentFailure('chatgpt_authorization');
     }
+    return _record['access_token'] as String;
   }
 
   ProviderCredential credential() {
@@ -538,11 +594,7 @@ class ChatGptAccount {
         }
       }
     }
-    await _save({
-      if (_record['client_id'] != null) 'client_id': _record['client_id'],
-      if (_record['sub'] != null) 'sub': _record['sub'],
-      if (email != null) 'email': email,
-    });
+    await _save(_identity);
     return confirmed;
   }
 }

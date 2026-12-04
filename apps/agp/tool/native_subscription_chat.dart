@@ -56,7 +56,8 @@ Future<void> main() async {
   var c = await DesktopController.open(dir, providerKeyring: keyring);
   try {
     await c.seedSynthetic();
-    if (Platform.environment['DUO_TEST_SCOPE_CONTROL'] == '1') {
+    final scopeControl = Platform.environment['DUO_TEST_SCOPE_CONTROL'] == '1';
+    if (scopeControl) {
       await c.importTranscript(
         meeting: Meeting(
           id: 'fixture-other',
@@ -66,7 +67,7 @@ Future<void> main() async {
         ),
         sourceId: 'fixture-other-source',
         revision: 1,
-        text: 'This passage belongs to a different meeting.',
+        text: '[00:00:01] UnrelatedSpeaker: This belongs to another meeting.',
       );
     }
     runApp(AgpApp(controller: c));
@@ -108,6 +109,7 @@ Future<void> main() async {
       }
       final pending = c.ask(
         'For the observatory open evening, who agreed to book the room and by when? Cite the original meeting.',
+        activeRecordingId: scopeControl ? 'fixture-other' : null,
         scopedMeetingId: 'synthetic-planning',
         useExplicitScope: true,
       );

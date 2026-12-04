@@ -17,6 +17,12 @@ import 'ui/theme/agp_theme_tokens.dart';
 
 String _providerError(Object error) => switch (error) {
   ProviderProfileException(:final message) => message,
+  AgentFailure(code: 'chatgpt_authorization') =>
+    'Sign in to ChatGPT again to use this connection.',
+  AgentFailure(code: 'chatgpt_limit') =>
+    'Check your plan limits in ChatGPT Settings → Usage.',
+  AgentFailure(code: 'provider_http' || 'provider_protocol_or_transport') =>
+    'Could not refresh the connection. Try again.',
   AgentFailure() => 'Check the API key and model settings.',
   _ =>
     'Could not update provider settings. Check your workspace and connection.',

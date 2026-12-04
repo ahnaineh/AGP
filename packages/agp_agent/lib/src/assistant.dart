@@ -537,7 +537,11 @@ class AssistantAgent<C> {
       }
       budget.reserveTool();
       tools++;
-      final meetings = await run.meetings(limit: 30);
+      final scopedMeeting = toolbox.limitedMeeting;
+      final meetings = await run.meetings(
+        meetingId: scopedMeeting?.id,
+        limit: 30,
+      );
       messages.add(
         Message(
           role: Role.system,
@@ -546,13 +550,17 @@ class AssistantAgent<C> {
               text: assistantInstructions(
                 now: _clock(),
                 meetings: meetings,
-                personalMemory: personalMemory != null,
+                personalMemory: names.contains('agp_personal_search'),
                 canSavePersonalMemory: names.contains('agp_personal_save'),
                 canForgetPersonalMemory: names.contains('agp_personal_forget'),
                 learnsPersonalMemory: learnsPersonalMemory,
                 userNotes: userNotes != null,
                 writeNotes: names.contains('agp_note_add'),
-                activeRecording: activeRecording,
+                activeRecording:
+                    scopedMeeting == null ||
+                        scopedMeeting.id == activeRecording?.id
+                    ? activeRecording
+                    : null,
                 selectedMeeting: selectedMeeting,
                 createReports:
                     names.contains('create_report') && !singleRetrieval,

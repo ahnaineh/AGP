@@ -39,7 +39,12 @@ class _Issuer {
           .generateKeyPair();
   late final public = pair.publicKey;
   late Uri authorize;
-  var refreshes = 0, revocations = 0, catalogs = 0;
+  var refreshes = 0, revocations = 0, catalogs = 0, browserVisits = 0;
+  var refreshLifetime = 3600;
+  String subject = 'fixture-sub';
+  ({int status, Object error})? refreshFailure;
+  final refreshAttempts = <String>[];
+  String get refreshToken => 'fixture-refresh-$browserVisits-$refreshes';
   bool plan = true,
       wrongNonce = false,
       wrongSignature = false,
@@ -50,6 +55,7 @@ class _Issuer {
 
   Future<void> browser(Uri url) async {
     authorize = url;
+    browserVisits++;
     expect(url.origin, 'https://auth.openai.com');
     expect(url.queryParameters['code_challenge_method'], 'S256');
     final callback = Uri.parse(url.queryParameters['redirect_uri']!);
@@ -79,7 +85,7 @@ class _Issuer {
       utf8.encode(
         jsonEncode({
           'iss': 'https://auth.openai.com',
-          'sub': 'fixture-sub',
+          'sub': subject,
           'email': 'fixture@example.test',
           'aud': 'oaiapp_duo_fixture',
           'exp': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600,
@@ -122,7 +128,14 @@ class _Issuer {
         expect(fields['resource'], 'https://api.openai.com/v1');
         final refresh = fields['grant_type'] == 'refresh_token';
         if (refresh) {
-          expect(fields['refresh_token'], 'fixture-refresh-$refreshes');
+          refreshAttempts.add(fields['refresh_token']!);
+          expect(fields['refresh_token'], refreshToken);
+          if (refreshFailure case final failure?) {
+            return http.Response(
+              jsonEncode({'error': failure.error}),
+              failure.status,
+            );
+          }
           refreshes++;
         } else {
           expect(
@@ -136,8 +149,8 @@ class _Issuer {
         }
         return json({
           'access_token': 'fixture-access-$refreshes',
-          if (plan) 'refresh_token': 'fixture-refresh-$refreshes',
-          'expires_in': refresh ? 3600 : 1,
+          if (plan) 'refresh_token': refreshToken,
+          'expires_in': refresh ? refreshLifetime : 1,
           'token_type': 'Bearer',
           if (!refresh)
             'scope': plan
@@ -147,7 +160,10 @@ class _Issuer {
         });
       case '/v1/models':
         catalogs++;
-        expect(req.headers['authorization'], 'Bearer fixture-access-1');
+        expect(
+          req.headers['authorization'],
+          'Bearer fixture-access-$refreshes',
+        );
         return json({
           'models': [
             {
@@ -159,7 +175,7 @@ class _Issuer {
           ],
         });
       case '/api/accounts/oauth/revoke':
-        expect(req.bodyFields['token'], 'fixture-refresh-1');
+        expect(req.bodyFields['token'], refreshToken);
         revocations++;
         return http.Response('', 200);
       case '/v1/responses':
@@ -317,4 +333,105 @@ void main() {
     expect(c.turns.single.answer, isNull);
     expect(c.turns.single.reason, 'provider_status');
   });
+
+  test('browser sign-in recovers a rejected refresh on the original account after restart', () async {
+    issuer.refreshLifetime = 1;
+    await c.connectChatGpt();
+    final id = c.providerProfiles.single.id;
+    final route = c.providerRoute(ProviderRole.chat);
+    final rejected = issuer.refreshToken;
+    issuer.refreshFailure = (status: 400, error: 'invalid_grant');
+    await c.ask('Hello', client: issuer.client);
+    expect(c.turns.single.reason, 'chatgpt_authorization');
+    expect(issuer.requests, isEmpty);
+    expect(c.connectionAuthorized(id), isFalse);
+    expect(c.configuration, isNull);
+    expect(c.providerRoute(ProviderRole.chat), route);
+    expect(issuer.browserVisits, 1);
+
+    await c.close();
+    c = await open();
+    expect(c.connectionAuthorized(id), isFalse);
+    expect(c.configuration, isNull);
+    issuer.refreshFailure = null;
+    issuer.subject = 'another-account';
+    await expectLater(
+      c.connectChatGpt(profileId: id),
+      throwsA(isA<ProviderProfileException>()),
+    );
+    expect(c.connectionAuthorized(id), isFalse);
+    expect(issuer.catalogs, 1);
+    issuer.subject = 'fixture-sub';
+    issuer.refreshLifetime = 3600;
+    await c.connectChatGpt(profileId: id);
+    expect(issuer.authorize.queryParameters['client_id'], 'oaiapp_duo_fixture');
+    expect(issuer.authorize.queryParameters['prompt'], 'consent');
+    expect(issuer.browserVisits, 3);
+    expect(
+      issuer.refreshAttempts.where((token) => token == rejected),
+      hasLength(1),
+    );
+    expect(c.providerProfiles.single.id, id);
+    expect(c.connectionAuthorized(id), isTrue);
+    expect(c.providerRoute(ProviderRole.chat), route);
+    expect(c.configuration?.provider, LiveProvider.chatgpt);
+    await c.seedSynthetic();
+    await c.ask('Who will book the room?', client: issuer.client);
+    expect(c.turns.last.citationView.sources.single, isA<SourceRef>());
+    expect(issuer.tokens, [
+      'Bearer fixture-access-2',
+      'Bearer fixture-access-2',
+    ]);
+  });
+
+  test('refreshing models handles a structured token rejection without restarting Duo', () async {
+    issuer.refreshLifetime = 1;
+    await c.connectChatGpt();
+    final id = c.providerProfiles.single.id;
+    issuer.refreshFailure = (
+      status: 401,
+      error: {'code': 'refresh_token_reused'},
+    );
+    await expectLater(
+      c.connectChatGpt(profileId: id),
+      throwsA(
+        isA<AgentFailure>().having(
+          (e) => e.code,
+          'code',
+          'chatgpt_authorization',
+        ),
+      ),
+    );
+    expect(c.connectionAuthorized(id), isFalse);
+    issuer.refreshFailure = null;
+    await c.connectChatGpt(profileId: id);
+    expect(issuer.browserVisits, 2);
+    expect(c.connectionAuthorized(id), isTrue);
+  });
+
+  test(
+    'a temporary refresh failure can recover without another browser sign-in',
+    () async {
+      issuer.refreshLifetime = 1;
+      await c.connectChatGpt();
+      final id = c.providerProfiles.single.id;
+      final saved = issuer.refreshToken;
+      issuer.refreshFailure = (status: 503, error: 'temporarily_unavailable');
+      await c.ask('Hello', client: issuer.client);
+      expect(c.turns.single.reason, 'provider_http');
+      expect(c.connectionAuthorized(id), isTrue);
+      expect(issuer.requests, isEmpty);
+      await c.close();
+      c = await open();
+      issuer.refreshFailure = null;
+      await c.connectChatGpt(profileId: id);
+      expect(
+        issuer.refreshAttempts.where((token) => token == saved),
+        hasLength(2),
+      );
+      expect(issuer.browserVisits, 1);
+      expect(issuer.catalogs, 2);
+      expect(c.connectionAuthorized(id), isTrue);
+    },
+  );
 }
