@@ -630,9 +630,10 @@ class MemoryStore {
     );
     for (final source in sources) {
       final sourceId = source.read<String>('id');
-      await deleteSource(
+      await _lifecycle(
         sourceId,
-        operationId: _hash(['meeting-delete', id, sequence, sourceId]),
+        _hash(['meeting-delete', id, sequence, sourceId]),
+        purge: true,
       );
     }
     final account = 'meeting-account:$id';
@@ -1516,6 +1517,9 @@ ORDER BY v.page_id LIMIT ?
     String id, {
     required String operationId,
   }) => _lifecycle(id, operationId, purge: false);
+
+  /// Purges a source and preserves the recording-time fence for explicit
+  /// transcript deletions so retranscription cannot restore the passage.
   Future<CommitReceipt> deleteSource(
     String id, {
     required String operationId,
@@ -1525,6 +1529,7 @@ ORDER BY v.page_id LIMIT ?
     operationId,
     purge: true,
     expectedRevision: expectedRevision,
+    preserveCaptureRanges: true,
   );
 
   Future<CommitReceipt> _lifecycle(
@@ -1532,6 +1537,7 @@ ORDER BY v.page_id LIMIT ?
     String operationId, {
     required bool purge,
     int? expectedRevision,
+    bool preserveCaptureRanges = false,
   }) => _write(() async {
     if (id.trim().isEmpty || operationId.trim().isEmpty) {
       _fail('invalid_request', 'IDs must not be empty');
@@ -1562,6 +1568,12 @@ ORDER BY v.page_id LIMIT ?
         request,
       );
     }
+    final meetingId = head.readNullable<String>('meeting_id');
+    if (preserveCaptureRanges &&
+        head.read<String>('kind') == 'transcript' &&
+        meetingId != null) {
+      await _preserveDeletedCaptureRanges(id, meetingId);
+    }
     final seq = await _advance();
     final generation = head.read<int>('generation') + 1;
     await _sql('UPDATE source_heads SET state=?,generation=? WHERE id=?', [
@@ -1575,7 +1587,7 @@ ORDER BY v.page_id LIMIT ?
     await _sql('DELETE FROM retrieval_chunks WHERE source_id=?', [id]);
     await _sql('DELETE FROM derived_index_skips WHERE source_id=?', [id]);
     final jobs = await _invalidate(id, seq, purge: purge);
-    await _clearSynthesisProgress(head.readNullable<String>('meeting_id'));
+    await _clearSynthesisProgress(meetingId);
     await _cancelJobs(id, ['synthesize_source']);
     if (purge) {
       await _sql('DELETE FROM source_versions WHERE source_id=?', [id]);

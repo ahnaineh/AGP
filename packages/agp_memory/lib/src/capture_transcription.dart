@@ -127,8 +127,35 @@ extension CaptureTranscription on MemoryStore {
   Future<void> _preserveCaptureExclusions(
     String meetingId,
     String recordingId,
+  ) async => _storeCaptureExclusions(
+    recordingId,
+    await _captureExcludedRanges(meetingId, recordingId),
+  );
+
+  Future<void> _preserveDeletedCaptureRanges(
+    String sourceId,
+    String meetingId,
   ) async {
-    final ranges = await _captureExcludedRanges(meetingId, recordingId);
+    final rows = await _rows(
+      "SELECT COALESCE(json_extract(m.payload,'\$.recording_id'),m.id) AS recording_id, "
+      "json_extract(v.payload,'\$.start_ms') AS first_ms, "
+      "json_extract(v.payload,'\$.end_ms') AS last_ms "
+      "FROM source_versions v JOIN meeting_records m ON m.id=? "
+      "WHERE v.source_id=? AND json_extract(v.payload,'\$.start_ms') IS NOT NULL "
+      "AND json_extract(v.payload,'\$.end_ms') IS NOT NULL",
+      [meetingId, sourceId],
+    );
+    if (rows.isEmpty) return;
+    await _storeCaptureExclusions(rows.first.read<String>('recording_id'), {
+      for (final row in rows)
+        (row.read<int>('first_ms'), row.read<int>('last_ms')),
+    });
+  }
+
+  Future<void> _storeCaptureExclusions(
+    String recordingId,
+    Set<(int, int)> ranges,
+  ) async {
     if (ranges.isEmpty) return;
     await _sql('''
       CREATE TABLE IF NOT EXISTS retired_capture_exclusions (

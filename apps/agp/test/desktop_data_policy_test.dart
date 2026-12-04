@@ -1785,6 +1785,17 @@ void main() {
         'Copied passage',
         passage: ref,
       );
+      controller.notes.addAssistant(
+        'legacy',
+        'untouched-assistant',
+        'Assistant wording was untouched.',
+        passage: ref,
+      );
+      final untouched = controller.notes.findAssistant(
+        'legacy',
+        'untouched-assistant',
+        passage: ref,
+      )!;
       final edited = controller.notes.findAssistant(
         'legacy',
         'assistant',
@@ -1794,7 +1805,7 @@ void main() {
       controller.notes.addUser('legacy', 'unknown', 'No digest remains');
       await controller.close();
       final db = sqlite3.open(p.join(workspace.path, 'meeting-notes.sqlite'));
-      db.execute("UPDATE notes SET original='' WHERE id='unknown'");
+      db.execute("UPDATE notes SET author='unknown' WHERE id='unknown'");
       db.execute('ALTER TABLE notes DROP COLUMN user_written');
       db.close();
       controller = await DesktopController.open(workspace);
@@ -1803,8 +1814,44 @@ void main() {
           for (final note in controller.notes.list('legacy'))
             note.id: note.userWritten,
         },
-        {'unchanged': false, edited.id: true, 'unknown': true},
+        {
+          'unchanged': true,
+          edited.id: true,
+          untouched.id: false,
+          'unknown': true,
+        },
       );
+    },
+  );
+
+  test(
+    'unedited legacy user notes survive assistant cleanup and meeting expiry',
+    () async {
+      const meeting = 'legacy-user-note';
+      await _meeting(controller, meeting, _old);
+      controller.notes.addUser(meeting, 'unedited', 'Bring a printed agenda.');
+      await controller.close();
+      final db = sqlite3.open(p.join(workspace.path, 'meeting-notes.sqlite'));
+      db.execute('ALTER TABLE notes DROP COLUMN user_written');
+      db.close();
+      controller = await DesktopController.open(workspace);
+
+      await DesktopDataReset(workspace).stage(DataReset.assistant);
+      await controller.close();
+      controller = await DesktopController.open(workspace);
+      expect(
+        controller.notes.list(meeting).single.text,
+        'Bring a printed agenda.',
+      );
+
+      final retention = await _service(controller);
+      await retention.apply(monthOnly, await retention.preview(monthOnly));
+      expect(await controller.memory.isMeetingDeleted(meeting), isTrue);
+      expect(
+        controller.notes.list(meeting).single.text,
+        'Bring a printed agenda.',
+      );
+      expect(controller.notes.standaloneNoteTitles, contains(meeting));
     },
   );
 
@@ -1876,6 +1923,79 @@ void main() {
     await finishBatch(retention, id);
     expect(await controller.memory.listSources(meetingId: id), isEmpty);
   });
+
+  for (final resetMeetings in [false, true]) {
+    test(
+      resetMeetings
+          ? 'deleted live passage stays unavailable after Meetings reset and rebuild'
+          : 'deleted live passage stays unavailable after restoring the WAV and repairing',
+      () async {
+        final (id, wav) = await oldRecording();
+        final bytes = await wav.readAsBytes();
+        final passage = SourceInput(
+          eventId: 'live-passage',
+          sourceId: 'live-passage',
+          revision: 1,
+          kind: SourceKind.transcript,
+          content: _spoken,
+          recordedAt: _old,
+          ingestedAt: _old,
+          finalized: true,
+          meetingId: id,
+          startMs: 0,
+          endMs: 50,
+        );
+        await controller.memory.commitCaptureWindow(
+          meeting: controller.meetings.single,
+          decoder: 'diarized-live-v1',
+          windowId: '$id/diarized',
+          fingerprint: 'live-completed',
+          segments: [passage],
+        );
+        controller.notes.setTranscriptionState(
+          id,
+          RecordingTranscription.complete,
+        );
+        await controller.changeTranscript(passage);
+        expect(await controller.memory.readSource(passage.sourceId), isNull);
+
+        await wav.delete();
+        var retention = await _service(controller, now: DateTime.now);
+        final picker = DesktopSavedRecordings(
+          memory: controller.memory,
+          inspectMedia: retention.capture!.inspectMedia,
+          notes: controller.notes,
+        );
+        expect(
+          (await picker.recordings()).single.status,
+          RecordingTranscription.damaged,
+        );
+        await wav.writeAsBytes(bytes);
+
+        if (resetMeetings) {
+          await retention.stop();
+          await retention.capture!.close();
+          await DesktopDataReset(workspace).stage(DataReset.meetings);
+          await controller.close();
+          controller = await DesktopController.open(workspace);
+          retention = await _service(controller, now: DateTime.now);
+        }
+
+        await finishBatch(retention, id);
+        final meetingId = resetMeetings
+            ? (await controller.memory.rebuiltMeetingForRecording(id))!.id
+            : id;
+        expect(
+          controller.notes.transcriptionState(id),
+          RecordingTranscription.complete,
+        );
+        expect(
+          await controller.memory.listSources(meetingId: meetingId),
+          isEmpty,
+        );
+      },
+    );
+  }
 
   test(
     'round 3 P1-7 a restored live WAV can transcribe with a batch binding',

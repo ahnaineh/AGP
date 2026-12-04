@@ -199,38 +199,24 @@ final class DesktopNotes {
         }
         if (!columns.contains('user_written')) {
           _db.execute(
-            'ALTER TABLE notes ADD COLUMN user_written INTEGER NOT NULL DEFAULT 0',
+            'ALTER TABLE notes ADD COLUMN user_written INTEGER NOT NULL DEFAULT 1',
           );
           for (final row in _db.select(
-            'SELECT id, body, author, frame, citation, original FROM notes',
+            "SELECT id, body, original FROM notes WHERE author='assistant'",
           )) {
-            final body = row['body'];
-            final original = row['original'];
-            final hasDigest =
-                original is String &&
-                RegExp(r'^[0-9a-f]{64}$').hasMatch(original);
-            var unchanged = false;
-            if (hasDigest && row['frame'] == null) {
-              try {
-                final pieces = [
-                  body,
-                  if (row['author'] == 'user') null,
-                  if (row['author'] == 'user')
-                    if (row['citation'] case final String citation)
-                      jsonDecode(citation),
-                ];
-                unchanged = original == _digest(pieces);
-              } on FormatException {
-                // Unverifiable historical metadata is treated as user writing.
-              }
-            }
-            if (!unchanged) {
-              _db.execute('UPDATE notes SET user_written=1 WHERE id=?', [
+            // Assistant notes' original digest contains only their body.
+            if (row['original'] == _digest([row['body']])) {
+              _db.execute('UPDATE notes SET user_written=0 WHERE id=?', [
                 row['id'],
               ]);
             }
           }
         }
+        // Repair ownership flags on workspaces opened by earlier builds.
+        _db.execute(
+          "UPDATE notes SET user_written=1 WHERE user_written=0 "
+          "AND (author IS NULL OR author<>'assistant')",
+        );
       });
     } catch (_) {
       _db.close();
