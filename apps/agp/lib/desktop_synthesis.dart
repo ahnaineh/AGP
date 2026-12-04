@@ -20,6 +20,7 @@ Future<SynthesisOutcome> runDesktopSynthesis({
   required String Function(String promptVersion) journalPath,
   required CancellationToken cancel,
   http.Client? client,
+  BeginProviderUsage? beginUsage,
   bool windowed = false,
   bool background = false,
 }) async {
@@ -49,6 +50,8 @@ Future<SynthesisOutcome> runDesktopSynthesis({
         journal: ledger,
         client: client,
         limits: desktopSynthesisLimits,
+        beginUsage: beginUsage,
+        usageFeature: UsageFeature.summaries,
       );
       final executor = MeetingSynthesisExecutor(
         generate: registration.generate,
