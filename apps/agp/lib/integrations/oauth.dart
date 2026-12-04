@@ -162,6 +162,13 @@ class IntegrationOAuth {
 }
 
 class ProviderSession {
+  /// Google requires the secret of a Desktop app client at the token
+  /// endpoint, even with PKCE. Google treats it as non-confidential for
+  /// installed apps. It is supplied at build time and never written to disk.
+  static String googleDesktopClientSecret = const String.fromEnvironment(
+    'AGP_GOOGLE_DESKTOP_CLIENT_SECRET',
+  ).trim();
+
   ProviderSession({
     required this.transport,
     required this.provider,
@@ -300,7 +307,12 @@ class ProviderSession {
       _calendar
           ? Uri.https('oauth2.googleapis.com', '/token')
           : Uri.https('slack.com', '/api/oauth.v2.access'),
-      form: {...form, 'client_id': clientId},
+      form: {
+        ...form,
+        'client_id': clientId,
+        if (_calendar && googleDesktopClientSecret.isNotEmpty)
+          'client_secret': googleDesktopClientSecret,
+      },
       slack: !_calendar,
     );
     if (!_calendar) {
