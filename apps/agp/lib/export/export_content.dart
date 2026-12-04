@@ -66,7 +66,7 @@ Iterable<ExportBlock> _meetingNotes(ExportMeeting data) sync* {
 }
 
 ExportDocument transcriptReport(Meeting meeting, Iterable<SourceInput> inputs) {
-  final transcript = [...inputs]..sort(_compareTurns);
+  final transcript = [...inputs]..sort(compareTranscriptSources);
   return ExportDocument(meeting.title, [
     for (final turn in transcript)
       ExportParagraph(
@@ -259,18 +259,6 @@ String _timestamp(SourceInput turn) {
   final range = '${offset(start)}–${offset(turn.endMs!)}';
   final speech = speechSource(turn);
   return speech == null ? range : '${speech.route} · $range';
-}
-
-int _compareTurns(SourceInput left, SourceInput right) {
-  final date = left.recordedAt.compareTo(right.recordedAt);
-  if (date != 0) return date;
-  String clock(SourceInput source) => speechSource(source) == null
-      ? ''
-      : source.sourceId.split('/').take(4).join('/');
-  final clockOrder = clock(left).compareTo(clock(right));
-  if (clockOrder != 0) return clockOrder;
-  final position = (left.startMs ?? 0).compareTo(right.startMs ?? 0);
-  return position == 0 ? left.sourceId.compareTo(right.sourceId) : position;
 }
 
 String _kindLabel(HeadsUpKind kind) => switch (kind) {

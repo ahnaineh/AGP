@@ -1114,6 +1114,35 @@ void main() {
     },
   );
 
+  test('transcript export interleaves microphone and system audio in time', () {
+    SourceInput turn(String route, String epoch, int start, String text) =>
+        SourceInput(
+          eventId: '$route-$epoch-$start',
+          sourceId: 'asr/${_meeting.id}/$route/$epoch/live/mono/t$start',
+          revision: 1,
+          kind: SourceKind.transcript,
+          content: text,
+          recordedAt: _meeting.startedAt,
+          ingestedAt: _meeting.startedAt,
+          finalized: true,
+          meetingId: _meeting.id,
+          startMs: start,
+          endMs: start + 900,
+        );
+    final lines = renderTranscriptText(
+      transcriptReport(_meeting, [
+        turn('microphone', 'resume-1', 0, 'fourth'),
+        turn('microphone', 'initial', 5000, 'third'),
+        turn('playbackStream', 'initial', 3000, 'second'),
+        turn('microphone', 'initial', 1000, 'first'),
+      ]),
+    ).trim().split('\n');
+    expect(
+      [for (final line in lines) line.split(' · ').last],
+      ['first', 'second', 'third', 'fourth'],
+    );
+  });
+
   test(
     'chat fixture exports the pinned quote and preserves source numbering',
     () async {
