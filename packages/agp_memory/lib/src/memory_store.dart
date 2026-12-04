@@ -47,9 +47,14 @@ class MemoryStore {
   /// Opens [file] as its only writer. The connection holds an exclusive
   /// SQLite lock until [close], so any other opener of the same archive
   /// (another process, an older build, a second store in this process) fails
-  /// with `archive_in_use` instead of writing concurrently.
-  factory MemoryStore.open(File file, {DateTime Function()? clock}) =>
-      MemoryStore._(archiveExecutor(file), clock);
+  /// with `archive_in_use` instead of writing concurrently. [close] returns
+  /// after the file is closed. [setup] runs on the archive's background
+  /// isolate right after SQLite opens the file (for example, a trace).
+  factory MemoryStore.open(
+    File file, {
+    DateTime Function()? clock,
+    DatabaseSetup? setup,
+  }) => MemoryStore._(archiveExecutor(file, setup: setup), clock);
 
   /// Host-supplied executor, also usable for SQL operation tracing in tests;
   /// see [archiveExecutor] for how to create one. With [readOnly], the store

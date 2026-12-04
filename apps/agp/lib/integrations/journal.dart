@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
+import '../workspace_resources.dart';
 import '../workspace_store_paths.dart';
 import 'extensions.dart';
 
@@ -19,6 +20,7 @@ class IntegrationJournal {
     ]);
     if (_db case final db?) return db;
     final db = sqlite3.open(_file.path);
+    WorkspaceResources.opened(_file.path);
     try {
       db.execute('PRAGMA busy_timeout = 3000');
       db.execute('PRAGMA synchronous = FULL');
@@ -39,6 +41,7 @@ class IntegrationJournal {
       ''');
     } catch (_) {
       db.close();
+      WorkspaceResources.closed(_file.path);
       rethrow;
     }
     return _db = db;
@@ -94,7 +97,10 @@ class IntegrationJournal {
       _database.execute('DELETE FROM integration_extension WHERE id = ?', [id]);
 
   void close() {
-    _db?.close();
-    _db = null;
+    if (_db case final db?) {
+      _db = null;
+      db.close();
+      WorkspaceResources.closed(_file.path);
+    }
   }
 }

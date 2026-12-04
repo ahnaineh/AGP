@@ -5,6 +5,8 @@ import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_memory/agp_memory.dart' show words;
 import 'package:sqlite3/sqlite3.dart';
 
+import 'workspace_resources.dart';
+
 typedef PersonalEvidence = ({int id, String? fingerprint});
 
 String personalFingerprint(PersonalMemoryItem item) => sha256
@@ -78,7 +80,11 @@ typedef LearnedChange = ({
 /// themselves. The assistant reads and writes it through tools; the user
 /// reviews, edits and forgets entries in Settings.
 class DesktopPersonalMemory {
-  DesktopPersonalMemory.open(String path) : _db = sqlite3.open(path) {
+  DesktopPersonalMemory.open(String path)
+    : _path = path,
+      _db = sqlite3.open(path) {
+    WorkspaceResources.opened(path);
+    WorkspaceResources.watch(_db, 'personal-memory.sqlite');
     try {
       _db.execute('PRAGMA secure_delete = ON');
       _db.execute('PRAGMA foreign_keys = ON');
@@ -94,7 +100,7 @@ class DesktopPersonalMemory {
         throw StateError('Unrecognized personal memory database.');
       }
     } catch (_) {
-      _db.close();
+      close();
       rethrow;
     }
   }
@@ -543,7 +549,15 @@ class DesktopPersonalMemory {
     return true;
   });
 
-  void close() => _db.close();
+  final String _path;
+  bool _closed = false;
+
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    _db.close();
+    WorkspaceResources.closed(_path);
+  }
 }
 
 /// Exposes the store to the assistant for one Send, and remembers what it

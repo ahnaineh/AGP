@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
+import 'workspace_resources.dart';
 import 'workspace_store_paths.dart' show requireUnlinkedWorkspaceStores;
 
 const maxMeetingNoteLength = 8000;
@@ -107,7 +108,11 @@ typedef PendingMeetingEvent = ({
 
 /// Local notes and a durable outbox containing recording metadata only.
 final class DesktopNotes {
-  DesktopNotes.open(Directory workspace) : _db = _openNotes(workspace) {
+  DesktopNotes.open(Directory workspace)
+    : _path = p.join(workspace.path, _fileName),
+      _db = _openNotes(workspace) {
+    WorkspaceResources.opened(_path);
+    WorkspaceResources.watch(_db, _fileName);
     try {
       _db.execute('''
         CREATE TABLE IF NOT EXISTS captures (
@@ -289,18 +294,28 @@ final class DesktopNotes {
         }
       });
     } catch (_) {
-      _db.close();
+      close();
       rethrow;
     }
   }
 
+  static const _fileName = 'meeting-notes.sqlite';
+
   static Database _openNotes(Directory workspace) {
-    requireUnlinkedWorkspaceStores(workspace, const ['meeting-notes.sqlite']);
-    return sqlite3.open(p.join(workspace.path, 'meeting-notes.sqlite'));
+    requireUnlinkedWorkspaceStores(workspace, const [_fileName]);
+    return sqlite3.open(p.join(workspace.path, _fileName));
   }
 
+  final String _path;
   final Database _db;
-  void close() => _db.close();
+  bool _closed = false;
+
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    _db.close();
+    WorkspaceResources.closed(_path);
+  }
 
   List<NotesCapture> get captures => [
     for (final row in _db.select(

@@ -28,6 +28,7 @@ import 'export/desktop_report.dart';
 import 'transcript_limits.dart';
 import 'ui/preferences/ui_preferences_store.dart';
 import 'ui/preferences/ui_preferences_tool.dart';
+import 'workspace_resources.dart';
 
 export 'desktop_provider_profiles.dart' show SessionProvider;
 
@@ -708,15 +709,23 @@ class DesktopController extends ChangeNotifier {
       );
     }
     final lock = await File(lockPath).open(mode: FileMode.append);
+    WorkspaceResources.opened(lockPath);
     try {
-      await lock.lock(FileLock.exclusive);
+      await WorkspaceResources.step(
+        'open: workspace lock',
+        () => lock.lock(FileLock.exclusive),
+      );
     } catch (_) {
       await lock.close();
+      WorkspaceResources.closed(lockPath);
       throw StateError('AGP is already open for this support directory.');
     }
     late final DesktopPersonalMemory personalMemory;
     try {
-      await reset.recover(providerKeyring);
+      await WorkspaceResources.step(
+        'open: recover reset',
+        () => reset.recover(providerKeyring),
+      );
       requireUnlinkedWorkspaceStores(directory, const [
         'memory.sqlite',
         'chat.sqlite',
@@ -727,19 +736,36 @@ class DesktopController extends ChangeNotifier {
         'background-synthesis.json',
         'embeddings.json',
       ]);
-      await reset.cleanOrphanedSpeech();
+      await WorkspaceResources.step(
+        'open: clean orphaned speech',
+        reset.cleanOrphanedSpeech,
+      );
       personalMemory = DesktopPersonalMemory.open(
         p.join(directory.path, 'personal-memory.sqlite'),
       );
     } catch (_) {
       await lock.unlock();
       await lock.close();
+      WorkspaceResources.closed(lockPath);
       rethrow;
     }
+    final memoryPath = p.join(directory.path, 'memory.sqlite');
+    final chatPath = p.join(directory.path, 'chat.sqlite');
+    final trace = WorkspaceResources.traceSlowSteps;
+    final memory = MemoryStore.open(
+      File(memoryPath),
+      setup: trace ? traceArchiveStatements : null,
+    );
+    WorkspaceResources.opened(memoryPath);
+    final chat = ChatStore.open(
+      File(chatPath),
+      setup: trace ? traceChatStatements : null,
+    );
+    WorkspaceResources.opened(chatPath);
     final controller = DesktopController._(
       directory,
-      MemoryStore.open(File(p.join(directory.path, 'memory.sqlite'))),
-      ChatStore.open(File(p.join(directory.path, 'chat.sqlite'))),
+      memory,
+      chat,
       lock,
       openEmbeddingWorker,
       ProviderProfiles(directory, providerKeyring),
@@ -748,9 +774,16 @@ class DesktopController extends ChangeNotifier {
       uiPreferences,
     );
     try {
-      controller._writer = await controller.chat.acquireWriter(newId());
-      await controller.chat.recoverInterrupted(controller._writer);
-      final events = await controller._events();
+      final step = WorkspaceResources.step;
+      controller._writer = await step(
+        'open: chat writer',
+        () => controller.chat.acquireWriter(newId()),
+      );
+      await step(
+        'open: recover interrupted turns',
+        () => controller.chat.recoverInterrupted(controller._writer),
+      );
+      final events = await step('open: chat events', controller._events);
       if (events.isEmpty) {
         await controller.chat.createConversation(
           controller._writer,
@@ -768,7 +801,10 @@ class DesktopController extends ChangeNotifier {
         }
       }
       controller._notes = DesktopNotes.open(directory);
-      controller._deletedMeetings = await controller.memory.deletedMeetingIds();
+      controller._deletedMeetings = await step(
+        'open: memory archive',
+        controller.memory.deletedMeetingIds,
+      );
       final retainedAudio = await controller.memory.meetingsWithRetainedAudio();
       for (final id in controller._deletedMeetings) {
         controller.notes.deleteMeeting(
@@ -779,12 +815,18 @@ class DesktopController extends ChangeNotifier {
         await controller.chat.retireMeetingActivity(controller._writer, id);
       }
       controller.notes.recoverInterruptedCaptures();
-      await controller._syncRecordingTimeline(project: false);
-      await controller.refresh();
-      controller.usage.openExistingLedger();
-      await controller._providerProfiles.load();
-      await controller._restoreBackgroundSynthesis();
-      await controller.embeddings.restore();
+      await step(
+        'open: recording timeline',
+        () => controller._syncRecordingTimeline(project: false),
+      );
+      await step('open: refresh', controller.refresh);
+      await step('open: usage ledger', controller.usage.openExistingLedger);
+      await step('open: provider profiles', controller._providerProfiles.load);
+      await step(
+        'open: background synthesis',
+        controller._restoreBackgroundSynthesis,
+      );
+      await step('open: embeddings', controller.embeddings.restore);
       return controller;
     } catch (_) {
       await controller.close();
@@ -2453,39 +2495,68 @@ class DesktopController extends ChangeNotifier {
 
   Future<void> _close() async {
     _closing = true;
+    final step = WorkspaceResources.step;
     integrations.dispose();
     _stopBackgroundSynthesis();
     cancel();
-    await _noteSuggestions?.close();
-    await _learner?.close();
+    await step('close: note suggestions', () => _noteSuggestions?.close());
+    await step('close: personal memory learner', () => _learner?.close());
     final saving = _sourceBatches == 0
         ? null
         : (_sourcesSaved = Completer<void>()).future;
-    await _active?.future;
-    await _recordingTimelineWrite;
-    if (_notes != null &&
-        (_recordingTimelinePending || recordingTimelineError != null)) {
-      await _syncRecordingTimeline();
-    }
-    await _profileChange?.future;
-    await _turnChange?.future;
-    await _meetingDeletion?.future;
-    await _backgroundDrain;
-    await saving;
+    await step('close: active turn', () => _active?.future);
+    await step('close: recording timeline', () async {
+      await _recordingTimelineWrite;
+      if (_notes != null &&
+          (_recordingTimelinePending || recordingTimelineError != null)) {
+        await _syncRecordingTimeline();
+      }
+    });
+    await step('close: provider change', () => _profileChange?.future);
+    await step('close: turn change', () => _turnChange?.future);
+    await step('close: meeting deletion', () => _meetingDeletion?.future);
+    await step('close: background drain', () => _backgroundDrain);
+    await step('close: source batches', () => saving);
     _configuration = null;
     _connectionCredentials.clear();
     _resolvedRoutes.clear();
-    try {
-      await embeddings.close();
-    } finally {
-      usage.dispose();
-      _notes?.close();
-      personalMemory.close();
+    // Every handle is released even when an earlier one fails to close, so
+    // a reopen never meets a file this controller still holds. The workspace
+    // lock goes last: once it is free, another open may start.
+    Object? failure;
+    StackTrace? failureStack;
+    Future<void> release(String name, FutureOr<void> Function() close) async {
+      try {
+        await step('close: $name', close);
+      } catch (error, stack) {
+        failure ??= error;
+        failureStack ??= stack;
+      }
+    }
+
+    await release('embeddings', embeddings.close);
+    await release('usage ledger', usage.dispose);
+    await release('notes', () => _notes?.close());
+    await release('personal memory', personalMemory.close);
+    await release('memory archive', () async {
       await memory.close();
+      WorkspaceResources.closed(p.join(directory.path, 'memory.sqlite'));
+    });
+    await release('chat', () async {
       await chat.close();
-      await _lock.unlock();
-      await _lock.close();
-      dispose();
+      WorkspaceResources.closed(p.join(directory.path, 'chat.sqlite'));
+    });
+    await release('workspace lock', () async {
+      try {
+        await _lock.unlock();
+      } finally {
+        await _lock.close();
+        WorkspaceResources.closed(p.join(directory.path, 'desktop.lock'));
+      }
+    });
+    dispose();
+    if (failure case final error?) {
+      Error.throwWithStackTrace(error, failureStack!);
     }
   }
 }
