@@ -976,6 +976,60 @@ void main() {
         },
       );
 
+      test(
+        'a translation never puts an older equal-score passage first',
+        () async {
+          final archive = MemoryStore.inMemory();
+          addTearDown(archive.close);
+          final meeting = _meeting('inv', 70, 'Invoices');
+          Future<void> add(String id, String text, int minutes) =>
+              archive.ingestMeetingSource(
+                meeting,
+                SourceInput(
+                  eventId: 'e-$id',
+                  sourceId: id,
+                  revision: 1,
+                  kind: SourceKind.transcript,
+                  content: text,
+                  recordedAt: _t0.add(Duration(minutes: minutes)),
+                  ingestedAt: _t0.add(Duration(minutes: minutes)),
+                  finalized: true,
+                  meetingId: 'inv',
+                ),
+              );
+          // 198 older French passages the translation finds, then the older
+          // amount, then its revision.
+          for (var i = 0; i < 198; i++) {
+            await add('fr-$i', 'facture fournisseur numéro $i', i);
+          }
+          await add('old', 'invoice amount 28 approved', 300);
+          await add('new', 'invoice amount 47 approved', 400);
+          // Equal hybrid scores: equal BM25, and E5 slightly prefers the
+          // revision, so each is first in one branch.
+          final vectors = {('new', 1, 0): 0.9, ('old', 1, 0): 0.8};
+          Future<List<String>> top(List<QueryVariant> alternatives) async => [
+            for (final p in (await archive.searchChunks(
+              ChunkSearchRequest(
+                query: 'invoice amount',
+                meetingIds: {'inv'},
+                limit: 2,
+                vectorScores: vectors,
+                alternatives: alternatives,
+              ),
+            )).passages)
+              p.ref.sourceId,
+          ];
+          final alone = await top(const []);
+          expect(alone, ['new', 'old']);
+          // A French wording that finds neither amount.
+          final translated = await top([QueryVariant('facture fournisseur')]);
+          expect(translated.first, alone.first);
+          expect(translated, isNot(contains('old')));
+          // One that finds nothing at all leaves the result unchanged.
+          expect(await top([QueryVariant('zzzqx')]), alone);
+        },
+      );
+
       test('each wording brings its own semantic scores', () async {
         final result = await store.searchChunks(
           ChunkSearchRequest(

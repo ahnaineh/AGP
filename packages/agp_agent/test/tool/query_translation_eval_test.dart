@@ -239,6 +239,47 @@ started_at: 2026-11-02T10:00:00Z
     expect(replayed.wordings, recorded.wordings);
   });
 
+  test('a translation the encoder rejects is dropped, not fatal', () async {
+    final benchmark = await Benchmark.load(bench);
+    final recorded = await translate('${dir.path}/encode.json');
+    final store = await benchmark.materialize();
+    addTearDown(store.close);
+    const original = 'What is the delivery fee?';
+    final report = await evaluateRetrieval(
+      benchmark,
+      store,
+      // E5 refuses the translated wordings, as for a 528-token translation.
+      adapter: recorded.adapter(
+        scores: (query) async => query == original
+            ? <(String, int, int), double>{}
+            : throw StateError('528 tokens exceeds the 512-token limit'),
+      ),
+      adapterId: 'hybrid+translation',
+      splits: {'dev'},
+    );
+    // The French wording still searched by keyword is gone, so only the
+    // original query's (empty) results remain.
+    expect((report['summary'] as Map)['questions'], 1);
+    final row = (recorded.toJson()['questions'] as List).single as Map;
+    expect(row['dropped_wordings'], [
+      {'wording': 1, 'reason': 'StateError'},
+      {'wording': 2, 'reason': 'StateError'},
+    ]);
+    // The original query is never dropped.
+    expect(
+      () => evaluateRetrieval(
+        benchmark,
+        store,
+        adapter: recorded.adapter(
+          scores: (_) async => throw StateError('encoder down'),
+        ),
+        adapterId: 'hybrid+translation',
+        splits: {'dev'},
+      ),
+      throwsStateError,
+    );
+  });
+
   test('a failed translation keeps the question as written', () async {
     final run = await translate('${dir.path}/failed.json', fails: true);
     expect(run.wordings['d001'], ['What is the delivery fee?']);

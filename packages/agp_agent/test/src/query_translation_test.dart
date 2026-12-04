@@ -498,6 +498,61 @@ void main() {
       ]);
     });
 
+    test('a repeated query sees a language that arrived after it', () async {
+      await store.deleteSource('src-en', operationId: 'drop-en');
+      final requests = <ModelRequest>[];
+      final run = await AnswerRun.start(store, runId: 'r${n++}');
+      late String cite;
+      final outcome =
+          await agentWith(
+            (r) {
+              final outputs = toolOutputs(r);
+              // The same query twice.
+              if (outputs.length < 2) {
+                return toolCall('agp_search', {'query': 'invoice'});
+              }
+              final passages = (outputs.last! as Map)['passages'] as List;
+              if (passages.isEmpty) {
+                return answer('Not found.', status: 'not_found');
+              }
+              cite = (passages.first as Map)['cite'] as String;
+              return answer('Facture 47.', citations: [cite]);
+            },
+            translator((r) {
+              requests.add(r);
+              return text('{"fr":"facture","ar":"فاتورة"}');
+            }),
+            semantic: (q) async {
+              // A French recording arrives after the first search.
+              if (await store.readSource('src-fr') == null) {
+                await store.ingest(
+                  SourceInput(
+                    eventId: 'e-fr',
+                    sourceId: 'src-fr',
+                    revision: 1,
+                    kind: SourceKind.transcript,
+                    content: '[00:00:03] Lucie: La facture 47 est arrivée.',
+                    recordedAt: DateTime.utc(2026, 10, 7),
+                    ingestedAt: DateTime.utc(2026, 10, 7),
+                    finalized: true,
+                    configuredLanguages: ['fr'],
+                  ),
+                );
+              }
+              return {};
+            },
+          ).answer(
+            run: run,
+            question: 'Invoice?',
+            budget: RequestBudget(maxModelCalls: 6),
+            allowedLocalities: {ModelLocality.synthetic},
+          );
+      expect(outcome.failure, isNull);
+      expect(requests, hasLength(1));
+      expect(outcome.answer!.status, AnswerStatus.answered);
+      expect(outcome.answer!.sources.single.sourceId, 'src-fr');
+    });
+
     test('targets are read from the archive for each query', () async {
       await store.deleteSource('src-en', operationId: 'drop-en');
       final requests = <ModelRequest>[];

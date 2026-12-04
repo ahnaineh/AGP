@@ -165,8 +165,8 @@ class _Tools {
   bool Function(Map<String, Object?> result)? fitsContext;
   int encodings = 0, translations = 0;
 
-  /// Wordings searched for each query this turn: the query, then its
-  /// distinct translations.
+  /// Wordings searched this turn for each query and set of target
+  /// languages: the query, then its distinct translations.
   final _wordings = <String, List<String>>{};
   final sources = <String, SourceRef>{};
   final sourceTexts = <String, String>{};
@@ -439,35 +439,38 @@ class _Tools {
   final _translationFailed = <String>{};
 
   /// The query and its distinct translations, original first. One model call
-  /// per distinct query this turn; on any failure, the query alone.
+  /// per distinct query and set of target languages this turn; on any
+  /// failure, the query alone.
   Future<List<String>> _translated(String query) async {
     final translator = agent.queryTranslator;
     if (translator == null) return [query];
-    if (_wordings[query] case final cached?) return cached;
-    var wordings = [query];
     if (!translationAllowed) {
       run.note('translate_query', {'status': 'skipped', 'code': 'locality'});
-      return _wordings[query] = wordings;
+      return [query];
     }
-    // Read for each query: the archive can change during a turn.
+    // Read for each query, repeated ones included: the archive can gain a
+    // language during a turn.
     final List<String> targets;
     try {
       targets = translationTargets(await run.store.archiveLanguages());
     } on MemoryException catch (e) {
       // The search itself still runs with the query as written.
       run.note('translate_query', {'status': 'error', 'code': e.code});
-      return _wordings[query] = wordings;
+      return [query];
     }
     if (targets.isEmpty) {
       run.note('translate_query', {
         'status': 'skipped',
         'code': 'one_language',
       });
-      return _wordings[query] = wordings;
+      return [query];
     }
+    final key = '$query\u0000${targets.join(',')}';
+    if (_wordings[key] case final cached?) return cached;
+    var wordings = [query];
     if (!budget.tryReserveTranslation()) {
       run.note('translate_query', {'status': 'skipped', 'code': 'budget'});
-      return _wordings[query] = wordings;
+      return wordings;
     }
     translations++;
     try {
@@ -488,7 +491,7 @@ class _Tools {
         'fallback': 'original_query',
       });
     }
-    return _wordings[query] = wordings;
+    return _wordings[key] = wordings;
   }
 
   Future<Object?> _meetings(Map<String, dynamic> a) async => {

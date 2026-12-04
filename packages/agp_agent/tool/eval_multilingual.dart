@@ -276,12 +276,27 @@ class QueryTranslationRun {
   final Map<String, Object?> details;
   final List<String> divergences;
 
-  /// Searches each question with all its wordings, as the agent does.
+  /// Translated wordings the encoder refused, per question: dropped, as the
+  /// agent drops them, while the search goes on with the others.
+  final dropped = <String, Map<int, String>>{};
+
+  /// Searches each question with all its wordings, as the agent does. The
+  /// original query is never dropped: its encoding failure still fails.
   RetrievalAdapter adapter({
     Future<Map<(String, int, int), double>> Function(String query)? scores,
     bool lexical = true,
   }) => (q, run, k) async {
     final all = wordings[q.id] ?? [q.query];
+    final alternatives = <QueryVariant>[];
+    for (final (i, wording) in all.indexed.skip(1)) {
+      try {
+        alternatives.add(
+          QueryVariant(wording, vectorScores: await scores?.call(wording)),
+        );
+      } on Object catch (error) {
+        (dropped[q.id] ??= {})[i] = error.runtimeType.toString();
+      }
+    }
     return (await run.search(
       ChunkSearchRequest(
         query: all.first,
@@ -289,10 +304,7 @@ class QueryTranslationRun {
         limit: k,
         includeLexical: lexical,
         vectorScores: await scores?.call(all.first),
-        alternatives: [
-          for (final wording in all.skip(1))
-            QueryVariant(wording, vectorScores: await scores?.call(wording)),
-        ],
+        alternatives: alternatives,
       ),
     )).passages;
   };
@@ -303,7 +315,19 @@ class QueryTranslationRun {
       for (final status in rows.map((r) => r['status']).toSet())
         '$status': rows.where((r) => r['status'] == status).length,
     },
-    'questions': rows,
+    'questions': [
+      for (final row in rows)
+        {
+          ...row,
+          if (dropped[row['id']] case final wordings?)
+            'dropped_wordings': [
+              for (final MapEntry(:key, :value)
+                  in (wordings.entries.toList()
+                    ..sort((a, b) => a.key.compareTo(b.key))))
+                {'wording': key, 'reason': value},
+            ],
+        },
+    ],
   };
 }
 

@@ -260,6 +260,24 @@ extension ChunkSearch on MemoryStore {
         : 's';
     // Chunks that satisfy the filters, for semantic candidates; read once.
     Set<_ChunkKey>? inScope;
+    // When each candidate was said (microseconds), for tie-breaks.
+    final spoken = <_ChunkKey, int>{};
+    int when(QueryRow row) =>
+        row.read<int>('recorded_at') +
+        (row.readNullable<int>('offset_start_ms') ?? 0) * 1000;
+    // One order everywhere scores are ranked: higher score, then said more
+    // recently, then by id. Ties never fall to sort order, so adding a
+    // wording cannot reorder what the query alone ranks.
+    int Function(_ChunkKey, _ChunkKey) byScore(Map<_ChunkKey, double> s) =>
+        (a, b) {
+          final score = s[b]!.compareTo(s[a]!);
+          if (score != 0) return score;
+          final recent = (spoken[b] ?? 0).compareTo(spoken[a] ?? 0);
+          if (recent != 0) return recent;
+          final source = a.$1.compareTo(b.$1);
+          if (source != 0) return source;
+          return a.$2 != b.$2 ? a.$2.compareTo(b.$2) : a.$3.compareTo(b.$3);
+        };
     // Each wording (the query, then any translations) fuses its own BM25 and
     // semantic candidates by reciprocal rank, as a single query always has.
     final matchedBy = <_ChunkKey, Set<String>>{};
@@ -272,7 +290,8 @@ extension ChunkSearch on MemoryStore {
           : null;
       if (match != null) {
         final rows = await _rows(
-          'SELECT c.source_id, c.revision, c.chunk_index, bm25(retrieval_fts, 1.0, 0.5) AS s '
+          'SELECT c.source_id, c.revision, c.chunk_index, v.recorded_at, '
+          'c.offset_start_ms, bm25(retrieval_fts, 1.0, 0.5) AS s '
           'FROM retrieval_fts f JOIN retrieval_chunks c ON c.source_id = f.source_id '
           'AND c.revision = f.revision AND c.chunk_index = f.chunk_index $joins '
           'WHERE retrieval_fts MATCH ? AND $filter ORDER BY $lexicalOrder LIMIT ?',
@@ -281,19 +300,24 @@ extension ChunkSearch on MemoryStore {
         for (final row in rows) {
           // bm25() is lower-is-better; negate it.
           lexical[_key(row)] = -row.read<double>('s');
+          spoken[_key(row)] = when(row);
         }
       }
       // Semantic candidates must also satisfy the filters.
       final semantic = <_ChunkKey, double>{};
       final scores = variant.vectorScores;
       if (!r.exact && scores != null && scores.isNotEmpty) {
-        inScope ??= {
+        if (inScope == null) {
+          inScope = {};
           for (final row in await _rows(
-            'SELECT c.source_id, c.revision, c.chunk_index FROM retrieval_chunks c $joins WHERE $filter',
+            'SELECT c.source_id, c.revision, c.chunk_index, v.recorded_at, '
+            'c.offset_start_ms FROM retrieval_chunks c $joins WHERE $filter',
             args,
-          ))
-            _key(row),
-        };
+          )) {
+            inScope.add(_key(row));
+            spoken[_key(row)] = when(row);
+          }
+        }
         for (final key in inScope) {
           if (scores[key] case final score?) semantic[key] = score;
         }
@@ -301,8 +325,7 @@ extension ChunkSearch on MemoryStore {
       anySemantic |= semantic.isNotEmpty;
       final own = <_ChunkKey, double>{};
       void fuse(Map<_ChunkKey, double> branch, String name) {
-        final ranked = branch.keys.toList()
-          ..sort((a, b) => branch[b]!.compareTo(branch[a]!));
+        final ranked = branch.keys.toList()..sort(byScore(branch));
         for (final (i, key) in ranked.take(r.candidateLimit).indexed) {
           final score = 1 / (60 + i + 1);
           own[key] = (own[key] ?? 0) + score;
@@ -315,11 +338,13 @@ extension ChunkSearch on MemoryStore {
       // ones count as matches.
       fuse(
         chronological
-            ? Map.fromEntries(
-                (semantic.entries.toList()
-                      ..sort((a, b) => b.value.compareTo(a.value)))
-                    .take(math.max(r.limit * 3, 15)),
-              )
+            ? {
+                for (final key
+                    in (semantic.keys.toList()..sort(byScore(semantic))).take(
+                      math.max(r.limit * 3, 15),
+                    ))
+                  key: semantic[key]!,
+              }
             : semantic,
         'semantic',
       );
@@ -336,15 +361,13 @@ extension ChunkSearch on MemoryStore {
         : <_ChunkKey, double>{};
     if (perVariant.length > 1) {
       for (final own in perVariant) {
-        final ranked = own.keys.toList()
-          ..sort((a, b) => own[b]!.compareTo(own[a]!));
+        final ranked = own.keys.toList()..sort(byScore(own));
         for (final (i, key) in ranked.indexed) {
           fused[key] = (fused[key] ?? 0) + 1 / (60 + i + 1);
         }
       }
     }
-    final ranked = fused.keys.toList()
-      ..sort((a, b) => fused[b]!.compareTo(fused[a]!));
+    final ranked = fused.keys.toList()..sort(byScore(fused));
     // Time order sorts every match before truncating.
     final pool = chronological ? ranked : ranked.take(r.limit);
     final passages = [
@@ -353,10 +376,8 @@ extension ChunkSearch on MemoryStore {
     ];
     passages.sort(
       (a, b) => switch (r.order) {
-        SearchOrder.relevance =>
-          b.score != a.score
-              ? b.score.compareTo(a.score)
-              : b.spokenAt.compareTo(a.spokenAt),
+        // The same order as byScore.
+        SearchOrder.relevance => byScore(fused)(_keyOf(a), _keyOf(b)),
         SearchOrder.newest => b.spokenAt.compareTo(a.spokenAt),
         SearchOrder.oldest => a.spokenAt.compareTo(b.spokenAt),
       },
@@ -398,6 +419,9 @@ extension ChunkSearch on MemoryStore {
       ];
     },
   );
+
+  static _ChunkKey _keyOf(ChunkPassage p) =>
+      (p.ref.sourceId, p.ref.revision, p.chunkIndex);
 
   static _ChunkKey _key(QueryRow row) => (
     row.read<String>('source_id'),
