@@ -70,8 +70,11 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
   Timer? _poll;
   Future<void>? _draining;
 
-  bool get available =>
-      !_closed && connection()?.provider == LiveProvider.openai;
+  /// Any connected text provider on the memory route can suggest wording.
+  bool get available => !_closed && connection() != null;
+
+  /// Where a suggestion request is sent, for consent copy.
+  String? get destination => connection()?.routeLabel;
   bool get enabled => available && _enabled;
   bool get automaticEnabled => available && _automatic;
   bool get running => _active != null || _accepting != null;
@@ -112,7 +115,7 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
   void consent(bool value) {
     if (_closed || value == _enabled) return;
     if (value && !available) {
-      throw StateError('Connect OpenAI to enable Terra note suggestions.');
+      throw StateError('Connect a provider to enable note suggestions.');
     }
     _enabled = value;
     _permission++;
@@ -123,7 +126,9 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
   void automaticConsent(bool value) {
     if (_closed || value == _automatic) return;
     if (value && !available) {
-      throw StateError('Connect OpenAI to enable automatic note suggestions.');
+      throw StateError(
+        'Connect a provider to enable automatic note suggestions.',
+      );
     }
     _automatic = value;
     _automaticPermission++;
@@ -221,7 +226,7 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
 
   Future<NoteSuggestion?> request(NoteLink link, {http.Client? client}) async {
     if (!enabled) {
-      throw StateError('Allow Terra note suggestions for this session first.');
+      throw StateError('Allow note suggestions for this session first.');
     }
     if (running || !canStart()) {
       throw StateError('Wait for the current provider request to finish.');
@@ -268,11 +273,11 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
             ? 'Session permission ended. Your note is saved.'
             : error.code == 'provider_input_budget'
             ? 'The note and context exceed the suggestion request limit. Your note is saved.'
-            : 'Terra did not return a suggestion. Your note is saved.',
+            : 'The model did not return a suggestion. Your note is saved.',
       );
     } on FormatException {
       throw StateError(
-        'Terra returned an unsupported suggestion. Your note is saved.',
+        'The model returned an unsupported suggestion. Your note is saved.',
       );
     } finally {
       _active = null;
@@ -304,9 +309,10 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
         beginUsage: beginUsage,
         usageFeature: UsageFeature.summaries,
         ai: ai,
-        provider: LiveProvider.openai,
+        provider: provider.provider,
         credential: provider.credential,
-        modelName: 'gpt-6.1-terra',
+        modelName: provider.modelId,
+        upstream: provider.upstream,
         openAiLowReasoning: true,
         journal: journal,
         limits: const ProviderLimits(maxRequests: 1, maxOutputTokens: 512),
@@ -369,7 +375,7 @@ final class DesktopNoteSuggestions extends ChangeNotifier {
           message.content.any((part) => !part.isText)) {
         throw const FormatException('Expected note suggestion');
       }
-      final value = jsonDecode(message.text);
+      final value = jsonDecode(_unfenced(message.text));
       if (value is! Map<String, dynamic> ||
           value.keys.any(
             (key) => !{'wording', 'context', 'interpretations'}.contains(key),
@@ -569,4 +575,12 @@ List<SourcePassage> _selectContext(Object? raw, List<SourcePassage> passages) {
   return List<SourcePassage>.unmodifiable([
     for (final index in raw.cast<int>()) passages[index],
   ]);
+}
+
+/// Some providers wrap JSON in a Markdown code fence despite instructions.
+String _unfenced(String text) {
+  final trimmed = text.trim();
+  final fenced = RegExp(r'^```[a-zA-Z]*\s*\n([\s\S]*)\n\s*```$')
+      .firstMatch(trimmed);
+  return fenced?.group(1) ?? trimmed;
 }

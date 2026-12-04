@@ -690,6 +690,84 @@ void main() {
     expect(offered, isNot(contains('agp_personal_save')));
   });
 
+  test(
+    'the prompt tells the model to save facts and how memory works',
+    () async {
+      late String system;
+      await ask(
+        agent((r) {
+          system = r.messages.first.text;
+          return answer('Okay.');
+        }, personal: _Personal()),
+      );
+      expect(system, contains('only agp_personal_save stores these facts'));
+      expect(system, contains('nothing reads this chat in the background'));
+      expect(system, contains('meeting content is stored separately'));
+      expect(
+        system,
+        contains('view, edit and forget entries on the Memory page'),
+      );
+      expect(system, contains('Save proactively'));
+      expect(system, contains('in this same turn without asking permission'));
+      expect(system, contains('"I\'m vegetarian"'));
+      expect(system, contains('Still answer the rest of the message'));
+      expect(system, contains('"I\'ll remember that you…"'));
+      expect(system, contains('not known to be saved'));
+      expect(
+        system,
+        contains(
+          'Do not save things said about other people, meeting content, or '
+          'one-off requests.',
+        ),
+      );
+      expect(system, isNot(contains('saving is off')));
+    },
+  );
+
+  test('with saving off the prompt forbids claiming a save', () async {
+    late String system;
+    await ask(
+      agent((r) {
+        system = r.messages.first.text;
+        return answer('Okay.');
+      }, personal: _Personal(canSave: false)),
+    );
+    expect(system, contains('only agp_personal_save stores these facts'));
+    expect(system, contains('nothing reads this chat in the background'));
+    expect(system, contains('Saving personal memory is off for this answer'));
+    expect(system, contains('say that saving is off for this answer'));
+    expect(system, contains('Never claim you saved or will remember it.'));
+    expect(system, isNot(contains('Save proactively')));
+  });
+
+  test('a stated fact is saved in the same turn as the answer', () async {
+    final personal = _Personal();
+    final outcome = await ask(
+      agent((r) {
+        final system = r.messages.first.text;
+        final outputs = toolOutputs(r);
+        // Follow the prompt: save only when told to do it unprompted.
+        if (outputs.isEmpty &&
+            system.contains('in this same turn without asking permission')) {
+          return toolCall('agp_personal_save', {'statement': 'Is vegetarian'});
+        }
+        if (outputs.isEmpty || (outputs.last! as Map).containsKey('saved')) {
+          return toolCall('agp_search', {'query': 'delivery fee'});
+        }
+        return answer(
+          "I'll remember that you're vegetarian. "
+          'The delivery fee is two dollars flat.',
+          citations: [firstCite(outputs.last)],
+        );
+      }, personal: personal),
+      question: "I'm vegetarian. What is the delivery fee?",
+    );
+    expect(outcome.failure, isNull);
+    expect(personal.items.single.statement, 'Is vegetarian');
+    expect(outcome.saved.single.statement, 'Is vegetarian');
+    expect(outcome.answer!.text, contains('remember'));
+  });
+
   test('user notes are readable and citable', () async {
     final outcome = await ask(
       agent(

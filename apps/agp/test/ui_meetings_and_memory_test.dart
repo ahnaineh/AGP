@@ -664,7 +664,7 @@ void main() {
     );
 
     testWidgets(
-      'inline notes margin saves locally first, supports edit/delete, and preserves session-only Terra consent',
+      'inline notes margin saves locally first, supports edit/delete, and preserves session-only note suggestion consent',
       (tester) async {
         await tester.runAsync(seedTwoMeetings);
         await tester.runAsync(
@@ -694,10 +694,13 @@ void main() {
           'asr/meeting-aurora/microphone/initial/batch/mono/1-0',
         );
 
-        // Review wording opens session-only Terra consent dialog
+        // Review wording opens session-only note suggestion consent dialog
         await tester.tap(find.text('Review wording…'));
         await tester.pumpAndSettle();
-        expect(find.text('Allow Terra for this session'), findsOneWidget);
+        expect(
+          find.text('Allow note suggestions for this session'),
+          findsOneWidget,
+        );
         expect(
           tester
               .widget<FilledButton>(
