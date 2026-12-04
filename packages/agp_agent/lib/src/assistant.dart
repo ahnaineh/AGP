@@ -105,6 +105,24 @@ class AgentAction {
   final String? meetingId;
 }
 
+/// What a host write tool returns when the provider did not confirm it.
+/// The model sees [result]; [AssistantAgent.onActionFinished] gets this
+/// object as its error argument, so the host can show "not confirmed"
+/// instead of "done".
+class UncertainActionResult {
+  const UncertainActionResult(this.result, this.message);
+  final Object? result;
+  final String message;
+}
+
+/// Built-in tools that go through [AssistantAgent.approveAction].
+const _gatedBuiltIns = {
+  'agp_note_add',
+  'agp_note_revise',
+  'agp_personal_save',
+  'agp_personal_forget',
+};
+
 /// Decides whether an [AgentAction] runs: after the user approves it, or at
 /// once when the user lets the assistant act without asking.
 typedef AgentActionGate = Future<bool> Function(AgentAction action);
@@ -343,6 +361,7 @@ class AssistantAgent<C> {
     this.hostTools = const [],
     this.approveAction,
     this.onActionFinished,
+    this.asksBeforeActions = true,
     this.readOnly = false,
     this.enableReports = false,
     DateTime Function()? clock,
@@ -382,8 +401,13 @@ class AssistantAgent<C> {
   /// them without asking. A declined action returns a tool result saying so.
   final AgentActionGate? approveAction;
 
-  /// Called after an approved action ran, with the error when it failed.
+  /// Called after an approved action ran, with the error when it failed, or
+  /// an [UncertainActionResult] when the provider did not confirm it.
   final void Function(AgentAction action, Object? error)? onActionFinished;
+
+  /// Whether [approveAction] waits for the user. False (Auto-accept) leaves
+  /// the approval guidance out of the prompt.
+  final bool asksBeforeActions;
   final bool readOnly;
   final bool enableReports;
   final DateTime Function() _clock;
@@ -520,7 +544,13 @@ class AssistantAgent<C> {
                 extraGuidance: singleRetrieval
                     ? const []
                     : [
-                        if (approveAction != null) actionApprovalGuidance,
+                        if (approveAction != null &&
+                            asksBeforeActions &&
+                            (names.any(_gatedBuiltIns.contains) ||
+                                activeHostTools.values.any(
+                                  (t) => t.describeAction != null,
+                                )))
+                          actionApprovalGuidance,
                         for (final tool in activeHostTools.values)
                           if (tool.promptGuidance case final guidance?
                               when guidance.trim().isNotEmpty)

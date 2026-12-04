@@ -20,6 +20,7 @@ export 'src/assistant.dart'
         PersonalMemoryItem,
         PersonalMemoryStore,
         SemanticScores,
+        UncertainActionResult,
         UserNotesReader;
 
 export 'src/core.dart';

@@ -18,7 +18,16 @@ enum AgentActionMode {
   final String label;
 }
 
-enum AgentActionState { waiting, running, done, denied, failed }
+enum AgentActionState {
+  waiting,
+  running,
+  done,
+
+  /// Sent, but the provider did not confirm it; the user should check.
+  uncertain,
+  denied,
+  failed,
+}
 
 /// One write or send the assistant asked to make during a chat turn.
 class AgentActionEntry {
@@ -94,10 +103,16 @@ class DesktopAgentActions extends ChangeNotifier {
               AgentActionEntry._(runId, action, AgentActionState.done),
         );
         entry
-          ..state = error == null
-              ? AgentActionState.done
-              : AgentActionState.failed
-          ..error = error == null ? null : _message(error);
+          ..state = switch (error) {
+            null => AgentActionState.done,
+            UncertainActionResult() => AgentActionState.uncertain,
+            _ => AgentActionState.failed,
+          }
+          ..error = switch (error) {
+            null => null,
+            UncertainActionResult(:final message) => message,
+            _ => _message(error),
+          };
         if (!_closed) notifyListeners();
       };
 

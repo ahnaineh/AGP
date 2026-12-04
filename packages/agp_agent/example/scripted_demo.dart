@@ -70,6 +70,7 @@ AssistantAgent<dynamic> scriptedAgent(
   List<HostTool> hostTools = const [],
   AgentActionGate? approveAction,
   void Function(AgentAction action, Object? error)? onActionFinished,
+  bool asksBeforeActions = true,
 }) {
   final model = ai.defineModel(
     name: name,
@@ -89,6 +90,7 @@ AssistantAgent<dynamic> scriptedAgent(
     hostTools: hostTools,
     approveAction: approveAction,
     onActionFinished: onActionFinished,
+    asksBeforeActions: asksBeforeActions,
     semanticLocality: ModelLocality.synthetic,
     capabilities: ModelCapabilities(
       modelName: model.name,

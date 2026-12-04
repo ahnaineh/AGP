@@ -41,6 +41,7 @@ class _FakeIntegrations implements AgentIntegrations {
   _FakeIntegrations(this.granted);
   final List<IntegrationDestination> granted;
   final sent = <(String, IntegrationAction)>[];
+  var outcome = IntegrationOutcome.sent;
 
   @override
   List<IntegrationDestination> grants() => granted;
@@ -78,7 +79,7 @@ class _FakeIntegrations implements AgentIntegrations {
   ) async {
     sent.add((operationId, action));
     return IntegrationReceipt(
-      outcome: IntegrationOutcome.sent,
+      outcome: outcome,
       remoteId: 'r1',
       sourceUrl: Uri.parse('https://x.slack.com/archives/C0123456789/p1'),
     );
@@ -396,6 +397,70 @@ void main() {
       });
       expect(event.details, contains(('Time zone', 'Europe/Paris')));
     });
+
+    test('reordered arguments reuse the same operation ID', () async {
+      final fake = _FakeIntegrations([
+        (operation: IntegrationOperation.slackPost, target: channel),
+        (operation: IntegrationOperation.calendarCreate, target: 'primary'),
+      ]);
+      final tools = {
+        for (final t in integrationAgentTools(
+          fake,
+          runId: 'r1',
+          timeZone: () => 'UTC',
+        ))
+          t.name: t,
+      };
+      await tools['slack_post_message']!.call({
+        'channel': channel,
+        'text': 'Hello',
+      });
+      await tools['slack_post_message']!.call({
+        'text': 'Hello',
+        'channel': channel,
+      });
+      expect(fake.sent[0].$1, fake.sent[1].$1);
+      await tools['calendar_create_event']!.call({
+        'title': 'Sync',
+        'start': '2026-12-05T15:00:00Z',
+        'end': '2026-12-05T15:30:00Z',
+        'attendees': ['b@example.test', 'a@example.test'],
+      });
+      await tools['calendar_create_event']!.call({
+        'attendees': ['a@example.test', 'b@example.test'],
+        'end': '2026-12-05T15:30:00Z',
+        'start': '2026-12-05T15:00:00Z',
+        'title': 'Sync',
+      });
+      expect(fake.sent[2].$1, fake.sent[3].$1);
+      expect(fake.sent[2].$1, isNot(fake.sent[0].$1));
+    });
+
+    test('an unconfirmed send shows "Not confirmed", not "Done"', () async {
+      final fake = _FakeIntegrations([
+        (operation: IntegrationOperation.slackPost, target: channel),
+      ])..outcome = IntegrationOutcome.uncertain;
+      final post = integrationAgentTools(fake, runId: 'r1').single;
+      final input = {'channel': channel, 'text': 'Ship it'};
+      final result = await post.call(input);
+      expect(result, isA<UncertainActionResult>());
+      expect(
+        ((result! as UncertainActionResult).result! as Map)['status'],
+        'uncertain',
+      );
+
+      final dir = Directory.systemTemp.createTempSync('agp-uncertain-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final actions = DesktopAgentActions(dir);
+      addTearDown(actions.dispose);
+      await actions.setMode(AgentActionMode.auto);
+      final action = post.describeAction!(input);
+      expect(await actions.gateFor('r1')(action), isTrue);
+      actions.finishedFor('r1')(action, result);
+      final entry = actions.forRun('r1').single;
+      expect(entry.state, AgentActionState.uncertain);
+      expect(entry.error, contains('Check before trying again'));
+    });
   });
 
   group('MCP config', () {
@@ -454,6 +519,80 @@ void main() {
       );
       await mcp.remove('demo');
       expect(keyring.items, isEmpty);
+      await mcp.close();
+    });
+
+    test('tool names stay distinct when they would collide', () {
+      final names = DesktopMcp.agentToolNames([
+        ('demo', 'lookup'),
+        ('demo', 'create.ticket'),
+        ('demo', 'a.b'),
+        ('demo', 'a_b'),
+        ('a', 'b__c'),
+        ('a__b', 'c'),
+        ('demo', 'x' * 80),
+        ('demo', '${'x' * 80}y'),
+        ('demo', 'lookup'),
+      ]);
+      expect(names.take(2), ['mcp__demo__lookup', 'mcp__demo__create_ticket']);
+      final offered = names.whereType<String>().toList();
+      expect(offered, hasLength(8));
+      expect(offered.toSet(), hasLength(8));
+      for (final name in offered) {
+        expect(name, matches(RegExp(r'^[A-Za-z0-9_-]{1,64}$')));
+      }
+      // The repeated pair is offered once.
+      expect(names.last, isNull);
+    });
+
+    test('a connection that arrives after the timeout is closed', () async {
+      final dir = Directory.systemTemp.createTempSync('agp-mcp-late-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final late = Completer<McpConnection>();
+      final mcp = DesktopMcp(
+        dir,
+        connector: (config, env, headers) => late.future,
+        startTimeout: const Duration(milliseconds: 50),
+      );
+      await mcp.load();
+      await mcp.addFromJson('{"mcpServers":{"slow":{"command":"x"}}}');
+      await _until(() => mcp.servers.single.status == McpStatus.error);
+      final connection = _FakeConnection(_demoTools);
+      late.complete(connection);
+      await _until(() => connection.closed);
+      expect(mcp.agentTools(), isEmpty);
+      await mcp.close();
+    });
+
+    test('replacing a server drops its old session secrets', () async {
+      final dir = Directory.systemTemp.createTempSync('agp-mcp-replace-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final seen = <(Map<String, String>, Map<String, String>)>[];
+      // No keyring: secrets live only for this session.
+      final mcp = DesktopMcp(
+        dir,
+        connector: (config, env, headers) async {
+          seen.add((env, headers));
+          return _FakeConnection(_demoTools);
+        },
+      );
+      await mcp.load();
+      await mcp.addFromJson(
+        '{"mcpServers":{"r":{"url":"https://a.example.test/mcp",'
+        '"headers":{"Authorization":"Bearer old"}}}}',
+      );
+      await _until(() => seen.length == 1);
+      await mcp.addFromJson(
+        '{"mcpServers":{"r":{"url":"https://a.example.test/mcp",'
+        '"headers":{"Authorization":"Bearer new"}}}}',
+      );
+      await _until(() => seen.length == 2);
+      expect(seen.last.$2, {'Authorization': 'Bearer new'});
+      await mcp.addFromJson(
+        '{"mcpServers":{"r":{"url":"https://b.example.test/mcp"}}}',
+      );
+      await _until(() => seen.length == 3);
+      expect(seen.last.$2, isEmpty);
       await mcp.close();
     });
 

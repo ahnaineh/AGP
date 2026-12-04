@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:agp_agent/agp_agent.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:mcp_dart/mcp_dart.dart' as mcp;
 import 'package:path/path.dart' as p;
@@ -236,14 +237,21 @@ class McpServerState {
 /// env and header values go to the system keyring. A server starts only
 /// after the user added it, and [close] stops every server process.
 class DesktopMcp extends ChangeNotifier {
-  DesktopMcp(Directory workspace, {this.keyring, McpConnector? connector})
-    : _file = File(p.join(workspace.path, fileName)),
-      _connector = connector ?? connectMcpServer;
+  DesktopMcp(
+    Directory workspace, {
+    this.keyring,
+    McpConnector? connector,
+    this.startTimeout = const Duration(seconds: 30),
+  }) : _file = File(p.join(workspace.path, fileName)),
+       _connector = connector ?? connectMcpServer;
 
   static const fileName = 'mcp-servers.json';
   final File _file;
   final ProviderKeyring? keyring;
   final McpConnector _connector;
+
+  /// How long a server may take to connect, and then to list its tools.
+  final Duration startTimeout;
   final _servers = <String, McpServerState>{};
 
   /// Secrets kept for this run when the keyring could not store them.
@@ -283,7 +291,18 @@ class DesktopMcp extends ChangeNotifier {
     final names = <String>[];
     for (final draft in drafts) {
       final name = draft.config.name;
-      if (_servers[name] case final old?) await _stop(old);
+      if (_servers[name] case final old?) {
+        await _stop(old);
+        // The replacement's secrets (or none) win over the old ones.
+        _sessionSecrets.remove(name);
+        if (old.config.slot case final slot?) {
+          try {
+            await keyring?.remove(slot);
+          } on ProviderKeyringException {
+            // A leftover keyring item holds no usable reference.
+          }
+        }
+      }
       var config = draft.config;
       if (draft.env.isNotEmpty || draft.headers.isNotEmpty) {
         config = config.copyWith(
@@ -418,14 +437,21 @@ class DesktopMcp extends ChangeNotifier {
     McpConnection? connection;
     try {
       final secrets = await _secrets(state.config);
-      connection = await _connector(
-        state.config,
-        secrets.env,
-        secrets.headers,
-      ).timeout(const Duration(seconds: 30));
-      final tools = await connection.listTools().timeout(
-        const Duration(seconds: 30),
-      );
+      final pending = _connector(state.config, secrets.env, secrets.headers);
+      try {
+        connection = await pending.timeout(startTimeout);
+      } on TimeoutException {
+        // A connection that arrives after the timeout is closed at once, so
+        // a slow stdio server never outlives its workspace.
+        unawaited(
+          pending.then(
+            (late) => late.close().catchError((Object _) {}),
+            onError: (Object _) {},
+          ),
+        );
+        rethrow;
+      }
+      final tools = await connection.listTools().timeout(startTimeout);
       if (_closed ||
           !identical(_servers[state.config.name], state) ||
           !state.config.enabled) {
@@ -442,7 +468,9 @@ class DesktopMcp extends ChangeNotifier {
         ..status = McpStatus.error
         ..tools = const []
         ..error = switch (error) {
-          TimeoutException() => 'The server did not answer within 30 seconds.',
+          TimeoutException() =>
+            'The server did not answer within '
+                '${startTimeout.inSeconds} seconds.',
           ProcessException(:final message) =>
             'Could not start the command: $message',
           _ => '$error',
@@ -464,21 +492,52 @@ class DesktopMcp extends ChangeNotifier {
   /// Agent tools for the connected, enabled servers, named
   /// `mcp__<server>__<tool>`. Tools not marked read-only go through the
   /// agent-action approval.
-  List<HostTool> agentTools() => [
-    for (final s in _servers.values)
-      if (s.config.enabled && s.status == McpStatus.connected)
-        for (final tool in s.tools) _hostTool(s, tool),
-  ];
-
-  static String agentToolName(String server, String tool) {
-    final safe = tool.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
-    final name = 'mcp__${server}__$safe';
-    return name.length <= 64 ? name : name.substring(0, 64);
+  List<HostTool> agentTools() {
+    final tools = [
+      for (final s in _servers.values)
+        if (s.config.enabled && s.status == McpStatus.connected)
+          for (final tool in s.tools) (s, tool),
+    ];
+    final names = agentToolNames([
+      for (final (s, tool) in tools) (s.config.name, tool.name),
+    ]);
+    return [
+      for (final (i, (s, tool)) in tools.indexed)
+        if (names[i] case final name?) _hostTool(s, tool, name),
+    ];
   }
 
-  HostTool _hostTool(McpServerState state, McpToolInfo tool) {
+  /// One distinct agent-facing name per (server, tool), at most 64
+  /// characters: `mcp__<server>__<tool>` with other characters as `_`. When
+  /// that is too long, or two pairs would share it (`a.b` and `a_b`, or
+  /// server `a` tool `b__c` and server `a__b` tool `c`), it ends in a hash of
+  /// the exact pair instead. Null marks a repeated pair, offered once.
+  static List<String?> agentToolNames(List<(String, String)> pairs) {
+    String plain(String server, String tool) =>
+        'mcp__${server}__$tool'.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    final counts = <String, int>{};
+    for (final (server, tool) in pairs.toSet()) {
+      counts.update(plain(server, tool), (n) => n + 1, ifAbsent: () => 1);
+    }
+    final used = <String>{};
+    return [
+      for (final (server, tool) in pairs)
+        () {
+          var name = plain(server, tool);
+          if (name.length > 64 || counts[name]! > 1) {
+            final hash = sha256
+                .convert(utf8.encode('$server\u0000$tool'))
+                .toString()
+                .substring(0, 10);
+            name = '${name.length > 53 ? name.substring(0, 53) : name}_$hash';
+          }
+          return used.add(name) ? name : null;
+        }(),
+    ];
+  }
+
+  HostTool _hostTool(McpServerState state, McpToolInfo tool, String name) {
     final server = state.config.name;
-    final name = agentToolName(server, tool.name);
     return HostTool(
       name: name,
       description: [

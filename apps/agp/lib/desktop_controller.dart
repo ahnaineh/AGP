@@ -2423,6 +2423,7 @@ class DesktopController extends ChangeNotifier {
               ...mcp.agentTools(),
             ],
             approveAction: agentActions.gateFor(id),
+            asksBeforeActions: agentActions.mode == AgentActionMode.ask,
             onActionFinished: agentActions.finishedFor(id),
             readOnly: retryRunId != null,
             enableReports: true,

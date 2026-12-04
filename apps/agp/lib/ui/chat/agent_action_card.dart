@@ -177,7 +177,8 @@ class AgentActionCard extends StatelessWidget {
   }
 }
 
-/// "Done: …", "Denied: …" or "Failed: …" after an action.
+/// "Done: …", "Not confirmed: …", "Denied: …" or "Failed: …" after an
+/// action.
 class AgentActionReceipt extends StatelessWidget {
   const AgentActionReceipt({super.key, required this.entry});
   final AgentActionEntry entry;
@@ -192,6 +193,11 @@ class AgentActionReceipt extends StatelessWidget {
         Icons.check_circle_outline,
         tokens.success,
         'Done: $title',
+      ),
+      AgentActionState.uncertain => (
+        Icons.help_outline,
+        tokens.warning,
+        'Not confirmed: $title${entry.error == null ? '' : ' — ${entry.error}'}',
       ),
       AgentActionState.denied => (
         Icons.block,

@@ -77,22 +77,45 @@ List<HostTool> integrationAgentTools(
     for (final d in granted)
       if (d.operation == op) d.target,
   ];
-  String operationId(String tool, Map<String, dynamic> input) {
+  // Hashes the validated action, not the raw JSON, so the same call with
+  // its arguments in another order reuses the same durable claim.
+  String operationId(String tool, IntegrationAction action) {
+    final canonical = switch (action) {
+      CalendarEventAction e => [
+        e.title,
+        e.start,
+        e.end,
+        e.timezone,
+        [...e.attendees]..sort(),
+      ],
+      SlackMessageAction m => [m.target, m.text],
+    };
     final digest = sha256
-        .convert(utf8.encode(jsonEncode([tool, input])))
+        .convert(utf8.encode(jsonEncode([tool, canonical])))
         .toString()
         .substring(0, 24);
     return 'agent:$runId:$tool:$digest';
   }
 
-  Future<Object?> sent(IntegrationReceipt receipt, String what) async => {
-    'status': receipt.outcome == IntegrationOutcome.sent ? 'done' : 'uncertain',
-    if (receipt.outcome == IntegrationOutcome.uncertain)
-      'message':
-          'The provider did not confirm $what. Ask the user to check before '
-          'trying again.',
-    'link': ?receipt.sourceUrl?.toString(),
-  };
+  Object? sent(IntegrationReceipt receipt, String what) {
+    final result = {
+      'status': receipt.outcome == IntegrationOutcome.sent
+          ? 'done'
+          : 'uncertain',
+      if (receipt.outcome == IntegrationOutcome.uncertain)
+        'message':
+            'The provider did not confirm $what. Ask the user to check before '
+            'trying again.',
+      'link': ?receipt.sourceUrl?.toString(),
+    };
+    // The chat shows "Not confirmed" rather than "Done".
+    return receipt.outcome == IntegrationOutcome.sent
+        ? result
+        : UncertainActionResult(
+            result,
+            'The provider did not confirm $what. Check before trying again.',
+          );
+  }
 
   Map<String, Object?> source(IntegrationSource s) => {
     'id': s.id,
@@ -218,15 +241,16 @@ List<HostTool> integrationAgentTools(
             ],
           );
         },
-        call: (input) => guarded(
-          () async => sent(
+        call: (input) => guarded(() async {
+          final action = event(input);
+          return sent(
             await integrations.send(
-              operationId('calendar_create_event', input),
-              event(input),
+              operationId('calendar_create_event', action),
+              action,
             ),
             'the event',
-          ),
-        ),
+          );
+        }),
       ),
     if (readChannels.isNotEmpty)
       HostTool(
@@ -288,15 +312,16 @@ List<HostTool> integrationAgentTools(
             details: [('Channel', m.target), ('Message', m.text)],
           );
         },
-        call: (input) => guarded(
-          () async => sent(
+        call: (input) => guarded(() async {
+          final action = message(input);
+          return sent(
             await integrations.send(
-              operationId('slack_post_message', input),
-              message(input),
+              operationId('slack_post_message', action),
+              action,
             ),
             'the message',
-          ),
-        ),
+          );
+        }),
       ),
   ];
 }

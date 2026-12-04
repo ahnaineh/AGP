@@ -315,6 +315,10 @@ class _Tools {
     }
     try {
       final result = await perform();
+      if (result is UncertainActionResult) {
+        agent.onActionFinished?.call(action, result);
+        return result.result;
+      }
       agent.onActionFinished?.call(action, null);
       return result;
     } catch (error) {

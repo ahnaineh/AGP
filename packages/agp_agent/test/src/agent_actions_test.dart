@@ -1,4 +1,5 @@
 import 'package:agp_agent/agp_agent.dart';
+import 'package:agp_agent/src/prompts.dart' show actionApprovalGuidance;
 import 'package:agp_memory/agp_memory.dart';
 import 'package:genkit/genkit.dart';
 import 'package:test/test.dart';
@@ -179,24 +180,47 @@ void main() {
     expect(seen.single, {'sent': true});
   });
 
-  test('Auto: the gate allows at once and the system prompt says so', () async {
-    final notes = _Notes();
-    late String system;
-    final seen = <Object?>[];
-    final model = noteThenAnswer(seen);
-    await ask(
-      scriptedAgent(
-        ai,
-        (r) {
-          system = r.messages.first.text;
-          return model(r);
-        },
-        name: 'm${n++}',
-        notesWriter: notes,
-        approveAction: (_) async => true,
-      ),
-    );
-    expect(notes.added, hasLength(1));
-    expect(system, contains('declined'));
-  });
+  test(
+    'approval guidance appears only when asking with a write tool',
+    () async {
+      Future<String> systemFor({
+        required bool asks,
+        MeetingNotesWriter? notes,
+      }) async {
+        late String system;
+        final model = noteThenAnswer([]);
+        await ask(
+          scriptedAgent(
+            ai,
+            (r) {
+              system = r.messages.first.text;
+              return notes == null ? answer('Done.') : model(r);
+            },
+            name: 'm${n++}',
+            notesWriter: notes,
+            approveAction: (_) async => true,
+            asksBeforeActions: asks,
+          ),
+        );
+        return system;
+      }
+
+      final notes = _Notes();
+      expect(
+        await systemFor(asks: true, notes: notes),
+        contains(actionApprovalGuidance),
+      );
+      // Auto-accept never waits, and a chat with nothing to write has nothing
+      // to approve: the request stays the size it was before approvals.
+      expect(
+        await systemFor(asks: false, notes: notes),
+        isNot(contains(actionApprovalGuidance)),
+      );
+      expect(
+        await systemFor(asks: true),
+        isNot(contains(actionApprovalGuidance)),
+      );
+      expect(notes.added, hasLength(2));
+    },
+  );
 }
