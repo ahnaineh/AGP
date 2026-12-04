@@ -550,6 +550,15 @@ class MemoryStore {
 
   Future<bool> recordingWasReset(String id) async {
     if (await audioKeptByMeetingReset(id)) return true;
+    if ((await _rows(
+          "SELECT 1 FROM sqlite_master WHERE name='capture_transcription_resets'",
+        )).isNotEmpty &&
+        (await _rows(
+          'SELECT 1 FROM capture_transcription_resets WHERE recording_id=?',
+          [id],
+        )).isNotEmpty) {
+      return true;
+    }
     if (!(await _rows(
           "SELECT 1 FROM sqlite_master WHERE name='deleted_meeting_recordings'",
         )).isNotEmpty ||
@@ -708,7 +717,22 @@ class MemoryStore {
   }) => _read(() async {
     if (offset < 0 || limit < 1 || limit > 100) throw ArgumentError('bounds');
     final rows = await _rows(
-      "SELECT id FROM source_heads WHERE meeting_id=? AND state='active' ORDER BY id LIMIT ? OFFSET ?",
+      '''
+      WITH transcript_order AS (
+        SELECT h.id, v.recorded_at,
+          CASE WHEN h.id LIKE 'asr/%' AND h.kind='transcript'
+            THEN json_extract('[' || replace(json_quote(h.id), '/', '","') || ']', '\$[3]')
+          END AS epoch,
+          json_extract(v.payload,'\$.start_ms') AS start_ms
+        FROM source_heads h JOIN source_versions v
+          ON v.source_id=h.id AND v.revision=h.revision
+        WHERE h.meeting_id=? AND h.state='active'
+      )
+      SELECT id FROM transcript_order
+      ORDER BY recorded_at, CASE WHEN epoch IS NULL THEN -1
+        WHEN epoch='initial' THEN 0 ELSE CAST(substr(epoch,instr(epoch,'-')+1) AS INTEGER)
+      END, coalesce(start_ms,0), id LIMIT ? OFFSET ?
+      ''',
       [meetingId, limit, offset],
     );
     return [

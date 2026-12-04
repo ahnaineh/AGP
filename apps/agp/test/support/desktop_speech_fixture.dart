@@ -25,6 +25,7 @@ class SpeechFixture {
 
   /// Seconds of audio the Deepgram final reports covering from 0, if set.
   double? finalCovers;
+  double? metadataSeconds;
 
   /// Drops the stream instead of closing it normally after CloseStream.
   bool failClose = false;
@@ -337,7 +338,10 @@ class SpeechFixture {
           if (scriptedFinals == null && !finalized && samples >= 48000) {
             words(true);
           }
-          send({'type': 'Metadata', 'duration': samples / 48000});
+          send({
+            'type': 'Metadata',
+            'duration': metadataSeconds ?? samples / 48000,
+          });
           await socket.close(WebSocketStatus.normalClosure);
           return;
         } else {

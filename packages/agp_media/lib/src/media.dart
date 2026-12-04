@@ -416,18 +416,24 @@ final class MediaLibrary {
   });
 
   /// Inspect managed recordings without opening or modifying the media library.
-  static Future<MediaInventory> inspectInventory(Directory libraryRoot) async {
+  static Future<MediaInventory> inspectInventory(
+    Directory libraryRoot, {
+    String? wavId,
+  }) async {
     final rows =
         await _readCatalog(libraryRoot, (db) {
           if (!_hasTable(db, 'assets')) return const <Map<String, Object?>>[];
-          final filter = _hasTable(db, 'wav_deletion_intents')
-              ? 'WHERE $_withoutPendingDeletion'
-              : '';
-          return db
-              .select(
-                'SELECT metadata,state,frames,digest FROM assets $filter ORDER BY identity',
-              )
-              .toList();
+          final conditions = [
+            if (_hasTable(db, 'wav_deletion_intents')) _withoutPendingDeletion,
+            if (wavId != null) 'identity=?',
+          ];
+          final filter = conditions.isEmpty
+              ? ''
+              : 'WHERE ${conditions.join(' AND ')}';
+          return db.select(
+            'SELECT metadata,state,frames,digest FROM assets $filter ORDER BY identity',
+            [?wavId],
+          ).toList();
         }) ??
         const <Map<String, Object?>>[];
     final root = libraryRoot.path;

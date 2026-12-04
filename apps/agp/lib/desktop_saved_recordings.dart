@@ -74,96 +74,122 @@ final class DesktopSavedRecordings {
   }
 }
 
-/// Finds older bindings without using transcript timestamps. The old batch
-/// receipt can prove an exact file set even when a missing WAV was restored.
-Future<({Set<String> wavs, Map<String, String> sources, bool legacy})>
+/// Recovers legacy ownership from archived passages and exact checkpoints.
+/// The old merged-batch format stored capture offsets on its passages.
+Future<
+  ({
+    Set<String> wavs,
+    Map<String, String> sources,
+    Set<String> trustedProofs,
+    bool legacy,
+  })
+>
 captureWavBindings(
   MemoryStore memory,
   String recordingId,
   String meetingId,
-  List<RecoveryEntry> entries,
-) async {
+  List<RecoveryEntry> entries, {
+  Map<String, String> notesProofs = const {},
+}) async {
   final bound = await memory.boundCaptureWavs(recordingId);
-  if (bound.isNotEmpty) {
-    return (wavs: bound, sources: const <String, String>{}, legacy: false);
+  if (bound.isNotEmpty ||
+      (await memory.recordedPartialWavs(recordingId)).isNotEmpty) {
+    return (
+      wavs: bound,
+      sources: const <String, String>{},
+      trustedProofs: const <String>{},
+      legacy: false,
+    );
   }
   final sources = await memory.legacyCaptureSources(meetingId);
   final checkpoint = await memory.legacyCaptureWindowHash(meetingId);
-  if (sources.isEmpty && checkpoint == null) {
-    return (wavs: bound, sources: const <String, String>{}, legacy: false);
-  }
-  final playable = entries.where(playableTranscriptionWav).toList()
-    ..sort((a, b) => a.spec.identity.compareTo(b.spec.identity));
-  List<RecoveryEntry>? proven;
-  if (checkpoint != null && !sources.any((id) => id.contains('/live/'))) {
-    for (final candidate in _legacyBatchCandidates(playable)) {
-      final fingerprint = transcriptionDigest([
-        for (final entry in candidate)
-          [entry.spec.toJson(), entry.sha256, entry.frames],
-      ]);
-      if (memory.matchesLegacyCaptureWindow(checkpoint, fingerprint)) {
-        proven = candidate;
-        break;
-      }
-    }
-  }
-  final explicit = <String, String>{};
-  for (final source in sources) {
-    final parts = source.split('/');
-    if (parts.length != 7) continue;
-    for (final entry in entries) {
-      final spec = entry.spec;
-      if (spec.trackId == parts[2] &&
-          spec.epochId == parts[3] &&
-          spec.segmentId == parts[4]) {
-        explicit[source] = spec.identity;
-        break;
-      }
-    }
-  }
-  if (proven == null &&
-      sources.isNotEmpty &&
-      explicit.length == sources.length) {
-    return (wavs: explicit.values.toSet(), sources: explicit, legacy: true);
-  }
-  // An ambiguous historical transcript must never cause old audio to be sent.
-  final protected = proven ?? entries;
   final mapped = <String, String>{};
-  for (final source in sources) {
-    final parts = source.split('/');
+  final protected = <String>{};
+  for (final source in sources.entries) {
+    final parts = source.key.split('/');
     if (parts.length != 7) continue;
-    final route = protected.where(
+    final route = entries.where(
       (entry) =>
           entry.spec.trackId == parts[2] && entry.spec.epochId == parts[3],
     );
-    final exact = route.where((entry) => entry.spec.segmentId == parts[4]);
-    if (exact.length == 1) {
-      mapped[source] = exact.single.spec.identity;
-    } else if (route.length == 1) {
-      mapped[source] = route.single.spec.identity;
+    final explicit = route
+        .where(
+          (entry) =>
+              entry.spec.segmentId == parts[4] ||
+              parts.last.startsWith(
+                '${transcriptionDigest([entry.spec.identity])}-',
+              ),
+        )
+        .toList();
+    final (start, end) = source.value;
+    final matching = explicit.isNotEmpty
+        ? explicit
+        : [
+            for (final entry in route)
+              if (start == null ||
+                  end == null ||
+                  (start * entry.spec.format.sampleRate <
+                          (entry.spec.startFrame +
+                                  (entry.frames ?? entry.spec.maxFrames)) *
+                              1000 &&
+                      end * entry.spec.format.sampleRate >
+                          entry.spec.startFrame * 1000))
+                entry,
+          ];
+    if (matching.isEmpty && route.length == 1) matching.add(route.single);
+    if (matching.length == 1) {
+      mapped[source.key] = matching.single.spec.identity;
+    }
+    protected.addAll(matching.map((entry) => entry.spec.identity));
+  }
+
+  final playable = entries.where(playableTranscriptionWav).toList()
+    ..sort((a, b) => a.spec.identity.compareTo(b.spec.identity));
+  final verified = <String>{};
+  String fingerprint(Iterable<RecoveryEntry> files) => transcriptionDigest([
+    for (final entry in files)
+      [entry.spec.toJson(), entry.sha256, entry.frames],
+  ]);
+  bool matchesPrimary(Iterable<RecoveryEntry> files) =>
+      checkpoint != null &&
+      memory.matchesLegacyCaptureWindow(checkpoint, fingerprint(files));
+  final exactBatch = playable.isNotEmpty && matchesPrimary(playable);
+  final receipted = playable
+      .where((entry) => notesProofs[entry.spec.relativePath] == entry.sha256)
+      .toList();
+  final receiptFingerprint = fingerprint(receipted);
+  final exactLegacyRepair =
+      receipted.isNotEmpty &&
+      await memory.matchesCaptureWindow(
+        '$meetingId/diarized-repair/$receiptFingerprint',
+        receiptFingerprint,
+      );
+  for (final entry in playable) {
+    final spec = entry.spec;
+    final noteMatches = notesProofs[spec.relativePath] == entry.sha256;
+    final fileFingerprint = fingerprint([entry]);
+    final explicitRepair =
+        noteMatches &&
+        await memory.matchesCaptureWindow(
+          '$meetingId/diarized-repair/$fileFingerprint',
+          fileFingerprint,
+        );
+    final exact =
+        exactBatch ||
+        matchesPrimary([entry]) ||
+        explicitRepair ||
+        (exactLegacyRepair && noteMatches);
+    if (exact) protected.add(spec.identity);
+    if (noteMatches && (mapped.containsValue(spec.identity) || exact)) {
+      verified.add(spec.identity);
     }
   }
   return (
-    wavs: {for (final entry in protected) entry.spec.identity},
+    wavs: protected,
     sources: mapped,
-    legacy: true,
+    trustedProofs: verified,
+    legacy: protected.isNotEmpty,
   );
-}
-
-Iterable<List<RecoveryEntry>> _legacyBatchCandidates(
-  List<RecoveryEntry> playable,
-) sync* {
-  yield playable;
-  // Old batches usually failed while one WAV was absent. Bound the migration
-  // search and protect all files when a historical set cannot be proven.
-  if (playable.length > 64) return;
-  for (var i = 0; i < playable.length; i++) {
-    yield [...playable.take(i), ...playable.skip(i + 1)];
-    if (i > 0) yield playable.sublist(0, i);
-  }
-  for (final entry in playable) {
-    yield [entry];
-  }
 }
 
 bool playableTranscriptionWav(RecoveryEntry entry) =>

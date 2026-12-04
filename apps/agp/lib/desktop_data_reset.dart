@@ -321,6 +321,7 @@ final class DesktopDataReset {
     final notes = DesktopNotes.open(workspace);
     final headsUp = DesktopHeadsUp(workspace, connection: () => null);
     try {
+      final resetRecordings = notes.resetAllRecordingTranscriptions();
       // Deletion changes the live list. Repeatedly take its first page.
       while (true) {
         final page = await archive.listMeetings();
@@ -328,7 +329,7 @@ final class DesktopDataReset {
         for (final meeting in page) {
           final recordingId = recordingIdForMeeting(meeting);
           if (captureStartedAt(recordingId) != null) {
-            notes.resetRecordingTranscription(recordingId);
+            resetRecordings.add(recordingId);
           }
           await archive.deleteMeeting(meeting.id, keepAudio: true);
         }
@@ -337,7 +338,7 @@ final class DesktopDataReset {
         await archive.deleteMeeting(id, keepAudio: true);
       }
       await archive.deleteUnassignedTranscripts();
-      await archive.clearCaptureWavBindings();
+      await archive.clearCaptureWavBindings(resetRecordings: resetRecordings);
     } finally {
       headsUp.dispose();
       notes.close();

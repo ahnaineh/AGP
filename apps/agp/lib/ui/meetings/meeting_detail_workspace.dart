@@ -35,19 +35,8 @@ enum MeetingDetailTab { transcript, summary, notes, headsUp }
 enum _MarginTab { notes, headsUp }
 
 /// Compares transcript sources in chronological and clock-consistent order.
-int compareMeetingTranscriptSources(SourceSnapshot a, SourceSnapshot b) {
-  final left = a.input;
-  final right = b.input;
-  final date = left.recordedAt.compareTo(right.recordedAt);
-  if (date != 0) return date;
-
-  final leftClock = speechSource(left)?.clock ?? '';
-  final rightClock = speechSource(right)?.clock ?? '';
-  final clockOrder = leftClock.compareTo(rightClock);
-  if (clockOrder != 0) return clockOrder;
-  final position = (left.startMs ?? 0).compareTo(right.startMs ?? 0);
-  return position == 0 ? left.sourceId.compareTo(right.sourceId) : position;
-}
+int compareMeetingTranscriptSources(SourceSnapshot a, SourceSnapshot b) =>
+    compareTranscriptSources(a.input, b.input);
 
 /// Unified editorial detail workspace for a single [Meeting].
 ///
@@ -1071,7 +1060,14 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     int? bestDiff;
     for (final row in routeRows.isEmpty ? rows : routeRows) {
       final diff = (row.input.startMs! - turn.startMs).abs();
-      if (bestDiff == null || diff < bestDiff) {
+      if (bestDiff == null ||
+          diff < bestDiff ||
+          (routeRows.isEmpty &&
+              diff == bestDiff &&
+              (speechSource(row.input)?.clock ?? '').compareTo(
+                    speechSource(best!.input)?.clock ?? '',
+                  ) <
+                  0)) {
         bestDiff = diff;
         best = row;
       }

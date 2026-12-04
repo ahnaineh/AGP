@@ -207,6 +207,7 @@ class DesktopSpeechRun extends ChangeNotifier {
   final _connections = <(String, String, String?), _LiveTrack>{};
   final _captions = LiveCaptions();
   int _liveConnectionId = 0;
+  final _liveSpeakers = <String, Map<String, int>>{};
   Duration _start = Duration.zero;
   SpeechRun? _config;
   String? _recording;
@@ -248,6 +249,8 @@ class DesktopSpeechRun extends ChangeNotifier {
 
   void startCapture(String captureId) {
     _recording = captureId;
+    _liveSpeakers.clear();
+    if (!busy) _jobCancelled = false;
     _captions.clear();
     _start = captureClock.elapsed;
     _config = profiles.automatic;
@@ -284,7 +287,11 @@ class DesktopSpeechRun extends ChangeNotifier {
       for (final prior in _connections.values.where(
         (prior) => prior.route.track == track && prior.route.epoch == epoch,
       )) {
-        unawaited(prior.finish());
+        if (prior.wavId != null) {
+          _publishLiveWav(captureId, prior, rolling: true).ignore();
+        } else {
+          unawaited(prior.finish());
+        }
       }
       // Each route begins receiving audio again on resume. Map its
       // cumulative frame clock from the first observed PCM: to wall time for
@@ -305,6 +312,7 @@ class DesktopSpeechRun extends ChangeNotifier {
         wavId,
         config!,
         profiles.cloud,
+        wavId == null ? null : _liveSpeakers.putIfAbsent(track, () => {}),
         (gap) {
           if (gap) _captions.clearInterim(track: track, epoch: epoch);
           if (_connections[key]?.reconnecting != true && gap) {
@@ -372,7 +380,12 @@ class DesktopSpeechRun extends ChangeNotifier {
     for (final track in _connections.values.where(
       (track) => track.route.epoch == epoch,
     )) {
-      unawaited(track.finish());
+      final recording = _recording;
+      if (recording != null && track.wavId != null) {
+        _publishLiveWav(recording, track, rolling: true).ignore();
+      } else {
+        unawaited(track.finish());
+      }
     }
   }
 
@@ -426,6 +439,53 @@ class DesktopSpeechRun extends ChangeNotifier {
     _background(
       () => _startJob(id, () async {
         _report('Finalizing live transcription…');
+        if (tracks.any((track) => track.wavId != null)) {
+          final completed = await Future.wait(
+            tracks.map((track) async {
+              if (track.wavId == null) return false;
+              if (captureInterrupted && track._publication == null) {
+                await track.finish();
+                return false;
+              }
+              try {
+                return await _publishLiveWav(id, track);
+              } catch (_) {
+                return false;
+              }
+            }),
+          );
+          final catalog = await inspectMedia();
+          final bound = await memory.boundCaptureWavs(id);
+          final saved = catalog?.segments.where(
+            (asset) => asset.spec.sessionId == id,
+          );
+          _jobDamaged =
+              saved?.any(
+                (asset) =>
+                    damagedTranscriptionWav(asset) &&
+                    !bound.contains(asset.spec.identity),
+              ) ??
+              false;
+          _jobNeedsRetry =
+              captureInterrupted ||
+              completed.any((value) => !value) ||
+              (saved?.any(
+                    (asset) =>
+                        playableTranscriptionWav(asset) &&
+                        !bound.contains(asset.spec.identity),
+                  ) ??
+                  false);
+          _jobHasGaps =
+              tracks.any((track) => track.savedWithGaps) ||
+              (catalog?.tracks.any((t) => t.sessionId == id && t.gap != null) ??
+                  false);
+          _report(
+            _jobNeedsRetry
+                ? 'Live transcription is incomplete. Retry the remaining saved WAVs.'
+                : 'Live transcription saved.',
+          );
+          return;
+        }
         await Future.wait(tracks.map((track) => track.finish()));
         if (captureInterrupted ||
             tracks.isEmpty ||
@@ -512,6 +572,69 @@ class DesktopSpeechRun extends ChangeNotifier {
         );
       }),
     );
+  }
+
+  Future<bool> _publishLiveWav(
+    String id,
+    _LiveTrack track, {
+    bool rolling = false,
+  }) => track._publication ??= _commitLiveWav(id, track, rolling: rolling);
+
+  Future<bool> _commitLiveWav(
+    String id,
+    _LiveTrack track, {
+    required bool rolling,
+  }) async {
+    await track.finish();
+    if (track.gap || track._aborted) return false;
+    final wav = track.wavId!;
+    final entries = rolling
+        ? (await MediaLibrary.inspectInventory(mediaRoot, wavId: wav)).segments
+        : (await inspectMedia())?.segments ?? const <RecoveryEntry>[];
+    final asset = entries
+        .where((entry) => entry.spec.identity == wav)
+        .firstOrNull;
+    final rate = track.route.format.sampleRate;
+    final start = asset?.spec.startFrame ?? track._base;
+    final end = asset?.frames == null ? track._after : start + asset!.frames!;
+    final tolerance = rate ~/ 2;
+    final complete =
+        track._base <= start &&
+        track._after >= end - tolerance &&
+        track.processedAfter >= end - tolerance;
+    final verified =
+        complete &&
+        asset != null &&
+        playableTranscriptionWav(asset) &&
+        track._after >= end;
+    track.savedWithGaps = asset?.spec.gaps.isNotEmpty ?? false;
+    final tag = transcriptionDigest([wav]);
+    final rows = _sourceRows(
+      id,
+      track.route,
+      'live',
+      track.completed,
+      configuredLanguages: track.config.profile.language.languages,
+      sourceTag: tag,
+      speakerNumber: track.numberSpeaker,
+    );
+    await _commit(
+      id,
+      'diarized-live-v1',
+      transcriptionDigest([wav, asset?.sha256, track.processedAfter]),
+      rows,
+      window: '$id/live-wav/$tag',
+      processedWavs: {wav},
+      sourceWavs: {for (final row in rows) row.sourceId: wav},
+      partialWavs: complete ? const {} : {wav},
+      wavDigests: verified ? {wav: asset.sha256!} : const {},
+    );
+    if (verified) {
+      recordingNotes?.markTranscribedWavs(id, {
+        asset.spec.relativePath: asset.sha256!,
+      });
+    }
+    return complete;
   }
 
   void _background(Future<void> Function() work) => unawaited(
@@ -693,6 +816,7 @@ class DesktopSpeechRun extends ChangeNotifier {
       id,
       legacyMeeting,
       captured,
+      notesProofs: recordingNotes?.transcribedWavs(id) ?? const {},
     );
     _jobDamaged = captured.any(
       (entry) =>
@@ -700,7 +824,16 @@ class DesktopSpeechRun extends ChangeNotifier {
           !coverage.wavs.contains(entry.spec.identity),
     );
     if (coverage.legacy && coverage.wavs.isNotEmpty) {
-      await memory.bindLegacyCaptureWavs(id, coverage.wavs, coverage.sources);
+      await memory.bindLegacyCaptureWavs(
+        id,
+        coverage.wavs,
+        coverage.sources,
+        wavDigests: {
+          for (final entry in playable)
+            if (coverage.trustedProofs.contains(entry.spec.identity))
+              entry.spec.identity: entry.sha256!,
+        },
+      );
     }
     _jobHasGaps =
         captured.any((entry) => entry.spec.gaps.isNotEmpty) ||
@@ -755,13 +888,23 @@ class DesktopSpeechRun extends ChangeNotifier {
         _jobDamaged ||
         coverage.wavs.isNotEmpty ||
         (recordingNotes?.hasAudioDamage(id) ?? false);
-    entries.sort((a, b) => a.spec.identity.compareTo(b.spec.identity));
+    entries.sort((a, b) {
+      int epoch(SegmentSpec spec) =>
+          int.tryParse(spec.epochId.split('-').last) ?? 0;
+      final byEpoch = epoch(a.spec).compareTo(epoch(b.spec));
+      if (byEpoch != 0) return byEpoch;
+      final byFrame = a.spec.startFrame.compareTo(b.spec.startFrame);
+      return byFrame == 0
+          ? a.spec.identity.compareTo(b.spec.identity)
+          : byFrame;
+    });
     final root = await mediaRoot.resolveSymbolicLinks();
     final scratch = await createSpeechScratch(
       profiles.workspace,
       SpeechScratchKind.batch,
     );
     var passageCount = 0;
+    var speakerCount = await memory.highestCaptureSpeaker(id);
     try {
       for (final (index, entry) in entries.indexed) {
         _checkJob();
@@ -793,6 +936,10 @@ class DesktopSpeechRun extends ChangeNotifier {
           }
         }
 
+        if ((await memory.boundCaptureWavs(id)).contains(spec.identity)) {
+          await wav.delete();
+          continue;
+        }
         if (routed) checkRoute();
         final words = routed
             ? await transcribeOpenRouter(
@@ -821,6 +968,7 @@ class DesktopSpeechRun extends ChangeNotifier {
         final sortedWords = [...words]
           ..sort((a, b) => a.start.compareTo(b.start));
         final sourceTag = transcriptionDigest([spec.identity]);
+        final requestSpeakers = <String, int>{};
         final sources = _sourceRows(
           meetingId,
           route,
@@ -845,6 +993,8 @@ class DesktopSpeechRun extends ChangeNotifier {
           configuredLanguages: routed ? const [] : profile.language.languages,
           recordingId: id,
           sourceTag: sourceTag,
+          speakerNumber: (raw) =>
+              requestSpeakers.putIfAbsent(raw, () => ++speakerCount),
         );
         await _commit(
           meetingId,
@@ -887,8 +1037,10 @@ class DesktopSpeechRun extends ChangeNotifier {
     final notes = recordingNotes;
     if (notes == null) return;
     final boundDigests = await memory.boundCaptureWavDigests(recordingId);
+    final partial = await memory.recordedPartialWavs(recordingId);
     final verified = <String, String>{};
     for (final entry in playable) {
+      if (partial.contains(entry.spec.identity)) continue;
       final digest = entry.sha256!;
       final bound = boundDigests[entry.spec.identity];
       if (bound == digest ||
@@ -914,6 +1066,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     Set<String> processedWavs = const {},
     Map<String, String> sourceWavs = const {},
     Map<String, String> wavDigests = const {},
+    Set<String> partialWavs = const {},
   }) async {
     _checkJob();
     final started = _recordedAt(recordingId ?? id);
@@ -936,6 +1089,7 @@ class DesktopSpeechRun extends ChangeNotifier {
         processedWavs: processedWavs,
         sourceWavs: sourceWavs,
         wavDigests: wavDigests,
+        partialWavs: partialWavs,
       );
       first = receipt.changedRevisions.keys.firstOrNull;
     });
@@ -976,6 +1130,7 @@ class _LiveTrack {
     this.wavId,
     this.config,
     this.cloud,
+    this.sessionSpeakers,
     this.changed,
     this.spoken,
   );
@@ -995,7 +1150,17 @@ class _LiveTrack {
   final completed = <_ScopedWords>[];
   final _buffer = <(int, Uint8List)>[];
   List<SpeechWord> _current = [];
+  final Map<String, int>? sessionSpeakers;
   final _speakerNames = <String, int>{};
+  Map<String, int> get _numbers => sessionSpeakers ?? _speakerNames;
+  int numberSpeaker(String raw) =>
+      _numbers.putIfAbsent(raw, () => _numbers.length + 1);
+  Future<bool>? _publication;
+  bool savedWithGaps = false;
+  double? _finalUntil, _processedDuration;
+  double _lastWordEnd = 0;
+  int get processedAfter =>
+      _base + ((_processedDuration ?? 0) * route.format.sampleRate).round();
   SpeechSocket? _socket;
   Future<void>? _opening, _closing;
   Timer? _retry;
@@ -1035,6 +1200,8 @@ class _LiveTrack {
   Future<void> _connect() async {
     final scope = ++_scope;
     _speakerNames.clear();
+    _finalUntil = null;
+    _lastWordEnd = 0;
     try {
       final socket = await cloud.connect(
         config.profile,
@@ -1050,13 +1217,10 @@ class _LiveTrack {
             );
           }
           if (finalResult) {
+            if (until != null) _finalUntil = max(_finalUntil ?? 0, until);
             for (final word in words) {
-              if (word.speaker case final speaker?) {
-                _speakerNames.putIfAbsent(
-                  speaker,
-                  () => _speakerNames.length + 1,
-                );
-              }
+              _lastWordEnd = max(_lastWordEnd, word.end);
+              if (word.speaker case final speaker?) numberSpeaker(speaker);
             }
           }
           // A paused or stopping route only delivers its last final words.
@@ -1104,7 +1268,7 @@ class _LiveTrack {
           }
           // Interim words may name a speaker before any final does. Number
           // them provisionally, in the order a final would.
-          final speakers = {..._speakerNames};
+          final speakers = {..._numbers};
           for (final word in _interimWords) {
             if (word.speaker case final speaker?) {
               speakers.putIfAbsent(speaker, () => speakers.length + 1);
@@ -1164,7 +1328,7 @@ class _LiveTrack {
   }
 
   String _speakerLabel(String? speaker) {
-    final number = _speakerNames[speaker];
+    final number = _numbers[speaker];
     return number == null ? 'Unknown speaker' : 'Speaker $number';
   }
 
@@ -1203,6 +1367,11 @@ class _LiveTrack {
     }
     try {
       await socket.finish();
+      final metadata = socket.processedDuration;
+      final coverage = _finalUntil;
+      _processedDuration = coverage == null
+          ? metadata ?? _lastWordEnd
+          : min(coverage, metadata ?? coverage);
       completed.add((scope: _scope, words: _current, breaks: const []));
       _current = [];
     } catch (_) {
@@ -1375,6 +1544,7 @@ List<SourceInput> _sourceRows(
   List<String> configuredLanguages = const [],
   String? recordingId,
   String? sourceTag,
+  int Function(String)? speakerNumber,
 }) {
   final sources = <SourceInput>[];
   final recorded = _recordedAt(recordingId ?? id);
@@ -1401,7 +1571,7 @@ List<SourceInput> _sourceRows(
           ? 'Overlapping speakers'
           : word.speaker == null
           ? null
-          : 'Speaker ${numbers.putIfAbsent(word.speaker!, () => numbers.length + 1)}';
+          : 'Speaker ${(speakerNumber ?? (raw) => numbers.putIfAbsent(raw, () => numbers.length + 1))(word.speaker!)}';
       final (:text, :timings) = _speechText(words, first, after);
       final start = timings.first.startMs;
       final end = timings.fold(start, (end, word) => max(end, word.endMs));

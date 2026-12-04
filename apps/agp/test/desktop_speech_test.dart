@@ -670,7 +670,7 @@ Path(sys.argv[7]).write_text(json.dumps(words))
           .input;
       expect(first.startMs, 100);
       expect(second.startMs, 26000);
-      expect(speechSource(second)?.speaker, 'Speaker 1');
+      expect(speechSource(second)?.speaker, 'Speaker 2');
       expect(
         await memory.captureWavForSource(first.sourceId),
         '$id/playbackStream/initial/part-1',

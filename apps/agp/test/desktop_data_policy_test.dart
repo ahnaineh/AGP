@@ -26,6 +26,7 @@ import 'package:agp/ui/meetings/meetings_workspace.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
 import 'package:agp/ui/settings/privacy_data_section.dart'
     show PrivacyDataSection, formatDataSize;
+import 'package:agp_capture/agp_capture.dart' show captureClock;
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
@@ -34,6 +35,7 @@ import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
+import 'support/desktop_speech_fixture.dart';
 import 'desktop_evidence_integrity_test.dart' show readSource, reply, source;
 import 'desktop_integration_test.dart'
     show call, offlineProvider, openAiResponse;
@@ -166,6 +168,8 @@ Future<DesktopRetention> _service(
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = null;
   late Directory workspace;
   late DesktopController controller;
 
@@ -177,6 +181,22 @@ void main() {
     await controller.close();
     await workspace.delete(recursive: true);
   });
+
+  Future<void> saveSilentWavProof(RecoveryEntry entry, DateTime date) async {
+    final spec = entry.spec;
+    await controller.memory.commitCaptureWindow(
+      meeting: recordingMeeting(spec.sessionId, date),
+      decoder: 'fixture',
+      windowId: 'silent/${spec.identity}',
+      fingerprint: entry.sha256!,
+      segments: [],
+      processedWavs: {spec.identity},
+      wavDigests: {spec.identity: entry.sha256!},
+    );
+    controller.notes.markTranscribedWavs(spec.sessionId, {
+      spec.relativePath: entry.sha256!,
+    });
+  }
 
   test(
     'fake clock previews all audio and meeting settings at their boundaries',
@@ -199,9 +219,11 @@ void main() {
         await _writeAudio(library, id);
       }
       for (final entry in (await library.reconcileCatalog()).segments) {
-        controller.notes.markTranscribedWavs(entry.spec.sessionId, {
-          entry.spec.relativePath: entry.sha256!,
-        });
+        final index = int.parse(
+          entry.spec.sessionId.split('-').last,
+          radix: 16,
+        );
+        await saveSilentWavProof(entry, _now.subtract(ages[index]));
       }
       await library.close();
       await controller.refresh();
@@ -258,9 +280,7 @@ void main() {
     final ready = (await library.reconcileCatalog()).segments.firstWhere(
       (entry) => entry.spec.sessionId == complete,
     );
-    controller.notes.markTranscribedWavs(complete, {
-      ready.spec.relativePath: ready.sha256!,
-    });
+    await saveSilentWavProof(ready, _old);
     await library.close();
     controller.notes.setTranscriptionState(
       active,
@@ -438,6 +458,434 @@ void main() {
     } finally {
       speech.dispose();
     }
+  }
+
+  test('unbacked legacy checksum cannot authorize audio retention', () async {
+    final (id, _) = await oldRecording();
+    final retention = await _service(controller);
+    final wav = (await retention.capture!.inspectMedia())!.segments.single;
+    controller.notes.markTranscribedWavs(id, {
+      wav.spec.relativePath: wav.sha256!,
+    });
+    controller.notes.setTranscriptionState(id, RecordingTranscription.complete);
+    expect((await retention.preview(monthAndAudio)).audio, isEmpty);
+  });
+
+  test(
+    'legacy silent repair preserves verified proof without uploading',
+    () async {
+      final (id, _) = await oldRecording();
+      final retention = await _service(controller);
+      final wav = (await retention.capture!.inspectMedia())!.segments.single;
+      final fingerprint = transcriptionDigest([
+        [wav.spec.toJson(), wav.sha256, wav.frames],
+      ]);
+      await controller.memory.commitCaptureWindow(
+        meeting: controller.meetings.single,
+        decoder: 'diarized-batch-v1/deepgram',
+        windowId: '$id/diarized-repair/$fingerprint',
+        fingerprint: fingerprint,
+        segments: [],
+      );
+      controller.notes.markTranscribedWavs(id, {
+        wav.spec.relativePath: wav.sha256!,
+      });
+      controller.notes.setTranscriptionState(
+        id,
+        RecordingTranscription.complete,
+      );
+      var uploads = 0;
+      await finishBatch(
+        retention,
+        id,
+        decode: (_) {
+          uploads++;
+          return [];
+        },
+      );
+      expect(uploads, 0);
+      expect(await controller.memory.boundCaptureWavDigests(id), {
+        wav.spec.identity: wav.sha256,
+      });
+      expect((await retention.preview(monthAndAudio)).audio, hasLength(1));
+    },
+  );
+
+  for (final repaired in [true, false]) {
+    test(
+      repaired
+          ? 'legacy repair retains both previously transcribed WAVs'
+          : 'legacy main retry sends only the two restored WAVs',
+      () async {
+        final (id, _) = await oldRecording();
+        final root = Directory(p.join(workspace.path, 'media'));
+        final lib = await MediaLibrary.open(libraryRoot: root);
+        for (final (part, start, sample) in [
+          ('b', 4800, 22),
+          ('c', 9600, 33),
+          ('d', 14400, 44),
+        ].take(repaired ? 1 : 3)) {
+          await _writeAudio(
+            lib,
+            id,
+            part: part,
+            frames: 4800,
+            startFrame: start,
+            sample: sample,
+          );
+        }
+        final entries = await lib.reconcile();
+        await lib.close();
+        RecoveryEntry entry(String part) =>
+            entries.singleWhere((e) => e.spec.segmentId == part);
+        String fingerprint(List<String> parts) => transcriptionDigest([
+          for (final part in parts)
+            [entry(part).spec.toJson(), entry(part).sha256, entry(part).frames],
+        ]);
+        SourceInput passage(String mode, int start, int index) => SourceInput(
+          eventId: '$mode-$index',
+          sourceId: 'asr/$id/microphone/initial/$mode/mono/1-$index',
+          revision: 1,
+          kind: SourceKind.transcript,
+          content: 'Saved $start',
+          recordedAt: _old,
+          ingestedAt: _old,
+          finalized: true,
+          meetingId: id,
+          startMs: start,
+          endMs: start + 90,
+        );
+        await controller.memory.commitCaptureWindow(
+          meeting: controller.meetings.single,
+          decoder: 'diarized-batch-v1/deepgram',
+          windowId: '$id/diarized',
+          fingerprint: fingerprint(repaired ? ['part'] : ['c', 'part']),
+          segments: [
+            passage('batch', 0, 0),
+            if (!repaired) passage('batch', 200, 1),
+          ],
+        );
+        if (repaired) {
+          await controller.memory.commitCaptureWindow(
+            meeting: controller.meetings.single,
+            decoder: 'diarized-batch-v1/deepgram',
+            windowId: '$id/diarized-repair/legacy',
+            fingerprint: fingerprint(['b']),
+            segments: [passage('batch-repair-legacy', 100, 0)],
+          );
+          controller.notes.markTranscribedWavs(id, {
+            for (final wav in entries) wav.spec.relativePath: wav.sha256!,
+          });
+        }
+        controller.notes.setTranscriptionState(
+          id,
+          RecordingTranscription.complete,
+        );
+        final sent = <int>[];
+        await finishBatch(
+          await _service(controller),
+          id,
+          decode: (wav) {
+            sent.add(wav[44]);
+            return [
+              (
+                start: 0,
+                end: 0.05,
+                text: 'Restored',
+                speaker: '1',
+                overlap: false,
+                language: 'en',
+              ),
+            ];
+          },
+        );
+        expect(sent, repaired ? isEmpty : [22, 44]);
+      },
+    );
+  }
+
+  test(
+    'reset after expiry clears deletion proof and rebuilds the WAV',
+    () async {
+      final (id, wav) = await oldRecording();
+      final before = await _service(controller);
+      await finishBatch(before, id);
+      await before.apply(monthOnly, await before.preview(monthOnly));
+      expect(await controller.memory.meetingDeletedByRetention(id), isTrue);
+      await before.stop();
+      await before.capture!.close();
+      await DesktopDataReset(workspace).stage(DataReset.meetings);
+      await controller.close();
+      controller = await DesktopController.open(workspace);
+      final after = await _service(controller);
+      final preview = await after.preview(monthAndAudio);
+      var uploads = 0;
+      await finishBatch(
+        after,
+        id,
+        decode: (_) {
+          uploads++;
+          return [
+            (
+              start: 0,
+              end: 0.1,
+              text: 'Rebuilt',
+              speaker: '1',
+              overlap: false,
+              language: 'en',
+            ),
+          ];
+        },
+      );
+      expect(
+        (preview.audio.isEmpty, uploads, await wav.exists()),
+        (true, 1, true),
+      );
+      expect(await controller.memory.rebuiltMeetingForRecording(id), isNotNull);
+    },
+  );
+
+  test(
+    'legacy Notes UI receipt protects ownership after a later chat revision',
+    () async {
+      const meeting = 'legacy-ui';
+      final note = controller.notes.applyCorrection(
+        runId: 'create',
+        meetingId: meeting,
+        text: 'Chat fact',
+      );
+      final db = sqlite3.open(p.join(workspace.path, 'meeting-notes.sqlite'));
+      db.execute("UPDATE notes SET author='user' WHERE id=?", [note.noteId]);
+      db.close();
+      controller.notes.acceptSuggestion(
+        controller.notes.readNote(note)!,
+        'Edited in Notes',
+        [],
+      );
+      controller.notes.applyCorrection(
+        runId: 'revise',
+        meetingId: meeting,
+        noteId: note.noteId,
+        text: 'Later chat wording',
+      );
+      await controller.close();
+      final old = sqlite3.open(p.join(workspace.path, 'meeting-notes.sqlite'));
+      old.execute('ALTER TABLE notes DROP COLUMN user_written');
+      old.userVersion = 0;
+      old.close();
+      await DesktopDataReset(workspace).stage(DataReset.assistant);
+      controller = await DesktopController.open(workspace);
+      expect(controller.notes.list(meeting).single.userWritten, isTrue);
+      expect(controller.notes.list(meeting).single.text, 'Later chat wording');
+    },
+  );
+
+  test('batch rollover numbers distinct request speakers separately', () async {
+    final (id, _) = await oldRecording();
+    final lib = await MediaLibrary.open(
+      libraryRoot: Directory(p.join(workspace.path, 'media')),
+    );
+    await _writeAudio(
+      lib,
+      id,
+      part: 'b',
+      startFrame: 4800,
+      frames: 4800,
+      sample: 22,
+    );
+    await lib.close();
+    final r = await _service(controller);
+    await finishBatch(
+      r,
+      id,
+      decode: (wav) => [
+        (
+          start: 0,
+          end: 0.1,
+          text: 'Part ${wav[44]}',
+          speaker: '${wav[44]}',
+          overlap: false,
+          language: 'en',
+        ),
+      ],
+    );
+    final rows =
+        (await controller.memory.listSources(meetingId: id))
+            .map((r) => r.input)
+            .toList()
+          ..sort((a, b) => a.startMs!.compareTo(b.startMs!));
+    expect(rows.map((row) => row.speakerLabel), ['Speaker 1', 'Speaker 2']);
+  });
+
+  for (final action in [
+    'retry',
+    'edit',
+    'delete',
+    'exclude',
+    'socket failure',
+  ]) {
+    test('partial live WAV: $action', () async {
+      final (id, _) = await oldRecording();
+      final root = Directory(p.join(workspace.path, 'media'));
+      final lib = await MediaLibrary.open(libraryRoot: root);
+      final failure = action == 'socket failure';
+      if (failure) {
+        await _writeAudio(
+          lib,
+          id,
+          part: 'first',
+          startFrame: 4800,
+          frames: 48000,
+          sample: 11,
+        );
+      }
+      await _writeAudio(
+        lib,
+        id,
+        part: 'long',
+        startFrame: failure ? 52800 : 4800,
+        frames: failure ? 48000 : 120000,
+        sample: 22,
+      );
+      await lib.close();
+      final fixture = await SpeechFixture.open();
+      addTearDown(fixture.close);
+      fixture
+        ..deepgramLanguage = SpeechOption.bilingual
+        ..finalCovers = 1
+        ..metadataSeconds = 1
+        ..deepgramFinal = [
+          (
+            start: 0,
+            end: 0.1,
+            text: 'Live words',
+            speaker: '0',
+            overlap: false,
+            language: 'en',
+          ),
+        ];
+      final profiles = DesktopSpeechProfiles(workspace, cloud: fixture.cloud);
+      addTearDown(profiles.dispose);
+      await profiles.validateAndSave(
+        profiles.profile(SpeechProvider.deepgram),
+        'fixture-dg',
+      );
+      profiles.setDispatch(SpeechDispatch.live);
+      final retention = await _service(controller);
+      final speech = DesktopSpeechRun(
+        profiles: profiles,
+        memory: controller.memory,
+        mediaRoot: root,
+        inspectMedia: retention.capture!.inspectMedia,
+        save: controller.withFinalizedSourceBatch,
+        onRecordingState: controller.notes.setTranscriptionState,
+        recordingNotes: controller.notes,
+        onSaved: (_, _, _) => controller.refresh(),
+      );
+      addTearDown(speech.dispose);
+      Future<void> waitFor(bool Function() condition) async {
+        final timer = Stopwatch()..start();
+        while (!condition() && timer.elapsed < const Duration(seconds: 6)) {
+          await Future<void>.delayed(const Duration(milliseconds: 12));
+        }
+        expect(condition(), isTrue);
+      }
+
+      speech.startCapture(id);
+      final inputs = failure
+          ? [('first', 4800), ('long', 52800)]
+          : [('long', 4800)];
+      if (failure) {
+        fixture.deepgramFinal = [
+          (
+            start: 0,
+            end: 0.05,
+            text: 'Live words',
+            speaker: '0',
+            overlap: false,
+            language: 'en',
+          ),
+        ];
+      }
+      for (final (index, (part, start)) in inputs.indexed) {
+        final pcm = await File(p.join(root.path, id, '$part.wav'))
+            .readAsBytes();
+        speech.addPcm(
+          'microphone',
+          'initial',
+          PcmFormat(sampleRate: 48000, channels: 1),
+          start,
+          Uint8List.sublistView(pcm, 44),
+          captureClock.elapsed,
+          wavId: '$id/microphone/initial/$part',
+        );
+        await waitFor(() => speech.liveCaptions.finalCount == index + 1);
+      }
+      if (failure) {
+        await waitFor(() => fixture.sockets.length == 1);
+        fixture.failClose = true;
+      }
+      speech.endCapture(id, false);
+      await speech.wait();
+      final rows = await controller.memory.listSources(meetingId: id);
+      if (failure) {
+        expect(rows.single.input.content, 'Live words');
+        expect(await controller.memory.boundCaptureWavs(id), {
+          '$id/microphone/initial/first',
+        });
+      } else {
+        expect(rows.single.input.content, 'Live words');
+        expect(
+          controller.notes.transcriptionState(id),
+          RecordingTranscription.retry,
+        );
+        expect(await controller.memory.boundCaptureWavs(id), isEmpty);
+        expect(controller.notes.transcribedWavs(id), isEmpty);
+        switch (action) {
+          case 'edit':
+            await controller.changeTranscript(
+              rows.single.input,
+              text: 'User edit',
+              reason: 'Correction',
+            );
+          case 'delete':
+            await controller.changeTranscript(rows.single.input);
+          case 'exclude':
+            await controller.memory.excludeSource(
+              rows.single.input.sourceId,
+              operationId: 'withdraw',
+            );
+        }
+      }
+      final sent = <int>[];
+      await finishBatch(
+        retention,
+        id,
+        decode: (wav) {
+          sent.add(wav[44]);
+          return [
+            (
+              start: 0,
+              end: 0.05,
+              text: 'Whole WAV',
+              speaker: '0',
+              overlap: false,
+              language: 'en',
+            ),
+          ];
+        },
+      );
+      // The short pre-existing WAV is independent of the partial live item.
+      expect(sent.contains(22), failure || action == 'retry');
+      if (failure) expect(sent, [0, 22]);
+      if (action == 'retry') {
+        expect(
+          (await controller.memory.listSources(meetingId: id))
+              .map((row) => row.input.content),
+          everyElement('Whole WAV'),
+        );
+      }
+    });
   }
 
   for (final replaceAudio in [false, true]) {

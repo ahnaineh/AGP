@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:agp_media/agp_media.dart';
+import 'package:agp_memory/agp_memory.dart' show CaptureTranscription;
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
@@ -13,6 +14,7 @@ import 'desktop_heads_up.dart';
 import 'desktop_notes.dart';
 import 'desktop_retention_clock.dart';
 import 'desktop_saved_recordings.dart';
+import 'desktop_transcription_identity.dart';
 import 'workspace_store_paths.dart' show requireUnlinkedWorkspaceStores;
 
 export 'desktop_retention_clock.dart' show RetentionClock;
@@ -197,9 +199,44 @@ final class DesktopRetention extends ChangeNotifier {
         }
       }
       if (!audioExpired || !_canDeleteVerifiedAudio(state)) continue;
+      final entries = inventory.segments
+          .where((entry) => entry.spec.sessionId == id)
+          .toList();
+      final digests = await controller.memory.boundCaptureWavDigests(id);
+      final partial = await controller.memory.recordedPartialWavs(id);
+      final meetingId =
+          linked.entries
+              .where((mapping) => mapping.value == id)
+              .firstOrNull
+              ?.key ??
+          id;
+      final legacy = await captureWavBindings(
+        controller.memory,
+        id,
+        meetingId,
+        entries,
+        notesProofs: proofs,
+      );
+      final supported = <String>{};
+      for (final entry in entries.where(playableTranscriptionWav)) {
+        final spec = entry.spec;
+        final digest = proofs[spec.relativePath];
+        if (digest != entry.sha256 || partial.contains(spec.identity)) continue;
+        if (digests[spec.identity] == digest ||
+            legacy.trustedProofs.contains(spec.identity) ||
+            (digests[spec.identity] == null &&
+                await controller.memory.hasCapturePassage(id, spec.identity)) ||
+            (digests[spec.identity] == null &&
+                await controller.memory.matchesCaptureWindow(
+                  '$meetingId/wav/${transcriptionDigest([spec.identity])}',
+                  transcriptionDigest([spec.toJson(), digest, entry.frames]),
+                ))) {
+          supported.add(spec.relativePath);
+        }
+      }
       for (final file in (recordings[id] ?? const <String, int>{}).entries) {
         final digest = proofs[file.key];
-        if (digest == null || available[id]?[file.key] != digest) {
+        if (digest == null || !supported.contains(file.key)) {
           kept[id] = date;
           continue;
         }

@@ -157,6 +157,10 @@ final class DesktopNotes {
           context TEXT NOT NULL, accepted_at TEXT NOT NULL,
           PRIMARY KEY(meeting_id, note_id, revision)
         );
+        CREATE TABLE IF NOT EXISTS note_ui_edits (
+          meeting_id TEXT NOT NULL, note_id TEXT NOT NULL,
+          PRIMARY KEY(meeting_id, note_id)
+        );
         CREATE TABLE IF NOT EXISTS epoch_limits (
           meeting_id TEXT NOT NULL, epoch TEXT NOT NULL, track TEXT NOT NULL,
           end_frame INTEGER NOT NULL, PRIMARY KEY(meeting_id, epoch, track)
@@ -210,6 +214,10 @@ final class DesktopNotes {
             }
           }
         }
+        _db.execute('''
+          INSERT OR IGNORE INTO note_ui_edits
+          SELECT meeting_id,note_id FROM note_suggestion_revisions
+        ''');
         if (_db.userVersion < 2) {
           _db.execute(
             "UPDATE notes SET user_written=1 WHERE user_written=0 "
@@ -271,7 +279,13 @@ final class DesktopNotes {
               ]);
             }
           }
-          _db.userVersion = 2;
+        }
+        if (_db.userVersion < 3) {
+          _db.execute(
+            'UPDATE notes SET user_written=1 WHERE EXISTS ('
+            'SELECT 1 FROM note_ui_edits e WHERE e.meeting_id=notes.meeting_id AND e.note_id=notes.id)',
+          );
+          _db.userVersion = 3;
         }
       });
     } catch (_) {
@@ -422,6 +436,22 @@ final class DesktopNotes {
     }
   });
 
+  Set<String> resetAllRecordingTranscriptions() => _transaction(() {
+    final recordings = {
+      for (final row in _db.select(
+        'SELECT capture_id FROM recording_transcription UNION SELECT capture_id FROM transcribed_wavs',
+      ))
+        row['capture_id'] as String,
+    };
+    for (final id in recordings) {
+      if (transcriptionState(id)?.isIncomplete != true) {
+        setTranscriptionState(id, RecordingTranscription.retry);
+      }
+    }
+    _db.execute('DELETE FROM transcribed_wavs');
+    return recordings;
+  });
+
   void giveRetentionGrace(Iterable<String> ids, DateTime until) =>
       _transaction(() {
         for (final id in ids) {
@@ -546,6 +576,7 @@ final class DesktopNotes {
       'UPDATE notes SET body=?, revision=?, user_written=1 WHERE id=? AND meeting_id=?',
       [body, revision, expected.id, expected.meetingId],
     );
+    _recordNoteUiEdit(expected.meetingId, expected.id);
     _db.execute(
       'INSERT INTO note_suggestion_revisions VALUES (?, ?, ?, ?, ?, ?, ?)',
       [
@@ -930,8 +961,21 @@ final class DesktopNotes {
     );
   }
 
-  void edit(String meetingId, String id, String text) =>
-      _edit(meetingId, id, text, userWriting: true);
+  void edit(String meetingId, String id, String text) => _transaction(() {
+    _edit(meetingId, id, text, userWriting: true);
+    _recordNoteUiEdit(meetingId, id);
+  });
+
+  void _recordNoteUiEdit(String meetingId, String id) {
+    _db.execute('INSERT OR IGNORE INTO note_ui_edits VALUES (?,?)', [
+      meetingId,
+      id,
+    ]);
+    _db.execute('UPDATE notes SET user_written=1 WHERE meeting_id=? AND id=?', [
+      meetingId,
+      id,
+    ]);
+  }
 
   void _edit(
     String meetingId,
@@ -956,6 +1000,7 @@ final class DesktopNotes {
     ('notes', 'meeting_id'),
     ('note_corrections', 'meeting_id'),
     ('note_suggestion_revisions', 'meeting_id'),
+    ('note_ui_edits', 'meeting_id'),
     ('epoch_limits', 'meeting_id'),
     ('lifecycle', 'meeting_id'),
     ('captures', 'id'),
@@ -983,6 +1028,7 @@ final class DesktopNotes {
             'notes',
             'note_corrections',
             'note_suggestion_revisions',
+            'note_ui_edits',
           }.contains(table)) {
         continue;
       }
@@ -1015,6 +1061,10 @@ final class DesktopNotes {
       'DELETE FROM note_suggestion_revisions WHERE meeting_id=? AND note_id=?',
       [meetingId, id],
     );
+    _db.execute('DELETE FROM note_ui_edits WHERE meeting_id=? AND note_id=?', [
+      meetingId,
+      id,
+    ]);
     _db.execute('DELETE FROM notes WHERE meeting_id=? AND id=?', [
       meetingId,
       id,
