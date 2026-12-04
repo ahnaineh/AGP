@@ -10,6 +10,7 @@ import 'package:agp/desktop_heads_up_calendar.dart';
 import 'package:agp/desktop_heads_up_dialog.dart';
 import 'package:agp/desktop_integration_review.dart';
 import 'package:agp/desktop_integrations.dart';
+import 'package:agp/integrations/oauth.dart' show ProviderSession;
 import 'package:agp/desktop_provider_profiles.dart' show KeyringProblem;
 import 'package:agp/main.dart';
 import 'package:agp_agent/agp_agent.dart';
@@ -155,6 +156,11 @@ class _Fixture {
       case 'slack.com/api/oauth.v2.access':
         final form = request.bodyFields;
         final google = target.startsWith('oauth2.');
+        final secret = ProviderSession.googleDesktopClientSecret;
+        expectSync(
+          form['client_secret'],
+          google && secret.isNotEmpty ? secret : isNull,
+        );
         if (form['grant_type'] == 'authorization_code') {
           final authorization = codes[form['code']]!.queryParameters;
           final challenge = base64Url
@@ -165,7 +171,6 @@ class _Fixture {
           expectSync(challenge, authorization['code_challenge']);
           expectSync(form['redirect_uri'], authorization['redirect_uri']);
           expectSync(form['client_id'], 'synthetic-app');
-          expectSync(form.containsKey('client_secret'), isFalse);
         } else if (!google) {
           expectSync(form['refresh_token'], 'synthetic-slack-refresh');
           refreshes++;
@@ -398,6 +403,21 @@ void main() {
       });
     },
   );
+
+  test('Calendar sends the Desktop client secret only to Google', () async {
+    final previous = ProviderSession.googleDesktopClientSecret;
+    ProviderSession.googleDesktopClientSecret = 'synthetic-desktop-secret';
+    addTearDown(() => ProviderSession.googleDesktopClientSecret = previous);
+    fixture.expireCalendar = true;
+    await _connect(host, IntegrationProvider.calendar);
+    host.grant(_calRead);
+    await _readCalendar(host);
+    final tokens = fixture.requests.where((r) => r.url.path == '/token');
+    expect(tokens, hasLength(2));
+    for (final request in tokens) {
+      expect(request.bodyFields['client_secret'], 'synthetic-desktop-secret');
+    }
+  });
 
   test('Calendar event payloads use the shared IANA zone rules', () {
     CalendarEventAction action(String timezone) => CalendarEventAction(
@@ -802,15 +822,15 @@ void main() {
       await open(replay: true);
       await tap('Settings');
       for (final (section, content) in [
-        ('Connections', 'Add connection'),
+        ('AI models', 'Add connection'),
         (
-          'Transcription',
-          'Transcription requires a Linux recording workspace.',
+          'Recording & transcription',
+          'Transcription requires a recording workspace.',
         ),
-        ('Memory & notes', 'Personal memory'),
+        ('Privacy & data', 'Personal memory'),
         ('Integrations', 'Connected apps'),
-        ('Advanced', 'Model overrides'),
-        ('Chat provider', 'Add a compatible model in Connections.'),
+        ('Advanced', 'Workspace details'),
+        ('AI models', 'Add a compatible model in Connections.'),
       ]) {
         await tap(section);
         expect(find.text(content), findsWidgets);
@@ -819,7 +839,7 @@ void main() {
       await tester.tap(find.byKey(SettingsOverlayHost.closeButtonKey));
       await tester.pumpAndSettle();
       await tap('Meetings');
-      await tap('Meeting heads-up');
+      await tap('Heads Up');
       await tap('Send the agenda');
       await tap('Dismiss');
       await tap('Move the venue booking to December 2');
@@ -887,7 +907,7 @@ void main() {
 
       await open();
       await tap('Meetings');
-      await tap('Meeting heads-up');
+      await tap('Heads Up');
       expect(find.text('Send the agenda'), findsNothing);
       await tap('Show dismissed');
       expect(find.text('Send the agenda'), findsOneWidget);

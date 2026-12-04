@@ -670,6 +670,10 @@ class _DesktopShellState extends State<DesktopShell>
     });
   }
 
+  /// Starts recording from the empty Meetings page, the same way the
+  /// sidebar Record button does.
+  void _recordMeeting() => _startRecordingFromFind();
+
   void _startRecordingFromFind() {
     final controls = widget.capture?.controls;
     if (controls == null) return;
@@ -1082,11 +1086,11 @@ class _DesktopShellState extends State<DesktopShell>
     listenable: Listenable.merge([_headsUp, c]),
     builder: (_, _) => SwitchListTile(
       contentPadding: EdgeInsets.zero,
-      title: const Text('Live heads-up'),
+      title: const Text('Live Heads Up'),
       subtitle: Text(
         c.headsUpProvider == null
-            ? 'Connect a chat model to check finalized speaker turns.'
-            : 'Sends finalized speaker turns to ${c.headsUpProvider!.modelId} during live transcription.',
+            ? 'Connect a chat model to check each turn while you record.'
+            : 'Checks each turn with ${c.headsUpProvider!.modelId} while you record.',
       ),
       value: _headsUp.enabled,
       onChanged: (value) => act(() async => _headsUp.setEnabled(value)),
@@ -1278,6 +1282,9 @@ class _DesktopShellState extends State<DesktopShell>
                                         onScopeInChat: _scopeMeetingInChat,
                                         onOpenConnections: _openConnections,
                                         onImportTranscript: _import,
+                                        onRecordMeeting: widget.capture == null
+                                            ? null
+                                            : _recordMeeting,
                                         onAct: act,
                                         showImportButton: false,
                                         highlightedSourceId:
@@ -1285,6 +1292,7 @@ class _DesktopShellState extends State<DesktopShell>
                                         highlightedRevision:
                                             _highlightedRevision,
                                         highlightNonce: _highlightNonce,
+                                        uiPreferences: widget.uiPreferences,
                                       ),
                                     if (!_settingsOpen &&
                                         _destination == AgpDestination.memory)
@@ -1330,6 +1338,8 @@ class _DesktopShellState extends State<DesktopShell>
                           resetWorkspace: widget.reopenWorkspace == null
                               ? null
                               : _resetWorkspace,
+                          onOpenMemory: () =>
+                              _selectDestination(AgpDestination.memory),
                           leave: () => setState(() => _settingsOpen = false),
                         ),
                       ),

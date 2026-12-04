@@ -26,6 +26,8 @@ class UiPreferencesStore extends ChangeNotifier
         chatWidth: initial.chatWidth,
         sidebarCollapsed: initial.sidebarCollapsed,
         sendWithEnter: initial.sendWithEnter,
+        meetingPanelOpen: initial.meetingPanelOpen,
+        meetingPanelWidth: initial.meetingPanelWidth,
         customAccentHex: initial.customAccentHex,
       );
 
@@ -110,6 +112,8 @@ class UiPreferencesStore extends ChangeNotifier
     AgpChatWidth? chatWidth,
     bool? sidebarCollapsed,
     bool? sendWithEnter,
+    bool? meetingPanelOpen,
+    double? meetingPanelWidth,
     String? customAccentHex,
     bool clearCustomAccent = false,
   }) {
@@ -123,6 +127,8 @@ class UiPreferencesStore extends ChangeNotifier
       chatWidth: chatWidth,
       sidebarCollapsed: sidebarCollapsed,
       sendWithEnter: sendWithEnter,
+      meetingPanelOpen: meetingPanelOpen,
+      meetingPanelWidth: meetingPanelWidth,
       customAccentHex: customAccentHex,
       clearCustomAccent: clearCustomAccent,
     );
@@ -141,6 +147,8 @@ class UiPreferencesStore extends ChangeNotifier
       chatWidth: next.chatWidth,
       sidebarCollapsed: next.sidebarCollapsed,
       sendWithEnter: next.sendWithEnter,
+      meetingPanelOpen: next.meetingPanelOpen,
+      meetingPanelWidth: next.meetingPanelWidth,
       customAccentHex: next.customAccentHex,
     );
     final changed = _applyInMemory(validated);

@@ -143,7 +143,14 @@ void main() {
         );
         await tester.tap(find.text('Meetings'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Meeting notes'));
+        // The Notes and Heads Up panel docks beside the meeting when it fits
+        // and slides over it otherwise; open it if it is not showing.
+        final panelToggle = find.byKey(const ValueKey('meeting-panel-toggle'));
+        if (find.text('Add a meeting note').evaluate().isEmpty) {
+          await tester.tap(panelToggle);
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.text('Notes'));
         await tester.pumpAndSettle();
         await tester.enterText(
           find.widgetWithText(TextField, 'Add a meeting note'),

@@ -217,10 +217,10 @@ void main() {
       await sizeDesk(tester);
       await tester.pumpWidget(app(MeetingsWorkspace(controller: c)));
       await tester.pumpAndSettle();
-      expect(find.text('Your meetings library is empty'), findsOneWidget);
+      expect(find.text('No meetings yet'), findsOneWidget);
       expect(_duo(DuoPose.waving), findsOneWidget);
-      expect(find.text('Import transcript'), findsOneWidget);
-      expect(find.text('Add synthetic example'), findsOneWidget);
+      expect(find.text('Import a transcript'), findsOneWidget);
+      expect(find.text('Try an example meeting'), findsOneWidget);
     });
 
     testWidgets('empty personal memory has Duo waving', (tester) async {

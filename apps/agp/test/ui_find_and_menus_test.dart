@@ -544,9 +544,14 @@ void main() {
         findsOneWidget,
       );
 
-      final menus = find.byTooltip('More meeting actions');
-      expect(menus, findsNWidgets(2)); // Library toolbar and meeting header.
-      await tester.tap(menus.first);
+      // Library toolbar menu, plus the meeting header's own menu.
+      expect(
+        find.byKey(const ValueKey('meeting-overflow-menu')),
+        findsOneWidget,
+      );
+      final menus = find.byKey(const ValueKey('library-overflow-menu'));
+      expect(menus, findsOneWidget);
+      await tester.tap(menus);
       await tester.pumpAndSettle();
       expect(find.text('Meeting records'), findsOneWidget);
       await tester.tap(find.text('Meeting records'));
@@ -605,7 +610,7 @@ void main() {
 
       // Transcribe left the audio strip; it lives in the meeting menu now.
       expect(find.widgetWithText(FilledButton, 'Transcribe'), findsNothing);
-      await tester.tap(find.byTooltip('More meeting actions'));
+      await tester.tap(find.byKey(const ValueKey('meeting-overflow-menu')));
       await tester.pumpAndSettle();
       expect(find.text('Meeting records'), findsOneWidget);
       expect(find.text('Transcribe this recording'), findsOneWidget);

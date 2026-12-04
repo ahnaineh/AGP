@@ -62,6 +62,8 @@ class UiPreferences {
     this.chatWidth = AgpChatWidth.comfortable,
     this.sidebarCollapsed = false,
     this.sendWithEnter = true,
+    this.meetingPanelOpen = true,
+    this.meetingPanelWidth = defaultMeetingPanelWidth,
     this.customAccentHex,
   });
 
@@ -77,6 +79,8 @@ class UiPreferences {
     AgpChatWidth chatWidth = AgpChatWidth.comfortable,
     bool sidebarCollapsed = false,
     bool sendWithEnter = true,
+    bool meetingPanelOpen = true,
+    double meetingPanelWidth = defaultMeetingPanelWidth,
     String? customAccentHex,
   }) => UiPreferences(
     themeMode: themeMode,
@@ -88,6 +92,8 @@ class UiPreferences {
     chatWidth: chatWidth,
     sidebarCollapsed: sidebarCollapsed,
     sendWithEnter: sendWithEnter,
+    meetingPanelOpen: meetingPanelOpen,
+    meetingPanelWidth: clampMeetingPanelWidth(meetingPanelWidth),
     customAccentHex: normalizeAccentHex(customAccentHex),
   );
 
@@ -122,6 +128,12 @@ class UiPreferences {
       sendWithEnter: map['sendWithEnter'] is bool
           ? map['sendWithEnter'] as bool
           : defaults.sendWithEnter,
+      meetingPanelOpen: map['meetingPanelOpen'] is bool
+          ? map['meetingPanelOpen'] as bool
+          : defaults.meetingPanelOpen,
+      meetingPanelWidth: map['meetingPanelWidth'] is num
+          ? (map['meetingPanelWidth'] as num).toDouble()
+          : defaults.meetingPanelWidth,
       customAccentHex: map['customAccentHex'] is String
           ? map['customAccentHex'] as String
           : null,
@@ -135,6 +147,9 @@ class UiPreferences {
   static const double minContrast = 0.85;
   static const double maxContrast = 1.25;
   static const double defaultContrast = 1.0;
+  static const double minMeetingPanelWidth = 260;
+  static const double maxMeetingPanelWidth = 480;
+  static const double defaultMeetingPanelWidth = 312;
 
   static const UiPreferences defaults = UiPreferences();
 
@@ -150,6 +165,12 @@ class UiPreferences {
   /// When `true`, Enter submits chat input and Shift+Enter inserts a newline.
   /// When `false`, Ctrl/Cmd+Enter submits and Enter inserts a newline.
   final bool sendWithEnter;
+
+  /// Whether the Notes and Heads Up panel sits open beside a meeting.
+  final bool meetingPanelOpen;
+
+  /// Width of the Notes and Heads Up panel, in logical pixels.
+  final double meetingPanelWidth;
 
   /// Optional validated `#RRGGBB` accent override; `null` uses palette accent.
   final String? customAccentHex;
@@ -183,6 +204,13 @@ class UiPreferences {
     if (value.isNaN || value.isInfinite) return defaultContrast;
     final clamped = value.clamp(minContrast, maxContrast).toDouble();
     return double.parse(clamped.toStringAsFixed(2));
+  }
+
+  static double clampMeetingPanelWidth(double value) {
+    if (value.isNaN || value.isInfinite) return defaultMeetingPanelWidth;
+    return value
+        .clamp(minMeetingPanelWidth, maxMeetingPanelWidth)
+        .roundToDouble();
   }
 
   static bool isValidAccentHex(String? raw) =>
@@ -240,6 +268,8 @@ class UiPreferences {
     AgpChatWidth? chatWidth,
     bool? sidebarCollapsed,
     bool? sendWithEnter,
+    bool? meetingPanelOpen,
+    double? meetingPanelWidth,
     String? customAccentHex,
     bool clearCustomAccent = false,
   }) => UiPreferences.validated(
@@ -252,6 +282,8 @@ class UiPreferences {
     chatWidth: chatWidth ?? this.chatWidth,
     sidebarCollapsed: sidebarCollapsed ?? this.sidebarCollapsed,
     sendWithEnter: sendWithEnter ?? this.sendWithEnter,
+    meetingPanelOpen: meetingPanelOpen ?? this.meetingPanelOpen,
+    meetingPanelWidth: meetingPanelWidth ?? this.meetingPanelWidth,
     customAccentHex: clearCustomAccent
         ? null
         : (customAccentHex ?? this.customAccentHex),
@@ -268,6 +300,8 @@ class UiPreferences {
     'chatWidth': chatWidth.name,
     'sidebarCollapsed': sidebarCollapsed,
     'sendWithEnter': sendWithEnter,
+    'meetingPanelOpen': meetingPanelOpen,
+    'meetingPanelWidth': meetingPanelWidth,
     'customAccentHex': customAccentHex,
   };
 
@@ -284,6 +318,8 @@ class UiPreferences {
           chatWidth == other.chatWidth &&
           sidebarCollapsed == other.sidebarCollapsed &&
           sendWithEnter == other.sendWithEnter &&
+          meetingPanelOpen == other.meetingPanelOpen &&
+          meetingPanelWidth == other.meetingPanelWidth &&
           customAccentHex == other.customAccentHex;
 
   @override
@@ -297,6 +333,8 @@ class UiPreferences {
     chatWidth,
     sidebarCollapsed,
     sendWithEnter,
+    meetingPanelOpen,
+    meetingPanelWidth,
     customAccentHex,
   );
 
@@ -307,5 +345,7 @@ class UiPreferences {
       'density: ${density.name}, fontScale: $fontScale, '
       'contrast: $contrast, chatWidth: ${chatWidth.name}, '
       'sidebarCollapsed: $sidebarCollapsed, sendWithEnter: $sendWithEnter, '
+      'meetingPanelOpen: $meetingPanelOpen, '
+      'meetingPanelWidth: $meetingPanelWidth, '
       'customAccentHex: $customAccentHex)';
 }
