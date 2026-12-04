@@ -3,12 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:agp/desktop_controller.dart';
+import 'package:agp/desktop_data_reset.dart';
 import 'package:agp/desktop_personal_memory_learner.dart';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_chat/agp_chat.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:path/path.dart' as p;
 
 import 'desktop_integration_test.dart'
     show call, message, offlineProvider, openAiResponse;
@@ -320,6 +322,142 @@ void main() {
     };
     expect(current, {'Prefers coffee', 'Works at Example Labs'});
     expect(desktop.personalMemory.entry(tea.id)!.current, isFalse);
+  });
+
+  test('an entry forgotten while learning runs is not brought back', () async {
+    desktop.setPersonalMemoryEnabled(true);
+    final tea = desktop.personalMemory.save(statement: 'Prefers tea');
+    final veg = desktop.personalMemory.save(statement: 'Is vegetarian');
+    final reply = Completer<void>();
+    final started = Completer<void>();
+    final client = MockClient((request) async {
+      if (_isLearner(request)) {
+        started.complete();
+        await reply.future;
+        return _changes([
+          {
+            'action': 'replace',
+            'id': tea.id,
+            'turn': 0,
+            'statement': 'Prefers coffee',
+          },
+          {'action': 'add', 'turn': 0, 'statement': 'I am vegetarian'},
+        ]);
+      }
+      return _answer('Noted.');
+    });
+    addTearDown(client.close);
+    await desktop.ask(
+      'As a vegetarian, I now prefer coffee over tea.',
+      client: client,
+    );
+    await started.future;
+    desktop.forgetPersonalMemory(tea.id);
+    desktop.forgetPersonalMemory(veg.id);
+    reply.complete();
+    await desktop.personalMemoryLearner.idle();
+    expect(desktop.personalMemory.entries(), isEmpty);
+  });
+
+  test('turning sharing off stops queued and in-flight learning', () async {
+    desktop.setPersonalMemoryEnabled(true);
+    final reply = Completer<void>();
+    final started = Completer<void>();
+    var learnerCalls = 0;
+    final client = MockClient((request) async {
+      if (_isLearner(request)) {
+        learnerCalls++;
+        started.complete();
+        await reply.future;
+        return _changes([
+          {'action': 'add', 'turn': 0, 'statement': 'Is vegetarian'},
+        ]);
+      }
+      return _answer('Okay.');
+    });
+    addTearDown(client.close);
+    await desktop.ask("I'm vegetarian.", client: client);
+    await started.future;
+    // A second exchange queues behind the running request.
+    await desktop.ask('I work at Example Labs.', client: client);
+    desktop.setPersonalMemoryEnabled(false);
+    reply.complete();
+    await desktop.personalMemoryLearner.idle().timeout(
+      const Duration(seconds: 5),
+    );
+    expect(learnerCalls, 1);
+    expect(desktop.personalMemory.entries(), isEmpty);
+    expect(desktop.personalMemoryLearner.running, isFalse);
+  });
+
+  test('erasing chat history restarts learning on the new chat', () async {
+    desktop.setPersonalMemoryEnabled(true);
+    final learnerTurns = <List<String>>[];
+    final client = MockClient((request) async {
+      if (_isLearner(request)) {
+        learnerTurns.add([
+          for (final turn in _learnerInput(request)['turns'] as List)
+            turn['user'] as String,
+        ]);
+        return _changes([]);
+      }
+      return _answer('Okay.');
+    });
+    addTearDown(client.close);
+    for (var i = 1; i <= 4; i++) {
+      await ask('Old message $i.', client);
+    }
+    expect(learnerTurns, hasLength(4));
+
+    await desktop.close();
+    await DesktopDataReset(dir).stage(DataReset.chat);
+    desktop = await DesktopController.open(dir);
+    desktop.configure(offlineProvider());
+    desktop.setPersonalMemoryEnabled(true);
+    expect(desktop.turns, isEmpty);
+    await ask("I'm vegetarian.", client);
+    await ask('I work at Example Labs.', client);
+    expect(learnerTurns.skip(4), [
+      ["I'm vegetarian."],
+      ['I work at Example Labs.'],
+    ]);
+  });
+
+  test('erasing personal memory does not relearn old chat', () async {
+    desktop.setPersonalMemoryEnabled(true);
+    final learnerTurns = <List<String>>[];
+    final client = MockClient((request) async {
+      if (_isLearner(request)) {
+        learnerTurns.add([
+          for (final turn in _learnerInput(request)['turns'] as List)
+            turn['user'] as String,
+        ]);
+        return _changes([
+          {'action': 'add', 'turn': 0, 'statement': 'Is vegetarian'},
+        ]);
+      }
+      return _answer('Okay.');
+    });
+    addTearDown(client.close);
+    await ask("I'm vegetarian.", client);
+    expect(desktop.personalMemory.entries(), hasLength(1));
+
+    await desktop.close();
+    await File(p.join(dir.path, 'personal-learning-fixture.jsonl')).create();
+    await DesktopDataReset(dir).stage(DataReset.assistant);
+    desktop = await DesktopController.open(dir);
+    desktop.configure(offlineProvider());
+    desktop.setPersonalMemoryEnabled(true);
+    expect(desktop.personalMemory.entries(), isEmpty);
+    expect(
+      dir.listSync().where(
+        (f) => p.basename(f.path).startsWith('personal-learning-'),
+      ),
+      isEmpty,
+    );
+    await ask('Thanks.', client);
+    // The erased fact is not learned again from the kept chat.
+    expect(learnerTurns.last, ['Thanks.']);
   });
 
   test('invalid decisions are rejected', () {

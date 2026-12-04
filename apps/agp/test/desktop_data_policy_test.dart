@@ -2340,6 +2340,11 @@ void main() {
             DataReset.assistant,
             DataReset.meetings,
           },
+          'personal-learning-fixture.jsonl': {
+            DataReset.chat,
+            DataReset.assistant,
+          },
+          'personal-memory-learning.json': {DataReset.settings},
           'integrations-v1.sqlite3': {DataReset.integrations},
           'ui-preferences.json': {DataReset.settings},
           'embedding-models/download.bin': <DataReset>{},

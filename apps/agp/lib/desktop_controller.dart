@@ -2312,22 +2312,22 @@ class DesktopController extends ChangeNotifier {
           }
           _scheduleBackgroundSynthesis();
           embeddings.wake();
-          if (started && !_closing) _exchangeCompleted(id, client);
           if (!_closing) notifyListeners();
         }
+        if (started && !_closing) await _exchangeCompleted(id, client);
       }
     }
   }
 
   /// Hands a finished exchange to background personal memory learning.
-  void _exchangeCompleted(String runId, http.Client? client) {
+  Future<void> _exchangeCompleted(String runId, http.Client? client) async {
     final sequence = turns
         .where((turn) => turn.runId == runId)
         .firstOrNull
         ?.submissionSequence;
     if (sequence == null) return;
     try {
-      personalMemoryLearner.exchangeCompleted(
+      await personalMemoryLearner.exchangeCompleted(
         branch,
         sequence,
         runId: runId,
@@ -2348,6 +2348,13 @@ class DesktopController extends ChangeNotifier {
         connection: () => providerForRole(ProviderRole.memory),
         consented: () => _personalMemoryEnabled,
         readTurns: _learnerTurns,
+        runExists: (branchId, runId) async {
+          try {
+            return (await chat.run(runId)).branchId == branchId;
+          } on ChatConflict {
+            return false;
+          }
+        },
         chatIdle: () async {
           while (busy && !_closing) {
             final answer = _active;

@@ -133,7 +133,8 @@ class DesktopPersonalMemory {
       CREATE TABLE forget_runs (run_id TEXT PRIMARY KEY NOT NULL);
       CREATE TABLE learner_cursors (
         branch_id TEXT PRIMARY KEY NOT NULL,
-        through_sequence INTEGER NOT NULL
+        through_sequence INTEGER NOT NULL,
+        anchor_run TEXT
       );
       CREATE TABLE learner_retries (
         branch_id TEXT NOT NULL,
@@ -243,26 +244,35 @@ class DesktopPersonalMemory {
     'user', 'users', 'they', 'theyre', 're', 'that', 'to',
   };
 
-  static Set<String> _gist(String text) =>
-      words(text).where((w) => !_filler.contains(w)).toSet();
+  /// The meaning-bearing words in order: "tea over coffee" and "coffee
+  /// over tea" differ.
+  static List<String> _gist(String text) =>
+      words(text).where((w) => !_filler.contains(w)).toList();
+
+  /// Whether two statements say the same thing, ignoring case, punctuation
+  /// and filler words but not word order.
+  static bool sameStatement(String a, String b) {
+    final x = _gist(a), y = _gist(b);
+    if (x.isEmpty || x.length != y.length) return false;
+    for (var i = 0; i < x.length; i++) {
+      if (x[i] != y[i]) return false;
+    }
+    return true;
+  }
 
   static String? _topicKey(String? topic) {
     final key = words(topic ?? '').join(' ');
     return key.isEmpty ? null : key;
   }
 
-  /// A current entry that says the same thing: equal after lowercasing,
-  /// dropping punctuation and filler words ("I am vegetarian" and
-  /// "Is vegetarian"), with the same topic.
+  /// A current entry that says the same thing ([sameStatement]: "I am
+  /// vegetarian" and "Is vegetarian"), with the same topic.
   PersonalMemoryEntry? duplicateOf(String statement, {String? topic}) {
-    final gist = _gist(statement);
-    if (gist.isEmpty) return null;
     final key = _topicKey(topic);
     for (final e in entries()) {
       if (e.current &&
           _topicKey(e.topic) == key &&
-          _gist(e.statement).length == gist.length &&
-          _gist(e.statement).containsAll(gist)) {
+          sameStatement(e.statement, statement)) {
         return e;
       }
     }
@@ -338,18 +348,37 @@ class DesktopPersonalMemory {
     return rows.isEmpty ? null : rows.single['through_sequence'] as int;
   }
 
-  void _setCursor(String branchId, int sequence) => _db.execute(
-    'INSERT INTO learner_cursors VALUES (?, ?) ON CONFLICT(branch_id) DO UPDATE '
-    'SET through_sequence = max(through_sequence, excluded.through_sequence)',
-    [branchId, sequence],
-  );
+  /// A run in the chat database the cursor was read from. If that run no
+  /// longer exists, chat history was erased and the cursor no longer applies.
+  String? learnerAnchor(String branchId) {
+    final rows = _db.select(
+      'SELECT anchor_run FROM learner_cursors WHERE branch_id = ?',
+      [branchId],
+    );
+    return rows.isEmpty ? null : rows.single['anchor_run'] as String?;
+  }
+
+  void _setCursor(String branchId, int sequence, String? anchorRun) =>
+      _db.execute(
+        'INSERT INTO learner_cursors VALUES (?, ?, ?) ON CONFLICT(branch_id) '
+        'DO UPDATE SET through_sequence = '
+        'max(through_sequence, excluded.through_sequence), '
+        'anchor_run = coalesce(excluded.anchor_run, anchor_run)',
+        [branchId, sequence, anchorRun],
+      );
+
+  /// Forgets how far [branchId] was read, after its chat history was erased.
+  void resetLearning(String branchId) => _transaction(() {
+    _db.execute('DELETE FROM learner_cursors WHERE branch_id = ?', [branchId]);
+    _db.execute('DELETE FROM learner_retries WHERE branch_id = ?', [branchId]);
+  });
 
   /// Marks turns through [sequence] as read without learning from them, for
-  /// exchanges made while learning was off.
-  /// [runId], when given, is also dropped from the turns awaiting a retry.
+  /// exchanges made while learning was off. [runId], a run in this chat,
+  /// anchors the cursor and is dropped from the turns awaiting a retry.
   void skipLearning(String branchId, int sequence, {String? runId}) =>
       _transaction(() {
-        _setCursor(branchId, sequence);
+        _setCursor(branchId, sequence, runId);
         if (runId != null) {
           _db.execute(
             'DELETE FROM learner_retries WHERE branch_id = ? AND run_id = ?',
@@ -387,13 +416,14 @@ class DesktopPersonalMemory {
   /// Applies background learning, moves the cursor and updates the turns
   /// awaiting a retry, in one transaction. Fails with [StateError] if another
   /// pass changed the cursor or retries first. Duplicates of current entries
-  /// and replacements of entries that no longer exist are skipped rather
-  /// than stored twice or failing the batch.
+  /// are not stored twice, and a replacement of an entry that was forgotten
+  /// or replaced meanwhile is skipped.
   List<PersonalMemoryEntry> applyLearned({
     required String branchId,
     required int? expectedCursor,
     Map<String, int>? expectedRetries,
     required int? throughSequence,
+    String? anchorRun,
     required List<LearnedChange> changes,
     Map<String, int> addRetries = const {},
     Set<String> removeRetries = const {},
@@ -408,17 +438,22 @@ class DesktopPersonalMemory {
     final saved = <PersonalMemoryEntry>[];
     for (final change in changes) {
       final replaces = change.replaces;
+      // The entry was forgotten or replaced while learning ran: never write
+      // over it or bring it back.
+      if (replaces != null && entry(replaces)?.current != true) continue;
       final before = duplicateOf(change.statement, topic: change.topic);
       final result = _insert(
         statement: change.statement,
         topic: change.topic,
-        replaces: replaces != null && entry(replaces) != null ? replaces : null,
+        replaces: replaces,
         sourceRunId: change.sourceRunId,
         learned: true,
       );
       if (before == null) saved.add(result.saved);
     }
-    if (throughSequence != null) _setCursor(branchId, throughSequence);
+    if (throughSequence != null) {
+      _setCursor(branchId, throughSequence, anchorRun);
+    }
     for (final runId in removeRetries) {
       _db.execute(
         'DELETE FROM learner_retries WHERE branch_id = ? AND run_id = ?',

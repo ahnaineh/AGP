@@ -234,6 +234,50 @@ void main() {
     expect(store.learnerRetries('branch').containsKey('r32'), isFalse);
   });
 
+  test('word order matters for duplicates', () {
+    final tea = store.save(statement: 'I prefer tea over coffee.');
+    final coffee = store.save(
+      statement: 'I prefer coffee over tea.',
+      replaces: tea.id,
+    );
+    expect(coffee.id, isNot(tea.id));
+    expect(store.entry(tea.id)!.current, isFalse);
+    expect(store.entries().where((e) => e.current).single.id, coffee.id);
+  });
+
+  test('learning never replaces a forgotten or replaced entry', () {
+    final tea = store.save(statement: 'Prefers tea');
+    final walk = store.save(statement: 'Walks to work');
+    store.save(statement: 'Cycles to work', replaces: walk.id);
+    store.forget(tea.id);
+    final saved = store.applyLearned(
+      branchId: 'branch',
+      expectedCursor: null,
+      throughSequence: 3,
+      changes: [
+        (
+          statement: 'Prefers coffee',
+          topic: null,
+          replaces: tea.id,
+          sourceRunId: 'r1',
+        ),
+        (
+          statement: 'Drives to work',
+          topic: null,
+          replaces: walk.id,
+          sourceRunId: 'r1',
+        ),
+      ],
+    );
+    expect(saved, isEmpty);
+    expect(store.entry(tea.id), isNull);
+    expect(store.entries().map((e) => e.statement), [
+      'Cycles to work',
+      'Walks to work',
+    ]);
+    expect(store.learnerCursor('branch'), 3);
+  });
+
   test('a version 1 database is upgraded in place', () async {
     store.close();
     final path = '${dir.path}/v1.sqlite';

@@ -501,16 +501,22 @@ final class DesktopDataReset {
           name.startsWith('note-suggestion-') && name.endsWith('.jsonl'),
     DataReset.chat =>
       _db(name, 'chat.sqlite') ||
-          (name.startsWith('request-') || name.startsWith('compaction-')) &&
+          (name.startsWith('request-') ||
+                  name.startsWith('compaction-') ||
+                  // Learning requests quote chat turns.
+                  name.startsWith('personal-learning-')) &&
               name.endsWith('.jsonl'),
     DataReset.assistant =>
       _db(name, 'personal-memory.sqlite') ||
-          name.startsWith('note-suggestion-') && name.endsWith('.jsonl'),
+          (name.startsWith('note-suggestion-') ||
+                  name.startsWith('personal-learning-')) &&
+              name.endsWith('.jsonl'),
     DataReset.integrations => _db(name, 'integrations-v1.sqlite3'),
     DataReset.settings =>
       const {
             'ui-preferences.json',
             'background-synthesis.json',
+            'personal-memory-learning.json',
             'provider-profiles-v1.json',
             'transcription-profiles-v1.json',
             'embeddings.json',
