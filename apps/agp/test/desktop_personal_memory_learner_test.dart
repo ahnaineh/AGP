@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:agp/desktop_agent_actions.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_data_reset.dart';
 import 'package:agp/desktop_personal_memory_learner.dart';
@@ -42,6 +43,8 @@ void main() {
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('agp-learner-');
     desktop = await DesktopController.open(dir);
+    // These tests let the assistant write without the approval card.
+    await desktop.agentActions.setMode(AgentActionMode.auto);
     desktop.configure(offlineProvider());
   });
 
