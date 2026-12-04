@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import 'profiles.dart';
+
 /// Every required runtime/model input must be independently pinned by the host.
 enum E5ArtifactRole {
   model,
@@ -104,44 +106,16 @@ final class E5BundleManifest {
   /// Point-in-time verification only. Future native provisioning must keep the
   /// installed directory immutable through session creation/use (TOCTOU).
   Future<VerifiedE5Bundle> verifyInstalled(Directory directory) async {
-    final root = await directory.resolveSymbolicLinks();
-    final paths = <E5ArtifactRole, String>{};
-    for (final role in E5ArtifactRole.values) {
-      final pin = artifacts[role]!;
-      final path = p.joinAll([root, ...pin.path.split('/')]);
-      final file = File(path);
-      final type = await FileSystemEntity.type(path, followLinks: false);
-      if (type == FileSystemEntityType.notFound) {
-        throw FileSystemException('Missing pinned E5 artifact', path);
-      }
-      if (type != FileSystemEntityType.file ||
-          await file.resolveSymbolicLinks() != path ||
-          !p.isWithin(root, path)) {
-        throw FormatException(
-          'Expected a regular E5 artifact file: ${pin.path}',
-        );
-      }
-      if (await file.length() != pin.bytes ||
-          (await sha256.bind(file.openRead()).first).toString() !=
-              pin.sha256Hex) {
-        throw FormatException('E5 artifact failed verification: ${pin.path}');
-      }
-      paths[role] = path;
-    }
-    // Read the metadata as a second snapshot and check its hash again.
-    Future<Map<String, dynamic>> metadata(E5ArtifactRole role) async {
-      final bytes = await File(paths[role]!).readAsBytes();
-      if (sha256.convert(bytes).toString() != artifacts[role]!.sha256Hex) {
-        throw FormatException('E5 metadata changed during verification');
-      }
-      return jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
-    }
-
-    final config = await metadata(E5ArtifactRole.modelConfig);
-    final tokenizerConfig = await metadata(E5ArtifactRole.tokenizerConfig);
-    final tokenizer = await metadata(E5ArtifactRole.tokenizer);
-    validateE5Metadata(config, tokenizerConfig, tokenizer);
-    return VerifiedE5Bundle._(this, root, Map.unmodifiable(paths));
+    final paths = await verifyPinnedFiles(
+      directory,
+      artifacts,
+      EmbeddingModels.e5Small,
+    );
+    return VerifiedE5Bundle._(
+      this,
+      await directory.resolveSymbolicLinks(),
+      paths,
+    );
   }
 }
 
@@ -150,62 +124,4 @@ final class VerifiedE5Bundle {
   final E5BundleManifest manifest;
   final String directory;
   final Map<E5ArtifactRole, String> paths;
-}
-
-/// BertModel describes the encoder, not its tokenizer algorithm. Padding, if a
-/// later batching adapter needs it, must use tokenizer id 1, never config id 0.
-void validateE5Metadata(
-  Map<String, dynamic> config,
-  Map<String, dynamic> tokenizerConfig,
-  Map<String, dynamic> tokenizer,
-) {
-  if (config['model_type'] != 'bert' ||
-      config['hidden_size'] != 384 ||
-      config['max_position_embeddings'] != 512 ||
-      config['vocab_size'] != 250037 ||
-      config['pad_token_id'] != 0 ||
-      tokenizerConfig['tokenizer_class'] != 'XLMRobertaTokenizer' ||
-      tokenizerConfig['model_max_length'] != 512 ||
-      tokenizerConfig['pad_token'] != '<pad>' ||
-      (tokenizer['model'] as Map<String, dynamic>?)?['type'] != 'Unigram' ||
-      tokenizer['truncation'] != null ||
-      tokenizer['padding'] != null) {
-    throw FormatException('Unsupported E5 model/tokenizer metadata');
-  }
-  final added = tokenizer['added_tokens'] as List<dynamic>?;
-  for (final (id, token) in [(0, '<s>'), (1, '<pad>'), (2, '</s>')]) {
-    if (added == null ||
-        !added.any(
-          (dynamic item) =>
-              item is Map<String, dynamic> &&
-              item['id'] == id &&
-              item['content'] == token &&
-              item['special'] == true,
-        )) {
-      throw FormatException('Incorrect E5 special token ids');
-    }
-  }
-  final processor = tokenizer['post_processor'] as Map<String, dynamic>?;
-  final single = processor?['single'];
-  final specials = processor?['special_tokens'] as Map<String, dynamic>?;
-  final validSingle = switch (single) {
-    [
-      {'SpecialToken': {'id': '<s>', 'type_id': 0}},
-      {'Sequence': {'id': 'A', 'type_id': 0}},
-      {'SpecialToken': {'id': '</s>', 'type_id': 0}},
-    ] =>
-      true,
-    _ => false,
-  };
-  final validSpecials = switch (specials) {
-    {'<s>': {'ids': [0]}, '</s>': {'ids': [2]}} => true,
-    _ => false,
-  };
-  if (processor?['type'] != 'TemplateProcessing' ||
-      !validSingle ||
-      !validSpecials) {
-    throw FormatException(
-      'Unsupported E5 single-sequence special token template',
-    );
-  }
 }

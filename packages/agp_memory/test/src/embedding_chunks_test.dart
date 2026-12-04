@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:agp_memory/agp_memory.dart';
 import 'package:drift/drift.dart'
     show
@@ -12,6 +13,7 @@ import 'package:drift/drift.dart'
 import 'package:drift/native.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
+
 import '../../example/synthetic_chunk_encoder.dart';
 import 'embedding_index_test.dart' show source, profile, put, fails;
 
@@ -329,6 +331,36 @@ void main() {
       expect((await store.embeddingCoverage('g')).plannedChunks, 0);
     },
   );
+
+  test('activation deletes the retired generation\'s vectors', () async {
+    final dir = await Directory.systemTemp.createTemp('agp-retire');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/db.sqlite');
+    final disk = MemoryStore.open(file);
+    final encoder = SyntheticChunkEncoder();
+    await disk.ingest(source('s', content: _threeChunkTranscript()));
+    for (final id in ['old', 'new']) {
+      await buildEmbeddingBatch(disk, id, encoder);
+      await disk.activateEmbeddingGeneration(id);
+    }
+    expect((await disk.embeddingCoverage('old')).state, 'retired');
+    expect((await disk.embeddingCoverage('new')).complete, isTrue);
+    await disk.close();
+    final raw = sqlite3.open(file.path);
+    try {
+      int rows(String table, String id) =>
+          raw.select('SELECT count(*) AS n FROM $table WHERE generation_id=?', [
+                id,
+              ]).single['n']
+              as int;
+      for (final table in ['embedding_spans', 'embedding_plans']) {
+        expect(rows(table, 'old'), 0, reason: table);
+        expect(rows(table, 'new'), greaterThan(0), reason: table);
+      }
+    } finally {
+      raw.close();
+    }
+  });
 
   test(
     'restart resumes chunks and purges manifests/vectors in all generations',

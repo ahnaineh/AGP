@@ -231,8 +231,7 @@ class DesktopController extends ChangeNotifier {
   }
 
   final MemoryStore memory;
-  final Future<DesktopEmbeddingWorker> Function(Directory)?
-  _openEmbeddingWorker;
+  final DesktopEmbeddingOpener? _openEmbeddingWorker;
   late final embeddings = DesktopEmbeddings(
     directory,
     memory,
@@ -560,7 +559,7 @@ class DesktopController extends ChangeNotifier {
 
   static Future<DesktopController> open(
     Directory directory, {
-    Future<DesktopEmbeddingWorker> Function(Directory)? openEmbeddingWorker,
+    DesktopEmbeddingOpener? openEmbeddingWorker,
     ProviderKeyring providerKeyring = const DesktopProviderKeyring(),
     DesktopIntegrations? integrations,
     UiPreferencesStore? uiPreferences,

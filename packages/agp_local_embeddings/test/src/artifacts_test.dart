@@ -163,15 +163,19 @@ void main() {
   test(
     'metadata uses Unigram tokenizer with pad 1 despite model config pad 0',
     () {
-      validateE5Metadata(config, tokenizerConfig, tokenizer);
-      expect(
-        () => validateE5Metadata(
-          {...config, 'pad_token_id': 1},
-          tokenizerConfig,
-          tokenizer,
-        ),
-        throwsFormatException,
-      );
+      final e5 = EmbeddingModels.e5Small;
+      validateModelMetadata(e5, config, tokenizerConfig, tokenizer);
+      for (final changed in [
+        {...config, 'hidden_size': 768},
+        {...config, 'model_type': 'xlm-roberta'},
+        {...config, 'vocab_size': 250002},
+        {...config, 'max_position_embeddings': 256},
+      ]) {
+        expect(
+          () => validateModelMetadata(e5, changed, tokenizerConfig, tokenizer),
+          throwsFormatException,
+        );
+      }
       for (final changed in [
         {
           ...tokenizer,
@@ -192,7 +196,7 @@ void main() {
         },
       ]) {
         expect(
-          () => validateE5Metadata(config, tokenizerConfig, changed),
+          () => validateModelMetadata(e5, config, tokenizerConfig, changed),
           throwsFormatException,
         );
       }

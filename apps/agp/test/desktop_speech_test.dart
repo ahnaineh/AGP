@@ -10,6 +10,7 @@ import 'package:agp/desktop_speech_provider.dart';
 import 'package:agp/desktop_speech_run.dart';
 import 'package:agp/desktop_usage.dart';
 import 'package:agp_agent/agp_agent.dart' show LiveProvider;
+import 'package:agp_capture/agp_capture.dart' show captureClock;
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -189,6 +190,7 @@ void main() {
       format,
       0,
       Uint8List(rate * 4 ~/ 10),
+      captureClock.elapsed,
     );
     await _until(() => run.liveText.join().contains('Interim'));
     run.addPcm(
@@ -197,6 +199,7 @@ void main() {
       format,
       rate ~/ 10,
       Uint8List(rate * 4),
+      captureClock.elapsed,
     );
     await _until(() => liveTurns.isNotEmpty);
   }
@@ -603,6 +606,7 @@ Path(sys.argv[7]).write_text(json.dumps([
           format,
           0,
           Uint8List(rate * 4 ~/ 10),
+          captureClock.elapsed,
         );
         await _until(() => run.liveText.join().contains('Interim'));
         run.addPcm(
@@ -611,6 +615,7 @@ Path(sys.argv[7]).write_text(json.dumps([
           format,
           rate ~/ 10,
           Uint8List(rate * 4),
+          captureClock.elapsed,
         );
         await _until(() => run.liveText.join().contains('Final'));
         expect(await memory.findSources('Cedar budget'), isEmpty);
@@ -641,21 +646,25 @@ Path(sys.argv[7]).write_text(json.dumps([
       run.startCapture(id);
     }
 
-    void send(String track, String epoch, int frame, int frames) =>
-        run.addPcm(track, epoch, format, frame, Uint8List(frames * 4));
+    void send(String track, String epoch, int frame, int frames) => run.addPcm(
+      track,
+      epoch,
+      format,
+      frame,
+      Uint8List(frames * 4),
+      captureClock.elapsed,
+    );
 
     test(
       'order both routes on one recording clock and label each route',
       () async {
         await live(SpeechProvider.deepgram);
         expect(run.liveCaptioning, isTrue);
-        // The host starts the microphone, then system audio 500 ms later.
-        run.startRoute('microphone', 'initial', 0);
+        // The host asks both routes to start together, but system audio
+        // takes 500 ms longer to set up. Its first audio arrives later.
+        send('microphone', 'initial', 0, rate ~/ 10);
         await Future<void>.delayed(const Duration(milliseconds: 500));
-        run.startRoute('playbackStream', 'initial', 0);
-        for (final track in ['playbackStream', 'microphone']) {
-          send(track, 'initial', 0, rate ~/ 10);
-        }
+        send('playbackStream', 'initial', 0, rate ~/ 10);
         await _until(() => drafts().length == 2);
         for (final track in ['playbackStream', 'microphone']) {
           send(track, 'initial', rate ~/ 10, rate);
@@ -686,17 +695,20 @@ Path(sys.argv[7]).write_text(json.dumps([
         );
 
         // The routes saved different frame counts before the pause. On resume
-        // both are anchored when the host starts them again.
+        // each is anchored again when its first audio arrives.
         await Future<void>.delayed(const Duration(milliseconds: 700));
-        run.startRoute('microphone', 'resume-000000000001', rate * 60);
-        run.startRoute('playbackStream', 'resume-000000000001', rate * 58);
-        send('microphone', 'resume-000000000001', rate * 60, rate * 11 ~/ 10);
-        send(
-          'playbackStream',
-          'resume-000000000001',
-          rate * 58,
-          rate * 11 ~/ 10,
-        );
+        for (final (track, frame) in [
+          ('microphone', rate * 60),
+          ('playbackStream', rate * 58),
+        ]) {
+          send(track, 'resume-000000000001', frame, rate ~/ 10);
+        }
+        for (final (track, frame) in [
+          ('microphone', rate * 60),
+          ('playbackStream', rate * 58),
+        ]) {
+          send(track, 'resume-000000000001', frame + rate ~/ 10, rate);
+        }
         await _until(() => finals().length == 8);
         expect(
           [for (final line in finals().skip(4)) line.turn.text],
@@ -842,6 +854,7 @@ Path(sys.argv[7]).write_text(json.dumps([
       format,
       0,
       Uint8List(rate * 4 ~/ 10),
+      captureClock.elapsed,
     );
     await _until(() => run.status?.contains('Live gap') == true);
     await Future<void>.delayed(const Duration(milliseconds: 2100));
@@ -851,6 +864,7 @@ Path(sys.argv[7]).write_text(json.dumps([
       format,
       rate * 3,
       Uint8List(rate * 4),
+      captureClock.elapsed,
     );
     await _until(() => run.liveText.join().contains('Final'));
     expect(run.liveText.join(), contains('Connection 2'));
