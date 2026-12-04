@@ -9,6 +9,7 @@ import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_provider_profiles.dart';
 import 'package:agp/main.dart';
 import 'package:agp_agent/agp_agent.dart';
+import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
 
@@ -28,6 +29,81 @@ class _EphemeralKeyring implements ProviderKeyring {
 }
 
 bool interactiveMode() => Platform.environment['DUO_TEST_INTERACTIVE'] == '1';
+
+Future<void> _seedHistory(
+  DesktopController c, {
+  required bool localSummary,
+}) async {
+  const selected = 'synthetic-planning-transcript',
+      other = 'fixture-other-source';
+  const branch = DesktopController.branch;
+  final writer = await c.chat.acquireWriter('fixture-history');
+  final rows = [
+    ('Summary input marker', localSummary ? selected : other, false),
+    ('Selected history marker', selected, false),
+    ('Other history marker', other, false),
+    ('Mixed history marker', selected, true),
+  ];
+  for (final (i, (answer, source, inherited)) in rows.indexed) {
+    final run = 'fixture-history-$i';
+    await c.chat.submit(
+      writer,
+      branchId: branch,
+      expectedVersion: (await c.chat.branchHead(branch)).version,
+      submissionId: 'submit-$run',
+      runId: run,
+      text: 'Previous question $i',
+    );
+    await c.chat.startRun(writer, run);
+    if (i == 2) {
+      final context =
+          await ChatContextAssembler(
+            c.chat,
+            evidenceReader: ArchiveEvidenceReader(c.memory),
+            decodeAnswer: HistoricalAnswer.decodeInvestigation,
+          ).assemble(
+            writer: writer,
+            branchId: branch,
+            runId: run,
+            limits: ContextLimits(maxHistoryTurns: 1),
+            compaction: ChatCompaction(
+              maxInputBytes: 8000,
+              maxSummaryBytes: 1000,
+              summarize: (input, ensureCurrent) async {
+                await ensureCurrent();
+                if (!jsonEncode(input.toJson())
+                    .contains('Summary input marker')) {
+                  throw StateError(
+                    'The fixture summary missed its source turn.',
+                  );
+                }
+                return localSummary
+                    ? 'Selected summary marker'
+                    : 'Other summary marker';
+              },
+            ),
+          );
+      if (context.continuation == null) {
+        throw StateError('Missing fixture continuation.');
+      }
+    }
+    await c.chat.completeText(writer, run, [
+      jsonEncode({
+        'version': 2,
+        'automaticContext': true,
+        'text': answer,
+        'provider': 'codex',
+        'model': 'default',
+        'modelCalls': 1,
+        'toolCalls': 1,
+        'sourceSequence': await c.memory.sequence,
+        'evidence': [SourceRef(sourceId: source, revision: 1).toJson()],
+        if (inherited)
+          'contextEvidence': [SourceRef(sourceId: other, revision: 1).toJson()],
+      }),
+    ], isCancelled: () => false);
+  }
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -56,7 +132,11 @@ Future<void> main() async {
   var c = await DesktopController.open(dir, providerKeyring: keyring);
   try {
     await c.seedSynthetic();
-    final scopeControl = Platform.environment['DUO_TEST_SCOPE_CONTROL'] == '1';
+    final scriptedHistory =
+        Platform.environment['DUO_TEST_HISTORY_CONTROL'] == '1';
+    final scopeControl =
+        scriptedHistory ||
+        Platform.environment['DUO_TEST_SCOPE_CONTROL'] == '1';
     if (scopeControl) {
       await c.importTranscript(
         meeting: Meeting(
@@ -69,6 +149,11 @@ Future<void> main() async {
         revision: 1,
         text: '[00:00:01] UnrelatedSpeaker: This belongs to another meeting.',
       );
+    }
+    if (scriptedHistory) {
+      await _seedHistory(c, localSummary: provider == LiveProvider.pi);
+      await c.close();
+      c = await DesktopController.open(dir, providerKeyring: keyring);
     }
     runApp(AgpApp(controller: c));
     if (interactive) {
@@ -106,6 +191,21 @@ Future<void> main() async {
         await c.connectChatGpt();
       } else {
         await c.useInstalledAgent(provider);
+        if (Platform.environment['DUO_TEST_RECONNECT_MODEL']
+            case final model?) {
+          final id = c.providerRoute(ProviderRole.chat)!.connectionId;
+          await c.assignProviderRole(ProviderRole.chat, (
+            connectionId: id,
+            model: model,
+            upstream: null,
+          ));
+          await c.disconnectConnection(id);
+          await c.authorizeConnection(id);
+          if (c.configuration?.modelId != model) {
+            throw StateError('Reconnect replaced the selected model.');
+          }
+          await c.useInstalledAgent(provider);
+        }
       }
       final pending = c.ask(
         'For the observatory open evening, who agreed to book the room and by when? Cite the original meeting.',

@@ -164,6 +164,45 @@ void main() {
     );
   });
 
+  test(
+    'a narrower request can compact without replacing a shared continuation',
+    () async {
+      for (var i = 1; i <= 3; i++) {
+        await start(i);
+        await answer(i);
+      }
+      await start(4);
+      final shared = await assemble(4, (_) async => 'Shared summary');
+      expect(shared.continuation!.text, 'Shared summary');
+      archive.revision = 2;
+      final scoped = await assembler.assemble(
+        writer: writer,
+        branchId: 'branch',
+        runId: 'r4',
+        limits: limits,
+        compaction: ChatCompaction(
+          maxInputBytes: 10000,
+          maxSummaryBytes: 1800,
+          persistToBranch: false,
+          summarize: (input, _) async {
+            expect(input.previous, isNull);
+            expect(jsonEncode(input.toJson()), isNot(contains('Answer 1')));
+            return 'Scoped summary';
+          },
+        ),
+      );
+      expect(scoped.continuation!.text, 'Scoped summary');
+      archive.revision = 1;
+      final loaded = await assembler.assemble(
+        writer: writer,
+        branchId: 'branch',
+        runId: 'r4',
+        loadContinuation: true,
+      );
+      expect(loaded.continuation!.text, 'Shared summary');
+    },
+  );
+
   test('resuming a covered failed turn retires the stale summary', () async {
     await start(1);
     await chat.finish(

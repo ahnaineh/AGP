@@ -52,11 +52,13 @@ def response(evidence):
     return json.dumps({"answer": "Jon will book the telescope room by Tuesday.", "citations": [evidence["cite"]]})
 
 
-def check_scoped_task(task):
-    for included in ['"id":"synthetic-planning"', "Observatory planning", "Mira"]:
+def check_scoped_task(task, name):
+    for included in ['"id":"synthetic-planning"', "Observatory planning", "Mira", "Selected history marker"]:
         assert included in task, "The selected meeting metadata was missing"
-    for excluded in ["fixture-other", "Other meeting", "2026-10-01", "UnrelatedSpeaker"]:
+    for excluded in ["fixture-other", "Other meeting", "2026-10-01", "UnrelatedSpeaker",
+                     "Other history marker", "Mixed history marker", "Other summary marker"]:
         assert excluded not in task, "The task included metadata from an unrelated meeting"
+    assert ("Selected summary marker" in task) == (name == "pi"), "Wrong continuation for this scope"
 
 
 def acp():
@@ -69,7 +71,7 @@ def acp():
     emit({"id": 2, "result": {"sessionId": "fixture"}})
     prompt = json.loads(sys.stdin.readline())
     assert prompt["method"] == "session/prompt"
-    check_scoped_task(prompt["params"]["prompt"][0]["text"])
+    check_scoped_task(prompt["params"]["prompt"][0]["text"], "agy")
     for name in ["run_command", "mcp_duo_agp_read_source"]:
         emit({"id": "permission", "method": "session/request_permission",
               "params": {"sessionId": "fixture", "toolCall": {"name": name},
@@ -92,10 +94,11 @@ def peer(name):
         print(json.dumps({"loggedIn": True, "authMethod": "claude.ai"}))
         return
     assert "OPENAI_API_KEY" not in os.environ and "ANTHROPIC_API_KEY" not in os.environ
+    assert args[args.index("--model") + 1] == "fixture-selected-model", "Reconnect changed the selected model"
     if name == "agy":
         return acp()
     task = sys.stdin.read()
-    check_scoped_task(task)
+    check_scoped_task(task, name)
     if name == "codex":
         directory = Path(sys.argv[0]).parent
         scenario = (directory / "scenario").read_text()
@@ -147,6 +150,7 @@ def verify(binary):
             env = {**os.environ, "PATH": folder + os.pathsep + os.environ["PATH"],
                    "DUO_TEST_CONNECTION": provider, "DUO_TEST_CONTROL": control,
                    "DUO_TEST_STARTED": str(Path(folder) / "started"), "DUO_TEST_SCOPE_CONTROL": "1",
+                   "DUO_TEST_HISTORY_CONTROL": "1", "DUO_TEST_RECONNECT_MODEL": "fixture-selected-model",
                    "OPENAI_API_KEY": "fixture-key-must-stay-outside-child",
                    "ANTHROPIC_API_KEY": "fixture-key-must-stay-outside-child"}
             result = subprocess.run(["xvfb-run", "-a", str(binary)], env=env, text=True,

@@ -8,6 +8,7 @@ final class ChatCompaction {
     required this.maxInputBytes,
     required this.maxSummaryBytes,
     this.maxBatches = 2,
+    this.persistToBranch = true,
     this.withPublicationFence,
   }) {
     if (maxSummaryBytes < 1 ||
@@ -26,6 +27,10 @@ final class ChatCompaction {
   )
   summarize;
   final int maxInputBytes, maxSummaryBytes, maxBatches;
+
+  /// A summary assembled for a narrower evidence scope is usable in this
+  /// request, but must not replace a continuation shared by the whole branch.
+  final bool persistToBranch;
 
   /// Hosts with an archive write fence can hold it while the chat checkpoint
   /// commits. Acquire the archive fence before the chat transaction.

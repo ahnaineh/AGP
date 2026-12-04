@@ -41,6 +41,7 @@ class _Issuer {
   late Uri authorize;
   var refreshes = 0, revocations = 0, catalogs = 0, browserVisits = 0;
   var refreshLifetime = 3600;
+  var revokeStatus = 200;
   String subject = 'fixture-sub';
   ({int status, Object error})? refreshFailure;
   final refreshAttempts = <String>[];
@@ -177,7 +178,7 @@ class _Issuer {
       case '/api/accounts/oauth/revoke':
         expect(req.bodyFields['token'], refreshToken);
         revocations++;
-        return http.Response('', 200);
+        return http.Response('', revokeStatus);
       case '/v1/responses':
         final body = jsonDecode(req.body) as Map<String, dynamic>;
         requests.add(body);
@@ -332,6 +333,79 @@ void main() {
     await c.ask('Read the meeting', client: issuer.client);
     expect(c.turns.single.answer, isNull);
     expect(c.turns.single.reason, 'provider_status');
+  });
+
+  for (final status in [200, 403]) {
+    test(
+      'a loaded ChatGPT account signs out with a locked keyring and revocation HTTP $status',
+      () async {
+        await c.connectChatGpt();
+        final id = c.providerProfiles.single.id;
+        final reads = keys.reads;
+        keys.readProblem = KeyringProblem.locked;
+        issuer.revokeStatus = status;
+        if (status == 200) {
+          await c.disconnectConnection(id);
+        } else {
+          await expectLater(
+            c.disconnectConnection(id),
+            throwsA(
+              isA<ProviderProfileException>().having(
+                (e) => e.message,
+                'message',
+                contains('Signed out locally'),
+              ),
+            ),
+          );
+        }
+        expect(keys.reads, reads);
+        expect(issuer.revocations, 1);
+        expect(c.configuration, isNull);
+        expect(c.connectionAuthorized(id), isFalse);
+        expect(c.providerProfiles.single.autoConnect, isFalse);
+        await c.close();
+        keys.readProblem = null;
+        c = await open();
+        expect(c.configuration, isNull);
+        await c.connectChatGpt(profileId: id);
+        expect(issuer.browserVisits, 2);
+        expect(
+          issuer.authorize.queryParameters['client_id'],
+          'oaiapp_duo_fixture',
+        );
+      },
+    );
+  }
+
+  test('sign-out discards an unreadable saved grant when remote revocation cannot be confirmed', () async {
+    await c.connectChatGpt();
+    final id = c.providerProfiles.single.id;
+    await c.close();
+    keys.readProblem = KeyringProblem.locked;
+    c = await open();
+    expect(c.providerProfiles.single.autoConnect, isTrue);
+    await expectLater(
+      c.disconnectConnection(id),
+      throwsA(
+        isA<ProviderProfileException>().having(
+          (e) => e.message,
+          'message',
+          contains('Signed out locally'),
+        ),
+      ),
+    );
+    expect(issuer.revocations, 0);
+    expect(c.providerProfiles.single.autoConnect, isFalse);
+    expect(
+      await File('${dir.path}/chatgpt-accounts/$id.session').exists(),
+      isFalse,
+    );
+    await c.close();
+    keys.readProblem = null;
+    c = await open();
+    expect(c.configuration, isNull);
+    await c.connectChatGpt(profileId: id);
+    expect(issuer.browserVisits, 2);
   });
 
   test('browser sign-in recovers a rejected refresh on the original account after restart', () async {

@@ -72,13 +72,13 @@ class ChatGptAccounts {
 
   Future<ChatGptAccount> account(
     String id,
-    String key, {
+    FutureOr<String> Function() unlock, {
     bool durable = true,
   }) async {
     if (_accounts[id] case final existing?) return existing;
     requireUnlinkedWorkspaceStores(workspace, ['chatgpt-accounts']);
     await directory.create(recursive: true);
-    final account = ChatGptAccount._(this, id, key, durable);
+    final account = ChatGptAccount._(this, id, await unlock(), durable);
     await account._load();
     return _accounts[id] = account;
   }
@@ -95,6 +95,8 @@ class ChatGptAccounts {
 
   Future<void> remove(String id) async {
     _accounts.remove(id);
+    requireUnlinkedWorkspaceStores(workspace, ['chatgpt-accounts']);
+    requireUnlinkedWorkspaceStores(directory, ['$id.session']);
     final file = File(p.join(directory.path, '$id.session'));
     if (await file.exists()) await file.delete();
   }
@@ -594,7 +596,8 @@ class ChatGptAccount {
         }
       }
     }
-    await _save(_identity);
+    _record = _identity;
+    await _save(_record);
     return confirmed;
   }
 }

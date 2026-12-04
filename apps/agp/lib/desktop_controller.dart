@@ -290,10 +290,12 @@ HistoricalAnswer? _decodeContextAnswer(String encoded) {
   return null;
 }
 
-final class _ArchiveEvidenceReader implements ContextEvidenceReader {
-  _ArchiveEvidenceReader(this.memory);
+/// Checks the archived revisions behind prior answers and chat continuations.
+final class ArchiveEvidenceReader implements ContextEvidenceReader {
+  ArchiveEvidenceReader(this.memory, {this.meetingId});
 
   final MemoryStore memory;
+  final String? meetingId;
 
   @override
   Future<int> version() => memory.sequence;
@@ -301,14 +303,20 @@ final class _ArchiveEvidenceReader implements ContextEvidenceReader {
   @override
   Future<bool> isEligible(ContextSourceRef ref) async {
     final head = await memory.readSource(ref.sourceId);
-    if (head?.state != SourceState.active) return false;
-    if (head!.input.revision == ref.revision) return true;
-    return ref.historical &&
-        (await memory.readSource(
-              ref.sourceId,
-              revision: ref.revision,
-            ))?.state ==
-            SourceState.active;
+    if (head == null ||
+        head.state != SourceState.active ||
+        (meetingId != null && head.input.meetingId != meetingId)) {
+      return false;
+    }
+    if (head.input.revision == ref.revision) return true;
+    if (!ref.historical) return false;
+    final original = await memory.readSource(
+      ref.sourceId,
+      revision: ref.revision,
+    );
+    return original != null &&
+        original.state == SourceState.active &&
+        (meetingId == null || original.input.meetingId == meetingId);
   }
 
   // Desktop investigations obtain fresh passages through the assistant's
@@ -594,15 +602,17 @@ class DesktopController extends ChangeNotifier {
               keyChange: ProfileKeyChange.keep,
               key: '',
             )).id;
-        final model = previous?.modelId ?? 'default';
+        final route = providerRoute(ProviderRole.chat);
         _connectionCredentials[id] = ProviderCredential(provider, '');
         _connectionRestoreErrors.remove(id);
         await _providerProfiles.setAutoConnect(id, true);
-        await _providerProfiles.assign(ProviderRole.chat, (
-          connectionId: id,
-          model: model,
-          upstream: null,
-        ));
+        if (route?.connectionId != id) {
+          await _providerProfiles.assign(ProviderRole.chat, (
+            connectionId: id,
+            model: previous?.modelId ?? 'default',
+            upstream: null,
+          ));
+        }
         _connectionUpdated(id);
       });
 
@@ -652,27 +662,28 @@ class DesktopController extends ChangeNotifier {
 
   /// Disconnecting is remembered: the connection stays off after restart,
   /// and background synthesis enrolled on it is turned off.
-  Future<void> disconnectConnection(String id) => _changeProviderProfile(
-    () async {
-      if (_savedSynthesisAuthorization?.route.connectionId == id) {
-        _clearBackgroundSynthesisAuthorization();
+  Future<void> disconnectConnection(
+    String id,
+  ) => _changeProviderProfile(() async {
+    if (_savedSynthesisAuthorization?.route.connectionId == id) {
+      _clearBackgroundSynthesisAuthorization();
+    }
+    final profile = _providerProfiles.find(id);
+    try {
+      if (profile.provider == LiveProvider.chatgpt &&
+          !await _providerProfiles.signOutPlan(id)) {
+        throw const ProviderProfileException(
+          'Signed out locally. Open ChatGPT Settings to confirm disconnection.',
+        );
       }
-      final profile = _providerProfiles.find(id);
-      final revoked =
-          profile.provider != LiveProvider.chatgpt ||
-          await (await _providerProfiles.planAccount(id)).signOut();
+    } finally {
       _connectionCredentials.remove(id);
       _connectionRestoreErrors.remove(id);
       _connectionNotices.remove(id);
       _connectionUpdated(id);
       await _providerProfiles.setAutoConnect(id, false);
-      if (!revoked) {
-        throw const ProviderProfileException(
-          'Signed out locally. Open ChatGPT Settings to confirm disconnection.',
-        );
-      }
-    },
-  );
+    }
+  });
 
   /// Reconnects every connection the user left connected. A locked or
   /// missing key leaves that connection waiting for a manual reconnect.
@@ -683,13 +694,6 @@ class DesktopController extends ChangeNotifier {
     ];
     Future<void> restore(String id) async {
       try {
-        final provider = _providerProfiles.find(id).provider;
-        if (provider.installed &&
-            await InstalledAgents.find(provider) == null) {
-          throw const ProviderProfileException(
-            'The saved agent executable is unavailable.',
-          );
-        }
         _connectionCredentials[id] = await _providerProfiles.authorize(id);
       } on ProviderProfileException catch (error) {
         _connectionRestoreErrors[id] = error.message;
@@ -2445,11 +2449,15 @@ class DesktopController extends ChangeNotifier {
               beforeDispatch: checkDispatch,
               beginUsage: usage.begin,
             );
+      final historyMeetingId = config.provider.installed ? scopeAtSend : null;
       final context = answerContext =
           await ChatContextAssembler(
             chat,
             decodeAnswer: _decodeContextAnswer,
-            evidenceReader: _ArchiveEvidenceReader(memory),
+            evidenceReader: ArchiveEvidenceReader(
+              memory,
+              meetingId: historyMeetingId,
+            ),
           ).assemble(
             writer: _writer,
             branchId: branch,
@@ -2464,7 +2472,7 @@ class DesktopController extends ChangeNotifier {
               maxHistoryTurns: 16,
               maxEvidenceChecks: 64,
             ),
-            loadContinuation: retryRunId != null,
+            loadContinuation: retryRunId != null || config.provider.installed,
             dialogueOnly: true,
             compaction: compactionRegistration == null
                 ? null
@@ -2472,7 +2480,7 @@ class DesktopController extends ChangeNotifier {
                     maxInputBytes:
                         registration?.continuationInputBytes ?? 24000,
                     maxSummaryBytes: min(2800, chatContextBytes ~/ 3),
-                    withPublicationFence: (commit) => commit(),
+                    persistToBranch: historyMeetingId == null,
                     summarize: (input, ensureCurrent) async {
                       checkCompactionDispatch = ensureCurrent;
                       try {

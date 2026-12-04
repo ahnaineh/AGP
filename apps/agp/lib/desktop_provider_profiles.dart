@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 
 import 'desktop_speech_provider.dart';
 import 'desktop_chatgpt.dart';
+import 'installed_agents.dart';
 
 String providerName(LiveProvider provider) => switch (provider) {
   LiveProvider.openai => 'OpenAI · direct',
@@ -241,10 +242,25 @@ class ProviderProfiles {
       throw const ProviderProfileException('Choose a ChatGPT connection.');
     }
     final slot = profile._keyId;
-    final key = slot != null
-        ? await _keyring.read(slot)
-        : _sessionVaultKeys.putIfAbsent(id, newPlanVaultKey);
-    return plans.account(id, key, durable: slot != null);
+    return plans.account(
+      id,
+      () => slot != null
+          ? _keyring.read(slot)
+          : _sessionVaultKeys.putIfAbsent(id, newPlanVaultKey),
+      durable: slot != null,
+    );
+  }
+
+  Future<bool> signOutPlan(String id) async {
+    try {
+      return await (await planAccount(id)).signOut();
+    } on Exception {
+      // A saved session can still be discarded when its key cannot be read.
+      final profile = find(id);
+      if (profile.provider != LiveProvider.chatgpt) rethrow;
+      await plans.remove(profile.id);
+      return false;
+    }
   }
 
   Future<String> addPlan() async {
@@ -506,6 +522,12 @@ class ProviderProfiles {
 
   Future<ProviderCredential> authorize(String id, {String? sessionKey}) async {
     final profile = find(id);
+    if (profile.provider.installed &&
+        await InstalledAgents.find(profile.provider) == null) {
+      throw const ProviderProfileException(
+        'The saved agent executable is unavailable.',
+      );
+    }
     final slot = profile._keyId;
     if (profile.provider == LiveProvider.chatgpt) {
       return (await planAccount(id)).credential();

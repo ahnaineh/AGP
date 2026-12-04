@@ -847,7 +847,7 @@ class _ConnectionAuthState extends State<ConnectionAuth> {
                         ? () => c.disconnectConnection(id)
                         : plan
                         ? () => _signInToPlan(context, c, id: id)
-                        : () => c.useInstalledAgent(widget.profile.provider),
+                        : () => c.authorizeConnection(id),
                   ),
             child: Text(
               ready
@@ -861,6 +861,13 @@ class _ConnectionAuthState extends State<ConnectionAuth> {
                   ? null
                   : () => _run(() => c.connectChatGpt(profileId: id)),
               child: const Text('Refresh models'),
+            ),
+          if (plan && !ready && widget.profile.autoConnect)
+            TextButton(
+              onPressed: enabled
+                  ? () => _run(() => c.disconnectConnection(id))
+                  : null,
+              child: const Text('Sign out'),
             ),
           if (_error case final message?) _Notice(message),
         ],
