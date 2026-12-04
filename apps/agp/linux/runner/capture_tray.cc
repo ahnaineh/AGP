@@ -5,7 +5,9 @@
 #include <gdk/gdkx.h>
 #endif
 
+#include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <functional>
 #include <memory>
@@ -29,8 +31,89 @@ struct ThemePalette {
   std::string accent = "#B85130";
   std::string accent_foreground = "#FFFFFF";
   std::string danger = "#C94A4A";
+  std::string companion = "#9DB84A";
+  std::string companion_ink = "#1F1D1A";
+  std::string recording = "#C94A4A";
   bool is_dark = false;
 };
+
+// Seconds a Heads Up line stays in the companion window.
+constexpr guint kHeadsUpNoteSeconds = 8;
+
+void SetSourceHex(cairo_t* cr, const std::string& hex, double alpha = 1.0) {
+  unsigned r = 0, g = 0, b = 0;
+  if (hex.size() == 7 &&
+      std::sscanf(hex.c_str() + 1, "%02x%02x%02x", &r, &g, &b) == 3) {
+    cairo_set_source_rgba(cr, r / 255.0, g / 255.0, b / 255.0, alpha);
+  } else {
+    cairo_set_source_rgba(cr, 0.5, 0.5, 0.5, alpha);
+  }
+}
+
+// Duo's quote mark centred on its head, in the 100-unit design box used by
+// lib/ui/duo/duo_geometry.dart.
+void DuoQuoteMarkPath(cairo_t* cr, double hx, double hy) {
+  cairo_new_sub_path(cr);
+  cairo_arc(cr, hx, hy, 15, M_PI, 2 * M_PI);
+  cairo_curve_to(cr, hx + 15, hy + 22, hx + 2, hy + 38, hx - 17, hy + 45);
+  cairo_curve_to(cr, hx - 6, hy + 35, hx + 1, hy + 25, hx, hy + 15);
+  cairo_arc(cr, hx, hy, 15, M_PI / 2, M_PI);
+  cairo_close_path(cr);
+}
+
+// Draws Duo in [size] px, matching DuoPose.listening (closed happy eyes,
+// sound arcs and a red dot) while recording, else a resting face.
+void PaintDuo(cairo_t* cr, double size, const ThemePalette& p,
+              bool listening) {
+  // DuoPoseLayout.listening: crop (15, 12, 72, 72), head (55, 38).
+  const double hx = 55, hy = 38;
+  cairo_save(cr);
+  cairo_scale(cr, size / 72.0, size / 72.0);
+  cairo_translate(cr, -15, -12);
+  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+  cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+  if (listening) {
+    cairo_set_line_width(cr, 2.6);
+    SetSourceHex(cr, p.companion, 0.95);
+    cairo_move_to(cr, 33, 30);
+    cairo_curve_to(cr, 29.667, 35.333, 29.667, 40.667, 33, 46);
+    cairo_stroke(cr);
+    SetSourceHex(cr, p.companion, 0.6);
+    cairo_move_to(cr, 27, 26);
+    cairo_curve_to(cr, 21.667, 34, 21.667, 42, 27, 50);
+    cairo_stroke(cr);
+    SetSourceHex(cr, p.recording);
+    cairo_arc(cr, 72, 22, 5, 0, 2 * M_PI);
+    cairo_fill(cr);
+  }
+  SetSourceHex(cr, p.companion);
+  DuoQuoteMarkPath(cr, hx, hy);
+  cairo_fill(cr);
+  cairo_translate(cr, hx, hy);
+  SetSourceHex(cr, p.companion_ink);
+  if (listening) {
+    cairo_set_line_width(cr, 2.6);
+    cairo_move_to(cr, -10, -4);
+    cairo_curve_to(cr, -8, -6, -6, -6, -4, -4);
+    cairo_move_to(cr, -1, -4);
+    cairo_curve_to(cr, 1, -6, 3, -6, 5, -4);
+    cairo_stroke(cr);
+  } else {
+    for (const double cx : {-5.5, 4.0}) {
+      cairo_save(cr);
+      cairo_translate(cr, cx, -3);
+      cairo_scale(cr, 3.0, 3.8);
+      cairo_arc(cr, 0, 0, 1, 0, 2 * M_PI);
+      cairo_restore(cr);
+      cairo_fill(cr);
+    }
+  }
+  cairo_set_line_width(cr, 2.2);
+  cairo_move_to(cr, -7, 4);
+  cairo_curve_to(cr, -4.667, 6, -2.333, 6, 0, 4);
+  cairo_stroke(cr);
+  cairo_restore(cr);
+}
 
 bool ParseHexColor(const char* raw, std::string* out) {
   if (raw == nullptr) return false;
@@ -286,6 +369,15 @@ std::string BuildCompanionCss(const ThemePalette& p) {
   css += "  color: " + p.text_primary + ";";
   css += "}\n";
 
+  css += ".agp-capture .capture-heads-up {";
+  css += "  background-color: alpha(" + p.companion + ", 0.16);";
+  css += "  border: 1px solid alpha(" + p.companion + ", 0.55);";
+  css += "  border-radius: 10px;";
+  css += "  padding: 6px 10px;";
+  css += "  color: " + p.text_primary + ";";
+  css += "  font-size: 12.5px;";
+  css += "}\n";
+
   css += ".agp-capture button.capture-follow-ups {";
   css += "  background-color: alpha(" + p.accent + ", " + follow_bg_alpha + ");";
   css += "  border-color: alpha(" + p.accent + ", " + follow_border_alpha + ");";
@@ -420,6 +512,9 @@ struct CaptureTray {
   GtkWidget* pause = nullptr;
   GtkWidget* notes_toggle = nullptr;
   GtkWidget* heads_up = nullptr;
+  GtkWidget* heads_up_note = nullptr;
+  guint heads_up_note_source = 0;
+  GtkWidget* duo = nullptr;
   GtkWidget* notes_panel = nullptr;
   GtkWidget* editor_wrap = nullptr;
   GtkWidget* editor = nullptr;
@@ -555,6 +650,10 @@ void UpdatePaletteFromArgs(CaptureTray* tray, FlValue* args) {
   apply_color("accent", &tray->palette.accent);
   apply_color("accentForeground", &tray->palette.accent_foreground);
   apply_color("danger", &tray->palette.danger);
+  apply_color("companion", &tray->palette.companion);
+  apply_color("companionInk", &tray->palette.companion_ink);
+  apply_color("recording", &tray->palette.recording);
+  if (tray->duo != nullptr) gtk_widget_queue_draw(tray->duo);
 
   FlValue* dark = fl_value_lookup_string(args, "isDark");
   if (dark != nullptr && fl_value_get_type(dark) == FL_VALUE_TYPE_BOOL) {
@@ -1195,6 +1294,25 @@ void MakeOverlay(CaptureTray* tray) {
   atk_object_set_name(gtk_widget_get_accessible(tray->close_button),
                       "Hide companion window");
 
+  // Duo, drawn in the theme's companion colour: listening while recording.
+  tray->duo = gtk_drawing_area_new();
+  gtk_widget_set_size_request(tray->duo, 30, 30);
+  gtk_widget_set_valign(tray->duo, GTK_ALIGN_CENTER);
+  atk_object_set_role(gtk_widget_get_accessible(tray->duo),
+                      ATK_ROLE_REDUNDANT_OBJECT);
+  g_signal_connect(
+      tray->duo, "draw",
+      G_CALLBACK(+[](GtkWidget* widget, cairo_t* cr, gpointer data) -> gboolean {
+        auto* self = static_cast<CaptureTray*>(data);
+        const double size =
+            std::min(gtk_widget_get_allocated_width(widget),
+                     gtk_widget_get_allocated_height(widget));
+        PaintDuo(cr, size, self->palette,
+                 self->state == "recording");
+        return FALSE;
+      }),
+      tray);
+  gtk_box_pack_start(GTK_BOX(header), tray->duo, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(header), tray->recording_mark, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(header), tray->heading, TRUE, TRUE, 0);
   gtk_box_pack_end(GTK_BOX(header), tray->close_button, FALSE, FALSE, 0);
@@ -1217,6 +1335,16 @@ void MakeOverlay(CaptureTray* tray) {
                               "capture-follow-ups");
   gtk_widget_set_halign(tray->heads_up, GTK_ALIGN_START);
   gtk_box_pack_start(GTK_BOX(card), tray->heads_up, FALSE, FALSE, 0);
+
+  // The latest Heads Up item, shown for a few seconds when it arrives.
+  tray->heads_up_note = gtk_label_new(nullptr);
+  gtk_style_context_add_class(gtk_widget_get_style_context(tray->heads_up_note),
+                              "capture-heads-up");
+  gtk_label_set_xalign(GTK_LABEL(tray->heads_up_note), 0.0);
+  gtk_label_set_ellipsize(GTK_LABEL(tray->heads_up_note), PANGO_ELLIPSIZE_END);
+  gtk_label_set_max_width_chars(GTK_LABEL(tray->heads_up_note), 40);
+  gtk_widget_set_no_show_all(tray->heads_up_note, TRUE);
+  gtk_box_pack_start(GTK_BOX(card), tray->heads_up_note, FALSE, FALSE, 0);
 
   g_signal_connect_swapped(
       tray->heads_up, "clicked", G_CALLBACK(+[](CaptureTray* self) {
@@ -1597,7 +1725,9 @@ void Update(CaptureTray* tray, FlValue* args) {
   const std::string meeting = ReadString(args, "notesCapture");
   if (tray->heads_up != nullptr && tray->capture_id != meeting) {
     gtk_widget_hide(tray->heads_up);
+    if (tray->heads_up_note != nullptr) gtk_widget_hide(tray->heads_up_note);
   }
+  if (tray->duo != nullptr) gtk_widget_queue_draw(tray->duo);
   tray->capture_id = meeting;
   const bool keep_draft = tray->draft_dirty || tray->note_busy;
   const bool is_idle_now = !has_offer && !recording && !paused && !pausing &&
@@ -1674,6 +1804,37 @@ CaptureTray* capture_tray_new(GtkWindow* notebook,
               // Update an existing overlay quietly. Never show or present it.
               gtk_widget_set_visible(self->heads_up, count > 0);
             }
+            const std::string kind = ReadString(args, "latestKind");
+            const std::string title = ReadString(args, "latestTitle");
+            // ReadString returns "" for a missing key.
+            if (self->heads_up_note != nullptr && !kind.empty() &&
+                !title.empty()) {
+              FlValue* updated = fl_value_lookup_string(args, "latestUpdated");
+              const bool is_update =
+                  updated != nullptr &&
+                  fl_value_get_type(updated) == FL_VALUE_TYPE_BOOL &&
+                  fl_value_get_bool(updated);
+              g_autofree gchar* markup = g_markup_printf_escaped(
+                  "⚑ <b>Heads up%s · %s</b>  %s", is_update ? " (updated)" : "",
+                  kind.c_str(), title.c_str());
+              gtk_label_set_markup(GTK_LABEL(self->heads_up_note), markup);
+              gtk_widget_set_tooltip_text(self->heads_up_note, title.c_str());
+              gtk_widget_show(self->heads_up_note);
+              if (self->heads_up_note_source != 0) {
+                g_source_remove(self->heads_up_note_source);
+              }
+              self->heads_up_note_source = g_timeout_add_seconds(
+                  kHeadsUpNoteSeconds,
+                  +[](gpointer data) -> gboolean {
+                    auto* tray = static_cast<CaptureTray*>(data);
+                    tray->heads_up_note_source = 0;
+                    if (tray->heads_up_note != nullptr) {
+                      gtk_widget_hide(tray->heads_up_note);
+                    }
+                    return G_SOURCE_REMOVE;
+                  },
+                  self);
+            }
           }
           fl_method_call_respond_success(call, nullptr, nullptr);
         } else if (g_strcmp0(method, "syncThemePalette") == 0) {
@@ -1730,6 +1891,10 @@ CaptureTray* capture_tray_new(GtkWindow* notebook,
 void capture_tray_free(CaptureTray* tray) {
   if (tray == nullptr) return;
   StopElapsedTimer(tray);
+  if (tray->heads_up_note_source != 0) {
+    g_source_remove(tray->heads_up_note_source);
+    tray->heads_up_note_source = 0;
+  }
   g_object_set_data(G_OBJECT(tray->channel), "capture-tray", nullptr);
   g_cancellable_cancel(tray->cancellable);
   fl_method_channel_set_method_call_handler(tray->channel, nullptr, nullptr,

@@ -456,6 +456,9 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
     'accent': colorToHex(accent),
     'accentForeground': colorToHex(accentForeground),
     'danger': colorToHex(danger),
+    'companion': colorToHex(companion),
+    'companionInk': colorToHex(companionInk),
+    'recording': colorToHex(recording),
     'isDark': isDark,
   };
 

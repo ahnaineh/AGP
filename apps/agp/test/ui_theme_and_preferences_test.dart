@@ -272,6 +272,9 @@ void main() {
           'accent',
           'accentForeground',
           'danger',
+          'companion',
+          'companionInk',
+          'recording',
         ];
 
         for (final palette in AgpPalettes.all) {
