@@ -74,6 +74,15 @@ class HostTool {
   final AgentAction Function(Map<String, dynamic> input)? describeAction;
 }
 
+/// A host tool failure the model can see and recover from, such as a
+/// provider refusing a request. Its message becomes the tool result.
+class HostToolException implements Exception {
+  const HostToolException(this.code, this.message);
+  final String code, message;
+  @override
+  String toString() => message;
+}
+
 /// A write or send the assistant is about to make, as the user reviews it.
 class AgentAction {
   const AgentAction({

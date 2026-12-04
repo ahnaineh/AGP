@@ -12,12 +12,15 @@ import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import 'agent_integration_tools.dart';
+import 'desktop_agent_actions.dart';
 import 'desktop_data_reset.dart';
 import 'workspace_store_paths.dart' show requireUnlinkedWorkspaceStores;
 import 'desktop_embeddings.dart';
 import 'desktop_integrations.dart';
 import 'desktop_note_suggestions.dart';
 import 'desktop_notes.dart';
+import 'desktop_mcp.dart';
 import 'desktop_notes_timeline.dart';
 import 'desktop_personal_memory.dart';
 import 'desktop_personal_memory_learner.dart';
@@ -327,6 +330,7 @@ class DesktopController extends ChangeNotifier {
     this.personalMemory,
     this.integrations,
     this._uiPreferences,
+    this.mcp,
   );
   final Directory directory;
   late final usage = DesktopUsage(directory);
@@ -334,6 +338,12 @@ class DesktopController extends ChangeNotifier {
   /// Clears provider history in this workspace.
   void clearUsageHistory() => usage.clear();
   final DesktopIntegrations integrations;
+
+  /// The MCP servers the user added; their tools are offered in chat.
+  final DesktopMcp mcp;
+
+  /// The "Agent actions" setting and the actions chat turns asked for.
+  late final agentActions = DesktopAgentActions(directory);
   UiPreferencesStore? _uiPreferences;
   UiPreferencesStore? get uiPreferences => _uiPreferences;
 
@@ -773,6 +783,7 @@ class DesktopController extends ChangeNotifier {
     ProviderKeyring providerKeyring = const DesktopProviderKeyring(),
     DesktopIntegrations? integrations,
     UiPreferencesStore? uiPreferences,
+    McpConnector? mcpConnector,
   }) async {
     final reset = DesktopDataReset(directory);
     await reset.requireRealWorkspace();
@@ -857,6 +868,7 @@ class DesktopController extends ChangeNotifier {
       personalMemory,
       integrations ?? DesktopIntegrations(directory, keyring: providerKeyring),
       uiPreferences,
+      DesktopMcp(directory, keyring: providerKeyring, connector: mcpConnector),
     );
     try {
       final step = WorkspaceResources.step;
@@ -917,6 +929,8 @@ class DesktopController extends ChangeNotifier {
       // Remembered integrations refresh in the background; a refusal shows
       // Reconnect in Settings instead of blocking startup.
       unawaited(controller.integrations.restore());
+      // Servers the user added start in the background.
+      await step('open: mcp servers', controller.mcp.load);
       return controller;
     } catch (_) {
       await controller.close();
@@ -2402,7 +2416,14 @@ class DesktopController extends ChangeNotifier {
             hostTools: [
               if (_uiPreferences case final prefs?)
                 UiPreferencesTool(prefs).toHostTool(),
+              ...integrationAgentTools(
+                DesktopIntegrationsForAgent(integrations),
+                runId: id,
+              ),
+              ...mcp.agentTools(),
             ],
+            approveAction: agentActions.gateFor(id),
+            onActionFinished: agentActions.finishedFor(id),
             readOnly: retryRunId != null,
             enableReports: true,
           ).answer(
@@ -2748,6 +2769,7 @@ class DesktopController extends ChangeNotifier {
   void cancel() {
     _cancellation?.cancel();
     final id = _activeRunId;
+    if (id != null) agentActions.cancelRun(id);
     if (id != null && _cancelWrite == null) {
       // Record the request as soon as the store is writable. If publication
       // holds the transaction, its SQLite commit filter sees the token first.
@@ -2764,6 +2786,7 @@ class DesktopController extends ChangeNotifier {
     integrations.dispose();
     _stopBackgroundSynthesis();
     cancel();
+    agentActions.dispose();
     await step('close: note suggestions', () => _noteSuggestions?.close());
     await step('close: personal memory learner', () => _learner?.close());
     final saving = _sourceBatches == 0
@@ -2799,6 +2822,8 @@ class DesktopController extends ChangeNotifier {
       }
     }
 
+    // Ends every MCP server process this workspace started.
+    await release('mcp servers', mcp.close);
     await release('embeddings', embeddings.close);
     await release('usage ledger', usage.dispose);
     await release('notes', () => _notes?.close());

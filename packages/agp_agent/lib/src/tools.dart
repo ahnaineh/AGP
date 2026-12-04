@@ -275,6 +275,8 @@ class _Tools {
         return await hostTool.call(a);
       } on ArgumentError catch (e) {
         throw _ToolError('invalid_arguments', '${e.message}');
+      } on HostToolException catch (e) {
+        throw _ToolError(e.code, e.message);
       }
     }
     return switch (name) {

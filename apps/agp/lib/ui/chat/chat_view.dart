@@ -31,6 +31,7 @@ import 'chat_composer.dart';
 import 'evidence_inspector.dart';
 import '../duo/duo_mark.dart';
 import '../duo/duo_reaction.dart';
+import 'agent_action_card.dart';
 
 /// Callback to open the Notes dialog for a meeting or specific correction note.
 typedef OpenNotesCallback = Future<void> Function({
@@ -873,6 +874,14 @@ class ChatViewState extends State<ChatView> {
           ),
 
           SizedBox(height: tokens.spaceLg),
+
+          // Writes and sends this turn asked for: approval cards, receipts.
+          AgentActionsForTurn(
+            actions: c.agentActions,
+            runId: turn.runId,
+            meetingTitle: (id) =>
+                c.meetings.where((m) => m.id == id).firstOrNull?.title,
+          ),
 
           // Assistant editorial response (no clunky outer box)
           Column(
