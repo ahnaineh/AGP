@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:agp_agent/agp_agent.dart' show LiveProvider;
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -308,6 +309,23 @@ class _ChatComposerState extends State<ChatComposer> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (widget.controller.configuration?.provider ==
+                      LiveProvider.chatgpt)
+                    Padding(
+                      padding: EdgeInsets.symmetric(horizontal: tokens.spaceMd),
+                      child: Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const Text('Using ChatGPT plan'),
+                          TextButton(
+                            onPressed: () => widget.onAct(
+                              widget.controller.manageChatGptUsage,
+                            ),
+                            child: const Text('Manage usage'),
+                          ),
+                        ],
+                      ),
+                    ),
                   // On narrow viewports, tuck the meeting scope pill cleanly
                   // above the text field so the footer stays spacious and
                   // the Send/Stop button rect never shifts.
@@ -698,7 +716,19 @@ class _ModelSelectorButton extends StatelessWidget {
             const SizedBox(width: 6),
             Flexible(
               child: Text(
-                current?.modelId ?? 'Choose a model',
+                current == null
+                    ? 'Choose a model'
+                    : current.provider.installed
+                    ? providerName(current.provider)
+                    : current.provider == LiveProvider.chatgpt
+                    ? controller.planModelLabel(
+                        controller
+                                .providerRoute(ProviderRole.chat)
+                                ?.connectionId ??
+                            '',
+                        current.modelId,
+                      )
+                    : current.modelId,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.labelMedium?.copyWith(

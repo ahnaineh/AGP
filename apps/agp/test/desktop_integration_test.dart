@@ -93,6 +93,18 @@ void main() {
     await dir.delete(recursive: true);
   });
 
+  test('an unavailable selected meeting cannot become a global installed-agent request', () async {
+    await c.seedSynthetic();
+    c.configure(SessionProvider(LiveProvider.codex, 'agent-default', ''));
+    await c.ask(
+      'Read this meeting',
+      scopedMeetingId: 'missing-meeting',
+      useExplicitScope: true,
+    );
+    expect(c.turns.single.reason, 'evidence_withdrawn');
+    expect(c.turns.single.answer, isNull);
+  });
+
   test('transcript edit preserves attribution and historic citations, delete fences stale revisions', () async {
     final start = DateTime.utc(2032, 8, 12);
     final meeting = Meeting(

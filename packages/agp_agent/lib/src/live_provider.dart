@@ -12,6 +12,7 @@ import 'package:http/io_client.dart';
 import 'core.dart';
 
 part 'provider_usage.dart';
+part 'chatgpt_responses.dart';
 part 'text_adapters.dart';
 
 // IOClient pulls this stream only after opening the connection. A request
@@ -45,7 +46,20 @@ enum LiveProvider {
   openrouter,
   local,
   speechmatics,
-  deepgram;
+  deepgram,
+  chatgpt,
+  codex,
+  claudeCode,
+  antigravity,
+  pi;
+
+  bool get installed => switch (this) {
+    codex || claudeCode || antigravity || pi => true,
+    _ => false,
+  };
+
+  bool get foregroundChat => this == chatgpt || installed;
+  bool get keyless => this == local || installed;
 
   bool get speechOnly => this == speechmatics || this == deepgram;
 }
@@ -112,16 +126,29 @@ Map<String, Object> openRouterRouting(String pin) {
 /// Explicit host-supplied credential. Never reads environment or key files.
 class ProviderCredential {
   ProviderCredential(this.provider, String value, {this.usageScope})
-    : _value = value {
+    : _value = value,
+      _planAccess = null {
     if (provider == LiveProvider.openrouter && value.length < 20) {
       throw const AgentFailure('provider_configuration');
     }
-    if ((provider != LiveProvider.local && value.trim().isEmpty) ||
+    if ((provider == LiveProvider.chatgpt ||
+            !provider.keyless && value.trim().isEmpty) ||
         value.codeUnits.any((c) => c <= 0x20 || c == 0x7F) ||
-        (provider == LiveProvider.local && value.isNotEmpty)) {
+        (provider.keyless && value.isNotEmpty)) {
       throw const AgentFailure('provider_credential');
     }
   }
+
+  /// The host renews the selected account's session before dispatch.
+  ProviderCredential.chatGpt(
+    String registration,
+    Future<String> Function() access,
+  ) : provider = LiveProvider.chatgpt,
+      _value = registration,
+      _planAccess = access,
+      usageScope = null;
+
+  final Future<String> Function()? _planAccess;
   final LiveProvider provider;
   final String _value;
   final String? usageScope;
@@ -383,15 +410,20 @@ class LiveModelRegistration {
       throw const AgentFailure('provider_configuration');
     }
     _endpoint = Uri.parse(switch (provider) {
-      LiveProvider.openai => 'https://api.openai.com/v1/responses',
+      LiveProvider.openai ||
+      LiveProvider.chatgpt => 'https://api.openai.com/v1/responses',
       LiveProvider.gemini =>
         'https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent',
       LiveProvider.openrouter =>
         'https://openrouter.ai/api/v1/chat/completions',
       LiveProvider.anthropic => 'https://api.anthropic.com/v1/messages',
       LiveProvider.local => 'http://127.0.0.1:11434/v1/chat/completions',
-      LiveProvider.speechmatics || LiveProvider.deepgram =>
-        throw const AgentFailure('provider_configuration'),
+      LiveProvider.speechmatics ||
+      LiveProvider.deepgram ||
+      LiveProvider.codex ||
+      LiveProvider.claudeCode ||
+      LiveProvider.antigravity ||
+      LiveProvider.pi => throw const AgentFailure('provider_configuration'),
     });
     if (credential.provider != provider ||
         (endpoint != null && endpoint != _endpoint)) {
@@ -420,9 +452,11 @@ class LiveModelRegistration {
       transportCancellation: client == null,
       constrainedJson:
           provider == LiveProvider.openai ||
+          provider == LiveProvider.chatgpt ||
           provider == LiveProvider.openrouter,
       requiredToolChoice:
           provider == LiveProvider.openai ||
+          provider == LiveProvider.chatgpt ||
           provider == LiveProvider.openrouter,
     );
   }
@@ -557,12 +591,16 @@ class LiveModelRegistration {
     late final List<int> bytes;
     try {
       final body = switch (provider) {
-        LiveProvider.openai => _openaiBody(request),
+        LiveProvider.openai || LiveProvider.chatgpt => _openaiBody(request),
         LiveProvider.gemini => _geminiBody(request),
         LiveProvider.anthropic => _anthropicBody(request),
         LiveProvider.openrouter || LiveProvider.local => _chatBody(request),
-        LiveProvider.speechmatics || LiveProvider.deepgram =>
-          throw const AgentFailure('provider_configuration'),
+        LiveProvider.speechmatics ||
+        LiveProvider.deepgram ||
+        LiveProvider.codex ||
+        LiveProvider.claudeCode ||
+        LiveProvider.antigravity ||
+        LiveProvider.pi => throw const AgentFailure('provider_configuration'),
       };
       _rejectOpenRouterCredential(body);
       bytes = utf8.encode(jsonEncode(body));
@@ -588,13 +626,18 @@ class LiveModelRegistration {
       throw const AgentFailure('provider_request_budget');
     }
     checkDeadline();
+    final getAccess = _credential._planAccess;
+    final planAccess = getAccess == null ? null : await getAccess();
+    if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
     if (beforeDispatch case final check?) {
       await check();
       if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
     }
     checkDeadline();
-    final reservation =
-        (inputBound * 2.5 + limits.maxOutputTokens * 7.5) / 1000000;
+    final plan = provider == LiveProvider.chatgpt;
+    final reservation = plan
+        ? 0.0
+        : (inputBound * 2.5 + limits.maxOutputTokens * 7.5) / 1000000;
     final attempt = ++_attempts;
     if (reserveUsage case final reserve?) {
       // The admission bound above is deliberately pessimistic. For usage
@@ -614,15 +657,18 @@ class LiveModelRegistration {
       'provider': provider.name,
       'model': modelId,
       'upstream': ?upstream,
-      'reservation_input_usd_per_million': 2.5,
-      'reservation_output_usd_per_million': 7.5,
-      'rate_basis': 'unverified_bookkeeping_estimate_not_billing',
+      if (plan) 'billing': 'chatgpt_plan',
+      if (!plan) ...{
+        'reservation_input_usd_per_million': 2.5,
+        'reservation_output_usd_per_million': 7.5,
+        'rate_basis': 'unverified_bookkeeping_estimate_not_billing',
+      },
       'body_bytes': bytes.length,
       'input_token_bound': inputBound,
-      'max_output_tokens': limits.maxOutputTokens,
-      'reservation_usd': reservation,
-      'reserved_total_usd': _reserved,
-      'charge': 'reserved_unknown',
+      if (!plan) 'max_output_tokens': limits.maxOutputTokens,
+      if (!plan) 'reservation_usd': reservation,
+      if (!plan) 'reserved_total_usd': _reserved,
+      'charge': plan ? 'chatgpt_plan' : 'reserved_unknown',
     });
     CompleteProviderUsage? completeUsage;
     var providerUsage = const ProviderUsage();
@@ -683,6 +729,9 @@ class LiveModelRegistration {
             ..headers['content-type'] = 'application/json'
             ..bodyBytes = bytes;
       switch (provider) {
+        case LiveProvider.chatgpt:
+          wire.headers['authorization'] = 'Bearer $planAccess';
+          wire.headers['accept'] = 'text/event-stream';
         case LiveProvider.openai:
           wire.headers['authorization'] = 'Bearer ${_credential._value}';
         case LiveProvider.openrouter:
@@ -694,7 +743,12 @@ class LiveModelRegistration {
           wire.headers['anthropic-version'] = '2023-06-01';
         case LiveProvider.local:
           break;
-        case LiveProvider.speechmatics || LiveProvider.deepgram:
+        case LiveProvider.speechmatics ||
+            LiveProvider.deepgram ||
+            LiveProvider.codex ||
+            LiveProvider.claudeCode ||
+            LiveProvider.antigravity ||
+            LiveProvider.pi:
           throw const AgentFailure('provider_configuration');
       }
       if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
@@ -727,15 +781,16 @@ class LiveModelRegistration {
             incoming.headers['x-generation-id'],
           );
         }
-        final body = await http.ByteStream(
-          incoming.stream.map((chunk) {
-            if (chunk.isNotEmpty) {
-              firstBodyBytesUs ??= clock.elapsedMicroseconds;
-              bodyBytesReceived += chunk.length;
-            }
-            return chunk;
-          }),
-        ).toBytes();
+        final observed = incoming.stream.map((chunk) {
+          if (chunk.isNotEmpty) {
+            firstBodyBytesUs ??= clock.elapsedMicroseconds;
+            bodyBytesReceived += chunk.length;
+          }
+          return chunk;
+        });
+        final body = plan && incoming.statusCode == 200
+            ? utf8.encode(jsonEncode(await _readPlanResponse(observed)))
+            : await http.ByteStream(observed).toBytes();
         bodyCompleteUs = clock.elapsedMicroseconds;
         return http.Response.bytes(
           body,
@@ -809,6 +864,8 @@ class LiveModelRegistration {
             (data!['error'] as Map)['code'] == 'billing_not_active';
         throw AgentFailure(switch (response.statusCode) {
           400 || 413 || 422 when overflow => 'provider_context_overflow',
+          401 || 403 when plan => 'chatgpt_authorization',
+          429 when plan => 'chatgpt_limit',
           401 || 403 => 'provider_auth',
           429 when billingInactive => 'provider_billing_not_active',
           429 => 'provider_rate_limit',
@@ -817,12 +874,16 @@ class LiveModelRegistration {
       }
       final decoded = data!;
       final result = switch (provider) {
-        LiveProvider.openai => _openaiResponse(decoded),
+        LiveProvider.openai || LiveProvider.chatgpt => _openaiResponse(decoded),
         LiveProvider.gemini => _geminiResponse(decoded),
         LiveProvider.anthropic => _anthropicResponse(decoded),
         LiveProvider.openrouter || LiveProvider.local => _chatResponse(decoded),
-        LiveProvider.speechmatics || LiveProvider.deepgram =>
-          throw const AgentFailure('provider_configuration'),
+        LiveProvider.speechmatics ||
+        LiveProvider.deepgram ||
+        LiveProvider.codex ||
+        LiveProvider.claudeCode ||
+        LiveProvider.antigravity ||
+        LiveProvider.pi => throw const AgentFailure('provider_configuration'),
       };
       if (result.message != null) {
         _rejectOpenRouterCredential(result.message!.toJson());
@@ -851,7 +912,7 @@ class LiveModelRegistration {
         'event': 'outcome',
         'attempt': attempt,
         'status': code,
-        'charge': 'reserved_unknown',
+        'charge': plan ? 'chatgpt_plan' : 'reserved_unknown',
         'transport': transport(
           errorKind: stopCode != null || e is AgentFailure
               ? null
@@ -872,6 +933,7 @@ class LiveModelRegistration {
       unlink?.call();
       final mayHaveBilled =
           provider != LiveProvider.local &&
+          !plan &&
           bodyWritten &&
           !succeeded &&
           providerUsage.cost == null &&
@@ -936,7 +998,7 @@ class LiveModelRegistration {
         cachedContentTokens: reads,
       );
     }
-    if (provider == LiveProvider.openai) {
+    if (provider == LiveProvider.openai || provider == LiveProvider.chatgpt) {
       return GenerationUsage(
         inputTokens: _count(raw['input_tokens']),
         outputTokens: _count(raw['output_tokens']),
@@ -1034,6 +1096,7 @@ class LiveModelRegistration {
   }
 
   Map<String, dynamic> _openaiBody(ModelRequest r) {
+    final plan = provider == LiveProvider.chatgpt;
     final input = <dynamic>[];
     for (final m in r.messages) {
       final opaque = _opaque(m);
@@ -1045,7 +1108,11 @@ class LiveModelRegistration {
         _plain(p);
         if (p.isText && [Role.system, Role.user, Role.model].contains(m.role)) {
           input.add({
-            'role': m.role == Role.model ? 'assistant' : m.role.value,
+            'role': m.role == Role.model
+                ? 'assistant'
+                : plan && m.role == Role.system
+                ? 'developer'
+                : m.role.value,
             'content': p.text,
           });
         } else if (p.isToolResponse && m.role == Role.tool) {
@@ -1060,10 +1127,20 @@ class LiveModelRegistration {
         }
       }
     }
+    final functions = [
+      for (final t in r.tools ?? <ToolDefinition>[])
+        {
+          'type': 'function',
+          'name': t.name,
+          'description': t.description,
+          'parameters': t.inputSchema,
+          'strict': false,
+        },
+    ];
     return {
       'model': modelId,
       'store': false,
-      'service_tier': 'default',
+      if (plan) 'stream': true else 'service_tier': 'default',
       if (openAiLowReasoning) 'reasoning': {'effort': 'low'},
       'include': ['reasoning.encrypted_content'],
       'input': input,
@@ -1076,18 +1153,18 @@ class LiveModelRegistration {
             'schema': schema,
           },
         },
-      'max_output_tokens': limits.maxOutputTokens,
+      if (!plan) 'max_output_tokens': limits.maxOutputTokens,
       if (r.toolChoice case final choice?) 'tool_choice': choice.value,
-      'tools': [
-        for (final t in r.tools ?? <ToolDefinition>[])
-          {
-            'type': 'function',
-            'name': t.name,
-            'description': t.description,
-            'parameters': t.inputSchema,
-            'strict': false,
-          },
-      ],
+      'tools': plan && functions.isNotEmpty
+          ? [
+              {
+                'type': 'namespace',
+                'name': 'duo',
+                'description': 'Meeting assistant tools',
+                'tools': functions,
+              },
+            ]
+          : functions,
     };
   }
 

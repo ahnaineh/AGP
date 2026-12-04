@@ -19,6 +19,11 @@ enum _UsageTab { cost, tokens, limits }
 const _providerNames = {
   LiveProvider.openrouter: 'OpenRouter',
   LiveProvider.openai: 'OpenAI',
+  LiveProvider.chatgpt: 'ChatGPT plan',
+  LiveProvider.codex: 'Codex',
+  LiveProvider.claudeCode: 'Claude Code',
+  LiveProvider.antigravity: 'Antigravity',
+  LiveProvider.pi: 'Pi',
   LiveProvider.anthropic: 'Anthropic',
   LiveProvider.gemini: 'Gemini',
   LiveProvider.local: 'Ollama',
@@ -42,6 +47,7 @@ class UsagePage extends StatefulWidget {
     super.key,
     required this.ledger,
     this.routerKeys = const [],
+    this.manageChatGptUsage,
     this.loadLimit = _loadRouterLimit,
     this.now = DateTime.now,
     this.showTitle = true,
@@ -49,6 +55,7 @@ class UsagePage extends StatefulWidget {
 
   static const double maxWidth = 960;
 
+  final Future<void> Function()? manageChatGptUsage;
   final DesktopUsage ledger;
   final List<UsageKey> routerKeys;
   final Future<OpenRouterKeyLimit> Function(ProviderCredential) loadLimit;
@@ -344,6 +351,23 @@ class _UsagePageState extends State<UsagePage> with WidgetsBindingObserver {
             Text('Usage', style: _text.headlineSmall),
             Text('/', style: _muted),
           ],
+          if (widget.manageChatGptUsage case final manage?)
+            TextButton(
+              onPressed: () async {
+                try {
+                  await manage();
+                } catch (_) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Could not open ChatGPT usage settings.'),
+                      ),
+                    );
+                  }
+                }
+              },
+              child: const Text('Manage ChatGPT usage'),
+            ),
           PopupMenuButton<String>(
             tooltip: 'Filter by provider',
             onSelected: (name) => setState(() {

@@ -342,6 +342,16 @@ typedef SemanticScores =
     Future<Map<(String, int, int), double>?> Function(String query);
 typedef UserNotesReader = Future<List<UserNote>> Function(String meetingId);
 
+/// Runs one complete task in a user-selected agent runtime. The runtime owns
+/// its model loop. Only the host can issue evidence handles and publish them.
+typedef AssistantTaskRunner =
+    Future<String> Function({
+      required String instructions,
+      required List<ChatTurn> conversation,
+      required List<HostTool> tools,
+      required CancellationToken cancel,
+    });
+
 /// The meeting assistant: one tool-using loop over the user's meetings,
 /// notes and personal memory. The host dispatches and validates tool calls;
 /// citations are handles the host issued, mapped back to exact spans.
@@ -368,6 +378,7 @@ class AssistantAgent<C> {
     this.maxToolResultCharacters = 7000,
     this.maxRecoverableErrors = 6,
     this.singleRetrieval = false,
+    this.taskRunner,
   }) : _clock = clock ?? DateTime.now {
     final seen = <String>{};
     for (final tool in hostTools) {
@@ -423,6 +434,7 @@ class AssistantAgent<C> {
   /// asks the model to repair it (up to [maxRecoverableErrors] and the
   /// remaining model-call budget) without performing any new retrieval.
   final bool singleRetrieval;
+  final AssistantTaskRunner? taskRunner;
 
   Future<AssistantOutcome> answer({
     required AnswerRun run,
@@ -459,6 +471,7 @@ class AssistantAgent<C> {
       agent: this,
       budget: budget,
       cancel: controller.token,
+      limitedMeeting: taskRunner == null ? null : selectedMeeting,
       encodingAllowed: permitted.contains(semanticLocality),
       translationAllowed:
           queryTranslator == null ||
@@ -466,7 +479,9 @@ class AssistantAgent<C> {
     )..maxResultCharacters = maxToolResultCharacters;
     final names = toolbox.names;
     final activeHostTools = toolbox.activeHostTools;
-    if (!singleRetrieval) _register(ai, names, hostTools: activeHostTools);
+    if (!singleRetrieval && taskRunner == null) {
+      _register(ai, names, hostTools: activeHostTools);
+    }
     final toolSize = singleRetrieval
         ? 0
         : jsonEncode([
@@ -522,7 +537,11 @@ class AssistantAgent<C> {
       }
       budget.reserveTool();
       tools++;
-      final meetings = await run.meetings(limit: 30);
+      final scopedMeeting = toolbox.limitedMeeting;
+      final meetings = await run.meetings(
+        meetingId: scopedMeeting?.id,
+        limit: 30,
+      );
       messages.add(
         Message(
           role: Role.system,
@@ -531,13 +550,17 @@ class AssistantAgent<C> {
               text: assistantInstructions(
                 now: _clock(),
                 meetings: meetings,
-                personalMemory: personalMemory != null,
+                personalMemory: names.contains('agp_personal_search'),
                 canSavePersonalMemory: names.contains('agp_personal_save'),
                 canForgetPersonalMemory: names.contains('agp_personal_forget'),
                 learnsPersonalMemory: learnsPersonalMemory,
                 userNotes: userNotes != null,
                 writeNotes: names.contains('agp_note_add'),
-                activeRecording: activeRecording,
+                activeRecording:
+                    scopedMeeting == null ||
+                        scopedMeeting.id == activeRecording?.id
+                    ? activeRecording
+                    : null,
                 selectedMeeting: selectedMeeting,
                 createReports:
                     names.contains('create_report') && !singleRetrieval,
@@ -582,6 +605,90 @@ class AssistantAgent<C> {
             content: [TextPart(text: question)],
           ),
         );
+
+      if (taskRunner case final execute?) {
+        await run.checkpoint(requireCurrent: true);
+        check();
+        budget.reserveModel();
+        models++;
+        peak = size();
+        if (peak > limit) throw const AgentFailure('context_budget');
+        // Generations may issue parallel tool calls. Evidence handle allocation,
+        // delivered revisions and the per-turn budget are owned by this run.
+        var tail = Future<void>.value();
+        var accepting = true;
+        Future<Object?> dispatch(String name, Map<String, dynamic> args) async {
+          if (!accepting) throw const AgentFailure('cancelled');
+          final previous = tail;
+          final next = Completer<void>();
+          tail = next.future;
+          try {
+            await previous;
+            check();
+            if (!accepting) throw const AgentFailure('cancelled');
+            budget.reserveTool();
+            tools++;
+            await run.checkpoint(requireCurrent: true);
+            final value = await toolbox.dispatch(name, args);
+            await run.checkpoint(requireCurrent: true);
+            check();
+            toolbox.finishBatch(shown: true);
+            return value;
+          } on _ToolError catch (error) {
+            toolbox.finishBatch(shown: false);
+            return {'error': error.code, 'message': error.message};
+          } finally {
+            next.complete();
+          }
+        }
+
+        late final String reply;
+        try {
+          reply = await execute(
+            instructions: messages.first.text,
+            conversation: [
+              for (final m in messages.skip(1))
+                if (m.role == Role.user)
+                  ChatTurn.user(m.text)
+                else
+                  ChatTurn.assistant(m.text),
+            ],
+            tools: [
+              for (final name in names)
+                HostTool(
+                  name: name,
+                  description:
+                      _descriptions[name] ?? activeHostTools[name]!.description,
+                  inputSchema: _descriptions.containsKey(name)
+                      ? _schema(name)
+                      : activeHostTools[name]!.inputSchema,
+                  call: (args) => dispatch(name, args),
+                ),
+            ],
+            cancel: controller.token,
+          );
+        } finally {
+          accepting = false;
+          await tail;
+        }
+        check();
+        final parsed = parseFinalAnswer(reply);
+        if (parsed == null ||
+            parsed.citations.any((h) => !toolbox.shownHandles.contains(h))) {
+          throw const AgentFailure('model_protocol');
+        }
+        return outcome(
+          answer: await _release(
+            run,
+            parsed.answer,
+            parsed.status,
+            parsed.citations,
+            toolbox,
+            [],
+            presentation: parsed.presentation,
+          ),
+        );
+      }
 
       final initialLength = messages.length;
       Message? pendingBatch;

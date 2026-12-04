@@ -118,3 +118,5 @@ get_directory_property(AGP_TARGET_PLATFORM DIRECTORY flutter
 if(AGP_TARGET_PLATFORM STREQUAL "windows-x64")
   include("../tool/package_e5.cmake")
 endif()
+
+include("../tool/package_agent_bridge.cmake")

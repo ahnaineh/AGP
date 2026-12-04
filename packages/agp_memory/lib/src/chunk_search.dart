@@ -483,13 +483,16 @@ extension ChunkSearch on MemoryStore {
 
   /// Meetings with active content, most recent first.
   Future<List<MeetingSummary>> meetingSummaries({
+    String? meetingId,
     DateTime? startedFrom,
     DateTime? startedBefore,
     int limit = 50,
   }) => _read(() async {
     final meetings =
         (await _rows(
-              "SELECT payload FROM meeting_records WHERE payload<>'null'",
+              "SELECT payload FROM meeting_records WHERE payload<>'null'"
+              "${meetingId == null ? '' : ' AND id = ?'}",
+              [?meetingId],
             ))
             .map((r) => Meeting.fromJson(_decode(r.read<String>('payload'))))
             .where(

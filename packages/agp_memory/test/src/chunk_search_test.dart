@@ -583,6 +583,9 @@ void main() {
         containsAll(['Rania', 'Karim', 'Lina', 'Tarek']),
       );
       expect(meetings.last.durationMs, greaterThan(0));
+      final scoped = await store.meetingSummaries(meetingId: 'm1', limit: 1);
+      expect(scoped.single.meeting.id, 'm1');
+      expect(scoped.single.speakers, meetings.last.speakers);
     });
 
     test('a deleted meeting is left out of the meeting list', () async {

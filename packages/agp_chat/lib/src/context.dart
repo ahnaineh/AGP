@@ -609,7 +609,9 @@ final class ChatContextAssembler {
           );
           // A smaller context can rebuild only part of a usable saved prefix
           // within this run's batch limit. Keep that partial rebuild in memory.
-          if (!preserveSaved || next.throughSequence > saved!.throughSequence) {
+          if (compaction.persistToBranch &&
+              (!preserveSaved ||
+                  next.throughSequence > saved!.throughSequence)) {
             Future<void> commit() => store._saveContinuation(
               snapshot.stamp,
               runId,

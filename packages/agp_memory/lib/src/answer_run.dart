@@ -151,12 +151,14 @@ class AnswerRun {
   }
 
   Future<List<MeetingSummary>> meetings({
+    String? meetingId,
     DateTime? startedFrom,
     DateTime? startedBefore,
     int limit = 50,
   }) => _call(
     'meetings',
     () => store.meetingSummaries(
+      meetingId: meetingId,
       startedFrom: startedFrom,
       startedBefore: startedBefore,
       limit: limit,

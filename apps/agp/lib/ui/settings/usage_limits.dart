@@ -35,6 +35,12 @@ class _UsageLimitsState extends State<_UsageLimits> {
     );
   }
 
+  bool _showProvider(LiveProvider provider) {
+    if (widget.provider != null) return provider == widget.provider;
+    return !provider.foregroundChat ||
+        (widget.report?.providers.containsKey(provider) ?? false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
@@ -44,7 +50,7 @@ class _UsageLimitsState extends State<_UsageLimits> {
       spacing: tokens.spaceMd,
       children: [
         for (final entry in _providerNames.entries)
-          if (widget.provider == null || widget.provider == entry.key)
+          if (_showProvider(entry.key))
             Card(
               child: Padding(
                 padding: tokens.cardPadding,

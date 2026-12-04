@@ -25,6 +25,8 @@ import 'desktop_notes_timeline.dart';
 import 'desktop_personal_memory.dart';
 import 'desktop_personal_memory_learner.dart';
 import 'desktop_provider_profiles.dart';
+import 'desktop_chatgpt.dart';
+import 'installed_agents.dart';
 import 'desktop_route_consent.dart';
 import 'desktop_synthesis.dart';
 import 'desktop_usage.dart';
@@ -220,6 +222,17 @@ class SavedTurn {
     'provider_http' || 'provider_protocol_or_transport' => 'The provider request failed. Check network, model ID and account availability.',
     'provider_credential_in_content' => 'The answer was blocked because a message contained the provider credential.',
     'provider_auth' => 'The provider rejected the key or its permissions. Reconnect with an authorized key.',
+    'chatgpt_authorization' =>
+      'Reconnect ChatGPT and allow Duo to use your plan.',
+    'chatgpt_limit' => 'Your ChatGPT plan or app limit was reached. Check ChatGPT Settings → Usage.',
+    'agent_bridge_missing' =>
+      'The Duo agent helper is missing. Reinstall the desktop bundle.',
+    'agent_start' =>
+      'Duo could not start the installed agent. Check its installation.',
+    'agent_missing' => 'The installed agent was not found. Check Connections.',
+    'agent_auth' => 'Sign in through the installed agent, then send again.',
+    'agent_limit' => 'The installed agent reached its usage limit.',
+    'agent_failed' || 'agent_protocol' => 'The installed agent could not complete this turn. Check its sign-in, selected model, and CLI version.',
     'provider_billing_not_active' => 'Billing is inactive for this provider. Check the provider account before sending again.',
     'provider_rate_limit' =>
       'The provider rate limit was reached. Wait before sending again.',
@@ -277,10 +290,12 @@ HistoricalAnswer? _decodeContextAnswer(String encoded) {
   return null;
 }
 
-final class _ArchiveEvidenceReader implements ContextEvidenceReader {
-  _ArchiveEvidenceReader(this.memory);
+/// Checks the archived revisions behind prior answers and chat continuations.
+final class ArchiveEvidenceReader implements ContextEvidenceReader {
+  ArchiveEvidenceReader(this.memory, {this.meetingId});
 
   final MemoryStore memory;
+  final String? meetingId;
 
   @override
   Future<int> version() => memory.sequence;
@@ -288,14 +303,20 @@ final class _ArchiveEvidenceReader implements ContextEvidenceReader {
   @override
   Future<bool> isEligible(ContextSourceRef ref) async {
     final head = await memory.readSource(ref.sourceId);
-    if (head?.state != SourceState.active) return false;
-    if (head!.input.revision == ref.revision) return true;
-    return ref.historical &&
-        (await memory.readSource(
-              ref.sourceId,
-              revision: ref.revision,
-            ))?.state ==
-            SourceState.active;
+    if (head == null ||
+        head.state != SourceState.active ||
+        (meetingId != null && head.input.meetingId != meetingId)) {
+      return false;
+    }
+    if (head.input.revision == ref.revision) return true;
+    if (!ref.historical) return false;
+    final original = await memory.readSource(
+      ref.sourceId,
+      revision: ref.revision,
+    );
+    return original != null &&
+        original.state == SourceState.active &&
+        (meetingId == null || original.input.meetingId == meetingId);
   }
 
   // Desktop investigations obtain fresh passages through the assistant's
@@ -331,7 +352,14 @@ class DesktopController extends ChangeNotifier {
     this.integrations,
     this._uiPreferences,
     this.mcp,
-  );
+  ) {
+    _providerProfiles.plans.onAuthorizationLost = (id) {
+      if (_closing) return;
+      _connectionCredentials.remove(id);
+      _connectionUpdated(id);
+      notifyListeners();
+    };
+  }
   final Directory directory;
   late final usage = DesktopUsage(directory);
 
@@ -415,7 +443,9 @@ class DesktopController extends ChangeNotifier {
       _headsUpRoute = null;
       _headsUpCredential = null;
       _headsUpSession = null;
-      return configuration;
+      return configuration?.provider.foregroundChat == true
+          ? null
+          : configuration;
     }
     final credential = _connectionCredentials[route.connectionId];
     if (_headsUpRoute != route || !identical(_headsUpCredential, credential)) {
@@ -470,7 +500,9 @@ class DesktopController extends ChangeNotifier {
       return providerForRole(ProviderRole.memory);
     }
     return route == null
-        ? (role.inheritsChat ? configuration : null)
+        ? (role.inheritsChat && configuration?.provider.foregroundChat != true
+              ? configuration
+              : null)
         : _resolveRoute(route);
   }
 
@@ -493,6 +525,97 @@ class DesktopController extends ChangeNotifier {
   /// in the keyring first; only when no keyring can store it does it last
   /// until Duo closes, with a notice. The connection then reconnects at every
   /// startup until the user disconnects it.
+  bool signingInToChatGpt = false;
+  String chatGptSignInStatus = '';
+  Future<bool> takeChatGptWelcome() => _providerProfiles.plans.takeWelcome();
+  String planModelLabel(String id, String model) =>
+      _providerProfiles.plans.modelLabel(id, model);
+  Future<void> manageChatGptUsage() =>
+      integrations.openUrl(chatGptUsageSettings);
+  void cancelChatGptSignIn() => _providerProfiles.plans.cancelSignIn();
+
+  Future<void> connectChatGpt({String? profileId}) =>
+      _changeProviderProfile(() async {
+        signingInToChatGpt = true;
+        chatGptSignInStatus = 'Finish signing in in your browser.';
+        notifyListeners();
+        try {
+          final id = profileId ?? await _providerProfiles.addPlan();
+          final account = await _providerProfiles.planAccount(id);
+          final signingIn = !account.enabled;
+          if (signingIn) {
+            try {
+              await account.signIn(
+                integrations.openUrl,
+                onCallback: () {
+                  chatGptSignInStatus = 'Verifying your ChatGPT account…';
+                  notifyListeners();
+                },
+              );
+            } catch (_) {
+              if (profileId == null && !account.registered) {
+                final retired = await _providerProfiles.delete(id);
+                if (retired) await _cleanProviderKeyring();
+              }
+              rethrow;
+            }
+          }
+          chatGptSignInStatus = 'Loading your eligible models…';
+          notifyListeners();
+          final catalog = await account.models();
+          if (_closing) return;
+          await _providerProfiles.setPlanCatalog(
+            id,
+            catalog,
+            account.email,
+            activate: signingIn,
+          );
+          _connectionCredentials[id] = account.credential();
+          _connectionRestoreErrors.remove(id);
+          _connectionNotices.remove(id);
+          if (!_providerProfiles.find(id).remembersKey) {
+            _connectionNotices[id] = 'The system keyring is unavailable. This ChatGPT session lasts until Duo closes.';
+          }
+          _connectionUpdated(id);
+        } finally {
+          signingInToChatGpt = false;
+        }
+      });
+
+  Future<void> useInstalledAgent(LiveProvider provider) =>
+      _changeProviderProfile(() async {
+        if (!provider.installed ||
+            await InstalledAgents.find(provider) == null) {
+          throw const ProviderProfileException(
+            'Install the selected agent and sign in with its CLI.',
+          );
+        }
+        final previous = providerProfiles
+            .where((p) => p.provider == provider)
+            .firstOrNull;
+        final id =
+            previous?.id ??
+            (await _providerProfiles.save(
+              name: providerName(provider),
+              provider: provider,
+              model: 'default',
+              keyChange: ProfileKeyChange.keep,
+              key: '',
+            )).id;
+        final route = providerRoute(ProviderRole.chat);
+        _connectionCredentials[id] = ProviderCredential(provider, '');
+        _connectionRestoreErrors.remove(id);
+        await _providerProfiles.setAutoConnect(id, true);
+        if (route?.connectionId != id) {
+          await _providerProfiles.assign(ProviderRole.chat, (
+            connectionId: id,
+            model: previous?.modelId ?? 'default',
+            upstream: null,
+          ));
+        }
+        _connectionUpdated(id);
+      });
+
   Future<void> authorizeConnection(String id, {String? key}) =>
       _changeProviderProfile(() async {
         final remembered = key == null || await _rememberConnectionKey(id, key);
@@ -539,17 +662,28 @@ class DesktopController extends ChangeNotifier {
 
   /// Disconnecting is remembered: the connection stays off after restart,
   /// and background synthesis enrolled on it is turned off.
-  Future<void> disconnectConnection(String id) =>
-      _changeProviderProfile(() async {
-        if (_savedSynthesisAuthorization?.route.connectionId == id) {
-          _clearBackgroundSynthesisAuthorization();
-        }
-        _connectionCredentials.remove(id);
-        _connectionRestoreErrors.remove(id);
-        _connectionNotices.remove(id);
-        _connectionUpdated(id);
-        await _providerProfiles.setAutoConnect(id, false);
-      });
+  Future<void> disconnectConnection(
+    String id,
+  ) => _changeProviderProfile(() async {
+    if (_savedSynthesisAuthorization?.route.connectionId == id) {
+      _clearBackgroundSynthesisAuthorization();
+    }
+    final profile = _providerProfiles.find(id);
+    try {
+      if (profile.provider == LiveProvider.chatgpt &&
+          !await _providerProfiles.signOutPlan(id)) {
+        throw const ProviderProfileException(
+          'Signed out locally. Open ChatGPT Settings to confirm disconnection.',
+        );
+      }
+    } finally {
+      _connectionCredentials.remove(id);
+      _connectionRestoreErrors.remove(id);
+      _connectionNotices.remove(id);
+      _connectionUpdated(id);
+      await _providerProfiles.setAutoConnect(id, false);
+    }
+  });
 
   /// Reconnects every connection the user left connected. A locked or
   /// missing key leaves that connection waiting for a manual reconnect.
@@ -792,6 +926,7 @@ class DesktopController extends ChangeNotifier {
     DesktopIntegrations? integrations,
     UiPreferencesStore? uiPreferences,
     McpConnector? mcpConnector,
+    ChatGptAccounts? chatGptAccounts,
   }) async {
     final reset = DesktopDataReset(directory);
     await reset.requireRealWorkspace();
@@ -872,7 +1007,7 @@ class DesktopController extends ChangeNotifier {
       chat,
       lock,
       openEmbeddingWorker,
-      ProviderProfiles(directory, providerKeyring),
+      ProviderProfiles(directory, providerKeyring, accounts: chatGptAccounts),
       personalMemory,
       integrations ?? DesktopIntegrations(directory, keyring: providerKeyring),
       uiPreferences,
@@ -1149,6 +1284,16 @@ class DesktopController extends ChangeNotifier {
             'Remove this connection from its roles before deleting it.',
           );
         }
+        final profile = _providerProfiles.find(id);
+        bool revokeConfirmed = true;
+        if (profile.provider == LiveProvider.chatgpt) {
+          try {
+            revokeConfirmed = await (await _providerProfiles.planAccount(id))
+                .signOut();
+          } on ProviderProfileException {
+            revokeConfirmed = false;
+          }
+        }
         final retiredKey = await _providerProfiles.delete(id);
         usage.connectionDeleted(id);
         _connectionCredentials.remove(id);
@@ -1156,6 +1301,11 @@ class DesktopController extends ChangeNotifier {
         _connectionNotices.remove(id);
         _connectionUpdated(id);
         if (retiredKey) await _cleanProviderKeyring();
+        if (!revokeConfirmed) {
+          throw const ProviderProfileException(
+            'Connection removed. Check ChatGPT Settings to confirm remote disconnection.',
+          );
+        }
       });
 
   Future<void> retryProviderKeyringCleanup() =>
@@ -2195,6 +2345,27 @@ class DesktopController extends ChangeNotifier {
       ChatContext? answerContext;
       final run = await AnswerRun.start(memory, runId: id);
       _allowLateRetentionCitation = run.allowLateRetentionCitation;
+      final activeRecording =
+          activeRecordingId == null ||
+              _deletedMeetings.contains(activeRecordingId)
+          ? null
+          : meetings.where((m) => m.id == activeRecordingId).firstOrNull ??
+                notes.captures
+                    .where((c) => c.id == activeRecordingId && c.open)
+                    .map((c) => recordingMeeting(c.id, c.startedAt))
+                    .firstOrNull;
+      final openMeeting =
+          scopeAtSend == null || _deletedMeetings.contains(scopeAtSend)
+          ? null
+          : meetings
+                    .where((meeting) => meeting.id == scopeAtSend)
+                    .firstOrNull ??
+                (activeRecording?.id == scopeAtSend ? activeRecording : null);
+      if (config.provider.installed &&
+          scopeAtSend != null &&
+          openMeeting == null) {
+        throw const AgentFailure('evidence_withdrawn');
+      }
       PersonalMemoryTools? personalTools;
       // Revision of every note shown to the model or written by this Send.
       final deliveredNotes = <NoteLink, String>{};
@@ -2243,19 +2414,36 @@ class DesktopController extends ChangeNotifier {
       }
 
       final effectiveClient = client ?? defaultAskClient;
-      final registration = LiveModelRegistration(
-        ai: ai,
-        provider: config.provider,
-        credential: config.credential,
-        modelName: config.modelId,
-        upstream: config.upstream,
-        journal: journal,
-        client: effectiveClient,
-        limits: const ProviderLimits(maxRequests: null),
-        deadline: deadline,
-        beforeDispatch: checkDispatch,
-        beginUsage: usage.begin,
-      );
+      final registration = config.provider.installed
+          ? null
+          : LiveModelRegistration(
+              ai: ai,
+              provider: config.provider,
+              credential: config.credential,
+              modelName: config.modelId,
+              upstream: config.upstream,
+              journal: journal,
+              client: effectiveClient,
+              limits: const ProviderLimits(maxRequests: null),
+              deadline: deadline,
+              beforeDispatch: checkDispatch,
+              beginUsage: usage.begin,
+            );
+      final selectedModel =
+          registration?.model ??
+          modelRef<dynamic>(
+            'duo_installed/${config.provider.name}/${config.modelId}',
+          );
+      final capabilities =
+          registration?.capabilities ??
+          ModelCapabilities(
+            modelName: selectedModel.name,
+            locality: ModelLocality.remote,
+            toolCalling: true,
+            maxContextCharacters: 32000,
+            transportCancellation: true,
+          );
+      final chatContextBytes = registration?.chatContextBytes ?? 10000;
       final hasCompactionOverride =
           providerRoute(ProviderRole.compaction) != null;
       final compactionProvider = hasCompactionOverride
@@ -2283,11 +2471,15 @@ class DesktopController extends ChangeNotifier {
               beforeDispatch: checkDispatch,
               beginUsage: usage.begin,
             );
+      final historyMeetingId = config.provider.installed ? scopeAtSend : null;
       final context = answerContext =
           await ChatContextAssembler(
             chat,
             decodeAnswer: _decodeContextAnswer,
-            evidenceReader: _ArchiveEvidenceReader(memory),
+            evidenceReader: ArchiveEvidenceReader(
+              memory,
+              meetingId: historyMeetingId,
+            ),
           ).assemble(
             writer: _writer,
             branchId: branch,
@@ -2296,23 +2488,21 @@ class DesktopController extends ChangeNotifier {
             limits: ContextLimits(
               maxBytes: max(
                 // Keep room for provider framing and structured tool replies.
-                registration.chatContextBytes - reportToolContextBytes - 384,
+                chatContextBytes - reportToolContextBytes - 384,
                 utf8.encode(jsonEncode(question)).length + 512,
               ),
               maxHistoryTurns: 16,
               maxEvidenceChecks: 64,
             ),
-            loadContinuation: retryRunId != null,
+            loadContinuation: retryRunId != null || config.provider.installed,
             dialogueOnly: true,
             compaction: compactionRegistration == null
                 ? null
                 : ChatCompaction(
-                    maxInputBytes: registration.continuationInputBytes,
-                    maxSummaryBytes: min(
-                      2800,
-                      registration.chatContextBytes ~/ 3,
-                    ),
-                    withPublicationFence: (commit) => commit(),
+                    maxInputBytes:
+                        registration?.continuationInputBytes ?? 24000,
+                    maxSummaryBytes: min(2800, chatContextBytes ~/ 3),
+                    persistToBranch: historyMeetingId == null,
                     summarize: (input, ensureCurrent) async {
                       checkCompactionDispatch = ensureCurrent;
                       try {
@@ -2349,19 +2539,6 @@ class DesktopController extends ChangeNotifier {
               sourceRunId: id,
             )
           : null;
-      final activeRecording =
-          activeRecordingId == null ||
-              _deletedMeetings.contains(activeRecordingId)
-          ? null
-          : meetings.where((m) => m.id == activeRecordingId).firstOrNull ??
-                notes.captures
-                    .where((c) => c.id == activeRecordingId && c.open)
-                    .map((c) => recordingMeeting(c.id, c.startedAt))
-                    .firstOrNull;
-      final openMeeting =
-          scopeAtSend == null || _deletedMeetings.contains(scopeAtSend)
-          ? null
-          : meetings.where((meeting) => meeting.id == scopeAtSend).firstOrNull;
       final writableMeetings = [
         ...meetings,
         if (activeRecording != null &&
@@ -2371,23 +2548,43 @@ class DesktopController extends ChangeNotifier {
       final outcome =
           await AssistantAgent(
             ai: ai,
-            model: registration.model,
-            capabilities: registration.capabilities,
+            model: selectedModel,
+            capabilities: capabilities,
+            taskRunner: !config.provider.installed
+                ? null
+                : ({
+                    required instructions,
+                    required conversation,
+                    required tools,
+                    required cancel,
+                  }) => InstalledAgents.run(
+                    provider: config.provider,
+                    model: config.modelId,
+                    instructions: instructions,
+                    conversation: conversation,
+                    tools: tools,
+                    cancel: cancel,
+                    beforeDispatch: checkDispatch,
+                    beginUsage: usage.begin,
+                    deadline: deadline,
+                  ),
             semanticScores: semanticScores,
             // Searches also run in the archive's other languages; no call is
             // made while the archive has one language.
-            queryTranslator: QueryTranslator(
-              ai: ai,
-              model: ai.defineModel(
-                name: '${registration.model.name}/translation',
-                fn: (request, ctx) => registration.generate(
-                  request,
-                  cancel: ctx.cancel,
-                  feature: UsageFeature.translation,
-                ),
-              ),
-              locality: registration.capabilities.locality,
-            ),
+            queryTranslator: registration == null
+                ? null
+                : QueryTranslator(
+                    ai: ai,
+                    model: ai.defineModel(
+                      name: '${registration.model.name}/translation',
+                      fn: (request, ctx) => registration.generate(
+                        request,
+                        cancel: ctx.cancel,
+                        feature: UsageFeature.translation,
+                      ),
+                    ),
+                    locality: registration.capabilities.locality,
+                  ),
             userNotes: (meetingId) async => [
               for (final note in notes.list(meetingId))
                 if (note.author == 'user' ||
@@ -2434,19 +2631,21 @@ class DesktopController extends ChangeNotifier {
             personalMemory: personal,
             learnsPersonalMemory:
                 personal != null && personalMemoryLearner.active,
-            hostTools: [
-              if (_uiPreferences case final prefs?)
-                UiPreferencesTool(prefs).toHostTool(),
-              ...integrationAgentTools(
-                DesktopIntegrationsForAgent(integrations),
-                runId: id,
-              ),
-              ...mcp.agentTools(),
-            ],
+            hostTools: config.provider.installed
+                ? const []
+                : [
+                    if (_uiPreferences case final prefs?)
+                      UiPreferencesTool(prefs).toHostTool(),
+                    ...integrationAgentTools(
+                      DesktopIntegrationsForAgent(integrations),
+                      runId: id,
+                    ),
+                    ...mcp.agentTools(),
+                  ],
             approveAction: agentActions.gateFor(id),
             asksBeforeActions: agentActions.mode == AgentActionMode.ask,
             onActionFinished: agentActions.finishedFor(id),
-            readOnly: retryRunId != null,
+            readOnly: retryRunId != null || config.provider.installed,
             enableReports: true,
           ).answer(
             run: run,
@@ -2804,6 +3003,7 @@ class DesktopController extends ChangeNotifier {
 
   Future<void> _close() async {
     _closing = true;
+    cancelChatGptSignIn();
     final step = WorkspaceResources.step;
     integrations.dispose();
     _stopBackgroundSynthesis();
