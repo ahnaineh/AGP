@@ -26,6 +26,8 @@ import 'desktop_speech_provider.dart' show SpeechCloud;
 import 'desktop_speech_run.dart';
 import 'export/export_staging.dart';
 import 'ui/chat/chat_view.dart';
+import 'ui/heads_up/heads_up_popups.dart';
+import 'ui/heads_up/heads_up_style.dart';
 import 'ui/meetings/meeting_import_sheet.dart';
 import 'ui/meetings/meetings_workspace.dart';
 import 'ui/memory/memory_view.dart';
@@ -786,7 +788,11 @@ class _DesktopShellState extends State<DesktopShell>
     unawaited(capture.controls.refreshOverlayHeadsUp(meeting, count));
   }
 
-  Future<void> _openHeadsUp([String? meetingId]) async {
+  Future<void> _openHeadsUp(
+    String? meetingId, {
+    String? focusItemId,
+    String? calendarItemId,
+  }) async {
     if (!mounted || _exitAttempt != null || _headsUpReviewOpen) return;
     _headsUpReviewOpen = true;
     try {
@@ -796,9 +802,54 @@ class _DesktopShellState extends State<DesktopShell>
         meetingId: meetingId,
         onCalendarDraft: widget.onCalendarDraft,
         integrations: c.integrations,
+        focusItemId: focusItemId,
+        calendarItemId: calendarItemId,
       );
     } finally {
       _headsUpReviewOpen = false;
+    }
+  }
+
+  /// Live Heads Up pop-ups for the meeting being recorded.
+  Widget _headsUpPopups(DesktopCaptureHost capture) => HeadsUpPopupStack(
+    listenable: Listenable.merge([_headsUp, capture]),
+    meeting: () => _exitAttempt == null ? capture.activeMeetingId : null,
+    items: _headsUp.items,
+    onOpen: (item) =>
+        unawaited(_openHeadsUp(item.meetingId, focusItemId: item.id)),
+    onCalendarDraft: (item) =>
+        unawaited(_openHeadsUp(item.meetingId, calendarItemId: item.id)),
+    onDismiss: (item) => _changeHeadsUp(() => _headsUp.dismiss(item, true)),
+    onHide: (item) => _changeHeadsUp(() => _headsUp.markSeen([item])),
+    onReviewAll: () {
+      if (capture.activeMeetingId case final meeting?) {
+        unawaited(_openHeadsUp(meeting));
+      }
+    },
+    onChange: (change) {
+      final item = change.item;
+      unawaited(
+        capture.controls.refreshOverlayHeadsUp(
+          item.meetingId,
+          _headsUp.count(item.meetingId),
+          latest: (
+            kind: headsUpKindName(item.history.last.kind),
+            title: headsUpTitle(item),
+            updated: change.updated,
+          ),
+        ),
+      );
+    },
+  );
+
+  void _changeHeadsUp(VoidCallback change) {
+    try {
+      change();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save the heads-up change.')),
+      );
     }
   }
 
@@ -1106,6 +1157,16 @@ class _DesktopShellState extends State<DesktopShell>
                                   leave: () =>
                                       setState(() => _settingsOpen = false),
                                 ),
+                              ),
+                            ),
+                          if (widget.capture case final capture?)
+                            Positioned(
+                              top: 12,
+                              right: 16,
+                              left: 16,
+                              child: Align(
+                                alignment: Alignment.topRight,
+                                child: _headsUpPopups(capture),
                               ),
                             ),
                         ],
