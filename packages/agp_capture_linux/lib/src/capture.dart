@@ -421,6 +421,7 @@ final class _CaptureRun {
           await serializeMedia(library, () => _sink!.write(pcm));
           try {
             onPcm?.call(
+              _sink!.spec,
               segment.startFrame + capturedFrames,
               pcm,
               receivedAt -

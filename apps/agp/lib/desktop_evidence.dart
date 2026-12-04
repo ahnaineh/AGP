@@ -36,6 +36,19 @@ Future<({SavedExcerpt excerpt, bool newerRevision})> readSavedExcerpt(
   );
 }
 
+Future<String> readNotePassage(MemoryStore memory, SourceRef ref) async {
+  try {
+    final result = await readSavedExcerpt(memory, ref);
+    return result.newerRevision
+        ? 'A newer transcript revision is available.\n\n${result.excerpt.text}'
+        : result.excerpt.text;
+  } on StateError {
+    return await memory.sourceDeletedByRetention(ref.sourceId)
+        ? deletedByRetention
+        : 'The cited transcript passage is unavailable.';
+  }
+}
+
 /// A verified transcript citation, ready for the dialog or desktop inspector.
 typedef EvidencePreview = ({
   String label,
@@ -284,6 +297,23 @@ class SavedEvidence extends StatelessWidget {
       ref.sourceId,
       revision: ref.revision,
     ))?.input;
+    if (!context.mounted) return;
+    if (input == null &&
+        await controller.memory.sourceDeletedByRetention(ref.sourceId)) {
+      if (!context.mounted) return;
+      final preview = (
+        label: 'Transcript passage',
+        text: deletedByRetention,
+        newerRevision: false,
+        save: null,
+      );
+      if (present case final show?) {
+        show(preview);
+      } else {
+        await showEvidenceDialog(context, preview);
+      }
+      return;
+    }
     if (!context.mounted) return;
     final interrupted = interruptedRunId;
     final String text;
@@ -572,9 +602,17 @@ const deletedByRetention = 'This source was deleted by retention.';
 Future<void> showSavedNoteEvidence(
   BuildContext context,
   DesktopNotes notes,
-  NoteCitation citation,
-) {
-  final result = readSavedNote(notes, citation);
+  NoteCitation citation, {
+  MemoryStore? memory,
+}) async {
+  final saved = readSavedNote(notes, citation);
+  final deleted =
+      saved.text == null &&
+      (await memory?.meetingDeletedByRetention(citation.meetingId) ?? false);
+  final result = deleted
+      ? (text: null, unavailable: deletedByRetention)
+      : saved;
+  if (!context.mounted) return;
   return showDialog<void>(
     context: context,
     builder: (context) {

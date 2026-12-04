@@ -61,11 +61,13 @@ class _MeetingNotesDialogState extends State<_MeetingNotesDialog> {
   RecordingNoteAnchor? draftAnchor;
   bool draftStarted = false;
   bool attachPassage = false;
+  late final bool _standalone;
 
   @override
   void initState() {
     super.initState();
     selected = widget.meetingId ?? widget.notes.captures.firstOrNull?.id;
+    _standalone = widget.notes.standaloneNoteTitles.containsKey(selected);
     widget.suggestions?.addListener(_suggestionsChanged);
   }
 
@@ -117,16 +119,7 @@ class _MeetingNotesDialogState extends State<_MeetingNotesDialog> {
   }
 
   Future<void> openPassage(SourceRef ref) async {
-    String text;
-    try {
-      final result = await readSavedExcerpt(widget.memory, ref);
-      text = result.excerpt.text;
-      if (result.newerRevision) {
-        text = 'A newer transcript revision is available.\n\n$text';
-      }
-    } catch (_) {
-      text = 'The cited transcript passage is unavailable.';
-    }
+    final text = await readNotePassage(widget.memory, ref);
     if (!mounted) return;
     await showDialog<void>(
       context: context,
@@ -183,6 +176,7 @@ class _MeetingNotesDialogState extends State<_MeetingNotesDialog> {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
     final captures = widget.notes.captures;
+    final showEditor = editing != null || !_standalone;
     final notes = selected == null
         ? <MeetingNote>[]
         : widget.notes.list(selected!);
@@ -246,106 +240,107 @@ class _MeetingNotesDialogState extends State<_MeetingNotesDialog> {
                       ),
                       SizedBox(height: tokens.spaceMd),
                     ],
-                    TextField(
-                      controller: editor,
-                      onChanged: (text) {
-                        if (editing != null || draftStarted || text.isEmpty) {
-                          return;
-                        }
-                        setState(() {
-                          draftStarted = true;
-                          draftAnchor = widget.markNow?.call(selected!);
-                        });
-                      },
-                      decoration: InputDecoration(
-                        labelText: editing == null
-                            ? 'Add a meeting note'
-                            : 'Edit meeting note',
-                        errorText: error,
+                    if (showEditor) ...[
+                      TextField(
+                        controller: editor,
+                        onChanged: (text) {
+                          if (editing != null || draftStarted || text.isEmpty) {
+                            return;
+                          }
+                          setState(() {
+                            draftStarted = true;
+                            draftAnchor = widget.markNow?.call(selected!);
+                          });
+                        },
+                        decoration: InputDecoration(
+                          labelText: editing == null
+                              ? 'Add a meeting note'
+                              : 'Edit meeting note',
+                          errorText: error,
+                        ),
+                        minLines: 2,
+                        maxLines: 5,
+                        maxLength: maxMeetingNoteLength,
                       ),
-                      minLines: 2,
-                      maxLines: 5,
-                      maxLength: maxMeetingNoteLength,
-                    ),
-                    if (editing == null && draftAnchor != null)
-                      Padding(
-                        padding: EdgeInsets.only(bottom: tokens.spaceSm),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: tokens.infoSoft,
-                              borderRadius: BorderRadius.circular(
-                                tokens.radiusSm,
+                      if (editing == null && draftAnchor != null)
+                        Padding(
+                          padding: EdgeInsets.only(bottom: tokens.spaceSm),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: tokens.infoSoft,
+                                borderRadius: BorderRadius.circular(
+                                  tokens.radiusSm,
+                                ),
                               ),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.schedule,
-                                    size: 13,
-                                    color: tokens.info,
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    'Recording time attached.',
-                                    style: theme.textTheme.labelSmall?.copyWith(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.schedule,
+                                      size: 13,
                                       color: tokens.info,
                                     ),
-                                  ),
-                                ],
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      'Recording time attached.',
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(color: tokens.info),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    if (editing == null &&
-                        draftAnchor == null &&
-                        widget.selectedPassage != null)
-                      CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        title: Text(
-                          'Attach selected transcript segment',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: tokens.textPrimary,
+                      if (editing == null &&
+                          draftAnchor == null &&
+                          widget.selectedPassage != null)
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          title: Text(
+                            'Attach selected transcript segment',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: tokens.textPrimary,
+                            ),
                           ),
+                          value: attachPassage,
+                          onChanged: (value) =>
+                              setState(() => attachPassage = value ?? false),
                         ),
-                        value: attachPassage,
-                        onChanged: (value) =>
-                            setState(() => attachPassage = value ?? false),
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: tokens.spaceSm,
+                        runSpacing: tokens.spaceXs,
+                        children: [
+                          if (editing != null)
+                            TextButton(
+                              onPressed: () => setState(() {
+                                editing = null;
+                                editor.clear();
+                                draftStarted = false;
+                                draftAnchor = null;
+                                attachPassage = false;
+                                error = null;
+                              }),
+                              child: const Text('Cancel edit'),
+                            ),
+                          FilledButton(
+                            onPressed: save,
+                            child: Text(
+                              editing == null ? 'Save note' : 'Save edit',
+                            ),
+                          ),
+                        ],
                       ),
-                    Wrap(
-                      alignment: WrapAlignment.end,
-                      spacing: tokens.spaceSm,
-                      runSpacing: tokens.spaceXs,
-                      children: [
-                        if (editing != null)
-                          TextButton(
-                            onPressed: () => setState(() {
-                              editing = null;
-                              editor.clear();
-                              draftStarted = false;
-                              draftAnchor = null;
-                              attachPassage = false;
-                              error = null;
-                            }),
-                            child: const Text('Cancel edit'),
-                          ),
-                        FilledButton(
-                          onPressed: save,
-                          child: Text(
-                            editing == null ? 'Save note' : 'Save edit',
-                          ),
-                        ),
-                      ],
-                    ),
+                    ],
                     SizedBox(height: tokens.spaceMd),
                     Material(
                       color: tokens.surfaceSubtle,

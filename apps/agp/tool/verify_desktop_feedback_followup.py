@@ -102,8 +102,8 @@ def verify_restart():
     wait(lambda: rows('memory.sqlite', 'SELECT count(*) FROM embedding_active') == [(1,)],
          'bundled embedding index after restart')
     assert rows('memory.sqlite', '''
-        SELECT count(*) FROM embedding_manifests m
-        JOIN source_heads h ON h.id=m.source_id WHERE h.state='deleted'
+        SELECT count(*) FROM embedding_plans p
+        JOIN source_heads h ON h.id=p.source_id WHERE h.state='deleted'
     ''') == [(0,)]
     screen.screenshot('08-after-restart')
     print('Verified meeting and WAV removal, three preserved chat turns, and the bundled index after restart.')

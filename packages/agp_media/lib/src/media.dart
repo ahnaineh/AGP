@@ -6,6 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart' show Variable;
 import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart'
+    show Database, OpenMode, SqlExtendedError, SqliteException, sqlite3;
 
 import 'database.dart';
 
@@ -19,6 +21,7 @@ enum MediaBoundary {
   sealed,
   renamed,
   ready,
+  wavDeletionApproved,
 }
 
 enum RecoveryState { ready, recovered, interrupted, missing, corrupt }
@@ -252,6 +255,11 @@ final class MediaCatalog {
   final List<RecoveryTrack> tracks;
 }
 
+typedef MediaInventory = ({
+  Map<String, Map<String, int>> files,
+  List<RecoveryEntry> segments,
+});
+
 /// Exclusive library owner. Call methods sequentially; close before another host opens.
 final class MediaLibrary {
   MediaLibrary._(this.root, this._lock, this._db, this._boundary);
@@ -300,7 +308,13 @@ final class MediaLibrary {
       await db.customStatement(
         'CREATE TABLE IF NOT EXISTS deleted_sessions (id TEXT PRIMARY KEY)',
       );
-      return MediaLibrary._(root, lock, db, onBoundary);
+      await db.customStatement(
+        'CREATE TABLE IF NOT EXISTS wav_deletion_intents ('
+        'relative_path TEXT NOT NULL PRIMARY KEY, digest TEXT NOT NULL)',
+      );
+      final library = MediaLibrary._(root, lock, db, onBoundary);
+      await library.recoverWavDeletions();
+      return library;
     } catch (_) {
       await db?.close();
       await lock?.close();
@@ -321,7 +335,9 @@ final class MediaLibrary {
     }
   }
 
-  Future<File> _file(String relative) async {
+  Future<File> _file(String relative) => _assetFile(root, relative);
+
+  static Future<File> _assetFile(String root, String relative) async {
     // Partial suffix is internal; validate the managed final name.
     validateAssetPath(
       relative.endsWith('.partial')
@@ -353,6 +369,275 @@ final class MediaLibrary {
     if (deleted != null) throw StateError('Recording was deleted');
   }
 
+  static const _withoutPendingDeletion =
+      'NOT EXISTS ('
+      'SELECT 1 FROM wav_deletion_intents d WHERE d.relative_path=assets.relative_path)';
+
+  /// Sizes and known gaps of managed recordings, without decoding the audio.
+  Future<({Map<String, Map<String, int>> files, Set<String> incomplete})>
+  recordingFiles() => _run(() async {
+    final result = <String, Map<String, int>>{};
+    final incomplete = {
+      for (final row
+          in await _db
+              .customSelect(
+                "SELECT DISTINCT session_id FROM track_runs WHERE state<>'stopped'",
+              )
+              .get())
+        row.read<String>('session_id'),
+    };
+    for (final row
+        in await _db
+            .customSelect(
+              "SELECT relative_path, state, "
+              "json_extract(metadata,'\$.sessionId') AS session, "
+              "coalesce(json_array_length(metadata,'\$.gaps'), 0) AS gaps FROM assets "
+              'WHERE $_withoutPendingDeletion',
+            )
+            .get()) {
+      final session = row.read<String>('session');
+      final path = row.read<String>('relative_path');
+      final wav = await (await _file(path)).stat();
+      final partial = await (await _file('$path.partial')).stat();
+      if (wav.type != FileSystemEntityType.file ||
+          partial.type == FileSystemEntityType.file ||
+          row.read<String>('state') == 'pending' ||
+          row.read<int>('gaps') > 0) {
+        incomplete.add(session);
+      }
+      if (wav.type == FileSystemEntityType.file) {
+        (result[session] ??= {})[path] = wav.size;
+      }
+      if (partial.type == FileSystemEntityType.file) {
+        (result[session] ??= {})['$path.partial'] = partial.size;
+      }
+    }
+    return (files: result, incomplete: incomplete);
+  });
+
+  /// Inspect managed recordings without opening or modifying the media library.
+  static Future<MediaInventory> inspectInventory(
+    Directory libraryRoot, {
+    String? wavId,
+  }) async {
+    final rows =
+        await _readCatalog(libraryRoot, (db) {
+          if (!_hasTable(db, 'assets')) return const <Map<String, Object?>>[];
+          final conditions = [
+            if (_hasTable(db, 'wav_deletion_intents')) _withoutPendingDeletion,
+            if (wavId != null) 'identity=?',
+          ];
+          final filter = conditions.isEmpty
+              ? ''
+              : 'WHERE ${conditions.join(' AND ')}';
+          return db.select(
+            'SELECT metadata,state,frames,digest FROM assets $filter ORDER BY identity',
+            [?wavId],
+          ).toList();
+        }) ??
+        const <Map<String, Object?>>[];
+    final root = libraryRoot.path;
+    final files = <String, Map<String, int>>{};
+    final segments = <RecoveryEntry>[];
+    for (final row in rows) {
+      final spec = SegmentSpec.fromJson(
+        jsonDecode(row['metadata'] as String) as Map<String, dynamic>,
+      );
+      final path = spec.relativePath;
+      segments.add(
+        await _checkAsset(
+          root,
+          spec,
+          row['state'] as String,
+          row['frames'] as int?,
+          row['digest'] as String?,
+        ),
+      );
+      for (final name in [path, '$path.partial']) {
+        final file = await _assetFile(root, name);
+        final stat = await file.stat();
+        if (stat.type == FileSystemEntityType.file) {
+          (files[spec.sessionId] ??= {})[name] = stat.size;
+        }
+      }
+    }
+    return (files: files, segments: segments);
+  }
+
+  /// Checks whether replay needs a writable catalog, without modifying it.
+  static Future<bool> wavDeletionsNeedRecovery(Directory libraryRoot) async {
+    try {
+      return await _readCatalog(
+            libraryRoot,
+            (db) =>
+                _hasTable(db, 'wav_deletion_intents') &&
+                db
+                    .select('SELECT 1 FROM wav_deletion_intents LIMIT 1')
+                    .isNotEmpty,
+          ) ??
+          false;
+    } on SqliteException catch (error) {
+      // A crash during row retirement can leave SQLite rollback work of its own.
+      if (error.extendedResultCode ==
+              SqlExtendedError.SQLITE_READONLY_ROLLBACK ||
+          error.extendedResultCode ==
+              SqlExtendedError.SQLITE_READONLY_RECOVERY) {
+        return true;
+      }
+      rethrow;
+    }
+  }
+
+  static bool _hasTable(Database db, String table) => db.select(
+    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+    [table],
+  ).isNotEmpty;
+
+  static Future<T?> _readCatalog<T>(
+    Directory libraryRoot,
+    T Function(Database) read,
+  ) async {
+    final root = libraryRoot.path;
+    final catalog = p.join(root, '.agp-media.sqlite');
+    for (final path in [
+      root,
+      catalog,
+      '$catalog-journal',
+      '$catalog-wal',
+      '$catalog-shm',
+    ]) {
+      if (await FileSystemEntity.type(path, followLinks: false) ==
+          FileSystemEntityType.link) {
+        throw StateError('Unsafe media catalog path');
+      }
+    }
+    if (!await File(catalog).exists()) return null;
+    final db = sqlite3.open(catalog, mode: OpenMode.readOnly);
+    try {
+      return read(db);
+    } finally {
+      db.close();
+    }
+  }
+
+  /// Recheck the exact bytes the transcription job processed. An asset that
+  /// was skipped, changed, or only partially written cannot be retired here.
+  Future<bool> matchesTranscribedWav(String id, String path, String digest) =>
+      _run(() => _matchesTranscribedWav(id, path, digest));
+
+  Future<bool> _matchesTranscribedWav(
+    String id,
+    String path,
+    String digest,
+  ) async {
+    final row = await _db
+        .customSelect(
+          "SELECT metadata,digest FROM assets WHERE relative_path=? AND state IN ('ready','sealed') "
+          "AND json_extract(metadata,'\$.sessionId')=?",
+          variables: [Variable(path), Variable(id)],
+        )
+        .getSingleOrNull();
+    if (row == null || row.readNullable<String>('digest') != digest) {
+      return false;
+    }
+    final spec = SegmentSpec.fromJson(
+      jsonDecode(row.read<String>('metadata')) as Map<String, dynamic>,
+    );
+    try {
+      if (await (await _file('$path.partial')).exists()) return false;
+      return (await _inspect(await _file(path), spec)).$2 == digest;
+    } on Exception {
+      return false;
+    }
+  }
+
+  Future<void> deleteTranscribedWav(String id, String path, String digest) =>
+      _run(() async {
+        if (_writers.isNotEmpty) {
+          throw StateError('Stop capture before deleting audio');
+        }
+        final approved = await _db.transaction(() async {
+          if (!await _matchesTranscribedWav(id, path, digest)) return false;
+          await _db.customStatement(
+            'INSERT INTO wav_deletion_intents VALUES (?, ?) '
+            'ON CONFLICT(relative_path) DO UPDATE SET digest=excluded.digest',
+            [path, digest],
+          );
+          return true;
+        });
+        if (!approved) return;
+        _boundary?.call(MediaBoundary.wavDeletionApproved);
+        await _finishWavDeletion(path, digest);
+      });
+
+  /// Finishes committed WAV deletions before the caller plans new cleanup.
+  Future<void> recoverWavDeletions() => _run(() async {
+    if (_writers.isNotEmpty) {
+      throw StateError('Stop capture before recovering audio deletions');
+    }
+    final intents = await _db
+        .customSelect('SELECT relative_path,digest FROM wav_deletion_intents')
+        .get();
+    for (final row in intents) {
+      await _finishWavDeletion(
+        row.read<String>('relative_path'),
+        row.read<String>('digest'),
+      );
+    }
+  });
+
+  Future<void> _finishWavDeletion(String path, String digest) async {
+    final row = await _db
+        .customSelect(
+          'SELECT metadata,digest FROM assets WHERE relative_path=?',
+          variables: [Variable(path)],
+        )
+        .getSingleOrNull();
+    if (row == null || row.readNullable<String>('digest') != digest) {
+      await _clearWavDeletion(path);
+      return;
+    }
+    final file = await _file(path);
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    final partial = await _file('$path.partial');
+    if (await FileSystemEntity.type(partial.path, followLinks: false) !=
+        FileSystemEntityType.notFound) {
+      await _clearWavDeletion(path);
+      return;
+    }
+    if (type != FileSystemEntityType.notFound) {
+      final spec = SegmentSpec.fromJson(
+        jsonDecode(row.read<String>('metadata')) as Map<String, dynamic>,
+      );
+      var matches = false;
+      try {
+        matches =
+            type == FileSystemEntityType.file &&
+            (await _inspect(file, spec)).$2 == digest;
+      } on FormatException {
+        // A replacement or damaged WAV has not been approved for deletion.
+      }
+      if (!matches) {
+        await _clearWavDeletion(path);
+        return;
+      }
+      await file.delete();
+    }
+    await _retireAsset(path);
+  }
+
+  Future<void> _clearWavDeletion(String path) => _db.customStatement(
+    'DELETE FROM wav_deletion_intents WHERE relative_path=?',
+    [path],
+  );
+
+  Future<void> _retireAsset(String path) => _db.transaction(() async {
+    await _db.customStatement('DELETE FROM assets WHERE relative_path=?', [
+      path,
+    ]);
+    await _clearWavDeletion(path);
+  });
+
   /// Retire the recording before unlinking its managed WAV and partial files.
   /// Catalog rows remain until their files are gone so restart can retry.
   /// A separately organized meeting may still use specific recording assets.
@@ -383,9 +668,7 @@ final class MediaLibrary {
         final file = await _file(name);
         if (await file.exists()) await file.delete();
       }
-      await _db.customStatement('DELETE FROM assets WHERE identity=?', [
-        identity,
-      ]);
+      await _retireAsset(path);
     }
     if (keepAssets.isEmpty) {
       await _db.customStatement('DELETE FROM track_runs WHERE session_id=?', [
@@ -452,7 +735,7 @@ final class MediaLibrary {
       });
 
   /// Revalidates every ready file and promotes only sealed, renamed files.
-  /// Never renames or promotes a partial; never deletes any file.
+  /// Never renames or promotes a partial. Approved deletions are omitted.
   Future<List<RecoveryEntry>> reconcile() async =>
       (await reconcileCatalog()).segments;
 
@@ -498,53 +781,27 @@ final class MediaLibrary {
     final result = <RecoveryEntry>[];
     for (final row
         in await _db
-            .customSelect('SELECT * FROM assets ORDER BY identity')
+            .customSelect(
+              'SELECT * FROM assets WHERE $_withoutPendingDeletion ORDER BY identity',
+            )
             .get()) {
       final spec = SegmentSpec.fromJson(
         jsonDecode(row.read<String>('metadata')) as Map<String, dynamic>,
       );
-      final state = row.read<String>('state');
-      try {
-        final file = await _file(spec.relativePath);
-        final partial = await _file('${spec.relativePath}.partial');
-        if (!await file.exists()) {
-          result.add(
-            RecoveryEntry(
-              spec,
-              await partial.exists()
-                  ? RecoveryState.interrupted
-                  : RecoveryState.missing,
-            ),
-          );
-          continue;
-        }
-        if (state == 'pending' || await partial.exists()) {
-          throw const FormatException('Unsealed or conflicting asset');
-        }
-        final checked = await _inspect(file, spec);
-        if (checked.$1 != row.read<int>('frames') ||
-            checked.$2 != row.read<String>('digest')) {
-          throw const FormatException('Integrity mismatch');
-        }
-        if (state == 'sealed') {
-          await _db.customStatement(
-            "UPDATE assets SET state = 'ready' WHERE identity = ?",
-            [spec.identity],
-          );
-        }
-        result.add(
-          RecoveryEntry(
-            spec,
-            state == 'sealed' ? RecoveryState.recovered : RecoveryState.ready,
-            frames: checked.$1,
-            sha256: checked.$2,
-          ),
-        );
-      } catch (e) {
-        result.add(
-          RecoveryEntry(spec, RecoveryState.corrupt, detail: e.toString()),
+      final entry = await _checkAsset(
+        root,
+        spec,
+        row.read<String>('state'),
+        row.readNullable<int>('frames'),
+        row.readNullable<String>('digest'),
+      );
+      if (entry.state == RecoveryState.recovered) {
+        await _db.customStatement(
+          "UPDATE assets SET state = 'ready' WHERE identity = ?",
+          [spec.identity],
         );
       }
+      result.add(entry);
     }
     final byTrack = <(String, String, String), List<RecoveryEntry>>{};
     for (final entry in result) {
@@ -583,6 +840,46 @@ final class MediaLibrary {
     }
     return MediaCatalog._(result, tracks);
   });
+
+  static Future<RecoveryEntry> _checkAsset(
+    String root,
+    SegmentSpec spec,
+    String state,
+    int? frames,
+    String? digest,
+  ) async {
+    try {
+      final file = await _assetFile(root, spec.relativePath);
+      final partial = await _assetFile(root, '${spec.relativePath}.partial');
+      if (!await file.exists()) {
+        return RecoveryEntry(
+          spec,
+          await partial.exists()
+              ? RecoveryState.interrupted
+              : RecoveryState.missing,
+        );
+      }
+      if (state == 'pending' || await partial.exists()) {
+        throw const FormatException('Unsealed or conflicting asset');
+      }
+      final checked = await _inspect(file, spec);
+      if (checked.$1 != frames || checked.$2 != digest) {
+        throw const FormatException('Integrity mismatch');
+      }
+      return RecoveryEntry(
+        spec,
+        state == 'sealed' ? RecoveryState.recovered : RecoveryState.ready,
+        frames: checked.$1,
+        sha256: checked.$2,
+      );
+    } catch (error) {
+      return RecoveryEntry(
+        spec,
+        RecoveryState.corrupt,
+        detail: error.toString(),
+      );
+    }
+  }
 
   Future<void> close() => _run(() async {
     for (final writer in _writers.toList()) {

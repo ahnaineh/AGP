@@ -68,6 +68,60 @@ void main() {
     await root.delete(recursive: true);
   });
 
+  for (final replaceAudio in [false, true]) {
+    test(
+      replaceAudio
+          ? 'WAV deletion recovery preserves replacement audio'
+          : 'WAV deletion recovery unlinks audio matching the approved digest',
+      () async {
+        final asset = spec('retired');
+        library = await MediaLibrary.open(
+          libraryRoot: root,
+          onBoundary: (boundary) {
+            if (boundary == MediaBoundary.wavDeletionApproved) {
+              throw StateError('Interrupted before unlink');
+            }
+          },
+        );
+        final writer = await library!.begin(asset);
+        await writer.write(Uint8List(320));
+        await writer.finalize();
+        final digest = (await library!.reconcile()).single.sha256!;
+        await expectLater(
+          library!.deleteTranscribedWav(
+            asset.sessionId,
+            asset.relativePath,
+            digest,
+          ),
+          throwsStateError,
+        );
+        final wav = File(p.join(root.path, asset.relativePath));
+        final bytes = await wav.readAsBytes();
+        if (replaceAudio) {
+          bytes[bytes.length - 1] ^= 1;
+          await wav.writeAsBytes(bytes);
+        }
+        expect(await MediaLibrary.wavDeletionsNeedRecovery(root), isTrue);
+        expect((await MediaLibrary.inspectInventory(root)).segments, isEmpty);
+        expect((await library!.recordingFiles()).files, isEmpty);
+        await library!.close();
+        library = await MediaLibrary.open(libraryRoot: root);
+
+        expect(await MediaLibrary.wavDeletionsNeedRecovery(root), isFalse);
+        if (replaceAudio) {
+          expect(await wav.readAsBytes(), bytes);
+          expect(
+            (await library!.reconcile()).single.state,
+            RecoveryState.corrupt,
+          );
+        } else {
+          expect(await wav.exists(), isFalse);
+          expect(await library!.reconcile(), isEmpty);
+        }
+      },
+    );
+  }
+
   test(
     'session deletion purges managed WAVs and retains shared audio and tombstone',
     () async {
@@ -201,7 +255,9 @@ void main() {
   }
 
   for (final boundary in MediaBoundary.values.where(
-    (b) => b != MediaBoundary.beforeAppend,
+    (b) =>
+        b != MediaBoundary.beforeAppend &&
+        b != MediaBoundary.wavDeletionApproved,
   )) {
     test('restart after $boundary preserves and classifies files', () async {
       library = await MediaLibrary.open(

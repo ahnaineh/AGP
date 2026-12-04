@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'desktop_notes.dart';
 import 'desktop_speech_profiles.dart';
 import 'desktop_speech_provider.dart';
 import 'desktop_speech_run.dart';
@@ -338,32 +339,40 @@ class _SpeechBatch extends StatefulWidget {
 }
 
 class _SpeechBatchState extends State<_SpeechBatch> {
-  late final _recordings = widget.recordings.recordings().then(
-    (items) => items
-        .where(
-          (item) => widget.captureId == null || item.id == widget.captureId,
-        )
-        .toList(),
-  );
+  late var _recordings = _loadRecordings();
+  Future<List<SavedCapture>> _loadRecordings() =>
+      widget.recordings.recordings().then(
+        (items) => items
+            .where(
+              (item) => widget.captureId == null || item.id == widget.captureId,
+            )
+            .toList(),
+      );
   String? _capture, _error;
   DesktopSpeechRun get run => widget.run;
 
   Future<void> _transcribe(SpeechProfile profile, String id) async {
     final router = run.profiles.routerSession;
-    if (profile.provider.cloud) {
+    final rebuild =
+        await run.memory.recordingWasReset(id) &&
+        await run.memory.rebuiltMeetingForRecording(id) == null;
+    if (!mounted) return;
+    if (profile.provider.cloud || rebuild) {
       final allowed = await showDialog<bool>(
         context: context,
         builder: (context) {
           final tokens = AgpThemeTokens.of(context);
           return AlertDialog(
             title: Text(
-              'Send saved audio to ${router?.routeLabel ?? profile.provider.label}?',
+              profile.provider.cloud
+                  ? 'Send saved audio to ${router?.routeLabel ?? profile.provider.label}?'
+                  : 'Transcribe saved audio again?',
             ),
             content: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 460),
               child: Text(
-                'The selected recording’s available audio routes will be sent for transcription and speaker diarization.'
-                '${router == null ? "" : " Each recording track must fit within 24 MiB."}',
+                '${rebuild ? "This transcribes the saved audio again from the start, including any parts you deleted earlier." : "Only WAVs without a saved transcription will be sent for transcription and speaker diarization."}'
+                '${router == null ? "" : " Each WAV must fit within 24 MiB."}',
                 style: Theme.of(context).textTheme.bodyMedium
                     ?.copyWith(color: tokens.textSecondary),
               ),
@@ -375,7 +384,9 @@ class _SpeechBatchState extends State<_SpeechBatch> {
               ),
               FilledButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Send and transcribe'),
+                child: Text(
+                  profile.provider.cloud ? 'Send and transcribe' : 'Transcribe',
+                ),
               ),
             ],
           );
@@ -392,6 +403,8 @@ class _SpeechBatchState extends State<_SpeechBatch> {
       if (mounted) {
         setState(() => _error = 'Could not process the saved recording.');
       }
+    } finally {
+      if (mounted) setState(() => _recordings = _loadRecordings());
     }
   }
 
@@ -485,6 +498,17 @@ class _SpeechBatchState extends State<_SpeechBatch> {
                               color: tokens.textSecondary,
                             ),
                           ),
+                          if (capture.status ==
+                              RecordingTranscription.incompleteDamaged)
+                            const Text('Incomplete — audio damaged')
+                          else if (capture.status ==
+                              RecordingTranscription.incomplete)
+                            const Text('Incomplete')
+                          else if (capture.status ==
+                              RecordingTranscription.damaged)
+                            const Text(
+                              'Missing or damaged audio. Restore the WAVs and retry.',
+                            ),
                           SizedBox(height: tokens.spaceXs + 2),
                           Text(
                             run.profiles.routerSession?.routeLabel ??

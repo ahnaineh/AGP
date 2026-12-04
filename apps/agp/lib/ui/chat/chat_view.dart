@@ -331,6 +331,19 @@ class ChatViewState extends State<ChatView> {
     }
   }
 
+  VerifiedEvidenceEntry _visibleEvidence(VerifiedEvidenceEntry entry) {
+    if (!c.deletedMeetings.contains(entry.meetingId)) return entry;
+    return VerifiedEvidenceEntry(
+      label: 'Transcript passage',
+      text: c.deletedByRetentionThisSession(entry.meetingId)
+          ? deletedByRetention
+          : 'This source is no longer available.',
+      newerRevision: false,
+      citationNumber: entry.citationNumber,
+      sourceRef: entry.sourceRef,
+    );
+  }
+
   Future<void> _openSourcesAction({
     required SavedTurn turn,
     required List<SourceRef> evidence,
@@ -361,7 +374,12 @@ class ChatViewState extends State<ChatView> {
             activeIndex: index >= 0 ? index : null,
           );
         case NoteCitation citation:
-          await showSavedNoteEvidence(context, c.notes, citation);
+          await showSavedNoteEvidence(
+            context,
+            c.notes,
+            citation,
+            memory: c.memory,
+          );
       }
       return;
     }
@@ -378,7 +396,12 @@ class ChatViewState extends State<ChatView> {
         activeIndex: 0,
       );
     } else if (notes.isNotEmpty) {
-      await showSavedNoteEvidence(context, c.notes, notes.first);
+      await showSavedNoteEvidence(
+        context,
+        c.notes,
+        notes.first,
+        memory: c.memory,
+      );
     }
   }
 
@@ -474,7 +497,7 @@ class ChatViewState extends State<ChatView> {
                   if (openReport == null && desk && session != null)
                     EvidenceInspectorPanel(
                       width: inspectorWidth,
-                      entry: session.entry,
+                      entry: _visibleEvidence(session.entry),
                       sources: session.sources,
                       noteCitations: session.noteCitations,
                       citationNumber: session.turn.citationNumber,
@@ -504,6 +527,7 @@ class ChatViewState extends State<ChatView> {
                               context,
                               c.notes,
                               citation,
+                              memory: c.memory,
                             ),
                           ),
                         );
@@ -582,7 +606,7 @@ class ChatViewState extends State<ChatView> {
                           tooltip: 'Transcript evidence',
                           onPressed: () => showEvidenceDialog(
                             context,
-                            session.entry.toEvidencePreview(),
+                            _visibleEvidence(session.entry).toEvidencePreview(),
                           ),
                           icon: Icon(
                             Icons.source_outlined,

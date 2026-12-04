@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
+import 'workspace_store_paths.dart' show requireUnlinkedWorkspaceStores;
 import 'desktop_capture.dart';
 import 'desktop_notes.dart';
 import 'desktop_meeting_records_controller.dart';
@@ -465,6 +466,11 @@ final class DesktopCaptureHost extends ChangeNotifier {
   }
 
   Future<MediaLibrary> _openLibrary() async {
+    requireUnlinkedWorkspaceStores(mediaRoot.parent, const [
+      'media',
+      'media/.agp-media.sqlite',
+      'media/.agp-media.lock',
+    ]);
     if (_library case final library?) return library;
     final opening = _openingLibrary ??= MediaLibrary.open(
       libraryRoot: mediaRoot,
@@ -496,6 +502,20 @@ final class DesktopCaptureHost extends ChangeNotifier {
     _catalogInspected = true;
     return catalog;
   });
+
+  Future<T> maintainMedia<T>(
+    Future<T> Function(Future<MediaLibrary?> Function()) maintenance,
+  ) => _whileIdle(
+    () => maintenance(
+      () async => await mediaRoot.exists() ? _openLibrary() : null,
+    ),
+  );
+
+  Future<void> prepareWorkspaceReset(Future<void> Function() stage) =>
+      _whileIdle(() async {
+        await stage();
+        _closing = true;
+      });
 
   Future<void> deleteMeetingAudio(String id) => _whileIdle(() async {
     if (!await mediaRoot.exists()) return;
@@ -570,8 +590,15 @@ final class DesktopCaptureHost extends ChangeNotifier {
           sessionId: recording.id,
           trackId: track,
           format: format,
-          onPcm: (frame, pcm, receivedAt) =>
-              speech?.addPcm(track, epoch, format, frame, pcm, receivedAt),
+          onPcm: (wav, frame, pcm, receivedAt) => speech?.addPcm(
+            track,
+            epoch,
+            format,
+            frame,
+            pcm,
+            receivedAt,
+            wavId: wav.identity,
+          ),
           segmentFrames: _segmentFrames,
           epochId: epoch,
           startFrame: recording.frames[track] ?? 0,
@@ -686,7 +713,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
   Future<void> close() => _closeFuture ??= _close();
 
   Future<void> _close() async {
-    if (!await controls.prepareToExit()) {
+    if (!_closing && !await controls.prepareToExit()) {
       _closeFuture = null;
       throw const DesktopCaptureFailure(
         'Could not finish capture before closing.',

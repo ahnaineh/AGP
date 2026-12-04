@@ -54,8 +54,8 @@ class MemoryStore {
   /// Host-supplied executor, also usable for SQL operation tracing in tests;
   /// see [archiveExecutor] for how to create one. With [readOnly], the store
   /// takes no lock, the connection is `query_only`, and every mutating call
-  /// fails with `archive_read_only`, as does opening an archive that needs an
-  /// upgrade or index maintenance.
+  /// fails with `archive_read_only`, as does opening an archive that needs
+  /// initialization, an upgrade, or index maintenance.
   factory MemoryStore.withExecutor(
     QueryExecutor executor, {
     int rebuildBatchSize = 64,
@@ -202,22 +202,12 @@ class MemoryStore {
           Map<String, Object?>.unmodifiable(row.data),
       ]);
 
-  /// Inspects the header and derived-index markers using reads only. Fails
-  /// closed if the archive records a format newer than [archiveFormatVersion]
-  /// or an unknown retrieval marker so older binaries never overwrite or
-  /// erase newer data. Any older format is rebuilt wholesale.
-  Future<_DerivedIndexState> _inspectDerivedIndexState() async {
-    final userVersion = (await _rows(
-      'PRAGMA user_version',
-    )).single.read<int>('user_version');
-    if (userVersion > archiveFormatVersion) {
-      _fail(
-        'unsupported_archive_format',
-        'Archive format $userVersion is newer than this build supports '
-            '($archiveFormatVersion)',
-      );
-    }
-    if (userVersion < archiveFormatVersion) return _DerivedIndexState.rebuild;
+  /// Checks derived-index markers after the opener has validated the header.
+  /// Older archives are rebuilt from the canonical sources, including their
+  /// historical retrieval markers. A newer format marker always fails closed.
+  Future<_DerivedIndexState> _inspectDerivedIndexState(
+    bool needsUpgrade,
+  ) async {
     final tables = await _rows(
       "SELECT 1 FROM sqlite_master WHERE type='table' AND name='derived_indexes'",
     );
@@ -231,17 +221,14 @@ class MemoryStore {
     final formatRaw = markers['format'];
     final retrieval = markers['retrieval'];
     final format = formatRaw == null ? null : int.tryParse(formatRaw);
+    if (format != null && format > archiveFormatVersion) {
+      throw newerArchiveFormat();
+    }
+    if (needsUpgrade) return _DerivedIndexState.rebuild;
     if (formatRaw != null && (format == null || format < 1)) {
       _fail(
         'unsupported_archive_format',
         'Unrecognized archive format marker: $formatRaw',
-      );
-    }
-    if (format != null && format > archiveFormatVersion) {
-      _fail(
-        'unsupported_archive_format',
-        'Archive format $format is newer than this build supports '
-            '($archiveFormatVersion)',
       );
     }
     if (retrieval != null && retrieval != derivedIndexVersion) {
@@ -250,9 +237,7 @@ class MemoryStore {
         'Unrecognized retrieval index version "$retrieval"',
       );
     }
-    // The header and markers are published together; anything missing or
-    // older means a foreign or interrupted write, so rebuild from source text.
-    return format == archiveFormatVersion && retrieval == derivedIndexVersion
+    return format == archiveFormatVersion && retrieval != null
         ? _DerivedIndexState.upToDate
         : _DerivedIndexState.rebuild;
   }
@@ -306,8 +291,8 @@ class MemoryStore {
   /// both format markers and the header are published in one transaction.
   /// Any storage failure aborts before publication, keeping the previous
   /// indexes and markers, so the next open retries.
-  Future<void> _maintainDerivedIndexes(OpeningDetails details) async {
-    final state = await _inspectDerivedIndexState();
+  Future<void> _maintainDerivedIndexes(bool needsUpgrade) async {
+    final state = await _inspectDerivedIndexState(needsUpgrade);
     final staleProfiles =
         state == _DerivedIndexState.upToDate &&
         await _hasUnreadableActiveOrStagingProfiles();
@@ -502,6 +487,34 @@ class MemoryStore {
     [id],
   )).isNotEmpty;
 
+  Future<bool> hasMeetingId(String id) async => (await _rows(
+    'SELECT 1 FROM meeting_records WHERE id=?',
+    [id],
+  )).isNotEmpty;
+
+  Future<Meeting?> rebuiltMeetingForRecording(String recordingId) async {
+    final row = (await _rows(
+      "SELECT payload FROM meeting_records WHERE json_extract(payload,'\$.recording_id')=? ORDER BY id LIMIT 1",
+      [recordingId],
+    )).firstOrNull;
+    return row == null
+        ? null
+        : Meeting.fromJson(_decode(row.read<String>('payload')));
+  }
+
+  Future<String> deletedMeetingRecordingId(String id) async {
+    if ((await _rows(
+      "SELECT 1 FROM sqlite_master WHERE name='deleted_meeting_recordings'",
+    )).isEmpty) {
+      return id;
+    }
+    return (await _rows(
+          'SELECT recording_id FROM deleted_meeting_recordings WHERE id=?',
+          [id],
+        )).firstOrNull?.read<String>('recording_id') ??
+        id;
+  }
+
   Future<Set<String>> deletedMeetingIds() async => {
     for (final row in await _rows(
       "SELECT id FROM meeting_records WHERE payload='null'",
@@ -509,11 +522,79 @@ class MemoryStore {
       row.read<String>('id'),
   };
 
+  Future<int> liveMeetingSourceCount() async => (await _rows(
+    "SELECT count(*) AS n FROM source_heads "
+    "WHERE (meeting_id IS NOT NULL OR kind='transcript') AND state<>'deleted'",
+  )).single.read<int>('n');
+
+  Future<void> deleteUnassignedTranscripts() => _write(() async {
+    for (final row in await _rows(
+      "SELECT id FROM source_heads WHERE kind='transcript' "
+      "AND meeting_id IS NULL AND state<>'deleted'",
+    )) {
+      final id = row.read<String>('id');
+      await deleteSource(id, operationId: _hash(['reset-transcript', id]));
+    }
+  });
+
+  Future<Set<String>> meetingsWithRetainedAudio() async {
+    if (!await _hasMeetingDeletionReasons()) return {};
+    return {
+      for (final row in await _rows('SELECT id FROM meeting_deletion_reasons'))
+        row.read<String>('id'),
+    };
+  }
+
+  Future<bool> audioKeptByMeetingReset(String id) async {
+    if (!await _hasMeetingDeletionReasons()) return false;
+    return (await _rows(
+      "SELECT 1 FROM meeting_deletion_reasons WHERE id=? AND reason='reset'",
+      [id],
+    )).isNotEmpty;
+  }
+
+  Future<String?> sourceMeetingId(String id) async => (await _rows(
+    'SELECT meeting_id FROM source_heads WHERE id=?',
+    [id],
+  )).firstOrNull?.readNullable<String>('meeting_id');
+
   Future<bool> sourceDeletedByRetention(String id) async {
     if (!await _hasMeetingDeletionReasons()) return false;
     return (await _rows(
       "SELECT 1 FROM source_heads h JOIN meeting_deletion_reasons d "
       "ON d.id=h.meeting_id WHERE h.id=? AND d.reason='retention'",
+      [id],
+    )).isNotEmpty;
+  }
+
+  Future<bool> meetingDeletedByRetention(String id) async {
+    if (!await _hasMeetingDeletionReasons()) return false;
+    return (await _rows(
+      "SELECT 1 FROM meeting_deletion_reasons WHERE id=? AND reason='retention'",
+      [id],
+    )).isNotEmpty;
+  }
+
+  Future<bool> recordingWasReset(String id) async {
+    if (await audioKeptByMeetingReset(id)) return true;
+    if ((await _rows(
+          "SELECT 1 FROM sqlite_master WHERE name='capture_transcription_resets'",
+        )).isNotEmpty &&
+        (await _rows(
+          'SELECT 1 FROM capture_transcription_resets WHERE recording_id=?',
+          [id],
+        )).isNotEmpty) {
+      return true;
+    }
+    if (!(await _rows(
+          "SELECT 1 FROM sqlite_master WHERE name='deleted_meeting_recordings'",
+        )).isNotEmpty ||
+        !await _hasMeetingDeletionReasons()) {
+      return false;
+    }
+    return (await _rows(
+      "SELECT 1 FROM deleted_meeting_recordings d JOIN meeting_deletion_reasons r ON r.id=d.id "
+      "WHERE d.recording_id=? AND r.reason='reset'",
       [id],
     )).isNotEmpty;
   }
@@ -528,14 +609,46 @@ class MemoryStore {
     }
   }
 
-  Future<void> deleteMeeting(String id) => _write(() async {
+  Future<void> deleteMeeting(
+    String id, {
+    bool byRetention = false,
+    bool keepAudio = false,
+  }) => _write(() async {
     if (id.trim().isEmpty) throw ArgumentError('Meeting ID is empty');
     if (await isMeetingDeleted(id)) return;
+    final linkedRecording = (await _rows(
+      "SELECT json_extract(payload,'\$.recording_id') AS recording_id FROM meeting_records WHERE id=?",
+      [id],
+    )).firstOrNull?.readNullable<String>('recording_id');
     await _sql(
       "INSERT INTO meeting_records (id,payload) VALUES (?,'null') "
       "ON CONFLICT(id) DO UPDATE SET payload='null'",
       [id],
     );
+    if (linkedRecording != null) {
+      await _sql('''
+        CREATE TABLE IF NOT EXISTS deleted_meeting_recordings (
+          id TEXT PRIMARY KEY REFERENCES meeting_records(id),
+          recording_id TEXT NOT NULL
+        )
+      ''');
+      await _sql('INSERT INTO deleted_meeting_recordings VALUES (?,?)', [
+        id,
+        linkedRecording,
+      ]);
+    }
+    if (byRetention || keepAudio) {
+      await _sql('''
+        CREATE TABLE IF NOT EXISTS meeting_deletion_reasons (
+          id TEXT PRIMARY KEY REFERENCES meeting_records(id),
+          reason TEXT NOT NULL
+        )
+      ''');
+      await _sql('INSERT INTO meeting_deletion_reasons VALUES (?,?)', [
+        id,
+        byRetention ? 'retention' : 'reset',
+      ]);
+    }
     final sequence = await _advance();
     final sources = await _rows(
       "SELECT id FROM source_heads WHERE meeting_id=? AND state<>'deleted'",
@@ -543,9 +656,10 @@ class MemoryStore {
     );
     for (final source in sources) {
       final sourceId = source.read<String>('id');
-      await deleteSource(
+      await _lifecycle(
         sourceId,
-        operationId: _hash(['meeting-delete', id, sequence, sourceId]),
+        _hash(['meeting-delete', id, sequence, sourceId]),
+        purge: true,
       );
     }
     final account = 'meeting-account:$id';
@@ -630,7 +744,22 @@ class MemoryStore {
   }) => _read(() async {
     if (offset < 0 || limit < 1 || limit > 100) throw ArgumentError('bounds');
     final rows = await _rows(
-      "SELECT id FROM source_heads WHERE meeting_id=? AND state='active' ORDER BY id LIMIT ? OFFSET ?",
+      '''
+      WITH transcript_order AS (
+        SELECT h.id, v.recorded_at,
+          CASE WHEN h.id LIKE 'asr/%' AND h.kind='transcript'
+            THEN json_extract('[' || replace(json_quote(h.id), '/', '","') || ']', '\$[3]')
+          END AS epoch,
+          json_extract(v.payload,'\$.start_ms') AS start_ms
+        FROM source_heads h JOIN source_versions v
+          ON v.source_id=h.id AND v.revision=h.revision
+        WHERE h.meeting_id=? AND h.state='active'
+      )
+      SELECT id FROM transcript_order
+      ORDER BY recorded_at, CASE WHEN epoch IS NULL THEN -1
+        WHEN epoch='initial' THEN 0 ELSE CAST(substr(epoch,instr(epoch,'-')+1) AS INTEGER)
+      END, coalesce(start_ms,0), id LIMIT ? OFFSET ?
+      ''',
       [meetingId, limit, offset],
     );
     return [
@@ -1429,6 +1558,7 @@ ORDER BY v.page_id LIMIT ?
     String id, {
     required String operationId,
   }) => _lifecycle(id, operationId, purge: false);
+
   Future<CommitReceipt> deleteSource(
     String id, {
     required String operationId,
@@ -1475,6 +1605,7 @@ ORDER BY v.page_id LIMIT ?
         request,
       );
     }
+    final meetingId = head.readNullable<String>('meeting_id');
     final seq = await _advance();
     final generation = head.read<int>('generation') + 1;
     await _sql('UPDATE source_heads SET state=?,generation=? WHERE id=?', [
@@ -1488,7 +1619,7 @@ ORDER BY v.page_id LIMIT ?
     await _sql('DELETE FROM retrieval_chunks WHERE source_id=?', [id]);
     await _sql('DELETE FROM derived_index_skips WHERE source_id=?', [id]);
     final jobs = await _invalidate(id, seq, purge: purge);
-    await _clearSynthesisProgress(head.readNullable<String>('meeting_id'));
+    await _clearSynthesisProgress(meetingId);
     await _cancelJobs(id, ['synthesize_source']);
     if (purge) {
       await _sql('DELETE FROM source_versions WHERE source_id=?', [id]);

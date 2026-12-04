@@ -99,6 +99,19 @@ Future<VerifiedEvidenceEntry> verifyTranscriptEvidence(
     throw StateError('Evidence view was closed before verification finished.');
   }
   final input = snapshot?.input;
+  if (input == null &&
+      await controller.memory.sourceDeletedByRetention(ref.sourceId)) {
+    return VerifiedEvidenceEntry(
+      label: 'Transcript passage',
+      text: deletedByRetention,
+      newerRevision: false,
+      citationNumber: citationNumber,
+      sourceRef: ref,
+    );
+  }
+  if (!context.mounted) {
+    throw StateError('Evidence view was closed before verification finished.');
+  }
   final String text;
   final bool newerRevision;
   if (interruptedRunId != null) {

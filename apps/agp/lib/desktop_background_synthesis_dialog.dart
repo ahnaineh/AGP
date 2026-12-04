@@ -7,14 +7,6 @@ import 'desktop_settings_form.dart';
 import 'desktop_synthesis.dart';
 import 'ui/theme/agp_theme_tokens.dart';
 
-Future<void> showBackgroundSynthesisSettings(
-  BuildContext context,
-  DesktopController controller,
-) => showDialog<void>(
-  context: context,
-  builder: (_) => SynthesisSettingsPanel(controller),
-);
-
 class SynthesisSettingsPanel extends StatelessWidget {
   const SynthesisSettingsPanel(this.controller, {super.key});
   final DesktopController controller;

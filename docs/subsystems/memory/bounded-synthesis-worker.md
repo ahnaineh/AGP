@@ -24,7 +24,7 @@ If the proposed supported account is identical apart from its change reason, the
 
 After publication, final result release still checks the new semantic snapshot. If finalization fails, `recover(jobId)` returns the durable committed receipt, never a new publication. A recovered receipt describes a historical committed effect; it does not assert that its page remains current. Real process exits before and after commit are covered by reopen tests.
 
-`inspectSynthesis(jobId)` reports execution state and committed coverage. Synthesis metadata lives in the memory schema, version 1.
+`inspectSynthesis(jobId)` reports execution state and committed coverage. Synthesis metadata lives in the memory archive.
 
 ## Proposed boundaries still open
 

@@ -36,6 +36,39 @@ PageDraft proposal(String meeting, Iterable<SourceRef> refs) => PageDraft(
 );
 
 void main() {
+  test('synthesis orders 30-second WAVs on the capture clock', () async {
+    final store = MemoryStore.inMemory();
+    addTearDown(store.close);
+    await seed(store);
+    for (final (tag, start) in [('b', 0), ('c', 30000), ('a', 60000)]) {
+      await store.ingest(
+        SourceInput(
+          eventId: 'rollover-$tag',
+          sourceId: 'asr/session/mic/initial/batch/mono/$tag-1-0',
+          revision: 1,
+          meetingId: 'm',
+          kind: SourceKind.transcript,
+          finalized: true,
+          content: 'Capture at $start',
+          recordedAt: epoch,
+          ingestedAt: epoch,
+          startMs: start,
+          endMs: start + 250,
+        ),
+      );
+    }
+    final lease = (await store.claimJob(
+      synthesisMeetingId: 'm',
+      longSynthesis: true,
+    ))!;
+    final manifest = await store.meetingManifest(lease);
+    expect(manifest.sources.map((row) => row.input.startMs).whereType<int>(), [
+      0,
+      30000,
+      60000,
+    ]);
+  });
+
   test(
     'capture manifests order windows and segments numerically within each track',
     () async {

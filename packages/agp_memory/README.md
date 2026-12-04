@@ -1,6 +1,6 @@
 # agp_memory
 
-Stores meeting sources and generated notebook pages in Drift/SQLite. `MemoryStore` owns revisions and active, excluded, and deleted source state. The memory database uses schema version 1 and has no schema upgrade path.
+Stores meeting sources and generated notebook pages in the Drift/SQLite memory archive. `MemoryStore` owns revisions and active, excluded, and deleted source state. The archive supports format 4 and rebuilds derived indexes on open when their markers are missing or the format marker is stale.
 
 `ChunkSearchRequest` searches speaker-turn chunks with FTS5 BM25. When semantic chunk scores are supplied, reciprocal rank fusion combines the rankings. `AnswerRun` records the source revisions shown during one read-only run. `publishWithCitations` rechecks cited sources under the write lock before saving an external answer. `MemoryRun` and `SynthesisWorker` handle fenced notebook writes.
 

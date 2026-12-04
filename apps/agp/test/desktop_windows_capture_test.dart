@@ -234,7 +234,7 @@ void main() {
     final timestamps = <Duration>[];
     final recording = await start(
       system,
-      onPcm: (frame, pcm, at) {
+      onPcm: (_, frame, pcm, at) {
         taps.add((frame, pcm.length));
         timestamps.add(at);
       },

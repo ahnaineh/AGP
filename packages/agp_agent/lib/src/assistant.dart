@@ -210,6 +210,7 @@ class AssistantAnswer {
 
 List<SourceRef> _checkedRefs(ReleaseReport report) => [
   ...report.current,
+  ...report.retained,
   for (final ref in report.superseded)
     SourceRef(
       sourceId: ref.sourceId,
