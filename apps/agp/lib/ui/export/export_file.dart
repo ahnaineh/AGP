@@ -96,7 +96,19 @@ Future<void> saveExportFile(
 );
 
 final _exportsByPath = <String, Future<void>>{};
-String _pathKey(String path) => Platform.isWindows ? path.toLowerCase() : path;
+final _extendedDrivePrefix = RegExp(r'^\\\\\?\\(?=[a-z]:\\)');
+
+String _pathKey(String path) {
+  if (!Platform.isWindows) return path;
+  // The picker can return the same destination with or without a Win32
+  // extended path prefix. Keep that spelling for filesystem operations.
+  final key = p.windows.normalize(path).toLowerCase();
+  const extendedUnc = r'\\?\unc\';
+  if (key.startsWith(extendedUnc)) {
+    return r'\\' + key.substring(extendedUnc.length);
+  }
+  return key.replaceFirst(_extendedDrivePrefix, '');
+}
 
 Future<void> _withExportPaths(
   List<String> paths,

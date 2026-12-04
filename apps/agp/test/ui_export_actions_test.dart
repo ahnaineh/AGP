@@ -335,6 +335,9 @@ void main() {
   ) async {
     const name = 'Concurrent – 2026-02-07.md';
     final saved = File(p.join(directory.path, name));
+    final alternatePath = Platform.isWindows
+        ? r'\\?\' + saved.absolute.path
+        : p.join(directory.path, '.', name);
     final firstStarted = Completer<void>();
     final releaseFirst = Completer<void>();
     final pending = <Future<void>>[];
@@ -346,21 +349,26 @@ void main() {
               children: [
                 for (final label in ['First', 'Second'])
                   TextButton(
-                    onPressed: () => pending.add(
-                      saveExportFile(
-                        context,
-                        title: 'Concurrent',
-                        date: DateTime(2026, 2, 7),
-                        format: ExportFormat.markdown,
-                        write: (file) async {
-                          if (label == 'First') {
-                            firstStarted.complete();
-                            await releaseFirst.future;
-                          }
-                          await file.writeAsString(label);
-                        },
-                      ),
-                    ),
+                    onPressed: () {
+                      FileSelectorPlatform.instance = _WindowsPicker(
+                        label == 'First' ? saved.path : alternatePath,
+                      );
+                      pending.add(
+                        saveExportFile(
+                          context,
+                          title: 'Concurrent',
+                          date: DateTime(2026, 2, 7),
+                          format: ExportFormat.markdown,
+                          write: (file) async {
+                            if (label == 'First') {
+                              firstStarted.complete();
+                              await releaseFirst.future;
+                            }
+                            await file.writeAsString(label);
+                          },
+                        ),
+                      );
+                    },
                     child: Text(label),
                   ),
               ],
@@ -408,27 +416,29 @@ void main() {
       FileSelectorPlatform.instance = _WindowsPicker(path);
       await tester.pumpWidget(_app(const Text('Anchor')));
       final context = tester.element(find.text('Anchor'));
-      var arrived = false;
       late Future<void> save;
       await tester.runAsync(() async {
-        save = IOOverrides.runZoned(
-          () => saveExportFile(
-            context,
-            title: 'Race',
-            date: DateTime(2026),
-            format: ExportFormat.markdown,
-            write: (file) async => file.writeAsString('second'),
-          ),
-          fseGetType: (candidate, followLinks) async {
-            if (candidate == path && !arrived) {
-              arrived = true;
-              await File(path).writeAsString('first');
-            }
-            return Zone.root.run(
-              () => FileSystemEntity.type(candidate, followLinks: followLinks),
-            );
+        final staged = Completer<void>();
+        final fileArrived = Completer<void>();
+        save = saveExportFile(
+          context,
+          title: 'Race',
+          date: DateTime(2026),
+          format: ExportFormat.markdown,
+          write: (file) async {
+            await file.writeAsString('second');
+            staged.complete();
+            await fileArrived.future;
           },
         );
+        try {
+          await staged.future.timeout(const Duration(seconds: 5));
+          final target = File(path);
+          expect(await target.exists(), isFalse);
+          await target.writeAsString('first', flush: true);
+        } finally {
+          fileArrived.complete();
+        }
       });
       final prompt = find.text('Replace "race.md"?');
       final deadline = DateTime.now().add(const Duration(seconds: 2));
@@ -439,6 +449,7 @@ void main() {
         await tester.pumpAndSettle();
       }
       expect(prompt, findsOneWidget);
+      expect(File(path).readAsStringSync(), 'first');
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       await tester.runAsync(() => save);
