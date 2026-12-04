@@ -14,8 +14,10 @@ import 'package:agp/desktop_retention.dart';
 import 'package:agp/desktop_saved_recordings.dart';
 import 'package:agp/desktop_settings_page.dart';
 import 'package:agp/desktop_speech_profiles.dart';
+import 'package:agp/desktop_speech_dialog.dart';
 import 'package:agp/desktop_speech_provider.dart';
 import 'package:agp/desktop_speech_run.dart';
+import 'package:agp/desktop_transcription_identity.dart';
 import 'package:agp/main.dart' show EraseRecoveryPage, launchDesktop;
 import 'package:agp/ui/meetings/meeting_import_sheet.dart';
 import 'package:flutter/services.dart' show MethodChannel;
@@ -506,6 +508,295 @@ void main() {
           meetingExpired: true,
         ),
       );
+    },
+  );
+
+  test('per WAV repeated batch after a reset is a no-op', () async {
+    final (id, _) = await oldRecording();
+    var retention = await _service(controller);
+    await finishBatch(retention, id);
+    await retention.stop();
+    await retention.capture!.close();
+    await DesktopDataReset(workspace).stage(DataReset.meetings);
+    await controller.close();
+    controller = await DesktopController.open(workspace);
+    retention = await _service(controller);
+    var calls = 0;
+    List<SpeechWord> decode(List<int> _) {
+      calls++;
+      return [
+        (
+          start: 0.01,
+          end: 0.05,
+          text: 'Rebuilt',
+          speaker: '1',
+          overlap: false,
+          language: 'en',
+        ),
+      ];
+    }
+
+    await finishBatch(retention, id, decode: decode);
+    controller.notes.setTranscriptionState(
+      id,
+      RecordingTranscription.completeWithGaps,
+    );
+    final grace = controller.notes.retentionGrace(id);
+    await finishBatch(retention, id, decode: decode);
+    expect(calls, 1);
+    expect(
+      controller.notes.transcriptionState(id),
+      RecordingTranscription.completeWithGaps,
+    );
+    expect(controller.notes.retentionGrace(id), grace);
+  });
+
+  test(
+    'per WAV main batch checkpoint recovers only the restored WAV',
+    () async {
+      final (id, _) = await oldRecording();
+      final root = Directory(p.join(workspace.path, 'media'));
+      final library = await MediaLibrary.open(libraryRoot: root);
+      final restored = await _writeAudio(
+        library,
+        id,
+        part: 'restored',
+        frames: 4800,
+        startFrame: 4800,
+        sample: 42,
+      );
+      final first = (await library.reconcile()).singleWhere(
+        (entry) => entry.spec.relativePath != restored,
+      );
+      await library.close();
+      final old = SourceInput(
+        eventId: 'main-checkpoint',
+        sourceId: 'asr/$id/microphone/initial/batch/mono/1-0',
+        revision: 1,
+        kind: SourceKind.transcript,
+        content: 'Original',
+        recordedAt: _old,
+        ingestedAt: _old,
+        finalized: true,
+        meetingId: id,
+        startMs: 0,
+        endMs: 90,
+      );
+      await controller.memory.commitCaptureWindow(
+        meeting: controller.meetings.single,
+        decoder: 'diarized-batch-v1/deepgram',
+        windowId: '$id/diarized',
+        fingerprint: transcriptionDigest([
+          [first.spec.toJson(), first.sha256, first.frames],
+        ]),
+        segments: [old],
+      );
+      final sent = <int>[];
+      await finishBatch(
+        await _service(controller),
+        id,
+        decode: (wav) {
+          sent.addAll(wav.skip(44));
+          return [
+            (
+              start: 0.01,
+              end: 0.04,
+              text: 'Restored',
+              speaker: '1',
+              overlap: false,
+              language: 'en',
+            ),
+          ];
+        },
+      );
+      expect(sent, hasLength(9600));
+      expect(sent, everyElement(42));
+      expect(
+        (await controller.memory.listSources(meetingId: id))
+            .map((s) => s.input.content),
+        unorderedEquals(['Original', 'Restored']),
+      );
+    },
+  );
+
+  for (final action in ['delete', 'exclude', 'correct']) {
+    test('per WAV legacy transcript with $action is never resent', () async {
+      final (id, _) = await oldRecording();
+      final input = SourceInput(
+        eventId: 'legacy-live',
+        sourceId: 'asr/$id/microphone/initial/live/mono/1-0',
+        revision: 1,
+        kind: SourceKind.transcript,
+        content: 'Private',
+        recordedAt: _old,
+        ingestedAt: _old,
+        finalized: true,
+        meetingId: id,
+        startMs: 2,
+        endMs: 5,
+      );
+      await controller.memory.commitCaptureWindow(
+        meeting: controller.meetings.single,
+        decoder: 'diarized-live-v1',
+        windowId: '$id/diarized',
+        fingerprint: 'legacy',
+        segments: [input],
+      );
+      controller.notes.setTranscriptionState(
+        id,
+        RecordingTranscription.complete,
+      );
+      switch (action) {
+        case 'delete':
+          await controller.changeTranscript(input);
+        case 'exclude':
+          await controller.memory.excludeSource(
+            input.sourceId,
+            operationId: 'exclude-legacy',
+          );
+        case 'correct':
+          await controller.changeTranscript(
+            input,
+            text: 'Corrected',
+            reason: 'Manual edit',
+          );
+      }
+      var calls = 0;
+      await finishBatch(
+        await _service(controller),
+        id,
+        decode: (wav) {
+          calls++;
+          return [
+            (
+              start: 0.04,
+              end: 0.08,
+              text: 'Private',
+              speaker: '1',
+              overlap: false,
+              language: 'en',
+            ),
+          ];
+        },
+      );
+      expect(calls, 0);
+      final sources = await controller.memory.listSources(meetingId: id);
+      expect(
+        sources.map((row) => row.input.content),
+        action == 'correct' ? ['Corrected'] : isEmpty,
+      );
+    });
+  }
+
+  test(
+    'per WAV a reset rebuilds previously excluded audio in both epochs',
+    () async {
+      final (id, _) = await oldRecording();
+      final root = Directory(p.join(workspace.path, 'media'));
+      final library = await MediaLibrary.open(libraryRoot: root);
+      final spec = SegmentSpec(
+        sessionId: id,
+        trackId: 'microphone',
+        epochId: 'resume-1',
+        segmentId: 'part',
+        relativePath: '$id/resumed.wav',
+        format: PcmFormat(sampleRate: 48000, channels: 1),
+        startFrame: 0,
+        maxFrames: 4800,
+      );
+      final writer = await library.begin(spec);
+      await writer.write(Uint8List.fromList(List.filled(9600, 42)));
+      await writer.finalize();
+      await library.close();
+      final retention = await _service(controller);
+      await finishBatch(retention, id);
+      final first = (await controller.memory.listSources(meetingId: id))
+          .firstWhere((s) => s.input.sourceId.contains('/initial/'));
+      await controller.memory.excludeSource(
+        first.input.sourceId,
+        operationId: 'exclude-before-fresh-rebuild',
+      );
+      await retention.stop();
+      await retention.capture!.close();
+      await DesktopDataReset(workspace).stage(DataReset.meetings);
+      await controller.close();
+      controller = await DesktopController.open(workspace);
+      final next = await _service(controller);
+      final sent = <int>[];
+      await finishBatch(
+        next,
+        id,
+        decode: (wav) {
+          sent.add(wav[44]);
+          return [
+            (
+              start: 0,
+              end: 0.1,
+              text: 'Fresh',
+              speaker: '1',
+              overlap: false,
+              language: 'en',
+            ),
+          ];
+        },
+      );
+      expect(sent, unorderedEquals([0, 42]));
+    },
+  );
+
+  test(
+    'per WAV picker lists an expired recording again after Meetings reset',
+    () async {
+      final (id, _) = await oldRecording();
+      final first = await _service(controller);
+      controller.notes.setTranscriptionState(
+        id,
+        RecordingTranscription.incomplete,
+      );
+      await first.apply(monthOnly, await first.preview(monthOnly));
+      await finishBatch(first, id);
+      await first.stop();
+      await first.capture!.close();
+      await DesktopDataReset(workspace).stage(DataReset.meetings);
+      await controller.close();
+      controller = await DesktopController.open(workspace);
+      final next = await _service(controller);
+      final picker = DesktopSavedRecordings(
+        memory: controller.memory,
+        inspectMedia: next.capture!.inspectMedia,
+        notes: controller.notes,
+      );
+      expect((await picker.recordings()).single.id, id);
+    },
+  );
+
+  test(
+    'per WAV round legacy chat-only revisions remain assistant-owned',
+    () async {
+      const meeting = 'legacy-revised-chat';
+      final link = controller.notes.applyCorrection(
+        runId: 'legacy-fact',
+        meetingId: meeting,
+        text: 'Original',
+      );
+      controller.notes.applyCorrection(
+        runId: 'legacy-revise',
+        meetingId: meeting,
+        noteId: link.noteId,
+        text: 'Second assistant wording',
+      );
+      controller.notes.addUser(meeting, 'manual', 'Manual wording');
+      await controller.close();
+      final db = sqlite3.open(p.join(workspace.path, 'meeting-notes.sqlite'));
+      db.execute("UPDATE notes SET author='user' WHERE id=?", [link.noteId]);
+      db.execute('ALTER TABLE notes DROP COLUMN user_written');
+      db.userVersion = 0;
+      db.close();
+      await DesktopDataReset(workspace).stage(DataReset.assistant);
+      controller = await DesktopController.open(workspace);
+      expect(controller.notes.list(meeting).map((note) => note.text), [
+        'Manual wording',
+      ]);
     },
   );
 
@@ -1767,6 +2058,80 @@ void main() {
   }
 
   testWidgets(
+    'fresh transcription after Meetings reset warns about deleted audio',
+    (tester) async {
+      tester.view.physicalSize = const Size(1100, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final (id, run, picker) = (await tester.runAsync(() async {
+        final (id, _) = await oldRecording();
+        await DesktopDataReset(workspace).stage(DataReset.meetings);
+        await controller.close();
+        controller = await DesktopController.open(workspace);
+        final capture = (await _service(controller)).capture!;
+        final profiles = DesktopSpeechProfiles(
+          workspace,
+          cloud: _RetrySpeechCloud(),
+        );
+        await profiles.validateAndSave(
+          profiles.profile(SpeechProvider.deepgram),
+          'fixture-key',
+        );
+        final run = DesktopSpeechRun(
+          profiles: profiles,
+          memory: controller.memory,
+          mediaRoot: capture.mediaRoot,
+          inspectMedia: capture.inspectMedia,
+          save: controller.withFinalizedSourceBatch,
+          onSaved: (_, _, _) async {},
+        );
+        addTearDown(() {
+          run.dispose();
+          profiles.dispose();
+        });
+        final picker = DesktopSavedRecordings(
+          memory: controller.memory,
+          inspectMedia: capture.inspectMedia,
+        );
+        return (id, run, picker);
+      }))!;
+      late BuildContext page;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UiPreferences.defaults.themeDataFor(Brightness.light),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                page = context;
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      );
+
+      final action = find.widgetWithText(
+        FilledButton,
+        'Transcribe with speaker labels',
+      );
+      await tester.runAsync(() async {
+        unawaited(showSpeechBatch(page, run, picker, captureId: id));
+        await waitUi(tester, action);
+        await tester.tap(action);
+        await waitUi(tester, find.text('Send saved audio to Deepgram?'));
+      });
+      expect(
+        find.text(
+          'This transcribes the saved audio again from the start, including any parts you deleted earlier.',
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     'round 3 P1-2 reset preview never creates schema in an integration store',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 1000);
@@ -2075,7 +2440,7 @@ void main() {
     'correction',
     'restored WAV',
   ]) {
-    test('round 4 gap-only repair preserves $scenario', () async {
+    test('per WAV durable binding preserves $scenario', () async {
       final id = _id(_old, 1);
       final root = Directory(p.join(workspace.path, 'media'));
       final library = await MediaLibrary.open(libraryRoot: root);
@@ -2129,9 +2494,11 @@ void main() {
       await controller.memory.commitCaptureWindow(
         meeting: controller.meetings.single,
         decoder: 'diarized-live-v1',
-        windowId: '$id/diarized',
+        windowId: '$id/live-wavs',
         fingerprint: 'live',
         segments: [passage(1, original)],
+        processedWavs: {'$id/microphone/initial/part'},
+        sourceWavs: {sourceId: '$id/microphone/initial/part'},
       );
       controller.notes.setTranscriptionState(
         id,
@@ -2148,6 +2515,10 @@ void main() {
         case 'correction':
           await controller.memory.ingest(passage(2, 'Fifty'));
       }
+      expect(
+        await controller.memory.captureWavForSource(sourceId),
+        '$id/microphone/initial/part',
+      );
       final damaged = File(
         p.join(
           root.path,
@@ -2325,7 +2696,7 @@ void main() {
     },
   );
 
-  test('round 3 P1-6 repair carries excluded ranges to new passages', () async {
+  test('excluding a bound passage leaves its WAV bound', () async {
     final (id, _) = await oldRecording();
     final retention = await _service(controller);
     await finishBatch(retention, id);
@@ -2344,7 +2715,7 @@ void main() {
   for (final resetMeetings in [false, true]) {
     test(
       resetMeetings
-          ? 'deleted live passage stays unavailable after Meetings reset and rebuild'
+          ? 'Meetings reset permits a fresh transcript of previously deleted live audio'
           : 'deleted live passage stays unavailable after restoring the WAV and repairing',
       () async {
         final (id, wav) = await oldRecording();
@@ -2408,7 +2779,7 @@ void main() {
         );
         expect(
           await controller.memory.listSources(meetingId: meetingId),
-          isEmpty,
+          resetMeetings ? hasLength(1) : isEmpty,
         );
       },
     );
@@ -2422,8 +2793,8 @@ void main() {
       await controller.memory.commitCaptureWindow(
         meeting: controller.meetings.single,
         decoder: 'diarized-live-v1',
-        windowId: '$id/diarized',
-        fingerprint: 'live-before-damage',
+        windowId: '$id/live-wavs',
+        fingerprint: 'interrupted-without-a-completed-WAV',
         segments: [],
       );
       controller.notes.setTranscriptionState(
@@ -2489,7 +2860,7 @@ void main() {
   );
 
   test(
-    'round 3 P1-6 excluded ranges survive Meetings reset and rebuild',
+    'explicit Meetings reset clears excluded WAV bindings for a fresh rebuild',
     () async {
       final (id, _) = await oldRecording();
       final first = await _service(controller);
@@ -2510,7 +2881,7 @@ void main() {
       final rebuilt = (await controller.memory.rebuiltMeetingForRecording(id))!;
       expect(
         await controller.memory.listSources(meetingId: rebuilt.id),
-        isEmpty,
+        hasLength(1),
       );
     },
   );

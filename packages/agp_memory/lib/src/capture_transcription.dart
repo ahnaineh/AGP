@@ -3,27 +3,6 @@ part of 'memory_store.dart';
 /// Commit boundaries for host-owned batch transcription. Checkpoints live with
 /// the indexed sources so a crash cannot separate the two writes.
 extension CaptureTranscription on MemoryStore {
-  /// Validate the original decoding configuration before a resumed run starts.
-  Future<bool> checkCaptureTranscription(
-    String captureId,
-    String decoder, {
-    bool repairLive = false,
-  }) async {
-    await _requireLiveMeeting(captureId);
-    return await _replay(
-          _captureBinding(captureId, repairLive),
-          _decoderRequest(decoder),
-        ) !=
-        null;
-  }
-
-  /// Return a completed window (including an empty result), or null if pending.
-  /// The fingerprint covers immutable audio and the exact window bounds.
-  Future<CommitReceipt?> readCaptureWindow(
-    String windowId,
-    String fingerprint,
-  ) => _replay('asr-window/$windowId', _windowRequest(fingerprint));
-
   /// Store one window atomically. The first writer wins, and retries preserve
   /// later user corrections and privacy actions on the published source IDs.
   Future<CommitReceipt> commitCaptureWindow({
@@ -32,10 +11,13 @@ extension CaptureTranscription on MemoryStore {
     required String windowId,
     required String fingerprint,
     required List<SourceInput> segments,
-    bool repairLive = false,
+    Set<String> processedWavs = const {},
+    Map<String, String> sourceWavs = const {},
   }) => _write(() async {
     await _requireLiveMeeting(meeting.id);
-    final bindingId = _captureBinding(meeting.id, repairLive);
+    final bindingId = processedWavs.isEmpty
+        ? 'asr-binding/${meeting.id}'
+        : 'asr-wav-binding/$windowId';
     final binding = _decoderRequest(decoder);
     final existingBinding = await _replay(bindingId, binding);
     final operationId = 'asr-window/$windowId';
@@ -62,6 +44,21 @@ extension CaptureTranscription on MemoryStore {
         revisions.addAll(receipt.changedRevisions);
       }
     }
+    if (processedWavs.isNotEmpty) {
+      if (sourceWavs.length != segments.length ||
+          segments.any(
+            (source) => !processedWavs.contains(sourceWavs[source.sourceId]),
+          )) {
+        throw ArgumentError(
+          'Each transcript passage must belong to a processed WAV.',
+        );
+      }
+      await _writeCaptureWavs(
+        meeting.recordingId ?? meeting.id,
+        processedWavs,
+        sourceWavs,
+      );
+    }
     final sequence = segments.isEmpty ? await _advance() : await this.sequence;
     if (existingBinding == null) {
       await _receipt(
@@ -84,89 +81,87 @@ extension CaptureTranscription on MemoryStore {
     );
   });
 
-  /// Capture coverage includes every stored revision. Purged passages leave
-  /// only their route and bounds so batch repair can leave that audio alone.
-  Future<Set<({String track, int startMs, int endMs})>> captureCoverage(
-    String meetingId,
-    String recordingId,
-  ) async => {
-    ...await _capturePassages(meetingId),
-    if ((await _rows(
-      "SELECT 1 FROM sqlite_master WHERE name='capture_passage_tombstones'",
-    )).isNotEmpty)
+  Future<bool> _hasCaptureWavs() async => (await _rows(
+    "SELECT 1 FROM sqlite_master WHERE name='capture_wav_bindings'",
+  )).isNotEmpty;
+
+  /// Includes durable bindings for deleted and superseded passages, and
+  /// completed WAVs for which the decoder detected no speech.
+  Future<Set<String>> boundCaptureWavs(String recordingId) async => {
+    if (await _hasCaptureWavs())
       for (final row in await _rows(
-        'SELECT track,start_ms,end_ms FROM capture_passage_tombstones WHERE recording_id=?',
+        'SELECT DISTINCT wav_id FROM capture_wav_bindings WHERE recording_id=?',
         [recordingId],
       ))
-        (
-          track: row.read<String>('track'),
-          startMs: row.read<int>('start_ms'),
-          endMs: row.read<int>('end_ms'),
-        ),
+        row.read<String>('wav_id'),
   };
 
-  Future<Set<({String track, int startMs, int endMs})>> _capturePassages(
-    String meetingId, {
-    String? sourceId,
-  }) async {
-    final passages = <({String track, int startMs, int endMs})>{};
-    for (final row in await _rows(
-      "SELECT h.id, json_extract(v.payload,'\$.start_ms') AS start_ms, "
-      "json_extract(v.payload,'\$.end_ms') AS end_ms "
-      "FROM source_versions v JOIN source_heads h ON h.id=v.source_id "
-      "WHERE h.meeting_id=? AND h.kind='transcript' "
-      "${sourceId == null ? '' : 'AND h.id=?'}",
-      [meetingId, ?sourceId],
-    )) {
-      final track = _captureTrack(meetingId, row.read<String>('id'));
-      final start = row.readNullable<int>('start_ms');
-      final end = row.readNullable<int>('end_ms');
-      if (track != null && start != null && end != null && end > start) {
-        passages.add((track: track, startMs: start, endMs: end));
-      }
-    }
-    return passages;
+  Future<String?> captureWavForSource(String sourceId) async {
+    if (!await _hasCaptureWavs()) return null;
+    return (await _rows(
+      'SELECT wav_id FROM capture_wav_bindings WHERE source_id=? LIMIT 1',
+      [sourceId],
+    )).firstOrNull?.read<String>('wav_id');
   }
 
-  Future<void> _tombstoneCapturePassage(
-    String sourceId,
-    String meetingId,
+  Future<Set<String>> legacyCaptureSources(String meetingId) async {
+    final prefix = 'asr/$meetingId/';
+    return {
+      for (final row in await _rows(
+        "SELECT id FROM source_heads WHERE meeting_id=? AND kind='transcript' "
+        "AND substr(id,1,length(?))=?",
+        [meetingId, prefix, prefix],
+      ))
+        row.read<String>('id'),
+    };
+  }
+
+  Future<String?> legacyCaptureWindowHash(String meetingId) async =>
+      (await _rows(
+        'SELECT request_hash FROM operation_receipts WHERE operation_id=?',
+        ['asr-window/$meetingId/diarized'],
+      )).firstOrNull?.read<String>('request_hash');
+
+  bool matchesLegacyCaptureWindow(String hash, String fingerprint) =>
+      hash == _hash(_windowRequest(fingerprint));
+
+  Future<void> bindLegacyCaptureWavs(
+    String recordingId,
+    Set<String> wavs,
+    Map<String, String> sources,
+  ) => _write(() => _writeCaptureWavs(recordingId, wavs, sources));
+
+  Future<void> clearCaptureWavBindings() => _write(() async {
+    if (await _hasCaptureWavs()) await _sql('DELETE FROM capture_wav_bindings');
+  });
+
+  Future<void> _writeCaptureWavs(
+    String recordingId,
+    Set<String> wavs,
+    Map<String, String> sources,
   ) async {
-    final ranges = await _capturePassages(meetingId, sourceId: sourceId);
-    if (ranges.isEmpty) return;
-    final meeting = (await _rows(
-      "SELECT json_extract(payload,'\$.recording_id') AS recording_id FROM meeting_records WHERE id=?",
-      [meetingId],
-    )).firstOrNull;
-    final recordingId =
-        meeting?.readNullable<String>('recording_id') ?? meetingId;
     await _sql('''
-      CREATE TABLE IF NOT EXISTS capture_passage_tombstones (
-        recording_id TEXT NOT NULL, track TEXT NOT NULL,
-        start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL,
-        PRIMARY KEY(recording_id, track, start_ms, end_ms)
+      CREATE TABLE IF NOT EXISTS capture_wav_bindings (
+        recording_id TEXT NOT NULL, wav_id TEXT NOT NULL, source_id TEXT NOT NULL,
+        PRIMARY KEY(recording_id, wav_id, source_id)
       )
     ''');
-    for (final range in ranges) {
-      await _sql(
-        'INSERT OR IGNORE INTO capture_passage_tombstones VALUES (?,?,?,?)',
-        [recordingId, range.track, range.startMs, range.endMs],
-      );
+    final spoken = sources.values.toSet();
+    for (final source in sources.entries) {
+      await _sql('INSERT OR IGNORE INTO capture_wav_bindings VALUES (?,?,?)', [
+        recordingId,
+        source.value,
+        source.key,
+      ]);
+    }
+    for (final wav in wavs.difference(spoken)) {
+      await _sql("INSERT OR IGNORE INTO capture_wav_bindings VALUES (?,?,'')", [
+        recordingId,
+        wav,
+      ]);
     }
   }
 }
-
-// Recorded ASR IDs include track and epoch before the decoding mode. Imported
-// transcript IDs have no capture route and do not cover any recording audio.
-String? _captureTrack(String meeting, String sourceId) {
-  final prefix = 'asr/$meeting/';
-  if (!sourceId.startsWith(prefix)) return null;
-  final parts = sourceId.substring(prefix.length).split('/');
-  return parts.length == 5 ? parts.first : null;
-}
-
-String _captureBinding(String id, bool repairLive) =>
-    repairLive ? 'asr-live-repair-binding/$id' : 'asr-binding/$id';
 
 Map<String, String> _decoderRequest(String decoder) => {
   'kind': 'capture_transcription_binding',

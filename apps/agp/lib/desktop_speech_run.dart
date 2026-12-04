@@ -13,7 +13,7 @@ import 'package:path/path.dart' as p;
 import 'desktop_openrouter.dart';
 import 'desktop_notes.dart' show DesktopNotes, RecordingTranscription;
 import 'desktop_saved_recordings.dart'
-    show damagedTranscriptionWav, playableTranscriptionWav;
+    show captureWavBindings, damagedTranscriptionWav, playableTranscriptionWav;
 import 'desktop_provider_profiles.dart';
 import 'desktop_retention_clock.dart';
 import 'desktop_speech_profiles.dart';
@@ -52,7 +52,6 @@ typedef _LiveSpeechSpan = ({
 
 typedef SpeechRun = ({SpeechProfile profile, String? key, SpeechDispatch mode});
 typedef SpeechTrack = ({String track, String epoch, PcmFormat format});
-typedef SpeechRange = ({int first, int after});
 typedef SpeechSource = ({
   String clock,
   String route,
@@ -60,7 +59,7 @@ typedef SpeechSource = ({
   String speaker,
 });
 
-const _batchRepairModePrefix = 'batch-repair-';
+const _legacyBatchRepairModePrefix = 'batch-repair-';
 
 /// The name of a capture route, as the user sees it.
 String speechRouteName(String track) => switch (track) {
@@ -159,8 +158,8 @@ SpeechSource? speechSource(SourceInput input) {
   }
   final mode = parts[4];
   final repaired =
-      mode.startsWith(_batchRepairModePrefix) &&
-      mode.length > _batchRepairModePrefix.length;
+      mode.startsWith(_legacyBatchRepairModePrefix) &&
+      mode.length > _legacyBatchRepairModePrefix.length;
   if (mode != 'batch' && mode != 'live' && !repaired) {
     return null;
   }
@@ -205,8 +204,9 @@ class DesktopSpeechRun extends ChangeNotifier {
   final Future<void> Function(Future<void> Function()) save;
   final Future<void> Function(String captureId, String? sourceId, bool focus)
   onSaved;
-  final _connections = <(String, String), _LiveTrack>{};
+  final _connections = <(String, String, String?), _LiveTrack>{};
   final _captions = LiveCaptions();
+  int _liveConnectionId = 0;
   Duration _start = Duration.zero;
   SpeechRun? _config;
   String? _recording;
@@ -272,13 +272,20 @@ class DesktopSpeechRun extends ChangeNotifier {
     PcmFormat format,
     int startFrame,
     Uint8List pcm,
-    Duration receivedAt,
-  ) {
+    Duration receivedAt, {
+    String? wavId,
+  }) {
     final config = _config;
     if (config?.mode != SpeechDispatch.live) return;
     final captureId = _recording!;
     final route = (track: track, epoch: epoch, format: format);
-    final connection = _connections.putIfAbsent((track, epoch), () {
+    final key = (track, epoch, wavId);
+    final connection = _connections.putIfAbsent(key, () {
+      for (final prior in _connections.values.where(
+        (prior) => prior.route.track == track && prior.route.epoch == epoch,
+      )) {
+        unawaited(prior.finish());
+      }
       // Each route begins receiving audio again on resume. Map its
       // cumulative frame clock from the first observed PCM: to wall time for
       // Heads Up, and to the shared clock for the live transcript. A route
@@ -292,13 +299,15 @@ class DesktopSpeechRun extends ChangeNotifier {
       );
       final routeZero = receivedAt - _start - afterFirstChunk;
       final frameZeroAt = DateTime.now().toUtc().subtract(afterFirstChunk);
+      final speakerScopes = <int, int>{};
       return _LiveTrack(
         route,
+        wavId,
         config!,
         profiles.cloud,
         (gap) {
           if (gap) _captions.clearInterim(track: track, epoch: epoch);
-          if (_connections[(track, epoch)]?.reconnecting != true && gap) {
+          if (_connections[key]?.reconnecting != true && gap) {
             // A closing epoch keeps its gap for the archive but does not
             // change the status of the routes that are recording now.
             _notify();
@@ -318,7 +327,9 @@ class DesktopSpeechRun extends ChangeNotifier {
             meetingId: captureId,
             track: track,
             epoch: epoch,
-            connection: scope,
+            connection: wavId == null
+                ? scope
+                : speakerScopes.putIfAbsent(scope, () => ++_liveConnectionId),
             speaker: speaker,
             startMs: span.startMs,
             endMs: span.endMs,
@@ -426,22 +437,34 @@ class DesktopSpeechRun extends ChangeNotifier {
           return;
         }
         final sources = <SourceInput>[];
+        final wavs = <String>{};
+        final bindings = <String, String>{};
         for (final track in tracks) {
-          sources.addAll(
-            _sourceRows(
-              id,
-              track.route,
-              'live',
-              track.completed,
-              configuredLanguages: config.profile.language.languages,
-            ),
+          final wavId = track.wavId;
+          final rows = _sourceRows(
+            id,
+            track.route,
+            'live',
+            track.completed,
+            configuredLanguages: config.profile.language.languages,
+            sourceTag: wavId == null ? null : transcriptionDigest([wavId]),
           );
+          sources.addAll(rows);
+          if (wavId != null) {
+            wavs.add(wavId);
+            for (final row in rows) {
+              bindings[row.sourceId] = wavId;
+            }
+          }
         }
         await _commit(
           id,
           'diarized-live-v1',
           transcriptionDigest([config.profile.toString(), id]),
           sources,
+          window: wavs.isEmpty ? null : '$id/live-wavs',
+          processedWavs: wavs,
+          sourceWavs: bindings,
         );
         if (recordingNotes != null) {
           final catalog = await inspectMedia();
@@ -456,8 +479,10 @@ class DesktopSpeechRun extends ChangeNotifier {
             final spec = entry.spec;
             final covered = tracks.any(
               (track) =>
-                  track.route.track == spec.trackId &&
-                  track.route.epoch == spec.epochId &&
+                  (track.wavId == spec.identity ||
+                      (track.wavId == null &&
+                          track.route.track == spec.trackId &&
+                          track.route.epoch == spec.epochId)) &&
                   track._base <= spec.startFrame &&
                   track._after >= spec.startFrame + (entry.frames ?? 0),
             );
@@ -520,10 +545,15 @@ class DesktopSpeechRun extends ChangeNotifier {
     _jobHasGaps = false;
     _jobDamaged = false;
     _jobRepair = false;
+    _jobNoOp = false;
     final run = Future<void>.microtask(() async {
       try {
         onRecordingState?.call(id, RecordingTranscription.running);
         await work();
+        if (_jobNoOp) {
+          onRecordingState?.call(id, before ?? RecordingTranscription.complete);
+          return;
+        }
         if (_jobDamaged) {
           _recordRetry(
             id,
@@ -583,6 +613,7 @@ class DesktopSpeechRun extends ChangeNotifier {
 
   bool _jobDamaged = false;
   bool _jobRepair = false;
+  bool _jobNoOp = false;
 
   void _recordRetry(
     String id, {
@@ -616,29 +647,9 @@ class DesktopSpeechRun extends ChangeNotifier {
         'Stop the live transcription before starting a batch.',
       );
     }
-    final routed = profile.provider == SpeechProvider.openrouter;
-    if (routed &&
-        (automatic ||
-            approvedRouter == null ||
-            !identical(approvedRouter, profiles.routerSession) ||
-            profile != profiles.profile(SpeechProvider.openrouter))) {
-      throw const SpeechFailure(
-        'Review the current OpenRouter route before sending audio.',
-      );
-    }
-    final credential = routed
-        ? null
-        : automatic
-        ? key
-        : profiles.keyFor(profile);
-    if (profile.provider.cloud && !routed && credential == null) {
-      throw const SpeechFailure(
-        'Validate a transcription API key before sending audio.',
-      );
-    }
     var meetingId = id;
-    if (await memory.audioKeptByMeetingReset(id) ||
-        (!automatic && await memory.meetingDeletedByRetention(id))) {
+    final expired = !automatic && await memory.meetingDeletedByRetention(id);
+    if (await memory.audioKeptByMeetingReset(id) || expired) {
       final rebuilt = await memory.rebuiltMeetingForRecording(id);
       if (rebuilt != null) {
         meetingId = rebuilt.id;
@@ -660,51 +671,35 @@ class DesktopSpeechRun extends ChangeNotifier {
       for (final entry in catalog?.segments ?? <RecoveryEntry>[])
         if (entry.spec.sessionId == id) entry,
     ];
-    _jobDamaged = captured.any(damagedTranscriptionWav);
-    final repairingDamage =
-        _jobDamaged || (recordingNotes?.hasAudioDamage(id) ?? false);
-    var repairLive = false;
-    try {
-      await memory.checkCaptureTranscription(meetingId, decoder);
-    } on MemoryException catch (error) {
-      if (error.code != 'idempotency_conflict') rethrow;
-      if (!automatic) {
-        try {
-          repairLive = await memory.checkCaptureTranscription(
-            meetingId,
-            'diarized-live-v1',
-          );
-        } on MemoryException catch (mismatch) {
-          if (mismatch.code != 'idempotency_conflict') rethrow;
-        }
-      }
-      if (!repairLive) {
-        throw const SpeechFailure(
-          'A transcript already exists for this recording under a different provider or mode.',
-        );
-      }
-      await memory.checkCaptureTranscription(
-        meetingId,
-        decoder,
-        repairLive: true,
-      );
-    }
-    final rebuilding = _jobRepair;
-    final repair = repairingDamage || repairLive || rebuilding;
-    _jobRepair = repair;
-    final coverage = repair
-        ? await memory.captureCoverage(meetingId, id)
-        : const <({String track, int startMs, int endMs})>{};
-    final proofs = repair && !repairLive && !rebuilding && coverage.isNotEmpty
-        ? recordingNotes?.transcribedWavs(id) ?? const <String, String>{}
-        : const <String, String>{};
     final playable = captured.where(playableTranscriptionWav).toList();
-    final entries = [
-      for (final entry in playable)
-        if (proofs[entry.spec.relativePath] != entry.sha256) entry,
-    ];
+    final legacyMeeting =
+        _jobRepair && expired && !await memory.recordingWasReset(id)
+        ? id
+        : meetingId;
+    final coverage = await captureWavBindings(
+      memory,
+      id,
+      legacyMeeting,
+      captured,
+    );
+    _jobDamaged = captured.any(
+      (entry) =>
+          damagedTranscriptionWav(entry) &&
+          !coverage.wavs.contains(entry.spec.identity),
+    );
+    if (coverage.legacy && coverage.wavs.isNotEmpty) {
+      await memory.bindLegacyCaptureWavs(id, coverage.wavs, coverage.sources);
+    }
+    final entries = playable
+        .where((entry) => !coverage.wavs.contains(entry.spec.identity))
+        .toList();
     if (entries.isEmpty) {
-      if (!_jobDamaged && playable.isNotEmpty) {
+      if (!_jobDamaged &&
+          captured.isNotEmpty &&
+          captured.every(
+            (entry) => coverage.wavs.contains(entry.spec.identity),
+          )) {
+        _jobNoOp = true;
         _report('This recording already has a saved transcript.');
         return;
       }
@@ -717,108 +712,80 @@ class DesktopSpeechRun extends ChangeNotifier {
         'No finalized audio is available for this recording.',
       );
     }
-    final missing = captured.length != playable.length;
-    final gaps =
-        entries.any((entry) => entry.spec.gaps.isNotEmpty) ||
+    final routed = profile.provider == SpeechProvider.openrouter;
+    if (routed &&
+        (automatic ||
+            approvedRouter == null ||
+            !identical(approvedRouter, profiles.routerSession) ||
+            profile != profiles.profile(SpeechProvider.openrouter))) {
+      throw const SpeechFailure(
+        'Review the current OpenRouter route before sending audio.',
+      );
+    }
+    final credential = routed
+        ? null
+        : automatic
+        ? key
+        : profiles.keyFor(profile);
+    if (profile.provider.cloud && !routed && credential == null) {
+      throw const SpeechFailure(
+        'Validate a transcription API key before sending audio.',
+      );
+    }
+    _jobRepair |=
+        _jobDamaged ||
+        coverage.wavs.isNotEmpty ||
+        (recordingNotes?.hasAudioDamage(id) ?? false);
+    _jobHasGaps =
+        captured.any((entry) => entry.spec.gaps.isNotEmpty) ||
         catalog!.tracks.any(
           (track) => track.sessionId == id && track.gap != null,
         );
-    _jobHasGaps = missing || gaps;
     entries.sort((a, b) => a.spec.identity.compareTo(b.spec.identity));
-    final fingerprint = transcriptionDigest([
-      for (final entry in entries)
-        [entry.spec.toJson(), entry.sha256, entry.frames],
-      if (coverage.isNotEmpty)
-        (coverage
-            .map((range) => [range.track, range.startMs, range.endMs])
-            .toList()
-          ..sort((a, b) => a.toString().compareTo(b.toString()))),
-    ]);
-    final window = repair
-        ? '$meetingId/diarized-repair/$fingerprint'
-        : '$meetingId/diarized';
-    final prior = await memory.readCaptureWindow(window, fingerprint);
-    if (prior != null) {
-      // The receipt's exact fingerprint binds the independently revalidated WAVs
-      // to a successful batch through the same decoder and bounds.
-      recordingNotes?.markTranscribedWavs(id, {
-        for (final entry in entries) entry.spec.relativePath: entry.sha256!,
-      });
-      await onSaved(meetingId, null, !automatic);
-      _report('This recording already has a saved transcript.');
-      return;
-    }
-    final groups = <(String, String), List<RecoveryEntry>>{};
-    for (final entry in entries) {
-      final spec = entry.spec;
-      groups.putIfAbsent((spec.trackId, spec.epochId), () => []).add(entry);
-    }
-
     final root = await mediaRoot.resolveSymbolicLinks();
     final scratch = await createSpeechScratch(
       profiles.workspace,
       SpeechScratchKind.batch,
     );
-    final sources = <SourceInput>[];
+    var passageCount = 0;
     try {
-      var index = 0;
-      for (final group in groups.values) {
+      for (final (index, entry) in entries.indexed) {
         _checkJob();
-        group.sort((a, b) => a.spec.startFrame.compareTo(b.spec.startFrame));
-        final spec = group.first.spec;
+        final spec = entry.spec;
         final route = (
           track: spec.trackId,
           epoch: spec.epochId,
           format: spec.format,
         );
         _report(
-          'Transcribing track ${++index} of ${groups.length} with ${profile.provider.label}…',
+          'Transcribing recording file ${index + 1} of ${entries.length} with ${profile.provider.label}…',
         );
         final wav = File(p.join(scratch.path, 'track.wav'));
-        final rate = route.format.sampleRate;
-        final covered = [
-          for (final range in coverage)
-            if (range.track == route.track)
-              (
-                first: range.startMs * rate ~/ 1000,
-                after: (range.endMs * rate + 999) ~/ 1000,
-              ),
-        ]..sort((a, b) => a.first.compareTo(b.first));
-        final audio = await _joinTrack(wav, group, root, covered);
-        if (audio.ranges.isEmpty) {
-          await wav.delete();
-          continue;
-        }
-        var packedFrames = 0;
-        final captureBreaks = <double>[];
-        for (
-          var rangeIndex = 0;
-          rangeIndex + 1 < audio.ranges.length;
-          rangeIndex++
-        ) {
-          final range = audio.ranges[rangeIndex];
-          packedFrames += range.after - range.first;
-          captureBreaks.add(packedFrames / route.format.sampleRate);
-        }
+        await _copyWavForSpeech(wav, entry, root);
+        final rate = spec.format.sampleRate;
+        final captureBreaks = [
+          for (final gap in spec.gaps)
+            if (gap.beforeFrame > spec.startFrame &&
+                gap.beforeFrame < spec.startFrame + entry.frames!)
+              (gap.beforeFrame - spec.startFrame) / rate,
+        ];
         _checkJob();
-        if (routed && !identical(approvedRouter, profiles.routerSession)) {
-          throw const SpeechFailure(
-            'The OpenRouter route changed. Review it before trying again.',
-          );
+        void checkRoute() {
+          _checkJob();
+          if (!identical(approvedRouter, profiles.routerSession)) {
+            throw const SpeechFailure(
+              'The OpenRouter route changed. Review it before trying again.',
+            );
+          }
         }
+
+        if (routed) checkRoute();
         final words = routed
             ? await transcribeOpenRouter(
                 approvedRouter!,
                 wav,
                 client: routerClient,
-                beforeDispatch: () {
-                  _checkJob();
-                  if (!identical(approvedRouter, profiles.routerSession)) {
-                    throw const SpeechFailure(
-                      'The OpenRouter route changed. Review it before trying again.',
-                    );
-                  }
-                },
+                beforeDispatch: checkRoute,
               )
             : profile.provider.cloud
             ? await profiles.cloud.batch(profile, credential!, wav)
@@ -828,45 +795,66 @@ class DesktopSpeechRun extends ChangeNotifier {
                 wav: wav,
                 captureBreaks: captureBreaks,
               );
-        final mapped = _mapWords(words, audio.ranges, route.format.sampleRate);
-        sources.addAll(
-          _sourceRows(
-            meetingId,
-            route,
-            repair ? '$_batchRepairModePrefix$fingerprint' : 'batch',
-            [
-              (
-                scope: 1,
-                words: mapped,
-                breaks: [
-                  for (final range in audio.ranges.skip(1))
-                    range.first / route.format.sampleRate,
-                ],
-              ),
-            ],
-            configuredLanguages: routed ? const [] : profile.language.languages,
-            recordingId: id,
-          ),
+        final offset = spec.startFrame / rate;
+        final duration = entry.frames! / rate;
+        if (words.any(
+          (word) => word.start > duration || word.end > duration + 0.1,
+        )) {
+          throw const SpeechFailure(
+            'The engine returned a timestamp outside the saved WAV.',
+          );
+        }
+        final sortedWords = [...words]
+          ..sort((a, b) => a.start.compareTo(b.start));
+        final sourceTag = transcriptionDigest([spec.identity]);
+        final sources = _sourceRows(
+          meetingId,
+          route,
+          'batch',
+          [
+            (
+              scope: 1,
+              words: [
+                for (final word in sortedWords)
+                  (
+                    start: offset + word.start,
+                    end: offset + min(word.end, duration),
+                    text: word.text,
+                    speaker: word.speaker,
+                    overlap: word.overlap,
+                    language: word.language,
+                  ),
+              ],
+              breaks: [for (final boundary in captureBreaks) offset + boundary],
+            ),
+          ],
+          configuredLanguages: routed ? const [] : profile.language.languages,
+          recordingId: id,
+          sourceTag: sourceTag,
         );
+        await _commit(
+          meetingId,
+          decoder,
+          transcriptionDigest([spec.toJson(), entry.sha256, entry.frames]),
+          sources,
+          focus: !automatic && index == 0,
+          recordingId: id,
+          window: '$meetingId/wav/$sourceTag',
+          processedWavs: {spec.identity},
+          sourceWavs: {
+            for (final source in sources) source.sourceId: spec.identity,
+          },
+        );
+        recordingNotes?.markTranscribedWavs(id, {
+          spec.relativePath: entry.sha256!,
+        });
+        passageCount += sources.length;
         await wav.delete();
       }
-      await _commit(
-        meetingId,
-        decoder,
-        fingerprint,
-        sources,
-        focus: !automatic,
-        recordingId: id,
-        window: window,
-        repairLive: repairLive,
-      );
-      recordingNotes?.markTranscribedWavs(id, {
-        for (final entry in entries) entry.spec.relativePath: entry.sha256!,
-      });
       _report(
-        sources.isEmpty
+        passageCount == 0
             ? 'Transcription finished. No speech detected.'
-            : 'Saved ${sources.length} transcript passages.${missing ? ' Some WAVs were unavailable.' : ''}',
+            : 'Saved $passageCount transcript passages.',
       );
     } catch (error) {
       _report(_error(error));
@@ -884,7 +872,8 @@ class DesktopSpeechRun extends ChangeNotifier {
     bool focus = false,
     String? recordingId,
     String? window,
-    bool repairLive = false,
+    Set<String> processedWavs = const {},
+    Map<String, String> sourceWavs = const {},
   }) async {
     _checkJob();
     final started = _recordedAt(recordingId ?? id);
@@ -904,7 +893,8 @@ class DesktopSpeechRun extends ChangeNotifier {
         windowId: window ?? '$id/diarized',
         fingerprint: fingerprint,
         segments: sources,
-        repairLive: repairLive,
+        processedWavs: processedWavs,
+        sourceWavs: sourceWavs,
       );
       first = receipt.changedRevisions.keys.firstOrNull;
     });
@@ -940,7 +930,15 @@ typedef _ScopedWords = ({
 });
 
 class _LiveTrack {
-  _LiveTrack(this.route, this.config, this.cloud, this.changed, this.spoken);
+  _LiveTrack(
+    this.route,
+    this.wavId,
+    this.config,
+    this.cloud,
+    this.changed,
+    this.spoken,
+  );
+  final String? wavId;
   final SpeechTrack route;
   final SpeechRun config;
   final SpeechCloud cloud;
@@ -1335,6 +1333,7 @@ List<SourceInput> _sourceRows(
   List<_ScopedWords> scopes, {
   List<String> configuredLanguages = const [],
   String? recordingId,
+  String? sourceTag,
 }) {
   final sources = <SourceInput>[];
   final recorded = _recordedAt(recordingId ?? id);
@@ -1367,8 +1366,10 @@ List<SourceInput> _sourceRows(
       final end = timings.fold(start, (end, word) => max(end, word.endMs));
       if (end > start) {
         final channels = route.format.channels == 1 ? 'mono' : 'stereo-mix';
+        final ordinalKey = '${scope.scope}-${ordinal++}';
         final source =
-            'asr/$id/${route.track}/${route.epoch}/$mode/$channels/${scope.scope}-${ordinal++}';
+            'asr/$id/${route.track}/${route.epoch}/$mode/$channels/'
+            '${sourceTag == null ? ordinalKey : '$sourceTag-$ordinalKey'}';
         sources.add(
           SourceInput(
             sourceId: source,
@@ -1412,150 +1413,49 @@ String? _reportedLanguage(List<SpeechWord> words) {
   return null;
 }
 
-Future<({List<SpeechRange> ranges})> _joinTrack(
+Future<void> _copyWavForSpeech(
   File wav,
-  List<RecoveryEntry> entries,
+  RecoveryEntry entry,
   String root,
-  List<SpeechRange> covered,
 ) async {
-  final format = entries.first.spec.format;
-  final ranges = <SpeechRange>[];
-  var frames = 0;
-  final writer = await wav.open(mode: FileMode.write);
+  final spec = entry.spec;
+  final format = spec.format;
+  final file = File(p.joinAll([root, ...p.posix.split(spec.relativePath)]));
+  if (file.path != await file.resolveSymbolicLinks()) {
+    throw const SpeechFailure(
+      'A saved WAV points outside its expected location.',
+    );
+  }
+  final identity = await TranscriptionFileIdentity.read(file);
+  final frames = entry.frames!;
+  final bytes = frames * format.bytesPerFrame;
+  if (identity.digest != entry.sha256 || await file.length() != 44 + bytes) {
+    throw const SpeechFailure(
+      'A saved WAV changed. Inspect saved media before retrying.',
+    );
+  }
+  final reader = await file.open();
   try {
-    await writer.writeFrom(Uint8List(44));
-    int? previousEnd;
-    for (final entry in entries) {
-      final spec = entry.spec;
-      final end = spec.startFrame + entry.frames!;
-      if (spec.format.sampleRate != format.sampleRate ||
-          spec.format.channels != format.channels ||
-          (previousEnd != null && spec.startFrame < previousEnd)) {
-        throw const SpeechFailure(
-          'The saved track has inconsistent audio format or frame bounds.',
-        );
-      }
-      previousEnd = end;
-      final file = File(p.joinAll([root, ...p.posix.split(spec.relativePath)]));
-      if (file.path != await file.resolveSymbolicLinks()) {
-        throw const SpeechFailure(
-          'A saved WAV points outside its expected location.',
-        );
-      }
-      final identity = await TranscriptionFileIdentity.read(file);
-      final expectedLength = 44 + entry.frames! * format.bytesPerFrame;
-      if (identity.digest != entry.sha256 ||
-          await file.length() != expectedLength) {
-        throw const SpeechFailure(
-          'A saved WAV changed. Inspect saved media before retrying.',
-        );
-      }
-      final captureBreaks = {
-        for (final gap in spec.gaps)
-          if (gap.beforeFrame >= spec.startFrame && gap.beforeFrame < end)
-            gap.beforeFrame,
-        end,
-      }.toList()..sort();
-      final reader = await file.open();
-      try {
-        var first = spec.startFrame;
-        for (final after in captureBreaks) {
-          for (final gap in _uncovered(first, after, covered)) {
-            frames += gap.after - gap.first;
-            if (frames * 2 > 1024 * 1024 * 1024 - 44) {
-              throw const SpeechFailure(
-                'The saved track exceeds the 1 GiB processing limit.',
-              );
-            }
-            await reader.setPosition(
-              44 + (gap.first - spec.startFrame) * format.bytesPerFrame,
-            );
-            var remaining = (gap.after - gap.first) * format.bytesPerFrame;
-            while (remaining > 0) {
-              final chunk = await reader.read(min(remaining, 65536));
-              if (chunk.isEmpty || chunk.length % format.bytesPerFrame != 0) {
-                throw const SpeechFailure('A saved WAV ended unexpectedly.');
-              }
-              await writer.writeFrom(_mono(chunk, format));
-              remaining -= chunk.length;
-            }
-            if (ranges.isNotEmpty &&
-                ranges.last.after == gap.first &&
-                !captureBreaks.contains(gap.first)) {
-              ranges.add((first: ranges.removeLast().first, after: gap.after));
-            } else {
-              ranges.add(gap);
-            }
-          }
-          first = after;
+    final writer = await wav.open(mode: FileMode.write);
+    try {
+      await writer.writeFrom(_header(format.sampleRate, frames));
+      await reader.setPosition(44);
+      var remaining = bytes;
+      while (remaining > 0) {
+        final chunk = await reader.read(min(remaining, 65536));
+        if (chunk.isEmpty || chunk.length % format.bytesPerFrame != 0) {
+          throw const SpeechFailure('A saved WAV ended unexpectedly.');
         }
-      } finally {
-        await reader.close();
+        await writer.writeFrom(_mono(chunk, format));
+        remaining -= chunk.length;
       }
-      await identity.check();
+    } finally {
+      await writer.close();
     }
-    await writer.setPosition(0);
-    await writer.writeFrom(_header(format.sampleRate, frames));
   } finally {
-    await writer.close();
+    await reader.close();
   }
-  return (ranges: ranges);
-}
-
-Iterable<SpeechRange> _uncovered(
-  int first,
-  int after,
-  List<SpeechRange> covered,
-) sync* {
-  for (final range in covered) {
-    if (range.after <= first) continue;
-    if (range.first >= after) break;
-    if (range.first > first) yield (first: first, after: range.first);
-    first = range.after;
-    if (first >= after) return;
-  }
-  if (first < after) yield (first: first, after: after);
-}
-
-List<SpeechWord> _mapWords(
-  List<SpeechWord> words,
-  List<SpeechRange> ranges,
-  int rate,
-) {
-  final mapped = <SpeechWord>[];
-  final sorted = [...words]..sort((a, b) => a.start.compareTo(b.start));
-  final total = ranges.fold(0, (sum, range) => sum + range.after - range.first);
-  var cursor = 0, packedStart = 0;
-  for (final word in sorted) {
-    final start = (word.start * rate).round(), end = (word.end * rate).round();
-    if (end > total + rate ~/ 10 || start > total) {
-      throw const SpeechFailure(
-        'The engine returned a timestamp outside the saved track.',
-      );
-    }
-    while (cursor < ranges.length) {
-      final range = ranges[cursor];
-      final packedEnd = packedStart + range.after - range.first;
-      if (start >= packedEnd) {
-        packedStart = packedEnd;
-        cursor++;
-        continue;
-      }
-      // Preserve real offsets on either side of a discontinuity. A word
-      // spanning the splice has uncertain attribution and is clipped.
-      final offset = range.first - packedStart;
-      mapped.add((
-        start: (start + offset) / rate,
-        end: (min(end, packedEnd) + offset) / rate,
-        text: word.text,
-        speaker: end > packedEnd ? null : word.speaker,
-        overlap: word.overlap,
-        language: word.language,
-      ));
-      break;
-    }
-  }
-  return mapped;
+  await identity.check();
 }
 
 Uint8List _mono(Uint8List pcm, PcmFormat format) {

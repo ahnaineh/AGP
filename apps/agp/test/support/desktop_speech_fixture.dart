@@ -40,6 +40,7 @@ class SpeechFixture {
   int streams = 0;
   int audioBytes = 0;
   int batches = 0;
+  bool batchByWav = false;
 
   static Future<SpeechFixture> open({
     List<({String text, int speaker})> Function()? scriptedFinals,
@@ -115,7 +116,11 @@ class SpeechFixture {
         response = {
           'results': {
             'channels': [
-              {'alternatives': _deepgramWords(secondAt: 26.0)},
+              {
+                'alternatives': batchByWav
+                    ? _dgWords(omitDiarization, secondAt: 1, only: batches - 1)
+                    : _deepgramWords(secondAt: 26),
+              },
             ],
           },
         };
@@ -132,7 +137,8 @@ class SpeechFixture {
       response = {
         'results': _smWords(
           omitDiarization,
-          secondAt: 26.0,
+          secondAt: batchByWav ? 1 : 26,
+          only: batchByWav ? batches - 1 : null,
           languages: speechmaticsLanguages,
         ),
       };
@@ -355,43 +361,50 @@ List<Map<String, Object>> _smWords(
   bool omit, {
   double secondAt = 0.5,
   List<String>? languages,
+  int? only,
 }) => [
   for (final (i, start, text, speaker) in [
     (0, 0.1, 'Orchard plan', 'S1'),
     (1, secondAt, 'Cedar budget', 'S2'),
     if (secondAt > 1) (2, secondAt + 0.35, 'Orchard returns', 'S1'),
   ])
-    {
-      'type': 'word',
-      'start_time': start,
-      'end_time': start + 0.15,
-      'alternatives': [
-        {
-          'content': text,
-          if (!omit) 'speaker': speaker,
-          'confidence': 0.99,
-          if (languages != null) 'language': languages[i],
-        },
-      ],
-      'index': i,
-    },
+    if (only == null || only == i)
+      {
+        'type': 'word',
+        'start_time': start,
+        'end_time': start + 0.15,
+        'alternatives': [
+          {
+            'content': text,
+            if (!omit) 'speaker': speaker,
+            'confidence': 0.99,
+            if (languages != null) 'language': languages[i],
+          },
+        ],
+        'index': i,
+      },
 ];
 
-List<Map<String, Object>> _dgWords(bool omit, {double secondAt = 0.5}) => [
+List<Map<String, Object>> _dgWords(
+  bool omit, {
+  double secondAt = 0.5,
+  int? only,
+}) => [
   {
     'transcript': 'Orchard plan Cedar budget',
     'words': [
-      for (final (start, text, speaker) in [
+      for (final (i, (start, text, speaker)) in [
         (0.1, 'Orchard plan', 0),
         (secondAt, 'Cedar budget', 1),
         if (secondAt > 1) (secondAt + 0.35, 'Orchard returns', 0),
-      ])
-        {
-          'word': text,
-          'start': start,
-          'end': start + 0.15,
-          if (!omit) 'speaker': speaker,
-        },
+      ].indexed)
+        if (only == null || only == i)
+          {
+            'word': text,
+            'start': start,
+            'end': start + 0.15,
+            if (!omit) 'speaker': speaker,
+          },
     ],
   },
 ];

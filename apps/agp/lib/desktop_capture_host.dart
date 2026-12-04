@@ -572,8 +572,15 @@ final class DesktopCaptureHost extends ChangeNotifier {
           sessionId: recording.id,
           trackId: track,
           format: format,
-          onPcm: (frame, pcm, receivedAt) =>
-              speech?.addPcm(track, epoch, format, frame, pcm, receivedAt),
+          onPcm: (wav, frame, pcm, receivedAt) => speech?.addPcm(
+            track,
+            epoch,
+            format,
+            frame,
+            pcm,
+            receivedAt,
+            wavId: wav.identity,
+          ),
           segmentFrames: _segmentFrames,
           epochId: epoch,
           startFrame: recording.frames[track] ?? 0,

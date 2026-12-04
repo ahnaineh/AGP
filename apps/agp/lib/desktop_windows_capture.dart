@@ -364,6 +364,7 @@ final class _WindowsTrack implements CaptureRecording {
       await serializeMedia(_library, () => _sink!.write(chunk));
       try {
         _onPcm?.call(
+          _sink!.spec,
           _first.startFrame + _capturedFrames,
           chunk,
           receivedAt - pcmDuration(_first.format, pcm.length - start - count),

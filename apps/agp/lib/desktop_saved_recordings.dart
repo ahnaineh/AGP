@@ -2,6 +2,7 @@ import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 
 import 'desktop_notes.dart';
+import 'desktop_transcription_identity.dart';
 
 typedef SavedCapture = ({
   String id,
@@ -46,10 +47,15 @@ final class DesktopSavedRecordings {
           ? RecordingTranscription.retry
           : saved;
       if (await memory.isMeetingDeleted(session) &&
-          !await memory.audioKeptByMeetingReset(session) &&
-          !(status?.isIncomplete == true &&
-              await memory.meetingDeletedByRetention(session))) {
-        continue;
+          !await memory.audioKeptByMeetingReset(session)) {
+        if (!await memory.meetingDeletedByRetention(session)) continue;
+        final bound = await memory.boundCaptureWavs(session);
+        final untranscribed = entries.any(
+          (entry) =>
+              playableTranscriptionWav(entry) &&
+              !bound.contains(entry.spec.identity),
+        );
+        if (!untranscribed && status?.isIncomplete != true) continue;
       }
       recordings.add((
         id: session,
@@ -65,6 +71,98 @@ final class DesktopSavedRecordings {
       ));
     }
     return recordings..sort((a, b) => b.startedAt.compareTo(a.startedAt));
+  }
+}
+
+/// Finds older bindings without using transcript timestamps. The old batch
+/// receipt can prove an exact file set even when a missing WAV was restored.
+Future<({Set<String> wavs, Map<String, String> sources, bool legacy})>
+captureWavBindings(
+  MemoryStore memory,
+  String recordingId,
+  String meetingId,
+  List<RecoveryEntry> entries,
+) async {
+  final bound = await memory.boundCaptureWavs(recordingId);
+  if (bound.isNotEmpty) {
+    return (wavs: bound, sources: const <String, String>{}, legacy: false);
+  }
+  final sources = await memory.legacyCaptureSources(meetingId);
+  final checkpoint = await memory.legacyCaptureWindowHash(meetingId);
+  if (sources.isEmpty && checkpoint == null) {
+    return (wavs: bound, sources: const <String, String>{}, legacy: false);
+  }
+  final playable = entries.where(playableTranscriptionWav).toList()
+    ..sort((a, b) => a.spec.identity.compareTo(b.spec.identity));
+  List<RecoveryEntry>? proven;
+  if (checkpoint != null && !sources.any((id) => id.contains('/live/'))) {
+    for (final candidate in _legacyBatchCandidates(playable)) {
+      final fingerprint = transcriptionDigest([
+        for (final entry in candidate)
+          [entry.spec.toJson(), entry.sha256, entry.frames],
+      ]);
+      if (memory.matchesLegacyCaptureWindow(checkpoint, fingerprint)) {
+        proven = candidate;
+        break;
+      }
+    }
+  }
+  final explicit = <String, String>{};
+  for (final source in sources) {
+    final parts = source.split('/');
+    if (parts.length != 7) continue;
+    for (final entry in entries) {
+      final spec = entry.spec;
+      if (spec.trackId == parts[2] &&
+          spec.epochId == parts[3] &&
+          spec.segmentId == parts[4]) {
+        explicit[source] = spec.identity;
+        break;
+      }
+    }
+  }
+  if (proven == null &&
+      sources.isNotEmpty &&
+      explicit.length == sources.length) {
+    return (wavs: explicit.values.toSet(), sources: explicit, legacy: true);
+  }
+  // An ambiguous historical transcript must never cause old audio to be sent.
+  final protected = proven ?? entries;
+  final mapped = <String, String>{};
+  for (final source in sources) {
+    final parts = source.split('/');
+    if (parts.length != 7) continue;
+    final route = protected.where(
+      (entry) =>
+          entry.spec.trackId == parts[2] && entry.spec.epochId == parts[3],
+    );
+    final exact = route.where((entry) => entry.spec.segmentId == parts[4]);
+    if (exact.length == 1) {
+      mapped[source] = exact.single.spec.identity;
+    } else if (route.length == 1) {
+      mapped[source] = route.single.spec.identity;
+    }
+  }
+  return (
+    wavs: {for (final entry in protected) entry.spec.identity},
+    sources: mapped,
+    legacy: true,
+  );
+}
+
+Iterable<List<RecoveryEntry>> _legacyBatchCandidates(
+  List<RecoveryEntry> playable,
+) sync* {
+  yield playable;
+  // Old batches usually failed while one WAV was absent. Bound the migration
+  // search and protect all files when a historical set cannot be proven.
+  if (playable.length > 64) return;
+  for (var i = 0; i < playable.length; i++) {
+    yield [...playable.take(i), ...playable.skip(i + 1)];
+    if (i > 0) yield playable.sublist(0, i);
+  }
+  for (final entry in playable) {
+    yield [entry];
   }
 }
 

@@ -337,6 +337,7 @@ final class DesktopDataReset {
         await archive.deleteMeeting(id, keepAudio: true);
       }
       await archive.deleteUnassignedTranscripts();
+      await archive.clearCaptureWavBindings();
     } finally {
       headsUp.dispose();
       notes.close();

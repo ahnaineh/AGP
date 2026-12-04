@@ -210,21 +210,27 @@ final class DesktopNotes {
             }
           }
         }
-        if (_db.userVersion == 0) {
+        if (_db.userVersion < 2) {
           _db.execute(
             "UPDATE notes SET user_written=1 WHERE user_written=0 "
             "AND (author IS NULL OR author<>'assistant')",
           );
           // The legacy chat writer labelled fact notes as user-authored.
           final chatId = RegExp(r'^correction-[0-9a-f]{64}$');
-          for (final row in _db.select('''
-            SELECT n.id, n.body, n.original, n.citation,
+          for (final row in _db.select(
+            '''
+            SELECT n.id, n.meeting_id, n.body, n.original, n.citation,
+              (SELECT fingerprint FROM note_corrections c
+                WHERE c.note_id=n.id AND c.meeting_id=n.meeting_id AND c.kind='revision'
+                ORDER BY c.rowid DESC LIMIT 1) AS chat_revision,
               EXISTS(SELECT 1 FROM note_corrections c
                 WHERE c.note_id=n.id AND c.kind='fact') AS chat_created
-            FROM notes n WHERE n.author='user' AND
+            FROM notes n WHERE (n.author='user' OR (? AND n.author='assistant')) AND
               (n.id LIKE 'correction-%' OR EXISTS(
                 SELECT 1 FROM note_corrections c WHERE c.note_id=n.id AND c.kind='fact'))
-            ''')) {
+            ''',
+            [columns.contains('user_written') ? 0 : 1],
+          )) {
             if (row['chat_created'] != 1 &&
                 !chatId.hasMatch(row['id'] as String)) {
               continue;
@@ -240,15 +246,32 @@ final class DesktopNotes {
                 continue;
               }
             }
-            if (original == _digest([body]) ||
-                original == _digest([body, null, ?citation])) {
+            final chatRevision = row['chat_revision'];
+            final chatEdit =
+                chatRevision != null &&
+                [null, ?citation].any(
+                  (passage) =>
+                      chatRevision ==
+                      _digest([
+                        'revision',
+                        row['meeting_id'],
+                        row['id'],
+                        body,
+                        passage,
+                      ]),
+                );
+            final unchanged =
+                chatRevision == null &&
+                (original == _digest([body]) ||
+                    original == _digest([body, null, ?citation]));
+            if (chatEdit || unchanged) {
               // Preserve author labels in historical note citations.
               _db.execute('UPDATE notes SET user_written=0 WHERE id=?', [
                 row['id'],
               ]);
             }
           }
-          _db.userVersion = 1;
+          _db.userVersion = 2;
         }
       });
     } catch (_) {

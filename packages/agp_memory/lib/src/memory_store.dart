@@ -548,6 +548,21 @@ class MemoryStore {
     )).isNotEmpty;
   }
 
+  Future<bool> recordingWasReset(String id) async {
+    if (await audioKeptByMeetingReset(id)) return true;
+    if (!(await _rows(
+          "SELECT 1 FROM sqlite_master WHERE name='deleted_meeting_recordings'",
+        )).isNotEmpty ||
+        !await _hasMeetingDeletionReasons()) {
+      return false;
+    }
+    return (await _rows(
+      "SELECT 1 FROM deleted_meeting_recordings d JOIN meeting_deletion_reasons r ON r.id=d.id "
+      "WHERE d.recording_id=? AND r.reason='reset'",
+      [id],
+    )).isNotEmpty;
+  }
+
   Future<bool> _hasMeetingDeletionReasons() async => (await _rows(
     "SELECT 1 FROM sqlite_master WHERE name='meeting_deletion_reasons' AND type='table'",
   )).isNotEmpty;
@@ -569,14 +584,6 @@ class MemoryStore {
       "SELECT json_extract(payload,'\$.recording_id') AS recording_id FROM meeting_records WHERE id=?",
       [id],
     )).firstOrNull?.readNullable<String>('recording_id');
-    if (byRetention || keepAudio) {
-      for (final row in await _rows(
-        "SELECT id FROM source_heads WHERE meeting_id=? AND state='excluded' AND kind='transcript'",
-        [id],
-      )) {
-        await _tombstoneCapturePassage(row.read<String>('id'), id);
-      }
-    }
     await _sql(
       "INSERT INTO meeting_records (id,payload) VALUES (?,'null') "
       "ON CONFLICT(id) DO UPDATE SET payload='null'",
@@ -1501,7 +1508,6 @@ ORDER BY v.page_id LIMIT ?
     required String operationId,
   }) => _lifecycle(id, operationId, purge: false);
 
-  /// Purges a source while preserving the route and bounds of a capture passage.
   Future<CommitReceipt> deleteSource(
     String id, {
     required String operationId,
@@ -1511,7 +1517,6 @@ ORDER BY v.page_id LIMIT ?
     operationId,
     purge: true,
     expectedRevision: expectedRevision,
-    keepCaptureTombstone: true,
   );
 
   Future<CommitReceipt> _lifecycle(
@@ -1519,7 +1524,6 @@ ORDER BY v.page_id LIMIT ?
     String operationId, {
     required bool purge,
     int? expectedRevision,
-    bool keepCaptureTombstone = false,
   }) => _write(() async {
     if (id.trim().isEmpty || operationId.trim().isEmpty) {
       _fail('invalid_request', 'IDs must not be empty');
@@ -1551,11 +1555,6 @@ ORDER BY v.page_id LIMIT ?
       );
     }
     final meetingId = head.readNullable<String>('meeting_id');
-    if ((!purge || keepCaptureTombstone) &&
-        head.read<String>('kind') == 'transcript' &&
-        meetingId != null) {
-      await _tombstoneCapturePassage(id, meetingId);
-    }
     final seq = await _advance();
     final generation = head.read<int>('generation') + 1;
     await _sql('UPDATE source_heads SET state=?,generation=? WHERE id=?', [
