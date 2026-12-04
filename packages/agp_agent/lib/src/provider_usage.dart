@@ -154,8 +154,10 @@ class ProviderUsage {
   }
 
   /// Transport counters alone do not establish billed usage.
-  bool get hasReportedUsage =>
-      cost != null ||
+  bool get hasReportedUsage => cost != null || _hasNonzeroUsage;
+
+  bool get _hasNonzeroUsage =>
+      (cost ?? 0) > 0 ||
       (audioSeconds ?? 0) > 0 ||
       (totalTokens ?? 0) > 0 ||
       (inputTokens ?? 0) > 0 ||

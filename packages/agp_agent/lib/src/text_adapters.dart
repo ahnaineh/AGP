@@ -1,6 +1,89 @@
 part of 'live_provider.dart';
 
+final _schemaParameter = RegExp(
+  r'\b(?:response_format|text\.format|json_schema|structured outputs?)\b',
+);
+final _unsupportedParameter = RegExp(
+  r"\b(?:unsupported|not supported|does not support|doesn't support|"
+  r'un(?:known|recognized) parameter)\b',
+);
+final _secretToken = RegExp(
+  r'\b(?:sk-|rk-|AIza|gh[pousr]_|github_pat_|xox[baprs]-|AKIA|ASIA)'
+  r'[A-Za-z0-9_-]{8,}|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+',
+);
+final _labelledSecret = RegExp(
+  r'''(\b(?:bearer|basic)\s+|\b(?:api[-_ ]?key|access[-_ ]?token|authorization)["']?\s*[:=]\s*["']?)[A-Za-z0-9_./+=-]{8,}''',
+  caseSensitive: false,
+);
+
 extension on LiveModelRegistration {
+  ({bool routeUnavailable, _SchemaRejection? rejection}) _classifyHttpError(
+    int status,
+    Object? error,
+    String plainText,
+  ) {
+    if (status != 400 && status != 404) {
+      return (routeUnavailable: false, rejection: null);
+    }
+    final message = (switch (error) {
+      {'message': final String message} => message,
+      final String message => message,
+      _ => plainText,
+    }).toLowerCase();
+    final routeUnavailable =
+        provider == LiveProvider.openrouter &&
+        message.contains('no endpoints found');
+    // The router uses this message when require_parameters eliminates all
+    // eligible endpoints, even when it does not identify the parameter.
+    if (routeUnavailable &&
+        message.contains('handle the requested parameters')) {
+      return (routeUnavailable: true, rejection: _SchemaRejection.routing);
+    }
+    final explicit =
+        error is Map &&
+        const {
+          'response_format',
+          'text.format',
+          'text.format.type',
+        }.contains(error['param']) &&
+        const {
+          'unsupported_parameter',
+          'unsupported_value',
+          'unknown_parameter',
+        }.contains(error['code']);
+    final unsupportedSchema =
+        (status == 400 || provider == LiveProvider.openrouter) &&
+        !message.contains('invalid schema') &&
+        (explicit ||
+            (_schemaParameter.hasMatch(message) &&
+                _unsupportedParameter.hasMatch(message)));
+    return (
+      routeUnavailable: routeUnavailable,
+      rejection: unsupportedSchema ? _SchemaRejection.parameter : null,
+    );
+  }
+
+  String _redactedErrorBody(http.Response response, String? planAccess) {
+    var body = utf8.decode(response.bodyBytes, allowMalformed: true);
+    body = body.replaceAllMapped(ProviderCredential._jsonEscape, (match) {
+      return String.fromCharCode(int.parse(match[1]!, radix: 16));
+    });
+    const redacted = '[redacted]';
+    for (final key in [_credential._value, ?planAccess]) {
+      if (key.isEmpty) continue;
+      final quoted = jsonEncode(key);
+      body = body
+          .replaceAll(quoted.substring(1, quoted.length - 1), redacted)
+          .replaceAll(key, redacted);
+    }
+    body = body
+        .replaceAllMapped(_labelledSecret, (match) => '${match[1]}$redacted')
+        .replaceAll(_secretToken, redacted);
+    return body.length <= 500
+        ? body
+        : '${String.fromCharCodes(body.runes.take(499))}…';
+  }
+
   Map<String, Object?> _toolDefinition(ToolDefinition tool) => {
     'name': tool.name,
     'description': tool.description,
