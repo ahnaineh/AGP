@@ -1,0 +1,60 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,600..800,100&display=swap');
+.wrap{display:flex;flex-direction:column;gap:12px;font-family:var(--font-sans)}
+.hero{border-radius:var(--radius);padding:26px 16px 20px;background:#FBFCF5;display:flex;flex-direction:column;align-items:center;gap:4px}
+.lock{display:flex;align-items:center;gap:14px}
+.lock svg{width:150px;height:150px}
+.word{font-family:'Fraunces',Georgia,serif;font-weight:750;font-variation-settings:'SOFT' 100,'opsz' 144;letter-spacing:-.04em;line-height:.9;font-size:116px;color:#3B2415}
+.tag{font-size:14px;color:#5E6650;margin-top:6px}
+.duo{animation:lean 6s ease-in-out infinite;transform-box:fill-box;transform-origin:30% 100%}
+@keyframes lean{0%,55%,100%{transform:none}65%,85%{transform:rotate(-5deg) translate(-1px,-1px)}}
+.blink{animation:blink 4s infinite;transform-box:fill-box;transform-origin:center}
+@keyframes blink{0%,92%,100%{transform:none}95%{transform:scaleY(.1)}}
+@media (prefers-reduced-motion:reduce){.duo,.blink{animation:none}}
+.states{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.st{background:#FBFCF5;border-radius:var(--radius);padding:8px 6px 12px;text-align:center;color:#3B2415}
+.st svg{width:100%;max-width:120px;aspect-ratio:1}
+.st b{display:block;font-size:12.5px;margin-top:2px}
+.st span{display:block;font-size:11px;color:#5E6650;line-height:1.3;margin-top:2px}
+.icons{display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap;padding:14px 16px;border-radius:var(--radius);background:var(--card);border:1px solid var(--border)}
+.icons figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;color:var(--muted-foreground)}
+.dark{display:flex;gap:8px}
+.dk{flex:1;border-radius:var(--radius);padding:12px;display:flex;align-items:center;justify-content:center;gap:6px}
+.dk svg{width:46px;height:46px}.dk .word{font-size:40px}
+@media (max-width:600px){.states{grid-template-columns:repeat(3,1fr)}.word{font-size:80px}.lock svg{width:104px;height:104px}.dark{flex-direction:column}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<path id="q" d="M -15 0 A 15 15 0 1 1 15 0 C 15 22 2 38 -17 45 C -6 35 1 25 0 15 A 15 15 0 0 1 -15 0 Z"/>
+<!-- Duo's default face, relative to head centre -->
+<g id="face"><g class="blink"><ellipse cx="-5.5" cy="-3" rx="2.3" ry="3.1" fill="var(--ink)"/><ellipse cx="3" cy="-3" rx="2.3" ry="3.1" fill="var(--ink)"/></g><circle cx="-6.2" cy="-4" r=".8" fill="#fff"/><circle cx="2.3" cy="-4" r=".8" fill="#fff"/><path d="M-5 4 q3.5 3 7 0" stroke="var(--ink)" stroke-width="1.6" fill="none" stroke-linecap="round"/></g>
+<symbol id="logo" viewBox="0 0 100 100"><use href="#q" transform="translate(33 36) scale(-1 1)" fill="var(--you)"/><g class="duo"><use href="#q" transform="translate(67 36)" fill="var(--duo)"/><use href="#face" transform="translate(67 36)"/></g></symbol>
+<symbol id="logoStill" viewBox="0 0 100 100"><use href="#q" transform="translate(33 36) scale(-1 1)" fill="var(--you)"/><use href="#q" transform="translate(67 36)" fill="var(--duo)"/><g transform="translate(67 36)"><ellipse cx="-5.5" cy="-3" rx="2.3" ry="3.1" fill="var(--ink)"/><ellipse cx="3" cy="-3" rx="2.3" ry="3.1" fill="var(--ink)"/><path d="M-5 4 q3.5 3 7 0" stroke="var(--ink)" stroke-width="1.6" fill="none" stroke-linecap="round"/></g></symbol>
+<symbol id="logoSmall" viewBox="0 0 100 100"><use href="#q" transform="translate(33 36) scale(-1 1)" fill="var(--you)"/><use href="#q" transform="translate(67 36)" fill="var(--duo)"/><g transform="translate(67 36)"><ellipse cx="-5.5" cy="-3" rx="3.2" ry="4" fill="var(--ink)"/><ellipse cx="4" cy="-3" rx="3.2" ry="4" fill="var(--ink)"/></g></symbol>
+</defs></svg>
+<div class="wrap" style="--ink:#3B2415">
+  <div class="hero">
+    <div class="lock"><svg style="--you:#6B3E23;--duo:#9DB84A"><use href="#logo"/></svg><span class="word">duo</span></div>
+    <div class="tag">You, and Duo at your right hand. It remembers what was said.</div>
+  </div>
+  <div class="states">
+    <div class="st"><svg viewBox="0 0 100 100"><use href="#q" transform="translate(55 38)" fill="#9DB84A"/><path d="M45 34 q3 -3 6 0 M54 34 q3 -3 6 0" stroke="#3B2415" stroke-width="1.8" fill="none" stroke-linecap="round"/><path d="M48 42 q3.5 3 7 0" stroke="#3B2415" stroke-width="1.6" fill="none" stroke-linecap="round"/><path d="M33 30 q-5 8 0 16 M27 26 q-8 12 0 24" stroke="#9DB84A" stroke-width="2.2" fill="none" stroke-linecap="round" opacity=".7"/><circle cx="72" cy="22" r="4.5" fill="#D9603B"/></svg><b>Listening</b><span>Recording your meeting</span></div>
+    <div class="st"><svg viewBox="0 0 100 100"><use href="#q" transform="translate(55 40)" fill="#9DB84A"/><circle cx="49" cy="36" r="3.2" fill="#fff" stroke="#3B2415" stroke-width="1.1"/><circle cx="58" cy="36" r="3.2" fill="#fff" stroke="#3B2415" stroke-width="1.1"/><circle cx="47.8" cy="34.6" r="1.5" fill="#3B2415"/><circle cx="56.8" cy="34.6" r="1.5" fill="#3B2415"/><path d="M50 45 h5" stroke="#3B2415" stroke-width="1.6" stroke-linecap="round"/><circle cx="26" cy="20" r="2.4" fill="#C9D79A"/><circle cx="34" cy="16" r="2.4" fill="#9DB84A"/><circle cx="42" cy="14" r="2.4" fill="#6B8F2A"/></svg><b>Searching</b><span>Looking through past meetings</span></div>
+    <div class="st"><svg viewBox="0 0 100 100"><use href="#q" transform="translate(62 40)" fill="#9DB84A"/><ellipse cx="56" cy="36" rx="2.6" ry="3.4" fill="#3B2415"/><ellipse cx="65" cy="36" rx="2.6" ry="3.4" fill="#3B2415"/><circle cx="55.2" cy="34.8" r=".9" fill="#fff"/><circle cx="64.2" cy="34.8" r=".9" fill="#fff"/><path d="M56 43 q4.5 5 9 0 z" fill="#3B2415"/><path d="M50 52 q-6 0 -10 -5" stroke="#9DB84A" stroke-width="3" fill="none" stroke-linecap="round"/><rect x="10" y="30" width="32" height="22" rx="4" fill="#fff" stroke="#3B2415" stroke-width="1.4"/><rect x="14" y="35" width="22" height="4.5" rx="1.5" fill="#EEF3D6"/><path d="M15 37.3 h20 M15 45 h14" stroke="#4F6B22" stroke-width="2" stroke-linecap="round"/><path d="M78 20 l3 -3 M81 27 l4 -1 M74 15 l1 -4" stroke="#D9603B" stroke-width="1.6" stroke-linecap="round"/></svg><b>Found it</b><span>Here's exactly what was said</span></div>
+    <div class="st"><svg viewBox="0 0 100 100"><g transform="rotate(-8 55 60)"><use href="#q" transform="translate(55 40)" fill="#9DB84A"/><ellipse cx="49.5" cy="37" rx="2.3" ry="2.8" fill="#3B2415"/><ellipse cx="58" cy="37" rx="2.3" ry="2.8" fill="#3B2415"/><path d="M50 45 q3.5 -1.5 7 0" stroke="#3B2415" stroke-width="1.6" fill="none" stroke-linecap="round"/></g><text x="72" y="28" font-family="Fraunces,Georgia,serif" font-weight="800" font-size="20" fill="#6B3E23">?</text></svg><b>Not there</b><span>Says so instead of guessing</span></div>
+    <div class="st"><svg viewBox="0 0 100 100"><use href="#q" transform="translate(52 40)" fill="#9DB84A"/><path d="M43.5 31 q3.5 -3.5 7 -1 M53 30 q3.5 -2.5 7 1" stroke="#3B2415" stroke-width="1.6" stroke-linecap="round"/><ellipse cx="47" cy="37" rx="2.4" ry="3.3" fill="#3B2415"/><ellipse cx="56" cy="37" rx="2.4" ry="3.3" fill="#3B2415"/><ellipse cx="51.5" cy="45" rx="2" ry="2.4" fill="#3B2415"/><path d="M67 48 q6 -4 8 -12" stroke="#9DB84A" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M75 36 V12" stroke="#3B2415" stroke-width="1.6" stroke-linecap="round"/><path d="M75 12 h14 l-3 5 l3 5 h-14 z" fill="#D9603B"/></svg><b>Heads Up</b><span>A decision just changed</span></div>
+  </div>
+  <div class="dark">
+    <div class="dk" style="background:#141810;--ink:#141810"><svg style="--you:#C08A5C;--duo:#A9C45A"><use href="#logoStill"/></svg><span class="word" style="color:#EEF2E2">duo</span></div>
+    <div class="dk" style="background:#17101A;--ink:#17101A"><svg style="--you:#C98BB8;--duo:#E77C9F"><use href="#logoStill"/></svg><span class="word" style="color:#F4EAF2">duo</span></div>
+    <div class="dk" style="background:#0B171C;--ink:#0B171C"><svg style="--you:#E6F2F5;--duo:#4FC9D6"><use href="#logoStill"/></svg><span class="word" style="color:#E6F2F5">duo</span></div>
+  </div>
+  <div class="icons">
+    <figure><svg width="112" height="112" viewBox="0 0 112 112" style="--you:#FBFCF5;--duo:#A9C45A;--ink:#3B2415"><rect width="112" height="112" rx="26" fill="#6B3E23"/><svg x="10" y="12" width="92" height="92"><use href="#logoStill"/></svg></svg>App icon</figure>
+    <figure><svg width="64" height="64" viewBox="0 0 112 112" style="--you:#3B2415;--duo:#FBFCF5;--ink:#3B2415"><rect width="112" height="112" rx="26" fill="#9DB84A"/><svg x="10" y="12" width="92" height="92"><use href="#logoStill"/></svg></svg>64</figure>
+    <figure><svg width="40" height="40" viewBox="0 0 112 112" style="--you:#FBFCF5;--duo:#A9C45A;--ink:#3B2415"><rect width="112" height="112" rx="26" fill="#6B3E23"/><svg x="8" y="10" width="96" height="96"><use href="#logoSmall"/></svg></svg>40</figure>
+    <figure><svg width="24" height="24" viewBox="0 0 112 112" style="--you:#FBFCF5;--duo:#A9C45A;--ink:#3B2415"><rect width="112" height="112" rx="24" fill="#6B3E23"/><svg x="4" y="6" width="104" height="104"><use href="#logoSmall"/></svg></svg>24</figure>
+    <figure><svg width="16" height="16" viewBox="0 0 100 100" style="--you:#FBFCF5;--duo:#A9C45A"><rect width="100" height="100" rx="20" fill="#6B3E23"/><use href="#q" transform="translate(33 36) scale(-1 1)" fill="#FBFCF5"/><use href="#q" transform="translate(67 36)" fill="#A9C45A"/></svg>16</figure>
+  </div>
+</div>
+</body></html>

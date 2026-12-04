@@ -148,9 +148,67 @@ void main() {
             greaterThanOrEqualTo(4.5),
             reason: '$label historicalNotice',
           );
+          expect(
+            _contrastRatio(t.companion, t.canvas),
+            greaterThanOrEqualTo(3.0),
+            reason: '$label companion (Duo) on canvas',
+          );
+          expect(
+            AgpThemeTokens.perceptualDistance(t.companion, t.accent),
+            greaterThanOrEqualTo(AgpThemeTokens.minCompanionDistance),
+            reason: '$label companion is visibly distinct from accent',
+          );
+          expect(
+            _contrastRatio(t.companionInk, t.companion),
+            greaterThanOrEqualTo(3.0),
+            reason: '$label Duo face ink on companion',
+          );
         }
       }
     });
+
+    test(
+      'Duo companion stays distinct when a custom accent collides with it',
+      () {
+        for (final palette in AgpPalettes.all) {
+          for (final brightness in Brightness.values) {
+            final base = palette.tokensFor(brightness);
+            final custom = palette.tokensFor(
+              brightness,
+              customAccent: base.companion,
+            );
+            expect(custom.accent, base.companion.withValues(alpha: 1.0));
+            expect(
+              AgpThemeTokens.perceptualDistance(
+                custom.companion,
+                custom.accent,
+              ),
+              greaterThanOrEqualTo(AgpThemeTokens.minCompanionDistance),
+              reason: '${palette.id}/${brightness.name}',
+            );
+          }
+        }
+        // A distant custom accent leaves the palette's companion untouched.
+        final warm = AgpPalettes.warmEditorial.tokensFor(
+          Brightness.light,
+          customAccent: const Color(0xFF1D4ED8),
+        );
+        expect(warm.companion, AgpPalettes.warmEditorial.lightTokens.companion);
+      },
+    );
+
+    test(
+      'Duo palettes keep their documented companion colours where they pass',
+      () {
+        // docs/design/duo/README.md `accent`; light Avocado, Sea and Sunflower
+        // and dark Figs, Sea and Sunflower are tuned to meet the rules above.
+        expect(
+          AgpPalettes.avocado.darkTokens.companion,
+          const Color(0xFFA9C45A),
+        );
+        expect(AgpPalettes.figs.lightTokens.companion, const Color(0xFFD9668C));
+      },
+    );
 
     test('contrast adjustment shifts borders and secondary ink while preserving WCAG readability across all 11 palettes', () {
       for (final palette in AgpPalettes.all) {

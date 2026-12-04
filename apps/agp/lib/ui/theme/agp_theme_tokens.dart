@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
@@ -28,6 +29,7 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
     required this.accentHover,
     required this.accentSoft,
     required this.accentForeground,
+    required this.companion,
     required this.info,
     required this.infoSoft,
     required this.success,
@@ -77,6 +79,7 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
       accentHover = const Color(0xFF8F3E23),
       accentSoft = const Color(0xFFF5E5DC),
       accentForeground = const Color(0xFFFFFFFF),
+      companion = const Color(0xFF5E8A4A),
       info = const Color(0xFF2B5F8F),
       infoSoft = const Color(0xFFE6EFF7),
       success = const Color(0xFF2D6A4F),
@@ -125,6 +128,7 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
       accentHover = const Color(0xFFEC9B7A),
       accentSoft = const Color(0xFF3A261E),
       accentForeground = const Color(0xFF1A120E),
+      companion = const Color(0xFF9CC27E),
       info = const Color(0xFF7EB6E8),
       infoSoft = const Color(0xFF1B2D3F),
       success = const Color(0xFF74C69D),
@@ -179,6 +183,27 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
   final Color accentHover;
   final Color accentSoft;
   final Color accentForeground;
+
+  /// Duo's own colour: the companion quote mark beside the user's [accent].
+  ///
+  /// Kept at least 3:1 against [canvas] and visibly distinct from [accent].
+  final Color companion;
+
+  /// Ink for Duo's face (eyes, mouth, brows) drawn on top of [companion].
+  ///
+  /// Uses [textPrimary] or [canvas], whichever reads better against
+  /// [companion].
+  Color get companionInk {
+    final fill = companion.computeLuminance();
+    double ratio(Color ink) {
+      final l = ink.computeLuminance();
+      final hi = l > fill ? l : fill;
+      final lo = l > fill ? fill : l;
+      return (hi + 0.05) / (lo + 0.05);
+    }
+
+    return ratio(textPrimary) >= ratio(canvas) ? textPrimary : canvas;
+  }
 
   // Semantic tones
   final Color info;
@@ -278,7 +303,45 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
     return contrastLight >= contrastDark ? lightInk : darkInk;
   }
 
+  /// Perceptual distance between two colours (Euclidean distance in OKLab).
+  ///
+  /// About 0.02 is barely noticeable; Duo's [companion] keeps at least
+  /// [minCompanionDistance] from [accent] so the two marks never blend.
+  static double perceptualDistance(Color a, Color b) {
+    final la = _toOklab(a);
+    final lb = _toOklab(b);
+    final dl = la[0] - lb[0];
+    final da = la[1] - lb[1];
+    final db = la[2] - lb[2];
+    return math.sqrt(dl * dl + da * da + db * db);
+  }
+
+  /// Smallest [perceptualDistance] allowed between [companion] and [accent].
+  static const double minCompanionDistance = 0.08;
+
+  static List<double> _toOklab(Color color) {
+    double linear(double c) => c <= 0.04045
+        ? c / 12.92
+        : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
+    final r = linear(color.r);
+    final g = linear(color.g);
+    final b = linear(color.b);
+    final l = _cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    final m = _cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    final s = _cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return <double>[
+      0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+    ];
+  }
+
+  static double _cbrt(double v) => math.pow(v, 1 / 3).toDouble();
+
   /// Derives a harmonious variant of these tokens with a custom [accentColor].
+  ///
+  /// When the custom accent lands too close to Duo's [companion], Duo takes
+  /// the palette's own accent instead so "you" and Duo stay distinguishable.
   AgpThemeTokens withCustomAccent(Color accentColor) {
     final opaque = accentColor.withValues(alpha: 1.0);
     final foreground = contrastingForeground(opaque);
@@ -291,8 +354,14 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
     final citeText = isDark
         ? Color.lerp(opaque, Colors.white, 0.25)!
         : Color.lerp(opaque, Colors.black, 0.20)!;
+    var nextCompanion = companion;
+    if (perceptualDistance(opaque, companion) < minCompanionDistance &&
+        perceptualDistance(opaque, accent) >= minCompanionDistance) {
+      nextCompanion = accent;
+    }
     return copyWith(
       accent: opaque,
+      companion: nextCompanion,
       accentHover: hover,
       accentSoft: soft,
       accentForeground: foreground,
@@ -411,6 +480,7 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
     Color? accentHover,
     Color? accentSoft,
     Color? accentForeground,
+    Color? companion,
     Color? info,
     Color? infoSoft,
     Color? success,
@@ -456,6 +526,7 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
     accentHover: accentHover ?? this.accentHover,
     accentSoft: accentSoft ?? this.accentSoft,
     accentForeground: accentForeground ?? this.accentForeground,
+    companion: companion ?? this.companion,
     info: info ?? this.info,
     infoSoft: infoSoft ?? this.infoSoft,
     success: success ?? this.success,
@@ -510,6 +581,7 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
         other.accentForeground,
         t,
       )!,
+      companion: Color.lerp(companion, other.companion, t)!,
       info: Color.lerp(info, other.info, t)!,
       infoSoft: Color.lerp(infoSoft, other.infoSoft, t)!,
       success: Color.lerp(success, other.success, t)!,
@@ -569,6 +641,7 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
           accentHover == other.accentHover &&
           accentSoft == other.accentSoft &&
           accentForeground == other.accentForeground &&
+          companion == other.companion &&
           info == other.info &&
           infoSoft == other.infoSoft &&
           success == other.success &&
@@ -616,6 +689,7 @@ class AgpThemeTokens extends ThemeExtension<AgpThemeTokens> {
     accentHover,
     accentSoft,
     accentForeground,
+    companion,
     info,
     infoSoft,
     success,

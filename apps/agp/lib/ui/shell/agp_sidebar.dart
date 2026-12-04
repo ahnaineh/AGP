@@ -4,9 +4,9 @@ import 'package:flutter/material.dart';
 
 import '../../desktop_capture.dart';
 import '../../desktop_capture_host.dart';
+import '../duo/duo_mark.dart';
 import '../recording/audio_popover.dart';
 import '../theme/agp_theme_tokens.dart';
-import 'duo_logo.dart';
 
 /// Top-level workspace destinations presented in [AgpSidebar].
 enum AgpDestination { chat, meetings, memory, settings }
@@ -246,7 +246,7 @@ class _AgpSidebarState extends State<AgpSidebar> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const DuoLogoDots(size: 10),
+        const DuoMark(size: 26),
         if (showWordmark) ...[
           const SizedBox(width: 9),
           Text(
