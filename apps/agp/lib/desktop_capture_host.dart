@@ -472,9 +472,27 @@ final class DesktopCaptureHost extends ChangeNotifier {
       'media/.agp-media.lock',
     ]);
     if (_library case final library?) return library;
-    final library = await MediaLibrary.open(libraryRoot: mediaRoot);
-    _library = library;
-    return library;
+    final opening = _openingLibrary ??= MediaLibrary.open(
+      libraryRoot: mediaRoot,
+    );
+    try {
+      return _library = await opening;
+    } finally {
+      if (identical(_openingLibrary, opening)) _openingLibrary = null;
+    }
+  }
+
+  Future<MediaLibrary>? _openingLibrary;
+
+  Future<List<RecoveryEntry>> savedAudio(String meetingId) async {
+    if (_closing ||
+        (_library == null &&
+            !await File(p.join(mediaRoot.path, '.agp-media.sqlite'))
+                .exists())) {
+      return const [];
+    }
+    if (_closing) return const [];
+    return (await _openLibrary()).savedSegments(meetingId);
   }
 
   Future<MediaCatalog?> inspectMedia() => _whileIdle(() async {
@@ -705,6 +723,11 @@ final class DesktopCaptureHost extends ChangeNotifier {
     _poll?.cancel();
     await _probe;
     await _localOperation;
+    try {
+      await _openingLibrary;
+    } catch (_) {
+      // The lookup that started opening the library reports this error.
+    }
     await _library?.close();
     controls.dispose();
     dispose();

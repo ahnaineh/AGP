@@ -1,11 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:xml/xml.dart';
 
+import '../../export/export_document.dart' show exportText;
+import '../export/export_file.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'answer_blocks.dart';
 import 'markdown_block_view.dart'
@@ -1518,12 +1523,27 @@ class _SvgInheritedStyle {
   final String dominantBaseline;
   final Color? color;
 
+  bool fillsShape(String tag) => fill != null
+      ? fill!.trim().toLowerCase() != 'none'
+      : stroke == null && tag != 'line' && tag != 'polyline';
+
+  bool get strokesShape =>
+      stroke != null &&
+      stroke!.trim().toLowerCase() != 'none' &&
+      strokeWidth > 0;
+
+  Color textFill(AgpThemeTokens tokens) =>
+      resolveCanvasColor(fill, tokens, currentColor: color) ??
+      tokens.textPrimary;
+
+  String get textFontFamily =>
+      fontFamily?.toLowerCase().contains('mono') == true ? 'monospace' : 'Lato';
+
   _SvgInheritedStyle merge(
     CanvasElement el,
-    ParsedCanvasDocument doc,
+    Map<String, String> styleMap,
     AgpThemeTokens tokens,
   ) {
-    final styleMap = doc.computeStyle(el);
     String? pick(String key) => styleMap[key] ?? el.attr(key);
 
     final rawColor = pick('color');
@@ -1626,7 +1646,7 @@ class AgpSvgPainter extends CustomPainter {
     try {
       final rootStyle = const _SvgInheritedStyle().merge(
         svgElement,
-        document,
+        document.computeStyle(svgElement),
         tokens,
       );
       for (final child in svgElement.children.whereType<CanvasElement>()) {
@@ -1739,7 +1759,7 @@ class AgpSvgPainter extends CustomPainter {
 
     final rootStyle = const _SvgInheritedStyle().merge(
       svgElement,
-      document,
+      document.computeStyle(svgElement),
       tokens,
     );
 
@@ -1774,7 +1794,7 @@ class AgpSvgPainter extends CustomPainter {
       return;
     }
 
-    final style = parentStyle.merge(el, document, tokens);
+    final style = parentStyle.merge(el, styleMap, tokens);
     if (style.opacity <= 0) return;
 
     final transformAttr = styleMap['transform'] ?? el.attr('transform');
@@ -1807,13 +1827,7 @@ class AgpSvgPainter extends CustomPainter {
             if (canvas == null) {
               checkPath!(el, path, style.strokeDashArray!);
             } else {
-              _drawShapePath(
-                canvas,
-                path,
-                el,
-                style,
-                defaultFilled: tag != 'line' && tag != 'polyline',
-              );
+              _drawShapePath(canvas, path, el, style);
             }
           }
         }
@@ -1916,21 +1930,15 @@ class AgpSvgPainter extends CustomPainter {
     Canvas canvas,
     Path path,
     CanvasElement el,
-    _SvgInheritedStyle style, {
-    required bool defaultFilled,
-  }) {
+    _SvgInheritedStyle style,
+  ) {
     final bounds = path.getBounds();
 
     // Fill pass
-    final rawFill = style.fill;
-    final shouldFill = rawFill != null
-        ? rawFill.trim().toLowerCase() != 'none'
-        : defaultFilled && (style.stroke == null);
-
-    if (shouldFill) {
+    if (style.fillsShape(el.tag)) {
       final fillAlpha = (style.opacity * style.fillOpacity).clamp(0.0, 1.0);
       final paint = _buildSvgPaint(
-        rawPaint: rawFill,
+        rawPaint: style.fill,
         fallbackColor: tokens.textPrimary,
         bounds: bounds,
         opacity: fillAlpha,
@@ -1943,13 +1951,10 @@ class AgpSvgPainter extends CustomPainter {
     }
 
     // Stroke pass
-    final rawStroke = style.stroke;
-    if (rawStroke != null &&
-        rawStroke.trim().toLowerCase() != 'none' &&
-        style.strokeWidth > 0) {
+    if (style.strokesShape) {
       final strokeAlpha = (style.opacity * style.strokeOpacity).clamp(0.0, 1.0);
       final paint = _buildSvgPaint(
-        rawPaint: rawStroke,
+        rawPaint: style.stroke,
         fallbackColor: tokens.textPrimary,
         bounds: bounds,
         opacity: strokeAlpha,
@@ -2032,7 +2037,11 @@ class AgpSvgPainter extends CustomPainter {
           if (txt.isEmpty) continue;
           _drawSingleTextRun(canvas, txt, curX, curY, style);
         } else if (child is CanvasElement && child.tag == 'tspan') {
-          final tStyle = style.merge(child, document, tokens);
+          final tStyle = style.merge(
+            child,
+            document.computeStyle(child),
+            tokens,
+          );
           final tx = _parseSvgLength(child.attr('x'));
           final ty = _parseSvgLength(child.attr('y'));
           final tdx = _parseSvgLength(child.attr('dx')) ?? 0.0;
@@ -2057,7 +2066,7 @@ class AgpSvgPainter extends CustomPainter {
           spans.add(TextSpan(text: txt, style: _svgTextStyle(style)));
         }
       } else if (child is CanvasElement && child.tag == 'tspan') {
-        final tStyle = style.merge(child, document, tokens);
+        final tStyle = style.merge(child, document.computeStyle(child), tokens);
         final txt = _collapseSvgWhitespace(child.textContent);
         if (txt.isNotEmpty) {
           spans.add(TextSpan(text: txt, style: _svgTextStyle(tStyle)));
@@ -2110,18 +2119,13 @@ class AgpSvgPainter extends CustomPainter {
   }
 
   TextStyle _svgTextStyle(_SvgInheritedStyle style) {
-    final fillColor = style.fill != null
-        ? (resolveCanvasColor(style.fill, tokens, currentColor: style.color) ??
-              tokens.textPrimary)
-        : tokens.textPrimary;
+    final fillColor = style.textFill(tokens);
     final alpha = (fillColor.a * style.opacity * style.fillOpacity).clamp(
       0.0,
       1.0,
     );
     return TextStyle(
-      fontFamily: style.fontFamily?.toLowerCase().contains('mono') == true
-          ? 'monospace'
-          : 'Lato',
+      fontFamily: style.textFontFamily,
       fontSize: style.fontSize,
       fontWeight: style.fontWeight,
       fontStyle: style.fontStyle,
@@ -2228,9 +2232,7 @@ class _SvgDashLimit implements Exception {
 }
 
 bool _hasDashedStroke(_SvgInheritedStyle style) =>
-    style.stroke != null &&
-    style.stroke!.trim().toLowerCase() != 'none' &&
-    style.strokeWidth > 0 &&
+    style.strokesShape &&
     style.strokeOpacity > 0 &&
     (style.strokeDashArray?.isNotEmpty ?? false);
 
@@ -3788,6 +3790,194 @@ class AgpVisualCanvasCard extends StatefulWidget {
   State<AgpVisualCanvasCard> createState() => _AgpVisualCanvasCardState();
 }
 
+String _standaloneSvg(ParsedCanvasDocument document, AgpThemeTokens tokens) {
+  final root = document.rootSvg;
+  if (root == null) throw StateError('No SVG available.');
+  const shapes = {
+    'rect',
+    'circle',
+    'ellipse',
+    'line',
+    'polyline',
+    'polygon',
+    'path',
+  };
+  const tags = {
+    'svg',
+    'g',
+    'defs',
+    ...shapes,
+    'text',
+    'tspan',
+    'lineargradient',
+    'radialgradient',
+    'stop',
+    'title',
+    'desc',
+  };
+  const caseSensitive = {
+    'viewbox': 'viewBox',
+    'preserveaspectratio': 'preserveAspectRatio',
+    'lineargradient': 'linearGradient',
+    'radialgradient': 'radialGradient',
+    'gradientunits': 'gradientUnits',
+    'gradienttransform': 'gradientTransform',
+  };
+  const attributes = {
+    'id',
+    'viewbox',
+    'preserveaspectratio',
+    'width',
+    'height',
+    'x',
+    'y',
+    'cx',
+    'cy',
+    'r',
+    'rx',
+    'ry',
+    'd',
+    'points',
+    'x1',
+    'y1',
+    'x2',
+    'y2',
+    'fx',
+    'fy',
+    'dx',
+    'dy',
+    'transform',
+    'gradientunits',
+    'gradienttransform',
+    'offset',
+    'fill',
+    'stroke',
+    'color',
+    'stroke-width',
+    'fill-opacity',
+    'stroke-opacity',
+    'opacity',
+    'stop-color',
+    'stop-opacity',
+    'stroke-linecap',
+    'stroke-linejoin',
+    'stroke-dasharray',
+    'fill-rule',
+    'font-size',
+    'font-weight',
+    'font-style',
+    'font-family',
+    'text-anchor',
+    'dominant-baseline',
+    'display',
+    'visibility',
+  };
+  const paints = {'fill', 'stroke', 'color', 'stop-color'};
+  final localPaint = RegExp(r'^url\(#[a-zA-Z0-9_.-]+\)$');
+  final localGradient = RegExp(
+    r'''^url\(\s*(['"]?)#([a-zA-Z0-9_.-]+)\1\s*\)$''',
+    caseSensitive: false,
+  );
+  final gradients = AgpSvgPainter._extractGradients(root);
+
+  String hex(Color color) {
+    final argb = color.toARGB32();
+    final rgb = (argb & 0xffffff).toRadixString(16).padLeft(6, '0');
+    final alpha = argb >> 24;
+    return alpha == 255
+        ? '#$rgb'
+        : '#$rgb${alpha.toRadixString(16).padLeft(2, '0')}';
+  }
+
+  String shapePaint(String? raw, _SvgInheritedStyle style) {
+    if (raw == null) return hex(tokens.textPrimary);
+    final id = localGradient.firstMatch(raw.trim())?.group(2);
+    if (id != null && gradients[id]?.stops.isNotEmpty == true) {
+      return 'url(#$id)';
+    }
+    final color = resolveCanvasColor(raw, tokens, currentColor: style.color);
+    return color == null ? 'none' : hex(color);
+  }
+
+  final xml = XmlBuilder();
+  void visit(
+    CanvasNode node,
+    _SvgInheritedStyle inherited, {
+    bool isRoot = false,
+  }) {
+    switch (node) {
+      case CanvasText(:final text):
+        xml.text(exportText(text));
+      case CanvasElement(:final tag, :final children):
+        final supported = tags.contains(tag);
+        if (!supported &&
+            (tag == 'style' ||
+                tag == 'metadata' ||
+                !children.any((child) => child is CanvasElement))) {
+          return;
+        }
+        final styleMap = document.computeStyle(node);
+        final values = {...node.attributes, ...styleMap};
+        final style = inherited.merge(node, styleMap, tokens);
+        if (shapes.contains(tag)) {
+          values['fill'] = style.fillsShape(tag)
+              ? shapePaint(style.fill, style)
+              : 'none';
+          values['stroke'] = style.strokesShape
+              ? shapePaint(style.stroke, style)
+              : 'none';
+          if (style.strokesShape) {
+            values['stroke-width'] = '${style.strokeWidth}';
+          }
+        } else if (tag == 'text' || tag == 'tspan') {
+          values['fill'] = hex(style.textFill(tokens));
+          values['stroke'] = 'none';
+          values['font-size'] = '${style.fontSize}';
+          values['font-family'] = style.textFontFamily;
+        } else if (gradients[node.id] case final gradient?
+            when gradient.userSpaceOnUse) {
+          // Viewer defaults are viewport percentages in user space.
+          if (tag == 'lineargradient') {
+            values.putIfAbsent('x2', () => '${gradient.x2}');
+          } else if (tag == 'radialgradient') {
+            values.putIfAbsent('cx', () => '${gradient.cx}');
+            values.putIfAbsent('cy', () => '${gradient.cy}');
+            values.putIfAbsent('r', () => '${gradient.r}');
+          }
+        }
+        xml.element(
+          supported ? (caseSensitive[tag] ?? tag) : 'g',
+          nest: () {
+            if (isRoot) xml.attribute('xmlns', 'http://www.w3.org/2000/svg');
+            for (final name in attributes) {
+              var value = values[name]?.trim();
+              if (value == null || value.contains(RegExp(r'[\\;]'))) continue;
+              if (paints.contains(name)) {
+                if (value.startsWith('var(')) {
+                  final color = resolveCanvasColor(value, tokens);
+                  if (color == null) continue;
+                  value = hex(color);
+                }
+                if (value.contains('(') &&
+                    !localPaint.hasMatch(value) &&
+                    resolveCanvasColor(value, tokens) == null) {
+                  continue;
+                }
+              }
+              xml.attribute(caseSensitive[name] ?? name, exportText(value));
+            }
+            for (final child in children) {
+              if (supported || child is CanvasElement) visit(child, style);
+            }
+          },
+        );
+    }
+  }
+
+  visit(root, const _SvgInheritedStyle(), isRoot: true);
+  return xml.buildDocument().toXmlString();
+}
+
 class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
   static const _emptyDoc = ParsedCanvasDocument(
     sanitized: SanitizedCanvasResult(source: '', strippedCount: 0),
@@ -3801,6 +3991,7 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
     caseSensitive: false,
   );
 
+  final _visualBoundary = GlobalKey();
   late ParsedCanvasDocument _doc;
   bool _showSource = false;
   bool _copied = false;
@@ -3942,6 +4133,50 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
     _resetTimer = Timer(const Duration(seconds: 2), () {
       if (mounted) setState(() => _copied = false);
     });
+  }
+
+  Future<Uint8List> _visualPng() async {
+    final restoreSource = _showSource;
+    if (restoreSource) setState(() => _showSource = false);
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) throw StateError('Visual closed.');
+      final boundary = _visualBoundary.currentContext?.findRenderObject();
+      if (boundary is! RenderRepaintBoundary || boundary.size.isEmpty) {
+        throw StateError('Visual unavailable.');
+      }
+      final ratio = math.min(2.0, 2048 / boundary.size.longestSide);
+      final image = await boundary.toImage(pixelRatio: ratio);
+      try {
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        if (bytes == null) throw StateError('PNG encoding failed.');
+        return bytes.buffer.asUint8List(
+          bytes.offsetInBytes,
+          bytes.lengthInBytes,
+        );
+      } finally {
+        image.dispose();
+      }
+    } finally {
+      if (mounted && restoreSource) setState(() => _showSource = true);
+    }
+  }
+
+  Future<void> _saveVisual(ExportFormat format) {
+    final document = _doc;
+    final tokens = AgpThemeTokens.of(context);
+    return saveExportFile(
+      context,
+      title: widget.block.title,
+      date: DateTime.now(),
+      format: format,
+      write: (file) async {
+        final bytes = format == ExportFormat.png
+            ? await _visualPng()
+            : utf8.encode(_standaloneSvg(document, tokens));
+        await file.writeAsBytes(bytes, flush: true);
+      },
+    );
   }
 
   Future<void> _openExpandedPreview() async {
@@ -4087,6 +4322,19 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
                         label: Text(_copied ? 'Copied' : 'Copy'),
                       ),
                     ),
+                    TextButton.icon(
+                      onPressed: () => _saveVisual(ExportFormat.png),
+                      style: actionButtonStyle,
+                      icon: const Icon(Icons.image_outlined, size: 15),
+                      label: const Text('Save as PNG'),
+                    ),
+                    if (_isSvg && _doc.rootSvg != null)
+                      TextButton.icon(
+                        onPressed: () => _saveVisual(ExportFormat.svg),
+                        style: actionButtonStyle,
+                        icon: const Icon(Icons.image_outlined, size: 15),
+                        label: const Text('Save as SVG'),
+                      ),
                     Tooltip(
                       message: 'Expand interactive preview',
                       child: TextButton.icon(
@@ -4126,16 +4374,23 @@ class _AgpVisualCanvasCardState extends State<AgpVisualCanvasCard> {
                 ),
               ),
             )
-          else if (widget.customBuilder case final builder?)
-            builder(context, block)
           else
-            Padding(
-              padding: EdgeInsets.all(tokens.spaceLg),
-              child: AgpVisualCanvasContent(
-                source: block.source,
-                isSvgHint: _isSvg,
-                isMermaidHint: _isMermaid,
-                document: _isMermaid ? null : _doc,
+            RepaintBoundary(
+              key: _visualBoundary,
+              child: ColoredBox(
+                color: tokens.surfaceElevated,
+                child: switch (widget.customBuilder) {
+                  final builder? => builder(context, block),
+                  null => Padding(
+                    padding: EdgeInsets.all(tokens.spaceLg),
+                    child: AgpVisualCanvasContent(
+                      source: block.source,
+                      isSvgHint: _isSvg,
+                      isMermaidHint: _isMermaid,
+                      document: _isMermaid ? null : _doc,
+                    ),
+                  ),
+                },
               ),
             ),
 

@@ -110,6 +110,8 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/packaging/icons"
 install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 
+include("../tool/package_font_subset.cmake")
+
 # Dart loads libsqlite3.so. A runtime-only distribution may only provide
 # the versioned SONAME, so include the build host's SQLite library in the app.
 get_filename_component(AGP_SQLITE_RUNTIME "${SQLite3_LIBRARY}" REALPATH)

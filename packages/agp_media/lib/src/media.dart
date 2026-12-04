@@ -695,7 +695,7 @@ final class MediaLibrary {
     final writer = SegmentWriter._(this, spec, handle);
     _writers.add(writer);
     try {
-      await handle.writeFrom(_header(spec.format, 0));
+      await handle.writeFrom(pcmWavHeader(spec.format, 0));
       _boundary?.call(MediaBoundary.header);
       return writer;
     } catch (_) {
@@ -738,6 +738,41 @@ final class MediaLibrary {
   /// Never renames or promotes a partial. Approved deletions are omitted.
   Future<List<RecoveryEntry>> reconcile() async =>
       (await reconcileCatalog()).segments;
+
+  /// Read only one session's retained metadata. This does not hash or repair
+  /// audio, and it can run while capture writers are open.
+  Future<List<RecoveryEntry>> savedSegments(String sessionId) async {
+    final rows = await _db
+        .customSelect(
+          "SELECT metadata, frames, digest FROM assets "
+          "WHERE identity >= ? AND identity < ? AND state IN ('sealed', 'ready') "
+          "AND frames > 0 ORDER BY identity",
+          variables: [Variable('$sessionId/'), Variable('${sessionId}0')],
+        )
+        .get();
+    final entries = <RecoveryEntry>[];
+    for (final row in rows) {
+      final spec = SegmentSpec.fromJson(
+        jsonDecode(row.read<String>('metadata')) as Map<String, dynamic>,
+      );
+      if (spec.sessionId != sessionId) continue;
+      try {
+        if (await (await _file(spec.relativePath)).exists()) {
+          entries.add(
+            RecoveryEntry(
+              spec,
+              RecoveryState.ready,
+              frames: row.read<int>('frames'),
+              sha256: row.read<String>('digest'),
+            ),
+          );
+        }
+      } on StateError {
+        // A missing or displaced managed file cannot be offered for export.
+      }
+    }
+    return entries;
+  }
 
   Future<MediaCatalog> reconcileCatalog() => _run(() async {
     if (_writers.isNotEmpty) {
@@ -884,7 +919,9 @@ final class SegmentWriter {
     }
   });
 
-  Future<RecoveryEntry> finalize() => _library._run(() async {
+  Future<RecoveryEntry> finalize({
+    TimelineAnchor? captureStart,
+  }) => _library._run(() async {
     if (_done) throw StateError('Writer closed');
     try {
       final frames = _bytes ~/ spec.format.bytesPerFrame;
@@ -893,16 +930,33 @@ final class SegmentWriter {
           spec.gaps.any((g) => g.beforeFrame > spec.startFrame + frames)) {
         throw StateError('Empty segment or timeline beyond written frames');
       }
+      if (captureStart != null && captureStart.frame != spec.startFrame) {
+        throw ArgumentError.value(captureStart.frame, 'captureStart.frame');
+      }
+      final retained = captureStart == null
+          ? spec
+          : SegmentSpec(
+              sessionId: spec.sessionId,
+              trackId: spec.trackId,
+              epochId: spec.epochId,
+              segmentId: spec.segmentId,
+              relativePath: spec.relativePath,
+              format: spec.format,
+              startFrame: spec.startFrame,
+              maxFrames: spec.maxFrames,
+              anchors: [...spec.anchors, captureStart],
+              gaps: spec.gaps,
+            );
       await _handle.setPosition(0);
-      await _handle.writeFrom(_header(spec.format, _bytes));
+      await _handle.writeFrom(pcmWavHeader(spec.format, _bytes));
       await _handle.flush();
       await _abort(); // close before validation and rename (also on Windows)
       final partial = await _library._file('${spec.relativePath}.partial');
       final checked = await _inspect(partial, spec);
       _library._boundary?.call(MediaBoundary.validated);
       await _library._db.customStatement(
-        "UPDATE assets SET state = 'sealed', frames = ?, digest = ? WHERE identity = ?",
-        [checked.$1, checked.$2, spec.identity],
+        "UPDATE assets SET state = 'sealed', frames = ?, digest = ?, metadata = ? WHERE identity = ?",
+        [checked.$1, checked.$2, jsonEncode(retained.toJson()), spec.identity],
       );
       _library._boundary?.call(MediaBoundary.sealed);
       final destination = await _library._file(spec.relativePath);
@@ -917,7 +971,7 @@ final class SegmentWriter {
       );
       _library._boundary?.call(MediaBoundary.ready);
       return RecoveryEntry(
-        spec,
+        retained,
         RecoveryState.ready,
         frames: checked.$1,
         sha256: checked.$2,
@@ -938,7 +992,8 @@ final class SegmentWriter {
   }
 }
 
-Uint8List _header(PcmFormat format, int bytes) {
+/// Builds a canonical PCM16 WAV header for the declared payload size in bytes.
+Uint8List pcmWavHeader(PcmFormat format, int bytes) {
   final b = ByteData(44);
   void tag(int at, String value) {
     b.buffer.asUint8List().setRange(at, at + 4, ascii.encode(value));
@@ -971,7 +1026,7 @@ Future<(int, String)> _inspect(File file, SegmentSpec spec) async {
   final handle = await file.open();
   try {
     final header = await handle.read(44);
-    final expected = _header(spec.format, bytes);
+    final expected = pcmWavHeader(spec.format, bytes);
     if (header.length != 44 ||
         !List.generate(44, (i) => header[i] == expected[i]).every((v) => v)) {
       throw const FormatException('Invalid canonical PCM WAV header');

@@ -228,15 +228,19 @@ void main() {
 
         await tester.enterText(narrowSearch, 'Aurora');
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.descendant(
-            of: find.byType(AlertDialog),
-            matching: find.widgetWithText(ListTile, 'Project Aurora Kickoff'),
+        await tester.runAsync(
+          () => tester.tap(
+            find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.widgetWithText(ListTile, 'Project Aurora Kickoff'),
+            ),
           ),
         );
         await _waitFor(
           tester,
-          () => controller.selectedMeeting?.id == 'meeting-aurora',
+          () =>
+              controller.selectedMeeting?.id == 'meeting-aurora' &&
+              controller.selectedSource?.input.meetingId == 'meeting-aurora',
         );
         await tester.pumpAndSettle();
         expect(find.byType(AlertDialog), findsNothing);
@@ -368,8 +372,8 @@ void main() {
         await _waitFor(tester, () => controller.sources.length == 1);
         await tester.pumpAndSettle();
 
-        // Delete meeting confirmation flow
-        await tester.tap(find.text('Delete meeting'));
+        // The dialog continuation performs real database I/O.
+        await tester.runAsync(() => tester.tap(find.text('Delete meeting')));
         await tester.pumpAndSettle();
         expect(find.text('Permanently delete meeting?'), findsOneWidget);
         await tester.tap(find.widgetWithText(FilledButton, 'Delete meeting'));
