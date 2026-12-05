@@ -23,6 +23,10 @@ class UsageTotals {
   int tokenReports = 0, inputReports = 0, outputReports = 0;
   int tokens = 0, input = 0, cacheRead = 0, cacheWrite = 0, output = 0;
   double audioSeconds = 0, knownSpend = 0, unallocatedSpend = 0;
+
+  /// Web search credits (Tavily), and how many searches reported them.
+  double searchCredits = 0;
+  int searchReports = 0;
   double? cacheSavings;
   final typeCosts = List<double>.filled(4, 0);
 
@@ -52,6 +56,8 @@ class UsageTotals {
     cacheWrite += row['cache_write'] as int;
     output += row['output'] as int;
     audioSeconds += (row['audio_seconds'] as num).toDouble();
+    searchCredits += (row['search_credits'] as num).toDouble();
+    searchReports += row['search_reports'] as int;
     knownSpend += (row['cost'] as num).toDouble();
     unallocatedSpend += (row['unallocated'] as num).toDouble();
     if (row['cache_savings'] case final num savings) {
@@ -174,6 +180,14 @@ class DesktopUsage extends ChangeNotifier {
         CREATE INDEX IF NOT EXISTS provider_usage_time
           ON provider_usage(occurred_ms);
       ''');
+      // Added with web search; older ledgers gain the column in place.
+      final columns = {
+        for (final row in db.select('PRAGMA table_info(provider_usage)'))
+          row['name'],
+      };
+      if (!columns.contains('search_credits')) {
+        db.execute('ALTER TABLE provider_usage ADD COLUMN search_credits REAL');
+      }
       db.execute("""
         CREATE UNIQUE INDEX IF NOT EXISTS provider_usage_generation_hash
           ON provider_usage(generation_hash) WHERE generation_hash IS NOT NULL;
@@ -279,7 +293,8 @@ class DesktopUsage extends ChangeNotifier {
             input_tokens = ?, cache_read_tokens = ?,
             cache_write_tokens = ?, output_tokens = ?, total_tokens = ?,
             audio_seconds = ?, reported_audio = ?, cost = ?, estimated = ?,
-            cache_savings = ?, input_cost = ?, read_cost = ?, write_cost = ?, output_cost = ?
+            cache_savings = ?, input_cost = ?, read_cost = ?, write_cost = ?, output_cost = ?,
+            search_credits = ?
           WHERE id = ?
         """,
           [
@@ -310,6 +325,7 @@ class DesktopUsage extends ChangeNotifier {
               cost.savings,
               ...cost.types,
             ],
+            usage.searchCredits,
             id,
           ],
         );
@@ -479,6 +495,8 @@ UsageReport _readUsage(
         coalesce(sum(cache_write_tokens), 0) AS cache_write,
         coalesce(sum(output_tokens), 0) AS output,
         coalesce(sum(billable_audio), 0) AS audio_seconds,
+        coalesce(sum(search_credits), 0) AS search_credits,
+        count(search_credits) AS search_reports,
         coalesce(sum(CASE WHEN NOT legacy_audio_estimate THEN cost END), 0) AS cost,
         coalesce(sum(CASE WHEN input_cost IS NULL AND NOT legacy_audio_estimate THEN cost END), 0) AS unallocated,
         sum(cache_savings) AS cache_savings,

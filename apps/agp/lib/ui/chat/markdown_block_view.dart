@@ -31,6 +31,7 @@ class MarkdownBlockView extends StatelessWidget {
     this.citationToken,
     this.citationLabel,
     this.citationPreview,
+    this.citationDomain,
     this.onLinkTap,
     this.selectable = true,
     this.baseStyle,
@@ -42,6 +43,9 @@ class MarkdownBlockView extends StatelessWidget {
   final String? citationToken;
   final CitationLabelBuilder? citationLabel;
   final CitationPreviewBuilder? citationPreview;
+
+  /// The domain of a web citation, or null for a meeting citation.
+  final CitationLabelBuilder? citationDomain;
   final ValueChanged<String>? onLinkTap;
   final bool selectable;
   final TextStyle? baseStyle;
@@ -254,6 +258,7 @@ class MarkdownBlockView extends StatelessWidget {
       citationToken: citationToken,
       citationLabel: citationLabel,
       citationPreview: citationPreview,
+      citationDomain: citationDomain,
       onLinkTap: onLinkTap,
     );
     final isPlainText = spans.every(
@@ -621,9 +626,14 @@ class _InlineCitationPill extends StatelessWidget {
     required this.onTap,
     this.tooltip,
     this.preview,
+    this.domain,
   });
 
   final int number;
+
+  /// Set for a web source: the pill shows a globe and the domain, apart
+  /// from numbered meeting citations, and opens the page in the browser.
+  final String? domain;
   final VoidCallback onTap;
   final String? tooltip;
 
@@ -633,6 +643,7 @@ class _InlineCitationPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
+    if (domain case final domain?) return _webPill(tokens, domain);
     final pill = Semantics(
       button: true,
       label: 'Citation $number',
@@ -685,6 +696,64 @@ class _InlineCitationPill extends StatelessWidget {
             ),
     );
   }
+}
+
+extension on _InlineCitationPill {
+  Widget _webPill(AgpThemeTokens tokens, String domain) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 2),
+    child: Tooltip(
+      excludeFromSemantics: true,
+      message: tooltip ?? 'Open $domain in your browser',
+      child: Semantics(
+        link: true,
+        label: 'Web source $domain',
+        excludeSemantics: true,
+        child: Material(
+          key: ValueKey('web-citation-$number'),
+          color: tokens.infoSoft,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(tokens.radiusSm),
+            side: BorderSide(color: tokens.info.withValues(alpha: .45)),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.public,
+                    size: 11.5 * tokens.fontScale,
+                    color: tokens.info,
+                  ),
+                  const SizedBox(width: 3),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 160),
+                    child: Text(
+                      domain,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Lato',
+                        fontSize: 11.5 * tokens.fontScale,
+                        fontWeight: FontWeight.w600,
+                        height: 1.25,
+                        color: tokens.info,
+                        decoration: TextDecoration.underline,
+                        decorationColor: tokens.info.withValues(alpha: .5),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -997,6 +1066,7 @@ List<InlineSpan> _parseInlineSpans(
   required String? citationToken,
   required CitationLabelBuilder? citationLabel,
   CitationPreviewBuilder? citationPreview,
+  CitationLabelBuilder? citationDomain,
   required ValueChanged<String>? onLinkTap,
 }) {
   final spans = <InlineSpan>[];
@@ -1046,6 +1116,7 @@ List<InlineSpan> _parseInlineSpans(
             citationToken: citationToken,
             citationLabel: citationLabel,
             citationPreview: citationPreview,
+            citationDomain: citationDomain,
             onLinkTap: onLinkTap,
           ),
         ),
@@ -1064,6 +1135,7 @@ List<InlineSpan> _parseInlineSpans(
             citationToken: citationToken,
             citationLabel: citationLabel,
             citationPreview: citationPreview,
+            citationDomain: citationDomain,
             onLinkTap: onLinkTap,
           ),
         ),
@@ -1082,6 +1154,7 @@ List<InlineSpan> _parseInlineSpans(
             citationToken: citationToken,
             citationLabel: citationLabel,
             citationPreview: citationPreview,
+            citationDomain: citationDomain,
             onLinkTap: onLinkTap,
           ),
         ),
@@ -1106,6 +1179,7 @@ List<InlineSpan> _parseInlineSpans(
                   citationToken: citationToken,
                   citationLabel: citationLabel,
                   citationPreview: citationPreview,
+                  citationDomain: citationDomain,
                   onLinkTap: onLinkTap,
                 ),
         ),
@@ -1160,6 +1234,7 @@ List<InlineSpan> _parseInlineSpans(
                 number: n,
                 tooltip: citationLabel?.call(n - 1),
                 preview: citationPreview?.call(n - 1),
+                domain: citationDomain?.call(n - 1),
                 onTap: () => onCitationTap(n - 1),
               ),
             ),

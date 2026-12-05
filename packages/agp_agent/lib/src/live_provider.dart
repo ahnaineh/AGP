@@ -51,7 +51,11 @@ enum LiveProvider {
   codex,
   claudeCode,
   antigravity,
-  pi;
+  pi,
+
+  /// Web search only (Settings → AI models → Web search); never a model
+  /// connection. Its searches are recorded in the usage ledger.
+  tavily;
 
   bool get installed => switch (this) {
     codex || claudeCode || antigravity || pi => true,
@@ -62,6 +66,9 @@ enum LiveProvider {
   bool get keyless => this == local || installed;
 
   bool get speechOnly => this == speechmatics || this == deepgram;
+
+  /// A web search service rather than a model or speech provider.
+  bool get searchOnly => this == tavily;
 }
 
 bool _modelChar(int c) =>
@@ -442,7 +449,8 @@ class LiveModelRegistration {
       LiveProvider.codex ||
       LiveProvider.claudeCode ||
       LiveProvider.antigravity ||
-      LiveProvider.pi => throw const AgentFailure('provider_configuration'),
+      LiveProvider.pi ||
+      LiveProvider.tavily => throw const AgentFailure('provider_configuration'),
     });
     if (credential.provider != provider ||
         (endpoint != null && endpoint != _endpoint)) {
@@ -680,7 +688,10 @@ class LiveModelRegistration {
         LiveProvider.codex ||
         LiveProvider.claudeCode ||
         LiveProvider.antigravity ||
-        LiveProvider.pi => throw const AgentFailure('provider_configuration'),
+        LiveProvider.pi ||
+        LiveProvider.tavily => throw const AgentFailure(
+          'provider_configuration',
+        ),
       };
       _rejectOpenRouterCredential(body);
       bytes = utf8.encode(jsonEncode(body));
@@ -828,7 +839,8 @@ class LiveModelRegistration {
             LiveProvider.codex ||
             LiveProvider.claudeCode ||
             LiveProvider.antigravity ||
-            LiveProvider.pi:
+            LiveProvider.pi ||
+            LiveProvider.tavily:
           throw const AgentFailure('provider_configuration');
       }
       if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
@@ -984,7 +996,10 @@ class LiveModelRegistration {
         LiveProvider.codex ||
         LiveProvider.claudeCode ||
         LiveProvider.antigravity ||
-        LiveProvider.pi => throw const AgentFailure('provider_configuration'),
+        LiveProvider.pi ||
+        LiveProvider.tavily => throw const AgentFailure(
+          'provider_configuration',
+        ),
       };
       if (result.message != null) {
         _rejectOpenRouterCredential(result.message!.toJson());
