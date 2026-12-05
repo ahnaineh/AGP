@@ -180,6 +180,53 @@ void main() {
     expect(seen.single, {'sent': true});
   });
 
+  test('compaction preserves host tool identifiers and metadata', () async {
+    const context = 16000;
+    final prefix = 'x' * 299;
+    final metadata = {
+      'id': 'item-${'a' * 340}',
+      'relatedId': 'related-${'b' * 340}',
+      'source_ids': ['source-${'c' * 340}'],
+      'handle': 'H1',
+      'meeting': 'Planning',
+      'date': '2026-12-05',
+      'speakers': ['Rania'],
+    };
+    late Object? shown;
+    final outcome = await ask(
+      scriptedAgent(
+        ai,
+        (r) {
+          final outputs = toolOutputs(r);
+          if (outputs.isEmpty) return toolCall('demo_read', {});
+          shown = outputs.single;
+          return answer('Read the planning notes.');
+        },
+        name: 'm${n++}',
+        maxContextCharacters: context,
+        hostTools: [
+          HostTool(
+            name: 'demo_read',
+            description: 'Read planning notes.',
+            inputSchema: const {'type': 'object'},
+            call: (_) async => {
+              'items': [
+                {...metadata, 'text': '$prefix📌${' notes' * 2500}'},
+              ],
+            },
+          ),
+        ],
+      ),
+    );
+    expect(outcome.failure, isNull);
+    final shortened = shown! as Map;
+    expect(shortened, contains('shortened'));
+    expect(shortened['items'], [
+      {...metadata, 'text': '$prefix…'},
+    ]);
+    expect(outcome.peakContextCharacters, lessThanOrEqualTo(context));
+  });
+
   test(
     'approval guidance appears only when asking with a write tool',
     () async {

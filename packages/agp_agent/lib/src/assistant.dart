@@ -770,9 +770,19 @@ class AssistantAgent<C> {
       }
       while (true) {
         check();
-        if (size(withTools: !forced) > limit * 0.85) _compact(messages);
         if (size(withTools: !forced) > limit * 0.85) {
-          _compact(messages, keepLatest: false);
+          _compact(messages, shorten: true);
+          if (size(withTools: !forced) > limit * 0.85) {
+            // Shortening preserves the handles, so this still counts as showing
+            // the pending batch unless the erasure pass replaces it too.
+            final pendingIsLatest = identical(messages.last, pendingBatch);
+            _compact(messages, shorten: true, keepLatest: false);
+            if (pendingIsLatest) pendingBatch = messages.last;
+          }
+          if (size(withTools: !forced) > limit * 0.85) _compact(messages);
+          if (size(withTools: !forced) > limit * 0.85) {
+            _compact(messages, keepLatest: false);
+          }
         }
         final finalTurn =
             wantFinal ||
@@ -1215,9 +1225,15 @@ class AssistantAgent<C> {
   }
 }
 
-/// Replace earlier tool results with a short placeholder. Their citation
-/// handles stay valid.
-void _compact(List<Message> messages, {bool keepLatest = true}) {
+const _compactedExtractCharacters = 300;
+
+/// Shortens tool results while preserving their structure and identifiers,
+/// or replaces them with a placeholder if the extracts still take too much room.
+void _compact(
+  List<Message> messages, {
+  bool keepLatest = true,
+  bool shorten = false,
+}) {
   final indexes = [
     for (final (i, m) in messages.indexed)
       if (m.role == Role.tool) i,
@@ -1234,10 +1250,12 @@ void _compact(List<Message> messages, {bool keepLatest = true}) {
               toolResponse: ToolResponse(
                 name: p.toolResponse!.name,
                 ref: p.toolResponse!.ref,
-                output: const {
-                  'elided':
-                      'Earlier result removed to save space. Its citation handles still work; re-run the tool to see the text.',
-                },
+                output: shorten
+                    ? _shortened(p.toolResponse!.output)
+                    : const {
+                        'elided':
+                            'Earlier result removed to save space. Its citation handles still work; re-run the tool to see the text.',
+                      },
               ),
             )
           else
@@ -1245,6 +1263,54 @@ void _compact(List<Message> messages, {bool keepLatest = true}) {
       ],
     );
   }
+}
+
+final _camelCaseBoundary = RegExp(r'([a-z0-9])([A-Z])');
+// Match both built-in and host fields such as meeting_id and relatedId.
+final _toolMetadataField = RegExp(
+  r'(?:^|[_-])(?:ids?|identifiers?|uuids?|guids?|cites?|citations?|handles?|'
+  r'meetings?|titles?|dates?|speakers?|urls?|links?|at|when|time|start|end)$',
+);
+
+Object? _shortened(Object? output) {
+  const notice =
+      'Earlier result shortened to save space: texts are cut to their first '
+      '$_compactedExtractCharacters characters. Handles still work; read the '
+      'source again for the full text.';
+  if (output is Map && output['shortened'] == notice) return output;
+
+  var changed = false;
+  String prefix(String text, Object? field) {
+    if (field is String) {
+      final key = field
+          .replaceAllMapped(_camelCaseBoundary, (m) => '${m[1]}_${m[2]}')
+          .toLowerCase();
+      if (_toolMetadataField.hasMatch(key)) return text;
+    }
+    var end = _compactedExtractCharacters;
+    if (!isScalarBoundary(text, end)) end--;
+    changed = true;
+    return '${text.substring(0, end)}…';
+  }
+
+  Object? shorten(Object? value, [Object? field]) => switch (value) {
+    final String text when text.length > _compactedExtractCharacters => prefix(
+      text,
+      field,
+    ),
+    final Map<Object?, Object?> map => {
+      for (final entry in map.entries)
+        entry.key: shorten(entry.value, entry.key),
+    },
+    final List<Object?> list => [for (final item in list) shorten(item, field)],
+    _ => value,
+  };
+
+  final extract = shorten(output);
+  if (!changed) return output;
+  return extract is Map<Object?, Object?>
+      ? {'shortened': notice, ...extract}
+      : extract;
 }
 
 class ParsedAnswer {

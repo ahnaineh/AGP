@@ -535,6 +535,7 @@ void main() {
   });
 
   test('compaction before first dispatch cannot authorize a passage', () async {
+    const parallelSearches = 16;
     await store.ingest(
       SourceInput(
         eventId: 'long',
@@ -556,7 +557,7 @@ void main() {
           message: Message(
             role: Role.model,
             content: [
-              for (var i = 0; i < 6; i++)
+              for (var i = 0; i < parallelSearches; i++)
                 ToolRequestPart(
                   toolRequest: ToolRequest(
                     name: 'agp_search',
@@ -573,7 +574,7 @@ void main() {
     }, context: 13500);
     final outcome = await ask(model, maxModelCalls: 2);
     expect(calls, 2);
-    expect(outputs, hasLength(6));
+    expect(outputs, hasLength(parallelSearches));
     expect(outputs, everyElement(contains('elided')));
     expect(outcome.failure, isNull);
     expect(outcome.answer!.sources, isEmpty);
@@ -1066,6 +1067,68 @@ void main() {
     // The writer rejects a stale expected revision; the second call must not
     // silently inherit the first call's unseen result.
     expect(writer.expected, ['r1', 'r1']);
+  });
+
+  test('compaction shortens old results but keeps their handles', () async {
+    final long = [
+      for (var i = 0; i < 40; i++)
+        '[00:${(i + 10).toString().padLeft(2, '0')}:00] Rania: The delivery fee '
+            'discussion, part $i: ${'we compared couriers and zones again ' * 12}',
+    ].join('\n');
+    await store.ingestMeetingSource(
+      Meeting(
+        id: 'm2',
+        title: 'Courier review',
+        startedAt: DateTime.utc(2026, 10, 12),
+        timezone: 'UTC',
+      ),
+      SourceInput(
+        eventId: 'e2',
+        sourceId: 'src-m2',
+        revision: 1,
+        kind: SourceKind.transcript,
+        content: long,
+        recordedAt: DateTime.utc(2026, 10, 12),
+        ingestedAt: DateTime.utc(2026, 10, 12),
+        finalized: true,
+        meetingId: 'm2',
+      ),
+    );
+    Object? original;
+    Object? first;
+    final outcome = await ask(
+      agent((r) {
+        final outputs = toolOutputs(r);
+        if (outputs.length == 1) original = outputs.first;
+        if (outputs.length < 6) {
+          return toolCall('agp_search', {
+            'query': 'delivery fee',
+            'meeting_ids': ['m2'],
+            'limit': 15,
+          });
+        }
+        first = outputs.first;
+        return answer('Two dollars flat.', citations: [firstCite(first)]);
+      }, context: 20000),
+      maxModelCalls: 8,
+    );
+    expect(outcome.failure, isNull);
+    final shortened = first! as Map;
+    expect(shortened, contains('shortened'));
+    final passages = shortened['passages'] as List;
+    final originals = (original! as Map)['passages'] as List;
+    expect(passages, hasLength(originals.length));
+    final passage = passages.first as Map;
+    final full = originals.first as Map;
+    expect(passage, {
+      ...full,
+      'text': '${(full['text'] as String).substring(0, 300)}…',
+    });
+    expect(passage['cite'], startsWith('S'));
+    expect(passage['meeting_id'], 'm2');
+    expect(passage['speakers'], ['Rania']);
+    expect(outcome.answer!.sources.single.sourceId, passage['source_id']);
+    expect(outcome.peakContextCharacters, lessThanOrEqualTo(20000));
   });
 
   test('an elided result cannot authorize a guessed memory id', () async {

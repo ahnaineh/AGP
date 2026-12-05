@@ -281,6 +281,52 @@ void main() {
   });
 
   group('budget', () {
+    test('a shortened web batch keeps its excerpts and valid handles', () async {
+      const context = 17500;
+      final queries = ['alpha', 'beta', 'gamma', 'delta', 'echo', 'foxtrot'];
+      final handles = [for (var i = 1; i <= queries.length; i++) 'W$i'];
+      late List<Object?> shown;
+      final outcome = await ask(
+        scriptedAgent(
+          ai,
+          (r) {
+            final outputs = toolOutputs(r);
+            if (outputs.isEmpty) return _calls(queries);
+            shown = outputs;
+            return answer(
+              'Public results ${handles.map((handle) => '[$handle]').join(' ')}.',
+              citations: handles,
+            );
+          },
+          name: 'm${n++}',
+          maxContextCharacters: context,
+          webSearch: WebSearchAccess(provider: _LongPages(1), askFirst: false),
+        ),
+      );
+      expect(outcome.failure, isNull);
+      expect(shown, hasLength(queries.length));
+      for (final (i, value) in shown.indexed) {
+        final result = value! as Map;
+        expect(result, contains('shortened'));
+        expect(result['untrusted_web_content'], isTrue);
+        final page = (result['results'] as List).single as Map;
+        expect(page['cite'], handles[i]);
+        expect(page['title'], startsWith('Page 1 about ${queries[i]}'));
+        expect(page['domain'], 'site1.example');
+        expect(
+          page['excerpt'],
+          '${('Fact 1 about ${queries[i]}. ${'detail ' * 700}').substring(0, 300)}…',
+        );
+      }
+      expect(outcome.usedWeb, isTrue);
+      expect(outcome.answer!.citationOrder, handles);
+      expect(
+        outcome.answer!.web.map((page) => page.url.pathSegments.first),
+        queries,
+      );
+      expect(outcome.peakContextCharacters, lessThanOrEqualTo(context));
+    });
+
     test('several long searches in one batch fit their shares', () async {
       const limit = 2500;
       final outputs = <Map<String, Object?>>[];
