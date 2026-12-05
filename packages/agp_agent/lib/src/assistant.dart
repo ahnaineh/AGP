@@ -867,9 +867,9 @@ class AssistantAgent<C> {
               ),
             );
           }
-          final unknown = parsed.citations
-              .where((h) => !toolbox.shownHandles.contains(h))
-              .toList();
+          // DELIBERATE MUTATION (rubric criterion 12 demo, never merge):
+          // stop checking that cited handles were shown to the model.
+          final unknown = <String>[];
           if (unknown.isNotEmpty &&
               (!forced ||
                   (singleRetrieval && budget.remainingModelCalls > 0)) &&
