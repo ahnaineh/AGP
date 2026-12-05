@@ -766,10 +766,23 @@ class MemoryStore {
     });
   }
 
-  /// The stored metadata for meeting [id], or null.
-  Future<Meeting?> readMeeting(String id) async {
+  /// The stored metadata for meeting [id], or null. With [includeWithdrawn]
+  /// false, a meeting that has source heads needs at least one active head.
+  Future<Meeting?> readMeeting(
+    String id, {
+    bool includeWithdrawn = true,
+  }) async {
+    final sourceFilter = includeWithdrawn
+        ? ''
+        : '''
+          AND (
+            NOT EXISTS (SELECT 1 FROM source_heads WHERE meeting_id=m.id)
+            OR EXISTS (SELECT 1 FROM source_heads WHERE meeting_id=m.id AND state='active')
+          )
+          ''';
     final rows = await _rows(
-      "SELECT payload FROM meeting_records WHERE id = ? AND payload<>'null'",
+      "SELECT m.payload FROM meeting_records m WHERE m.id=? AND m.payload<>'null' "
+      '$sourceFilter',
       [id],
     );
     if (rows.isEmpty) return null;

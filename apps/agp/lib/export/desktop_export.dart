@@ -25,7 +25,7 @@ Future<ExportDocument> loadGeneratedReport(
       if (ref.source case final source?) {
         sources.add(await _transcriptCitation(memory, meetings, source, label));
       } else if (ref.note case final note?) {
-        sources.add(_noteCitation(controller, meetings, note, label));
+        sources.add(await _noteCitation(controller, note, label));
       } else {
         sources.add(
           _personalCitation(controller, (
@@ -111,7 +111,7 @@ Future<ExportDocument> loadChatReport(
             source,
             label,
           ),
-          NoteCitation note => _noteCitation(controller, meetings, note, label),
+          NoteCitation note => await _noteCitation(controller, note, label),
           PersonalEvidence item => _personalCitation(controller, item, label),
           WebSource web => _webCitation(web, label),
           _ => throw StateError('Unknown citation type.'),
@@ -136,14 +136,21 @@ ExportFootnote _webCitation(WebSource web, String label) {
   );
 }
 
-ExportFootnote _noteCitation(
+/// A cited note under its visible meeting's title, including recordings that
+/// have no transcript. Retention can keep a note after deleting its meeting.
+Future<ExportFootnote> _noteCitation(
   DesktopController controller,
-  Map<String, Meeting> meetings,
   NoteCitation note,
   String label,
-) {
-  final meeting = meetings[note.meetingId];
-  final quote = readSavedNote(controller.notes, note).text;
+) async {
+  final meeting = await controller.visibleMeeting(
+    note.meetingId,
+    allowPendingRecording: true,
+  );
+  final visible =
+      meeting != null ||
+      await controller.memory.meetingDeletedByRetention(note.meetingId);
+  final quote = visible ? readSavedNote(controller.notes, note).text : null;
   if (quote == null) {
     return ExportFootnote(label, 'Cited note unavailable.', null);
   }
