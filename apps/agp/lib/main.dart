@@ -1223,7 +1223,7 @@ class _DesktopShellState extends State<DesktopShell>
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not save the heads-up change.')),
+        const SnackBar(content: Text('Could not save the Heads Up change.')),
       );
     }
   }

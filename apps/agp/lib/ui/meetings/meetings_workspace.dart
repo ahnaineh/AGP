@@ -837,7 +837,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
           style: compactButton,
           onPressed: c.busy ? null : _handleImport,
           icon: const Icon(Icons.upload_file_outlined, size: 16),
-          label: const Text('Import text'),
+          label: const Text('Import a meeting'),
         ),
       if (menuActions.isNotEmpty)
         MeetingOverflowMenu(
@@ -1104,7 +1104,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     final recordings = widget.recordings;
     return [
       MeetingMenuAction(
-        label: 'Meeting records',
+        label: 'Manage recordings',
         icon: Icons.video_library_outlined,
         onSelected: () => openMeetingRecords(
           context,
@@ -1131,7 +1131,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     final theme = Theme.of(context);
     final tokens = AgpThemeTokens.of(context);
     final record = widget.onRecordMeeting;
-    final importLabel = const Text('Import a transcript');
+    final importLabel = const Text('Import a meeting');
     const importIcon = Icon(Icons.upload_file_outlined, size: 17);
     return Center(
       child: SingleChildScrollView(
@@ -1170,7 +1170,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
                     FilledButton.icon(
                       onPressed: record,
                       icon: const Icon(Icons.mic_none_rounded, size: 17),
-                      label: const Text('Record a meeting'),
+                      label: const Text('Record'),
                     ),
                     OutlinedButton.icon(
                       onPressed: c.busy ? null : _handleImport,

@@ -695,7 +695,7 @@ class _ModelSelectorButton extends StatelessWidget {
         if (routes.isNotEmpty) const PopupMenuDivider(),
         const PopupMenuItem<Object>(
           value: 'settings',
-          child: Text('Connection settings'),
+          child: Text('AI models'),
         ),
       ],
       child: Container(

@@ -1205,7 +1205,7 @@ class _MediaSummary extends StatelessWidget {
                         Navigator.pop(context, false);
                         open();
                       },
-                      child: const Text('Open Connections'),
+                      child: const Text('AI models'),
                     ),
                   ],
                 ] else

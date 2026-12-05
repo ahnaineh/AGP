@@ -830,10 +830,10 @@ Followed by a summary line.
         await tester.pumpAndSettle();
         expect(find.text('All meetings'), findsOneWidget);
 
-        // Model menu -> Connection settings
+        // Model menu -> AI models
         await tester.tap(find.text('Choose a model'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Connection settings'));
+        await tester.tap(find.text('AI models'));
         await tester.pumpAndSettle();
         expect(connectionsOpened, isTrue);
         expect(tester.takeException(), isNull);

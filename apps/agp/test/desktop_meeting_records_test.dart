@@ -362,7 +362,7 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text('Meeting records'));
+      await tester.tap(find.text('Manage recordings'));
       await _waitFor(
         tester,
         find.text(
