@@ -508,6 +508,29 @@ void main() {
       expect(summary['available'], isFalse);
 
       // Every Heads Up type reaches other apps, with its label and action.
+      // Each quote must still be in an active transcript turn on its track.
+      final planning = c.meetings.singleWhere(
+        (m) => m.id == 'synthetic-planning',
+      );
+      await c.memory.ingestMeetingSource(
+        planning,
+        SourceInput(
+          eventId: 'ingest-heads-up-turn',
+          sourceId: 'asr/synthetic-planning/mic/initial/live/mono/t-0',
+          revision: 1,
+          kind: SourceKind.transcript,
+          content: 'Jon: I will book the telescope room by Tuesday.',
+          recordedAt: planning.startedAt,
+          ingestedAt: planning.startedAt,
+          finalized: true,
+          meetingId: planning.id,
+          startMs: 61000,
+          endMs: 64000,
+          // Heads Up names the same speaker for the turn it quotes.
+          speakerLabel: 'Jon',
+          attribution: 'provider_attributed',
+        ),
+      );
       c.meetingTools.headsUpItems = (meeting) => [
         for (final kind in HeadsUpKind.values)
           (
@@ -607,7 +630,8 @@ void main() {
         }),
       );
       expect(result['answer'], contains('Jon books the room.'));
-      expect(c.turns.last.question, 'Who books the room?');
+      // The question and answer stay out of the user's desktop chat.
+      expect(c.turns, isEmpty);
       // Write tools are not offered to a turn another app started.
       final offered = [
         for (final t in (jsonDecode(seen.first.body) as Map)['tools'] as List)

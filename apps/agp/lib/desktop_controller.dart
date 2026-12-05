@@ -382,7 +382,9 @@ class DesktopController extends ChangeNotifier {
     this._uiPreferences,
     this.mcp,
     this.webSearch,
-  ) {
+    AgentIntegrations? agentIntegrations,
+  ) : _agentIntegrations =
+          agentIntegrations ?? DesktopIntegrationsForAgent(integrations) {
     _providerProfiles.plans.onAuthorizationLost = (id) {
       if (_closing) return;
       _connectionCredentials.remove(id);
@@ -396,6 +398,10 @@ class DesktopController extends ChangeNotifier {
   /// Clears provider history in this workspace.
   void clearUsageHistory() => usage.clear();
   final DesktopIntegrations integrations;
+
+  /// What chat's Calendar and Slack tools use: [integrations], or a test
+  /// fake passed to [open].
+  final AgentIntegrations _agentIntegrations;
 
   /// The MCP servers the user added; their tools are offered in chat.
   final DesktopMcp mcp;
@@ -830,8 +836,14 @@ class DesktopController extends ChangeNotifier {
       !_backgroundFailurePaused;
   bool get backgroundSynthesisPaused => _backgroundFailurePaused;
   bool get backgroundSynthesisRunning => _backgroundCancellation != null;
-  bool get providerBusy =>
-      busy ||
+  bool get providerBusy => _answering || _holdsAnswers;
+
+  /// Desktop work in progress, or a question from another app being
+  /// answered.
+  bool get _answering => busy || _otherAppAnswers.isNotEmpty;
+
+  /// Work that stops any new answer, from the desktop or another app.
+  bool get _holdsAnswers =>
       changingProvider ||
       _noteSuggestions?.running == true ||
       backgroundSynthesisRunning ||
@@ -921,15 +933,15 @@ class DesktopController extends ChangeNotifier {
   String? error;
   CancellationController? _cancellation;
   Completer<void>? _active;
-  Future<bool> Function(String)? _activeUsesMeeting;
-  // Why the active answer was cancelled. The first cause wins, so a deletion
-  // or retention expiry after Stop still reads "Answer cancelled".
-  Future<String>? _cancelCause;
-  void Function(String)? _allowLateRetentionCitation;
+
+  /// The desktop chat's answer in progress.
+  _Answer? _desktopAnswer;
+
+  /// Questions from other apps being answered. Each runs on its own branch
+  /// beside the desktop chat and never holds up its Send.
+  final _otherAppAnswers = <_Answer>{};
   bool _closing = false;
   Future<void>? _closeFuture;
-  String? _activeRunId;
-  Future<void>? _cancelWrite;
   @visibleForTesting
   Future<void> Function()? beforeProviderDispatch;
   @visibleForTesting
@@ -940,6 +952,30 @@ class DesktopController extends ChangeNotifier {
   Duration? investigationTimeout;
   @visibleForTesting
   http.Client? defaultAskClient;
+
+  /// Meeting metadata for chat, export and MCP. Deleted meetings and meetings
+  /// whose sources are all excluded or deleted are hidden. A recording can
+  /// have notes before it has a transcript.
+  Future<Meeting?> visibleMeeting(
+    String id, {
+    bool allowPendingRecording = false,
+  }) async {
+    if (_deletedMeetings.contains(id)) return null;
+    final meeting = await memory.readMeeting(id, includeWithdrawn: false);
+    if (_deletedMeetings.contains(id)) return null;
+    if (meeting != null || !allowPendingRecording) return meeting;
+
+    // Capture can start before the archive has registered its meeting.
+    final capture = notes.captures
+        .where((c) => c.id == id && c.open)
+        .firstOrNull;
+    if (capture == null ||
+        await memory.hasMeetingId(id) ||
+        _deletedMeetings.contains(id)) {
+      return null;
+    }
+    return recordingMeeting(capture.id, capture.startedAt);
+  }
 
   bool _hasWritesFromTurn(String runId) =>
       notes.hasCorrectionsFromTurn(runId) ||
@@ -964,9 +1000,7 @@ class DesktopController extends ChangeNotifier {
     String? scopedMeetingId,
     bool useExplicitScope = false,
   }) async {
-    if (_closing || providerBusy || configuration == null || !canRetry(runId)) {
-      return;
-    }
+    if (!canStartAnswer || !canRetry(runId)) return;
     final turn = turns.firstWhere((t) => t.runId == runId);
     await _ask(
       turn.question,
@@ -988,6 +1022,7 @@ class DesktopController extends ChangeNotifier {
     McpConnector? mcpConnector,
     ChatGptAccounts? chatGptAccounts,
     http.Client? webSearchClient,
+    @visibleForTesting AgentIntegrations? agentIntegrations,
   }) async {
     final reset = DesktopDataReset(directory);
     await reset.requireRealWorkspace();
@@ -1078,6 +1113,7 @@ class DesktopController extends ChangeNotifier {
         keyring: providerKeyring,
         client: webSearchClient,
       ),
+      agentIntegrations,
     );
     try {
       final step = WorkspaceResources.step;
@@ -1089,6 +1125,15 @@ class DesktopController extends ChangeNotifier {
         'open: recover interrupted turns',
         () => controller.chat.recoverInterrupted(controller._writer),
       );
+      // A question from another app that was cut off by a crash or quit
+      // keeps nothing.
+      await step('open: forget other-app questions', () async {
+        for (final id in await controller.chat.branchIds(
+          prefix: otherAppBranchPrefix,
+        )) {
+          await controller._forgetOtherAppBranch(id);
+        }
+      });
       final events = await step('open: chat events', controller._events);
       if (events.isEmpty) {
         await controller.chat.createConversation(
@@ -1150,14 +1195,14 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
-  Future<List<ChatEvent>> _events() async {
+  Future<List<ChatEvent>> _events({String branchId = branch}) async {
     final events = <ChatEvent>[];
     var cursor = 0;
     while (true) {
       final page = await chat.replay(
         afterSequence: cursor,
         limit: 1000,
-        branchId: branch,
+        branchId: branchId,
       );
       events.addAll(page);
       if (page.length < 1000) break;
@@ -1177,9 +1222,28 @@ class DesktopController extends ChangeNotifier {
     }
     meetings = all;
     transcriptPassageCount = await memory.liveMeetingSourceCount();
+    final projected = _projectTurns(await _events());
+    final reports = await chat.readReports(branch);
+    for (final turn in projected.turns) {
+      final report = reports[turn.runId];
+      if (report == null || turn.status != RunStatus.succeeded) continue;
+      turn.reports = List.unmodifiable([
+        for (final doc in jsonDecode(report) as List)
+          StoredReport.fromJson(doc as Map<String, dynamic>),
+      ]);
+    }
+    timeline = projected.timeline;
+    turns = projected.turns;
+    if (notify) notifyListeners();
+  }
+
+  /// The turns and recording activity a branch's events describe.
+  ({List<Object> timeline, List<SavedTurn> turns}) _projectTurns(
+    List<ChatEvent> events,
+  ) {
     final byRun = <String, SavedTurn>{};
     final items = <Object>[];
-    for (final event in await _events()) {
+    for (final event in events) {
       switch (event.data) {
         case UserSubmitted(:final runId, :final text):
           final turn = SavedTurn(
@@ -1210,31 +1274,24 @@ class DesktopController extends ChangeNotifier {
           break;
       }
     }
-    final reports = await chat.readReports(branch);
-    for (final entry in reports.entries) {
-      final turn = byRun[entry.key];
-      if (turn == null || turn.status != RunStatus.succeeded) continue;
-      turn.reports = List.unmodifiable([
-        for (final doc in jsonDecode(entry.value) as List)
-          StoredReport.fromJson(doc as Map<String, dynamic>),
-      ]);
-    }
     // Fail closed at load, before UI rendering, on unsupported completed payloads.
     for (final turn in byRun.values) {
       if (turn.status == RunStatus.succeeded && turn.answer == null) {
         throw const FormatException('Completed run has no answer envelope');
       }
     }
-    timeline = [
+    final timeline = [
       for (final item in items)
         if (item is! SavedTurn || byRun.containsKey(item.runId)) item,
     ];
-    turns = timeline.whereType<SavedTurn>().toList();
-    if (notify) notifyListeners();
+    return (
+      timeline: timeline,
+      turns: timeline.whereType<SavedTurn>().toList(),
+    );
   }
 
   void configure(SessionProvider? value) {
-    if (_closing || busy || changingProvider) return;
+    if (_closing || _answering || changingProvider) return;
     if (value?.provider.speechOnly == true) {
       throw const ProviderProfileException('Choose a chat model.');
     }
@@ -1416,7 +1473,7 @@ class DesktopController extends ChangeNotifier {
   }
 
   Future<void> _changeProviderProfile(Future<void> Function() operation) async {
-    if (_closing || busy || changingProvider) {
+    if (_closing || _answering || changingProvider) {
       throw const ProviderProfileException(
         'Wait for current Duo work to finish.',
       );
@@ -1626,7 +1683,7 @@ class DesktopController extends ChangeNotifier {
     if (_closing || deletingMeeting || _backgroundConsent == null) return;
     _backgroundWake = true;
     if (_backgroundDrain != null ||
-        busy ||
+        _answering ||
         changingProvider ||
         _sourceBatches != 0) {
       return;
@@ -1643,7 +1700,7 @@ class DesktopController extends ChangeNotifier {
   Future<void> _drainBackgroundSynthesis() async {
     while (_backgroundWake &&
         !_closing &&
-        !busy &&
+        !_answering &&
         !changingProvider &&
         !deletingMeeting &&
         _sourceBatches == 0) {
@@ -1735,24 +1792,49 @@ class DesktopController extends ChangeNotifier {
     meetingDeletionError = null;
     notifyListeners();
     try {
-      final usesMeeting = _activeUsesMeeting;
+      // Cancel every answer before any lookup. The lookup reads the archive,
+      // so it waits for an answer publication that holds the archive
+      // transaction. The cancellation makes that publication roll back
+      // instead of commit. Other apps' answers stop the same way as the
+      // desktop's.
+      final desktopUses = _desktopAnswer?.usesMeeting;
+      final otherApps = [
+        for (final answer in [..._otherAppAnswers])
+          (answer: answer, uses: answer.usesMeeting),
+      ];
+      final otherAppsStopped = <Future<void>>[];
       final bool cancelAnswer;
       if (!byRetention) {
-        // Cancel before any lookup. The lookup reads the archive, so it waits
-        // for an answer publication that holds the archive transaction. The
-        // cancellation makes that publication roll back instead of commit.
         cancelAnswer = true;
-        final cause = Completer<String>();
-        _cancelFor(cause.future);
-        cause.complete(_deletionCause(usesMeeting, id));
+        final causes = <(Completer<String>, Future<bool> Function(String)?)>[];
+        final desktopCause = Completer<String>();
+        _cancelFor(desktopCause.future);
+        causes.add((desktopCause, desktopUses));
+        for (final (:answer, :uses) in otherApps) {
+          final cause = Completer<String>();
+          _cancelAnswer(answer, cause.future);
+          causes.add((cause, uses));
+          otherAppsStopped.add(answer.done.future);
+        }
         // Decided before the meeting is gone, while the lookup still sees it.
-        await cause.future;
+        for (final (cause, uses) in causes) {
+          cause.complete(_deletionCause(uses, id));
+          await cause.future;
+        }
       } else {
-        cancelAnswer = await usesMeeting?.call(id) ?? false;
+        cancelAnswer = await desktopUses?.call(id) ?? false;
         if (cancelAnswer) {
           _cancelFor(Future.value('evidence_withdrawn'));
         } else {
-          _allowLateRetentionCitation?.call(id);
+          _desktopAnswer?.allowLateRetentionCitation?.call(id);
+        }
+        for (final (:answer, :uses) in otherApps) {
+          if (await uses?.call(id) ?? false) {
+            _cancelAnswer(answer, Future.value('evidence_withdrawn'));
+            otherAppsStopped.add(answer.done.future);
+          } else {
+            answer.allowLateRetentionCitation?.call(id);
+          }
         }
       }
       // This is the publication fence. Late transcription, synthesis, and
@@ -1787,6 +1869,7 @@ class DesktopController extends ChangeNotifier {
       if (selectedSource?.input.meetingId == id) selectedSource = null;
       _backgroundSynthesisRevision++;
       if (cancelAnswer) await _active?.future;
+      await Future.wait(otherAppsStopped);
       await drain;
       await _recordingTimelineWrite;
       await chat.retireMeetingActivity(_writer, id);
@@ -1903,7 +1986,7 @@ class DesktopController extends ChangeNotifier {
     String? text,
     String? reason,
   }) => withFinalizedSourceBatch(() async {
-    if (busy || deletingMeeting) {
+    if (_answering || deletingMeeting) {
       throw ArgumentError('Wait for current workspace work to finish.');
     }
     final head = await memory.readSource(source.sourceId);
@@ -1977,7 +2060,7 @@ class DesktopController extends ChangeNotifier {
     required String text,
     String? reason,
   }) => withFinalizedSourceBatch(() async {
-    if (busy || deletingMeeting) {
+    if (_answering || deletingMeeting) {
       throw StateError('Wait for current workspace work to finish.');
     }
     if (!transcriptFits(text)) throw ArgumentError(transcriptAdmissionMessage);
@@ -2027,7 +2110,7 @@ class DesktopController extends ChangeNotifier {
     required Meeting meeting,
     required List<SubtitleTurn> turns,
   }) => withFinalizedSourceBatch(() async {
-    if (busy || deletingMeeting) {
+    if (_answering || deletingMeeting) {
       throw StateError('Wait for current workspace work to finish.');
     }
     if (turns.isEmpty) throw ArgumentError('The subtitle file has no text.');
@@ -2264,7 +2347,7 @@ class DesktopController extends ChangeNotifier {
 
   void setPersonalMemoryEnabled(bool enabled) {
     if (_closing ||
-        busy ||
+        _answering ||
         changingProvider ||
         (enabled && configuration == null)) {
       throw StateError('Connect a chat provider first.');
@@ -2432,7 +2515,9 @@ class DesktopController extends ChangeNotifier {
       _editTurn(() => chat.deleteReports(_writer, branch));
 
   Future<void> _editTurn(Future<void> Function() edit) async {
-    if (_closing || providerBusy) {
+    // Another app's answer runs on its own branch, so it does not hold up
+    // edits to the desktop chat.
+    if (_closing || busy || _holdsAnswers) {
       throw StateError('Wait for the current work to finish.');
     }
     final change = _turnChange = Completer<void>();
@@ -2447,8 +2532,14 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
+  /// Whether the desktop chat can send. A question from another app being
+  /// answered never stops it.
   bool get canStartAnswer =>
-      !_closing && !providerBusy && configuration != null;
+      !_closing && !busy && !_holdsAnswers && configuration != null;
+
+  /// Whether a question from another app can start: one at a time, and not
+  /// while the desktop is busy.
+  bool get canStartOtherAppAnswer => canStartAnswer && _otherAppAnswers.isEmpty;
 
   bool canSend(String question) => canStartAnswer && question.trim().isNotEmpty;
 
@@ -2466,19 +2557,77 @@ class DesktopController extends ChangeNotifier {
     String? activeRecordingId,
     String? scopedMeetingId,
     bool useExplicitScope = false,
-    bool fromOtherApp = false,
   }) => _ask(
     question,
     client: client,
     activeRecordingId: activeRecordingId,
     scopedMeetingId: scopedMeetingId,
     useExplicitScope: useExplicitScope,
-    fromOtherApp: fromOtherApp,
   );
 
   /// Submission ids of questions another app asked through the MCP server.
   /// Kept in the chat journal, so learning skips them after a restart too.
   static const otherAppSubmissionPrefix = 'mcp-submission-';
+
+  /// Each question from another app runs on its own new branch with this
+  /// prefix: no desktop chat history goes in, and nothing it says joins the
+  /// user's desktop chat.
+  static const otherAppBranchPrefix = 'mcp-ask-';
+
+  /// What the model is told when another app's question reaches an action
+  /// that needs the user's approval: a write or send, or a web search while
+  /// web search is set to Ask first. Such a turn never waits for a card.
+  static const otherAppApprovalMessage =
+      "This needs approval in the Duo app; it isn't available to other apps.";
+
+  /// Answers a question from another app (the MCP server's `ask` tool) in a
+  /// fresh, isolated context, passes the finished turn to [read], then
+  /// deletes it. The turn sees none of the user's desktop chat and gets no
+  /// personal memory tools; it keeps the read-only meeting tools.
+  Future<T> askFromOtherApp<T>(
+    String question, {
+    String? scopedMeetingId,
+    required Future<T> Function(SavedTurn? turn) read,
+  }) async {
+    final branchId = '$otherAppBranchPrefix${newId()}';
+    await chat.createConversation(
+      _writer,
+      conversationId: branchId,
+      branchId: branchId,
+      title: 'Question from another app',
+    );
+    try {
+      await _ask(
+        question,
+        scopedMeetingId: scopedMeetingId,
+        useExplicitScope: true,
+        fromOtherApp: true,
+        askBranch: branchId,
+      );
+      final turns = _projectTurns(await _events(branchId: branchId)).turns;
+      return await read(turns.lastOrNull);
+    } finally {
+      await _forgetOtherAppBranch(branchId);
+    }
+  }
+
+  /// Deletes another app's branch and every row of it: the request, the
+  /// answer, tool payloads, the run records and the conversation. Nothing of
+  /// it is replayed again. Best effort; a branch that is left over, for
+  /// example after a crash, is deleted the next time Duo opens.
+  Future<void> _forgetOtherAppBranch(String branchId) async {
+    try {
+      for (final event in await _events(branchId: branchId)) {
+        if (event.data case UserSubmitted(:final runId)
+            when (await chat.run(runId)).status == RunStatus.queued) {
+          await chat.cancel(_writer, runId);
+        }
+      }
+      await chat.deleteBranch(_writer, branchId);
+    } on Object {
+      // Left for the cleanup at open.
+    }
+  }
 
   Future<void> _ask(
     String question, {
@@ -2488,15 +2637,19 @@ class DesktopController extends ChangeNotifier {
     String? scopedMeetingId,
     bool useExplicitScope = false,
     bool fromOtherApp = false,
+    String askBranch = branch,
   }) async {
     // Another app's question changes nothing and teaches Duo nothing about
     // the user.
     final readOnly = fromOtherApp;
+    // Another app's question never sees or joins the desktop chat.
+    assert(fromOtherApp == (askBranch != branch));
     if (question.trim().isEmpty || question.length > 4000) {
       throw ArgumentError('Enter a question of 1–4,000 characters.');
     }
     final config = configuration;
-    if (_closing || providerBusy || config == null) {
+    if (config == null ||
+        !(fromOtherApp ? canStartOtherAppAnswer : canStartAnswer)) {
       throw StateError('Configure a provider first.');
     }
     if (config.credential.containsOpenRouterCredential(question) ||
@@ -2505,11 +2658,19 @@ class DesktopController extends ChangeNotifier {
         )) {
       throw ArgumentError('Remove the provider credential from the question.');
     }
-    busy = true;
-    _active = Completer<void>();
-    error = null;
-    final cancellation = _cancellation = CancellationController();
-    _cancelCause = null;
+    // Another app's answer is not shown in the desktop chat: it leaves the
+    // desktop's busy state, Stop button and error alone.
+    final inFlight = _Answer();
+    if (fromOtherApp) {
+      _otherAppAnswers.add(inFlight);
+    } else {
+      busy = true;
+      _active = inFlight.done;
+      error = null;
+      _cancellation = inFlight.cancellation;
+      _desktopAnswer = inFlight;
+    }
+    final cancellation = inFlight.cancellation;
     bool isCancelled() => _closing || cancellation.token.isCancelled;
     notifyListeners();
     final attemptId = newId();
@@ -2517,7 +2678,7 @@ class DesktopController extends ChangeNotifier {
     final scopeAtSend = useExplicitScope
         ? scopedMeetingId
         : selectedMeeting?.id;
-    _activeUsesMeeting = (meeting) async =>
+    inFlight.usesMeeting = (meeting) async =>
         meeting == scopeAtSend || meeting == activeRecordingId;
     final ai = Genkit(isDevEnv: false, promptDir: null);
     RequestJournal? journal, compactionJournal;
@@ -2528,8 +2689,8 @@ class DesktopController extends ChangeNotifier {
       if (retryRunId == null) {
         await chat.submit(
           _writer,
-          branchId: branch,
-          expectedVersion: (await chat.branchHead(branch)).version,
+          branchId: askBranch,
+          expectedVersion: (await chat.branchHead(askBranch)).version,
           submissionId: fromOtherApp
               ? '$otherAppSubmissionPrefix$id'
               : 'submission-$id',
@@ -2550,9 +2711,9 @@ class DesktopController extends ChangeNotifier {
       }
       started = true;
       _providerRefusalMessages.remove(id);
-      _activeRunId = id;
-      if (isCancelled()) cancel();
-      await refresh();
+      inFlight.runId = id;
+      if (isCancelled()) _cancelAnswer(inFlight);
+      if (!fromOtherApp) await refresh();
       await embeddings.quiesce();
       journal = RequestJournal.create(
         p.join(directory.path, 'request-$attemptId.jsonl'),
@@ -2561,23 +2722,22 @@ class DesktopController extends ChangeNotifier {
       final deadline = timeout == null ? null : DateTime.now().add(timeout);
       ChatContext? answerContext;
       final run = await AnswerRun.start(memory, runId: id);
-      _allowLateRetentionCitation = run.allowLateRetentionCitation;
-      final activeRecording =
-          activeRecordingId == null ||
-              _deletedMeetings.contains(activeRecordingId)
+      inFlight.allowLateRetentionCitation = run.allowLateRetentionCitation;
+      final activeRecording = activeRecordingId == null
           ? null
-          : meetings.where((m) => m.id == activeRecordingId).firstOrNull ??
-                notes.captures
-                    .where((c) => c.id == activeRecordingId && c.open)
-                    .map((c) => recordingMeeting(c.id, c.startedAt))
-                    .firstOrNull;
+          : await visibleMeeting(
+              activeRecordingId,
+              allowPendingRecording: true,
+            );
+      // Installed agents keep the selected scope to limit their tools.
       final openMeeting =
           scopeAtSend == null || _deletedMeetings.contains(scopeAtSend)
           ? null
-          : meetings
-                    .where((meeting) => meeting.id == scopeAtSend)
-                    .firstOrNull ??
-                (activeRecording?.id == scopeAtSend ? activeRecording : null);
+          : scopeAtSend == activeRecording?.id
+          ? activeRecording
+          : config.provider.installed
+          ? meetings.where((meeting) => meeting.id == scopeAtSend).firstOrNull
+          : await visibleMeeting(scopeAtSend);
       if (config.provider.installed &&
           scopeAtSend != null &&
           openMeeting == null) {
@@ -2586,7 +2746,7 @@ class DesktopController extends ChangeNotifier {
       PersonalMemoryTools? personalTools;
       // Revision of every note shown to the model or written by this Send.
       final deliveredNotes = <NoteLink, String>{};
-      _activeUsesMeeting = (meeting) async {
+      inFlight.usesMeeting = (meeting) async {
         if (meeting == scopeAtSend ||
             meeting == activeRecordingId ||
             deliveredNotes.keys.any((note) => note.meetingId == meeting)) {
@@ -2704,7 +2864,7 @@ class DesktopController extends ChangeNotifier {
             ),
           ).assemble(
             writer: _writer,
-            branchId: branch,
+            branchId: askBranch,
             runId: id,
             isCancelled: isCancelled,
             limits: ContextLimits(
@@ -2763,13 +2923,21 @@ class DesktopController extends ChangeNotifier {
         ],
       ];
       final semanticScores = await embeddings.semanticScores();
-      final personal = personalTools = personalMemoryEnabled
+      // Personal memory stays private to the user: another app's question
+      // gets neither its search nor its save tools.
+      final personal = personalTools = personalMemoryEnabled && !fromOtherApp
           ? PersonalMemoryTools(
               personalMemory,
               canSave: retryRunId == null && !readOnly,
               sourceRunId: id,
             )
           : null;
+      Future<bool> noteMeetingVisible(String meetingId) async =>
+          await visibleMeeting(
+            meetingId,
+            allowPendingRecording: meetingId == activeRecording?.id,
+          ) !=
+          null;
       final writableMeetings = [
         ...meetings,
         if (activeRecording != null &&
@@ -2819,19 +2987,28 @@ class DesktopController extends ChangeNotifier {
                     ),
                     locality: registration.capabilities.locality,
                   ),
-            userNotes: (meetingId) async => [
-              for (final note in notes.list(meetingId))
-                if (note.author == 'user' ||
-                    note.userWritten ||
-                    note.correctionRunId != null)
-                  UserNote(
-                    meetingId: note.meetingId,
-                    noteId: note.id,
-                    revision: note.revision,
-                    text: note.text,
-                    offsetMs: note.anchorUnavailable ? null : note.milliseconds,
-                  ),
-            ],
+            userNotes: (meetingId) async {
+              if (!await noteMeetingVisible(meetingId)) {
+                throw FormatException(
+                  'No meeting $meetingId. Use an id from the meeting list.',
+                );
+              }
+              return [
+                for (final note in notes.list(meetingId))
+                  if (note.author == 'user' ||
+                      note.userWritten ||
+                      note.correctionRunId != null)
+                    UserNote(
+                      meetingId: note.meetingId,
+                      noteId: note.id,
+                      revision: note.revision,
+                      text: note.text,
+                      offsetMs: note.anchorUnavailable
+                          ? null
+                          : note.milliseconds,
+                    ),
+              ];
+            },
             onUserNotesShown: (shown) {
               for (final note in shown) {
                 deliveredNotes.putIfAbsent((
@@ -2844,6 +3021,7 @@ class DesktopController extends ChangeNotifier {
               notes,
               writableMeetings,
               id,
+              visible: noteMeetingVisible,
               withEvidence: (anchor, write) => memory.publishWithCitations(
                 [],
                 (_) async {
@@ -2870,17 +3048,17 @@ class DesktopController extends ChangeNotifier {
                 : [
                     if (_uiPreferences case final prefs?)
                       UiPreferencesTool(prefs).toHostTool(),
-                    ...integrationAgentTools(
-                      DesktopIntegrationsForAgent(integrations),
-                      runId: id,
-                    ),
+                    ...integrationAgentTools(_agentIntegrations, runId: id),
                     ...mcp.agentTools(),
                   ],
             // Installed agents get no host tools, so no web search either.
             webSearch: config.provider.installed ? null : webAccess,
-            approveAction: agentActions.gateFor(id),
+            approveAction: agentActions.gateFor(id, attempt: attemptId),
             asksBeforeActions: agentActions.mode == AgentActionMode.ask,
-            onActionFinished: agentActions.finishedFor(id),
+            // Another app's turn has no approval card: the card shows only
+            // beside a desktop turn, so waiting would hang the other app.
+            approvalUnavailable: fromOtherApp ? otherAppApprovalMessage : null,
+            onActionFinished: agentActions.finishedFor(id, attempt: attemptId),
             readOnly:
                 retryRunId != null || config.provider.installed || readOnly,
             enableReports: true,
@@ -2903,13 +3081,13 @@ class DesktopController extends ChangeNotifier {
       }
       final released = outcome.answer;
       if (isCancelled()) {
-        cancel();
-        await _cancelWrite;
+        _cancelAnswer(inFlight);
+        await inFlight.cancelWrite;
         await chat.finish(
           _writer,
           id,
           RunStatus.cancelled,
-          reason: await _cancelReason(),
+          reason: await _cancelReason(inFlight),
         );
       } else if (released != null) {
         await memory.publishWithCitations(
@@ -2988,8 +3166,9 @@ class DesktopController extends ChangeNotifier {
                 ],
               if (answer.web.isNotEmpty)
                 'webEvidence': [for (final w in answer.web) w.toJson()],
-              if (answer.limitations.isNotEmpty)
-                'limitations': answer.limitations,
+              if ([...answer.limitations, ?_actionsNotDone(id, attemptId)]
+                  case final limitations when limitations.isNotEmpty)
+                'limitations': limitations,
               if (outcome.notesWritten.isNotEmpty)
                 'noteLinks': [
                   for (final note in outcome.notesWritten)
@@ -3044,7 +3223,7 @@ class DesktopController extends ChangeNotifier {
           allowRetentionTombstones: run.lateRetentionMeetings,
         );
         published = true;
-        _activeRunId = null;
+        inFlight.runId = null;
       } else {
         await chat.finish(
           _writer,
@@ -3062,7 +3241,7 @@ class DesktopController extends ChangeNotifier {
       final cancelled = isCancelled();
       final failure =
           _askContextFailure(e) ?? (e is AgentFailure ? e.code : null);
-      if (!cancelled && failure == null) {
+      if (!cancelled && failure == null && !fromOtherApp) {
         error = 'The answer failed. Check provider settings, network and local disk. No automatic retry was made.';
       }
       if (!started && retryRunId == null) {
@@ -3074,15 +3253,15 @@ class DesktopController extends ChangeNotifier {
       }
       if (started && !published) {
         if (cancelled) {
-          cancel();
-          await _cancelWrite;
+          _cancelAnswer(inFlight);
+          await inFlight.cancelWrite;
         }
         await chat.finish(
           _writer,
           id,
           cancelled ? RunStatus.cancelled : RunStatus.failed,
           reason: cancelled
-              ? await _cancelReason()
+              ? await _cancelReason(inFlight)
               : failure ?? 'host_execution_failed',
         );
       }
@@ -3091,20 +3270,27 @@ class DesktopController extends ChangeNotifier {
         compactionJournal?.close();
         journal?.close();
         await ai.shutdown();
-        await _cancelWrite;
+        await inFlight.cancelWrite;
       } finally {
-        _cancelWrite = null;
-        _activeRunId = null;
-        _activeUsesMeeting = null;
-        _cancelCause = null;
-        _allowLateRetentionCitation = null;
-        _cancellation = null;
+        inFlight
+          ..cancelWrite = null
+          ..runId = null
+          ..usesMeeting = null
+          ..allowLateRetentionCitation = null;
+        if (fromOtherApp) {
+          _otherAppAnswers.remove(inFlight);
+        } else {
+          _desktopAnswer = null;
+          _cancellation = null;
+        }
         try {
-          await refresh(notify: false);
+          if (!fromOtherApp) await refresh(notify: false);
         } finally {
-          busy = false;
-          _active?.complete();
-          _active = null;
+          if (!fromOtherApp) {
+            busy = false;
+            _active = null;
+          }
+          inFlight.done.complete();
           if (_recordingTimelinePending || recordingTimelineError != null) {
             captureTimelineChanged();
           }
@@ -3117,6 +3303,26 @@ class DesktopController extends ChangeNotifier {
         }
       }
     }
+  }
+
+  /// A note listing the agent actions of [runId] that were denied or failed
+  /// during [attempt], the attempt whose answer is saved, for example
+  /// "Not done: Post a Slack message to #general (denied)." Saved with the
+  /// answer, so the answer never reads as if they happened after the
+  /// session's action receipts are gone. An earlier attempt's denials are
+  /// left out: a retry reuses the run ID, and its answer is the one saved.
+  String? _actionsNotDone(String runId, String attempt) {
+    final missed = [
+      for (final entry in agentActions.forRun(runId, attempt: attempt))
+        if (switch (entry.state) {
+              AgentActionState.denied => 'denied',
+              AgentActionState.failed => 'failed',
+              _ => null,
+            }
+            case final outcome?)
+          '${agentActionLabel(entry.action)} ($outcome)',
+    ];
+    return missed.isEmpty ? null : 'Not done: ${missed.join(', ')}.';
   }
 
   /// Hands a finished exchange to background personal memory learning.
@@ -3247,29 +3453,35 @@ class DesktopController extends ChangeNotifier {
 
   bool get canStopAnswer => busy && _cancellation != null;
 
-  /// Stops the active answer. The chat says "Answer cancelled".
+  /// Stops the desktop's current answer or summary. The chat says "Answer
+  /// cancelled". Answers to other apps keep running.
   void cancel() => _cancelFor(null);
 
-  /// Cancels the active answer. [cause] is the saved reason, unless something
-  /// already cancelled this answer: the first cause is kept.
+  /// Cancels the desktop's current work. [cause] is the saved reason, unless
+  /// something already cancelled this answer: the first cause is kept.
   void _cancelFor(Future<String>? cause) {
-    if (_cancellation != null) {
-      _cancelCause ??= cause ?? Future.value('cancelled');
-    }
     _cancellation?.cancel();
-    final id = _activeRunId;
+    if (_desktopAnswer case final answer?) _cancelAnswer(answer, cause);
+  }
+
+  /// Cancels [answer]. [cause] is the saved reason, unless something already
+  /// cancelled it: the first cause is kept.
+  void _cancelAnswer(_Answer answer, [Future<String>? cause]) {
+    answer.cancelCause ??= cause ?? Future.value('cancelled');
+    answer.cancellation.cancel();
+    final id = answer.runId;
     if (id != null) agentActions.cancelRun(id);
-    if (id != null && _cancelWrite == null) {
+    if (id != null && answer.cancelWrite == null) {
       // Record the request as soon as the store is writable. If publication
       // holds the transaction, its SQLite commit filter sees the token first.
-      final write = _cancelWrite = chat.cancel(_writer, id);
+      final write = answer.cancelWrite = chat.cancel(_writer, id);
       unawaited(write.catchError((Object _) {}));
     }
   }
 
-  /// The saved reason for the active answer's cancellation.
-  Future<String> _cancelReason() async {
-    final cause = _cancelCause;
+  /// The saved reason for [answer]'s cancellation.
+  static Future<String> _cancelReason(_Answer answer) async {
+    final cause = answer.cancelCause;
     return cause == null ? 'cancelled' : await cause;
   }
 
@@ -3300,6 +3512,10 @@ class DesktopController extends ChangeNotifier {
     webSearch.dispose();
     _stopBackgroundSynthesis();
     cancel();
+    final otherApps = [..._otherAppAnswers];
+    for (final answer in otherApps) {
+      _cancelAnswer(answer);
+    }
     agentActions.dispose();
     summaryTemplates.dispose();
     await step('close: note suggestions', () => _noteSuggestions?.close());
@@ -3308,6 +3524,10 @@ class DesktopController extends ChangeNotifier {
         ? null
         : (_sourcesSaved = Completer<void>()).future;
     await step('close: active turn', () => _active?.future);
+    await step(
+      'close: other apps\' answers',
+      () => Future.wait([for (final answer in otherApps) answer.done.future]),
+    );
     await step('close: recording timeline', () async {
       await _recordingTimelineWrite;
       if (_notes != null &&
@@ -3373,15 +3593,34 @@ Meeting recordingMeeting(String id, DateTime startedAt) => Meeting(
   timezone: 'UTC',
 );
 
+/// One answer in progress, from the desktop chat or another app, and what
+/// stopping it or deleting a meeting needs to reach.
+final class _Answer {
+  final cancellation = CancellationController();
+  final done = Completer<void>();
+  String? runId;
+  Future<bool> Function(String meetingId)? usesMeeting;
+  void Function(String meetingId)? allowLateRetentionCitation;
+  Future<void>? cancelWrite;
+
+  /// Why it was cancelled. The first cause wins, so a deletion or retention
+  /// expiry after Stop still reads "Answer cancelled".
+  Future<String>? cancelCause;
+}
+
 /// Lets the assistant record corrections and notes on meetings.
 final class _NotesWriter implements MeetingNotesWriter {
   _NotesWriter(
     this.notes,
     this.meetings,
     this.runId, {
+    required this.visible,
     required this.withEvidence,
     this.onWritten,
   });
+
+  /// Whether the assistant may see a meeting; a withdrawn one is unknown.
+  final Future<bool> Function(String meetingId) visible;
   final Future<UserNote> Function(SourceRef? anchor, UserNote Function() write)
   withEvidence;
   final DesktopNotes notes;
@@ -3403,8 +3642,8 @@ final class _NotesWriter implements MeetingNotesWriter {
     return written;
   }
 
-  void _requireMeeting(String id) {
-    if (!meetings.any((m) => m.id == id)) {
+  Future<void> _requireMeeting(String id) async {
+    if (!meetings.any((m) => m.id == id) || !await visible(id)) {
       throw FormatException('No meeting $id. Use an id from the meeting list.');
     }
   }
@@ -3415,7 +3654,7 @@ final class _NotesWriter implements MeetingNotesWriter {
     required String text,
     SourceAnchor? anchor,
   }) async {
-    _requireMeeting(meetingId);
+    await _requireMeeting(meetingId);
     final passage = anchor == null
         ? null
         : SourceRef(
@@ -3450,7 +3689,7 @@ final class _NotesWriter implements MeetingNotesWriter {
     required String expectedRevision,
     required String text,
   }) async {
-    _requireMeeting(meetingId);
+    await _requireMeeting(meetingId);
     final current = notes.readNote((meetingId: meetingId, noteId: noteId));
     return withEvidence(current?.citation, () {
       final current = notes.readNote((meetingId: meetingId, noteId: noteId));

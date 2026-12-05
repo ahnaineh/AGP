@@ -31,14 +31,35 @@ enum AgentActionState {
 
 /// One write or send the assistant asked to make during a chat turn.
 class AgentActionEntry {
-  AgentActionEntry._(this.runId, this.action, this.state);
+  AgentActionEntry._(this.runId, this.action, this.state, {this.attempt});
   final String runId;
+
+  /// The attempt of [runId] that asked for it, when the caller named one. A
+  /// retry reuses the run ID, so this tells the attempts apart.
+  final String? attempt;
   final AgentAction action;
   AgentActionState state;
 
   /// Why it failed, when it did.
   String? error;
   Completer<bool>? _decision;
+}
+
+/// A short name for [action] that says where it was going, without the
+/// message or event body: "Post a Slack message to #general".
+String agentActionLabel(AgentAction action) {
+  String? detail(String label) {
+    for (final (name, value) in action.details) {
+      if (name == label && value.trim().isNotEmpty) return value.trim();
+    }
+    return null;
+  }
+
+  return switch ((detail('Channel'), detail('Event'))) {
+    (final channel?, _) => '${action.title} to $channel',
+    (_, final event?) => '${action.title} "$event"',
+    _ => action.title,
+  };
 }
 
 /// The "Agent actions" setting and the actions of current chat turns.
@@ -91,43 +112,51 @@ class DesktopAgentActions extends ChangeNotifier {
     });
   }
 
-  List<AgentActionEntry> forRun(String runId) => [
+  /// The actions of [runId], from every attempt, or only from [attempt]
+  /// when it is given.
+  List<AgentActionEntry> forRun(String runId, {String? attempt}) => [
     for (final e in _entries)
-      if (e.runId == runId) e,
+      if (e.runId == runId && (attempt == null || e.attempt == attempt)) e,
   ];
 
-  /// The gate for one chat turn's agent.
-  AgentActionGate gateFor(String runId) =>
-      (action) => _request(runId, action);
+  /// The gate for one chat turn's agent, for its [attempt] when given.
+  AgentActionGate gateFor(String runId, {String? attempt}) =>
+      (action) => _request(runId, action, attempt);
 
   /// Records how an approved action of [runId] ended.
-  void Function(AgentAction, Object?) finishedFor(String runId) =>
-      (action, error) {
-        final entry = _entries.lastWhere(
-          (e) => e.runId == runId && identical(e.action, action),
-          orElse: () =>
-              AgentActionEntry._(runId, action, AgentActionState.done),
-        );
-        entry
-          ..state = switch (error) {
-            null => AgentActionState.done,
-            UncertainActionResult() => AgentActionState.uncertain,
-            _ => AgentActionState.failed,
-          }
-          ..error = switch (error) {
-            null => null,
-            UncertainActionResult(:final message) => message,
-            _ => _message(error),
-          };
-        if (!_closed) notifyListeners();
+  void Function(AgentAction, Object?) finishedFor(
+    String runId, {
+    String? attempt,
+  }) => (action, error) {
+    final entry = _entries.lastWhere(
+      (e) => e.runId == runId && identical(e.action, action),
+      orElse: () => AgentActionEntry._(
+        runId,
+        action,
+        AgentActionState.done,
+        attempt: attempt,
+      ),
+    );
+    entry
+      ..state = switch (error) {
+        null => AgentActionState.done,
+        UncertainActionResult() => AgentActionState.uncertain,
+        _ => AgentActionState.failed,
+      }
+      ..error = switch (error) {
+        null => null,
+        UncertainActionResult(:final message) => message,
+        _ => _message(error),
       };
+    if (!_closed) notifyListeners();
+  };
 
   static String _message(Object error) {
     final text = '$error';
     return text.startsWith('Exception: ') ? text.substring(11) : text;
   }
 
-  Future<bool> _request(String runId, AgentAction action) {
+  Future<bool> _request(String runId, AgentAction action, String? attempt) {
     if (_closed) return Future.value(false);
     // Web search follows its own setting (Ask first or Allowed).
     final ask = action.ask ?? _mode == AgentActionMode.ask;
@@ -135,6 +164,7 @@ class DesktopAgentActions extends ChangeNotifier {
       runId,
       action,
       ask ? AgentActionState.waiting : AgentActionState.running,
+      attempt: attempt,
     );
     _entries.add(entry);
     notifyListeners();

@@ -189,6 +189,15 @@ final class ChatStore {
     });
   }
 
+  /// Every branch whose id starts with [prefix], in id order.
+  Future<List<String>> branchIds({String prefix = ''}) async => [
+    for (final row in await _rows(
+      'SELECT id FROM branches WHERE substr(id,1,length(?))=? ORDER BY id',
+      [prefix, prefix],
+    ))
+      row.read<String>('id'),
+  ];
+
   Future<Head> branchHead(String branchId) async => _head(
     await _one('SELECT head_sequence,version FROM branches WHERE id=?', [
       checkedId(branchId),
@@ -319,6 +328,55 @@ final class ChatStore {
         [branchId],
       ),
     );
+  }
+
+  /// Removes a whole branch in one transaction: its events, runs, attempts,
+  /// tool operations, reports and continuation, then its conversation when no
+  /// other branch uses it. Unlike [deleteTurn], no ID or tombstone is kept, so
+  /// use it only for branches whose runs made no tool dispatches that must
+  /// stay reconciled. Every run must be terminal; cancel queued work first. A
+  /// branch that does not exist is left alone.
+  Future<void> deleteBranch(WriterToken writer, String branchId) {
+    checkedId(branchId);
+    return _mutate(writer, () async {
+      final found = await _rows(
+        'SELECT conversation_id FROM branches WHERE id=?',
+        [branchId],
+      );
+      if (found.isEmpty) return;
+      final active = await _rows(
+        "SELECT 1 FROM runs WHERE branch_id=? AND status IN ('queued','running','cancelRequested') LIMIT 1",
+        [branchId],
+      );
+      if (active.isNotEmpty) {
+        throw const ChatConflict('Finish every turn before deleting a branch');
+      }
+      const runs = 'SELECT id FROM runs WHERE branch_id=?';
+      await _write('DELETE FROM chat_reports WHERE run_id IN ($runs)', [
+        branchId,
+      ]);
+      await _write('DELETE FROM operations WHERE run_id IN ($runs)', [
+        branchId,
+      ]);
+      await _write('DELETE FROM attempts WHERE run_id IN ($runs)', [branchId]);
+      await _write('DELETE FROM runs WHERE branch_id=?', [branchId]);
+      await _write('DELETE FROM events WHERE branch_id=?', [branchId]);
+      await _write('DELETE FROM chat_continuations WHERE branch_id=?', [
+        branchId,
+      ]);
+      await _write('DELETE FROM branches WHERE id=?', [branchId]);
+      final conversation = found.single.read<String>('conversation_id');
+      final others = await _rows(
+        'SELECT 1 FROM branches WHERE conversation_id=? LIMIT 1',
+        [conversation],
+      );
+      if (others.isEmpty) {
+        await _write('DELETE FROM events WHERE conversation_id=?', [
+          conversation,
+        ]);
+        await _write('DELETE FROM conversations WHERE id=?', [conversation]);
+      }
+    });
   }
 
   /// Delete every member of a projected turn in one transaction.

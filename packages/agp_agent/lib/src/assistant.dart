@@ -409,6 +409,7 @@ class AssistantAgent<C> {
     this.approveAction,
     this.onActionFinished,
     this.asksBeforeActions = true,
+    this.approvalUnavailable,
     this.readOnly = false,
     this.enableReports = false,
     DateTime Function()? clock,
@@ -459,6 +460,14 @@ class AssistantAgent<C> {
   /// Whether [approveAction] waits for the user. False (Auto-accept) leaves
   /// the approval guidance out of the prompt.
   final bool asksBeforeActions;
+
+  /// Set when no one can approve an action during this turn, such as a
+  /// question from another app. Every action that would wait for approval
+  /// (any write or send, and an action whose [AgentAction.ask] is true) is
+  /// declined at once with this message instead of waiting. An action whose
+  /// [AgentAction.ask] is false, such as web search set to Allowed, still
+  /// runs.
+  final String? approvalUnavailable;
   final bool readOnly;
   final bool enableReports;
   final DateTime Function() _clock;
@@ -617,6 +626,7 @@ class AssistantAgent<C> {
                     ? const []
                     : [
                         if (approveAction != null &&
+                            approvalUnavailable == null &&
                             asksBeforeActions &&
                             (names.any(_gatedBuiltIns.contains) ||
                                 activeHostTools.values.any(
