@@ -497,7 +497,7 @@ class _DesktopShellState extends State<DesktopShell>
       if (mounted) _headsUp.startReminders();
     });
     // Other apps read Heads Up through Duo's MCP server.
-    c.meetingTools.headsUpItems = _headsUp.items;
+    c.meetingTools.connectHeadsUp(_headsUp);
     c.addListener(_headsUp.providerChanged);
     if (widget.reopenWorkspace != null) {
       _retention = DesktopRetention(
@@ -764,9 +764,7 @@ class _DesktopShellState extends State<DesktopShell>
     if (retention != null) {
       unawaited(retention.stop().whenComplete(retention.dispose));
     }
-    if (c.meetingTools.headsUpItems == _headsUp.items) {
-      c.meetingTools.headsUpItems = null;
-    }
+    c.meetingTools.disconnectHeadsUp(_headsUp);
     if (widget.headsUp == null) _headsUp.dispose();
     _stopCallDetection();
     widget.capture?.removeListener(_captureChanged);

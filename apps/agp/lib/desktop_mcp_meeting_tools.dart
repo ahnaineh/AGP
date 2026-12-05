@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:agp_chat/agp_chat.dart' show RunStatus;
 import 'package:agp_memory/agp_memory.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'desktop_controller.dart';
 import 'desktop_heads_up.dart';
@@ -17,15 +18,27 @@ import 'export/export_markdown.dart' show renderMarkdown;
 /// meeting account, Heads Up, and a normal read-only chat turn for `ask`.
 ///
 /// Deleted meetings and excluded sources never appear: every read goes
-/// through active sources only, and meeting ids are checked against the
-/// deletion record first.
+/// through active sources only, meeting ids are checked against the deletion
+/// record and must still have active content (so a withdrawn meeting's title
+/// is never returned), and Heads Up quotes are rechecked against the archive
+/// on every read.
 class DesktopMeetingTools implements McpMeetingData {
   DesktopMeetingTools(this.controller);
 
   final DesktopController controller;
 
-  /// Heads Up items for a meeting. Set by the shell, which owns Heads Up.
+  /// Heads Up items for a meeting, as stored. Set by the shell, which owns
+  /// Heads Up, through [connectHeadsUp]. Every read is filtered by
+  /// [eligibleHeadsUpItems] before it leaves Duo.
+  @visibleForTesting
   List<HeadsUpItem> Function(String meetingId)? headsUpItems;
+
+  /// Serves [headsUp]'s stored items to other apps.
+  void connectHeadsUp(DesktopHeadsUp headsUp) => headsUpItems = headsUp.items;
+
+  void disconnectHeadsUp(DesktopHeadsUp headsUp) {
+    if (headsUpItems == headsUp.items) headsUpItems = null;
+  }
 
   MemoryStore get _memory => controller.memory;
 
@@ -33,14 +46,15 @@ class DesktopMeetingTools implements McpMeetingData {
       controller.deletedMeetings.contains(id) ||
       await _memory.isMeetingDeleted(id);
 
+  /// A meeting other apps may see: not deleted, and with active content, the
+  /// same rule [listMeetings] uses. A meeting whose every source is excluded
+  /// or deleted is unknown, so its title never leaves Duo.
   Future<Meeting> _meeting(String id) async {
     if (!await _hidden(id)) {
-      for (var offset = 0; ; offset += 100) {
-        final page = await _memory.listMeetings(offset: offset);
-        for (final meeting in page) {
-          if (meeting.id == id) return meeting;
-        }
-        if (page.length < 100) break;
+      final found = await _memory.meetingSummaries(meetingId: id, limit: 1);
+      if (found.firstOrNull?.meeting case final meeting?
+          when meeting.id == id) {
+        return meeting;
       }
     }
     throw McpToolFailure('No meeting has the id "$id".');
@@ -288,10 +302,10 @@ class DesktopMeetingTools implements McpMeetingData {
   Future<Map<String, Object?>> headsUp(String meetingId) async {
     final meeting = await _meeting(meetingId);
     final read = headsUpItems;
-    final items = [
-      for (final item in read?.call(meetingId) ?? const <HeadsUpItem>[])
-        if (!item.dismissed) item,
-    ];
+    final items = await eligibleHeadsUpItems(
+      controller,
+      read?.call(meetingId) ?? const <HeadsUpItem>[],
+    );
     return {
       'meeting_id': meeting.id,
       'title': meeting.title,
@@ -337,32 +351,113 @@ class DesktopMeetingTools implements McpMeetingData {
         'Duo is busy answering another question. Try again in a moment.',
       );
     }
-    final before = {for (final t in controller.turns) t.runId};
+    // A fresh context per call: none of the user's desktop chat or personal
+    // memory goes in, and the turn is deleted once its answer is read.
     try {
-      await controller.ask(
+      return await controller.askFromOtherApp(
         question,
         scopedMeetingId: meetingId,
-        useExplicitScope: true,
-        fromOtherApp: true,
+        read: (turn) async {
+          if (turn == null) {
+            throw const McpToolFailure('Duo could not save the answer.');
+          }
+          if (turn.status != RunStatus.succeeded) {
+            throw McpToolFailure(turn.failureDescription);
+          }
+          final report = await loadChatReport(controller, [
+            turn,
+          ], answerOnly: true);
+          return {
+            'answer': renderMarkdown(report).trim(),
+            'sources': turn.citationView.sources.length,
+          };
+        },
       );
     } on StateError {
       throw const McpToolFailure(
         'Duo is busy answering another question. Try again in a moment.',
       );
     }
-    final turn = controller.turns
-        .where((t) => !before.contains(t.runId) && t.question == question)
-        .lastOrNull;
-    if (turn == null) {
-      throw const McpToolFailure('Duo could not save the answer.');
-    }
-    if (turn.status != RunStatus.succeeded) {
-      throw McpToolFailure(turn.failureDescription);
-    }
-    final report = await loadChatReport(controller, [turn], answerOnly: true);
-    return {
-      'answer': renderMarkdown(report).trim(),
-      'sources': turn.citationView.sources.length,
-    };
   }
 }
+
+/// The Heads Up items that may leave Duo: not dismissed, and every quote still
+/// backed by the archive under its own rules. A quote counts only while its
+/// meeting is not deleted and an active, finalized transcript source on the
+/// same recording track and epoch, around the same time, still contains its
+/// words. A turn the user excluded, deleted or corrected away drops the item;
+/// so does an item with no quote. Heads Up stores quotes outside the archive,
+/// so this check runs on every read, not once when the item was made.
+Future<List<HeadsUpItem>> eligibleHeadsUpItems(
+  DesktopController controller,
+  Iterable<HeadsUpItem> items,
+) async {
+  final memory = controller.memory;
+  final deleted = <String, bool>{};
+  final transcripts = <String, List<SourceInput>>{};
+  Future<bool> backed(HeadsUpEvidence evidence) async {
+    final turn = evidence.turn;
+    final meeting = turn.meetingId;
+    if (deleted[meeting] ??=
+        controller.deletedMeetings.contains(meeting) ||
+        await memory.isMeetingDeleted(meeting)) {
+      return false;
+    }
+    final active = transcripts[meeting] ??= await _activeTranscripts(
+      memory,
+      meeting,
+    );
+    final route = 'asr/$meeting/${turn.track}/${turn.epoch}/';
+    const slackMs = 2000;
+    final text = [
+      for (final source in active)
+        if (source.sourceId.startsWith(route) &&
+            (source.startMs ?? -1) < turn.endMs + slackMs &&
+            (source.endMs ?? -1) > turn.startMs - slackMs)
+          source.content,
+    ].join(' ');
+    final quote = _comparable(evidence.quote);
+    return quote.isNotEmpty && _comparable(text).contains(quote);
+  }
+
+  final kept = <HeadsUpItem>[];
+  for (final item in items) {
+    if (item.dismissed) continue;
+    final evidence = item.history.last.evidence;
+    if (evidence.isEmpty) continue;
+    var ok = true;
+    for (final quote in evidence) {
+      if (!await backed(quote)) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) kept.add(item);
+  }
+  return kept;
+}
+
+/// Active, finalized transcript sources of [meetingId], in archive order.
+Future<List<SourceInput>> _activeTranscripts(
+  MemoryStore memory,
+  String meetingId,
+) async {
+  final inputs = <SourceInput>[];
+  for (var offset = 0; ; offset += 100) {
+    final page = await memory.listSources(meetingId: meetingId, offset: offset);
+    inputs.addAll(
+      page
+          .where((s) => s.state == SourceState.active)
+          .map((s) => s.input)
+          .where((s) => s.kind == SourceKind.transcript && s.finalized),
+    );
+    if (page.length < 100) break;
+  }
+  return inputs;
+}
+
+final _separators = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
+
+/// Case and punctuation do not matter; words and their order do.
+String _comparable(String text) =>
+    text.toLowerCase().replaceAll(_separators, ' ').trim();

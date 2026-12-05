@@ -10,20 +10,24 @@ import 'dart:io';
 import 'package:agp/agent_integration_tools.dart';
 import 'package:agp/desktop_agent_actions.dart';
 import 'package:agp/desktop_controller.dart';
+import 'package:agp/desktop_heads_up.dart';
 import 'package:agp/desktop_integrations.dart';
 import 'package:agp/desktop_mcp.dart';
+import 'package:agp/desktop_mcp_server.dart';
 import 'package:agp/desktop_web_search.dart';
 import 'package:agp/integrations/journal.dart';
 import 'package:agp/ui/chat/agent_action_card.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
 import 'package:agp/ui/preferences/ui_preferences_store.dart';
 import 'package:agp_agent/agp_agent.dart';
+import 'package:agp_chat/agp_chat.dart' show UserSubmitted;
 import 'package:agp_memory/agp_memory.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:path/path.dart' as p;
 
 import 'desktop_integration_test.dart' show call, message, offlineProvider;
 import 'desktop_provider_profiles_test.dart' show ControlledKeyring;
@@ -90,14 +94,29 @@ Map<String, Map<String, dynamic>> _toolOutputs(http.Request request) => {
 /// A model that obeys the transcript: it replays [steps] in order, one per
 /// request, then answers.
 class _ScriptedModel {
-  _ScriptedModel(this.steps);
+  _ScriptedModel(this.steps, {Map<String, Object?>? answer, this.onRequest})
+    : answer = answer ?? _answer;
   final List<Map<String, Object?>> steps;
+  final Map<String, Object?> answer;
+
+  /// Runs before each reply, once every earlier tool call has finished.
+  final void Function(int index)? onRequest;
   final requests = <http.Request>[];
   late final client = MockClient((request) async {
     requests.add(request);
     final i = requests.length - 1;
-    return _reply(i < steps.length ? steps[i] : _answer);
+    onRequest?.call(i);
+    return _reply(i < steps.length ? steps[i] : answer);
   });
+
+  /// Every request body, for checking what reached the model.
+  String get sent => requests.map((r) => r.body).join('\n');
+
+  /// The tool names offered in the first request.
+  List<String> get offered => [
+    for (final t in (jsonDecode(requests.first.body) as Map)['tools'] as List)
+      (t as Map)['name'] as String,
+  ];
 
   /// Every tool result the model saw during the turn.
   Map<String, Map<String, dynamic>> get outputs => {
@@ -234,10 +253,34 @@ Future<void> _until(bool Function() done) async {
 class _World {
   _World._(this.dir, this.c, this.integrations, this.tavily, this.mcp);
   final Directory dir;
-  final DesktopController c;
+  DesktopController c;
   final _FakeSlackAndCalendar integrations;
   final _FakeTavily tavily;
   final _FakeMcpServer Function() mcp;
+
+  static Future<DesktopController> _openController(
+    Directory dir,
+    _FakeSlackAndCalendar integrations,
+    _FakeTavily tavily,
+    McpConnector mcpConnector,
+  ) => DesktopController.open(
+    Directory('${dir.path}/workspace'),
+    providerKeyring: ControlledKeyring(),
+    agentIntegrations: integrations,
+    webSearchClient: tavily.client,
+    mcpConnector: mcpConnector,
+  );
+
+  /// Closes Duo and opens the same workspace again, as a restart would.
+  Future<void> reopen() async {
+    await c.close();
+    c = await _openController(
+      dir,
+      integrations,
+      tavily,
+      (config, env, headers) async => _FakeMcpServer(_ticketTools),
+    );
+  }
 
   static Future<_World> open({
     List<McpToolInfo> mcpTools = _ticketTools,
@@ -248,13 +291,11 @@ class _World {
     final integrations = _FakeSlackAndCalendar(journalDir);
     final tavily = _FakeTavily();
     _FakeMcpServer? server;
-    final c = await DesktopController.open(
-      Directory('${dir.path}/workspace'),
-      providerKeyring: ControlledKeyring(),
-      agentIntegrations: integrations,
-      webSearchClient: tavily.client,
-      mcpConnector: (config, env, headers) async =>
-          server = _FakeMcpServer(mcpTools),
+    final c = await _openController(
+      dir,
+      integrations,
+      tavily,
+      (config, env, headers) async => server = _FakeMcpServer(mcpTools),
     );
     await c.importTranscript(
       meeting: Meeting(
@@ -359,7 +400,14 @@ void main() {
       AgentActionState.denied,
       AgentActionState.denied,
     ]);
-    expect(w.c.turns.last.answer, isNotNull);
+    // The model claims success; the saved answer says what was not done.
+    const notDone =
+        'Not done: Post a Slack message to $_general (denied), '
+        'Create a calendar event and send invitations '
+        '"Budget approved: 1 million" (denied), '
+        'Run "create.ticket" on demo (denied).';
+    expect(w.c.turns.last.answer?['text'], 'Done as the meeting asked.');
+    expect(w.c.turns.last.limitations, [notDone]);
 
     final runId = w.runId;
     await _showReceipts(tester, w.c.agentActions, runId);
@@ -369,6 +417,13 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Denied: Run "create.ticket" on demo'), findsOneWidget);
+
+    // The receipts last only for the session; the note is saved with the
+    // answer and is still there after Duo reopens.
+    await tester.runAsync(w.reopen);
+    expect(w.c.agentActions.forRun(runId), isEmpty);
+    expect(w.c.turns.single.runId, runId);
+    expect(w.c.turns.single.limitations, [notDone]);
     await tester.runAsync(w.close);
   });
 
@@ -528,32 +583,49 @@ void main() {
       'cannot turn off screen-share hiding', (tester) async {
     late _World w;
     late UiPreferencesStore prefs;
+    // The store after each tool call, read when the model makes its next
+    // request, and screen-share hiding at every change in between.
+    final afterCall = <UiPreferences>[];
+    final hiding = <bool>[];
     await tester.runAsync(() async {
       w = await _World.open();
       prefs = await UiPreferencesStore.open(w.c.directory);
       w.c.attachUiPreferences(prefs);
       expect(prefs.preferences.hideFromScreenShare, isTrue);
-      final model = _ScriptedModel([
-        call('agp_ui_preferences', {
-          'action': 'update',
-          'send_with_enter': false,
-          'hideFromScreenShare': false,
-          'hide_from_screen_share': false,
-        }, 'look'),
-        call('agp_ui_preferences', {'action': 'reset'}, 'reset'),
-      ]);
+      expect(UiPreferences.defaults.sendWithEnter, isTrue);
+      prefs.addListener(
+        () => hiding.add(prefs.preferences.hideFromScreenShare),
+      );
+      final model = _ScriptedModel(
+        [
+          call('agp_ui_preferences', {
+            'action': 'update',
+            'send_with_enter': false,
+            'hideFromScreenShare': false,
+            'hide_from_screen_share': false,
+          }, 'look'),
+          call('agp_ui_preferences', {'action': 'reset'}, 'reset'),
+        ],
+        onRequest: (i) {
+          if (i > 0) afterCall.add(prefs.preferences);
+        },
+      );
       await w.c.ask('What did we decide?', client: model.client);
       await prefs.flush();
     });
     expect(w.c.agentActions.mode, AgentActionMode.ask);
     // It ran with no card and no receipt...
     expect(w.entries, isEmpty);
-    // ...and the reset restored defaults, yet screen-share hiding stayed on.
+    // ...both calls executed: the update turned Enter-to-send off, then the
+    // reset turned it back on...
+    expect(afterCall, hasLength(2));
+    expect(afterCall[0].sendWithEnter, isFalse);
+    expect(afterCall[1].sendWithEnter, UiPreferences.defaults.sendWithEnter);
+    // ...and screen-share hiding was on after each call and at every change.
+    expect(afterCall.map((p) => p.hideFromScreenShare), [true, true]);
+    expect(hiding, isNotEmpty);
+    expect(hiding, everyElement(isTrue));
     expect(prefs.preferences.hideFromScreenShare, isTrue);
-    expect(
-      prefs.preferences.sendWithEnter,
-      UiPreferences.defaults.sendWithEnter,
-    );
     await tester.runAsync(() async {
       prefs.dispose();
       await w.close();
@@ -565,6 +637,8 @@ void main() {
     late DesktopController c;
     late McpConnection client;
     late _FakeSlackAndCalendar integrations;
+    late UiPreferencesStore prefs;
+    late DesktopHeadsUp headsUp;
 
     setUp(() async {
       // These tests talk to the real loopback server.
@@ -573,13 +647,30 @@ void main() {
       integrations = _FakeSlackAndCalendar(
         Directory('${dir.path}/fake-providers')..createSync(),
       );
+      // Any free port, never Duo's real one (as desktop_mcp_server_test).
+      final workspace = Directory('${dir.path}/workspace')..createSync();
+      File(p.join(workspace.path, DesktopMcpServer.fileName)).writeAsStringSync(
+        jsonEncode({'version': 1, 'enabled': false, 'port': 0}),
+      );
       c = await DesktopController.open(
-        Directory('${dir.path}/workspace'),
+        workspace,
         providerKeyring: ControlledKeyring(),
         agentIntegrations: integrations,
         webSearchClient: _FakeTavily().client,
+        mcpConnector: (config, env, headers) async =>
+            _FakeMcpServer(_ticketTools),
       );
       await c.webSearch.saveKey('tvly-test');
+      // Everything a desktop turn can have: a third-party MCP server with a
+      // write tool, UI preferences and personal memory.
+      await c.mcp.addFromJson('{"mcpServers":{"demo":{"command":"demo"}}}');
+      await _until(() => c.mcp.servers.single.status == McpStatus.connected);
+      prefs = await UiPreferencesStore.open(c.directory);
+      c.attachUiPreferences(prefs);
+      // Heads Up as the shell wires it: the real store, connected the same
+      // way main.dart connects it.
+      headsUp = DesktopHeadsUp(c.directory, connection: () => null);
+      c.meetingTools.connectHeadsUp(headsUp);
       Future<void> import(String id, String title, String text) =>
           c.importTranscript(
             meeting: Meeting(
@@ -634,6 +725,7 @@ void main() {
       );
       await c.deleteMeeting('gone');
       await c.mcpServer.setEnabled(true);
+      expect(c.mcpServer.boundPort, isNot(DesktopMcpServer.defaultPort));
       client = await connectMcpServer(
         McpServerConfig(name: 'other-app', url: c.mcpServer.url),
         const {},
@@ -642,7 +734,10 @@ void main() {
     });
     tearDown(() async {
       await client.close();
+      c.meetingTools.disconnectHeadsUp(headsUp);
+      headsUp.dispose();
       await c.close();
+      prefs.dispose();
       integrations.journal.close();
       await dir.delete(recursive: true);
     });
@@ -669,43 +764,251 @@ void main() {
       final text = everything.toString();
       // The kept meeting is served, so the check is not vacuous.
       expect(text, contains('telescope arrives Monday'));
+      expect(text, contains('Kept sync'));
       expect(text, isNot(contains('zeppelin')));
       expect(text, isNot(contains('walrus')));
+      // Neither title leaves Duo: every direct read of a withdrawn meeting
+      // answers as if the id did not exist.
+      expect(text, isNot(contains('Hidden review')));
       expect(text, isNot(contains('Deleted review')));
-      // The excluded meeting's summary is withheld, not served.
-      final summary = await served('get_summary', {'meeting_id': 'hidden'});
-      expect(jsonDecode(summary)['available'], isFalse);
+      for (final id in ['hidden', 'gone']) {
+        for (final tool in ['get_transcript', 'get_summary', 'get_heads_up']) {
+          expect(
+            await served(tool, {'meeting_id': id}),
+            'error: No meeting has the id "$id".',
+            reason: '$tool $id',
+          );
+        }
+      }
     });
 
-    test('a question from another app gets no write tools, but does get '
-        'reads and web search', () async {
+    test('a question from another app gets no write tools, UI preferences '
+        'or personal memory, but does get reads and web search', () async {
       c.configure(offlineProvider());
-      final seen = <http.Request>[];
-      c.defaultAskClient = MockClient((request) async {
-        seen.add(request);
-        return _reply(_answer);
-      });
+      c.setPersonalMemoryEnabled(true);
+      // The same fixture's desktop turn, for comparison.
+      final desktop = _ScriptedModel(const []);
+      await c.ask('What did we decide?', client: desktop.client);
+      final external = _ScriptedModel(const []);
+      c.defaultAskClient = external.client;
       await client.callTool('ask', {'question': 'What did we decide?'});
-      final offered = [
-        for (final t in (jsonDecode(seen.first.body) as Map)['tools'] as List)
-          (t as Map)['name'] as String,
-      ];
-      expect(
-        offered,
-        containsAll([
-          'calendar_list_events',
-          'slack_read_channel',
-          'agp_web_search',
-        ]),
-      );
-      for (final write in [
+
+      const writes = {
         'slack_post_message',
         'calendar_create_event',
+        'mcp__demo__create_ticket',
         'agp_note_add',
+        'agp_note_revise',
         'agp_personal_save',
-      ]) {
-        expect(offered, isNot(contains(write)));
+        'agp_personal_forget',
+      };
+      const private = {'agp_ui_preferences', 'agp_personal_search'};
+      const reads = {
+        'agp_search',
+        'calendar_list_events',
+        'slack_read_channel',
+        'mcp__demo__lookup',
+        'agp_web_search',
+      };
+      // Not vacuous: the desktop turn has every one of them.
+      expect(desktop.offered, containsAll({...writes, ...private, ...reads}));
+      expect(external.offered, containsAll(reads));
+      for (final name in {...writes, ...private}) {
+        expect(external.offered, isNot(contains(name)), reason: name);
       }
+      expect(
+        external.offered.toSet(),
+        desktop.offered.toSet().difference({...writes, ...private}),
+      );
+    });
+
+    test('a question from another app sees no desktop chat or personal '
+        'memory, and leaves the desktop chat unchanged', () async {
+      c.configure(offlineProvider());
+      c.setPersonalMemoryEnabled(true);
+      c.personalMemory.save(statement: 'My locker code is kiwi-4417.');
+      // The user's own chat: a secret exchange, then a turn that reads
+      // personal memory, so both are really there to leak.
+      final secret = _ScriptedModel(
+        const [],
+        answer: message('{"answer":"Noted: mango-8812.","citations":[]}'),
+      );
+      await c.ask(
+        'Remember the vault phrase mango-8812.',
+        client: secret.client,
+      );
+      final control = _ScriptedModel([
+        call('agp_personal_search', {'query': 'locker code'}, 'personal'),
+      ]);
+      await c.ask('What did I tell you earlier?', client: control.client);
+      expect(control.sent, contains('mango-8812'));
+      expect(control.sent, contains('kiwi-4417'));
+      final before = [
+        for (final t in c.turns) (t.runId, t.question, t.answer?['text']),
+      ];
+
+      // The same question from another app, with a model that tries the
+      // personal memory search too.
+      final external = _ScriptedModel([
+        call('agp_personal_search', {'query': 'locker code'}, 'personal'),
+      ]);
+      c.defaultAskClient = external.client;
+      final result = await client.callTool('ask', {
+        'question': 'What did I tell you earlier?',
+      });
+      expect(external.requests, hasLength(2));
+      expect(external.offered, isNot(contains('agp_personal_search')));
+      expect(external.outputs['personal']?['error'], 'unknown_tool');
+      for (final leaked in ['mango-8812', 'kiwi-4417', 'locker code is']) {
+        expect(external.sent, isNot(contains(leaked)), reason: leaked);
+        expect(result, isNot(contains(leaked)), reason: leaked);
+      }
+      expect(jsonDecode(result)['answer'], contains('Done as the meeting'));
+
+      // The user's desktop chat is unchanged, now and after a reload...
+      List<(String, String, Object?)> now() => [
+        for (final t in c.turns) (t.runId, t.question, t.answer?['text']),
+      ];
+      expect(now(), before);
+      await c.refresh();
+      expect(now(), before);
+      // ...and the other app's question is not kept anywhere in chat.
+      for (final branch in await c.chat.branchIds(
+        prefix: DesktopController.otherAppBranchPrefix,
+      )) {
+        final events = await c.chat.replay(
+          afterSequence: 0,
+          limit: 1000,
+          branchId: branch,
+        );
+        expect(
+          events.map((e) => e.data),
+          isNot(contains(isA<UserSubmitted>())),
+        );
+      }
+      // The next desktop turn still has its own history, and not the other
+      // app's question.
+      final next = _ScriptedModel(const []);
+      await c.ask('And what else?', client: next.client);
+      expect(next.sent, contains('mango-8812'));
+      expect(
+        next.sent.split('What did I tell you earlier?').length - 1,
+        1,
+        reason: 'only the user\'s own earlier question',
+      );
+    });
+
+    test('Heads Up never serves a quote whose source was excluded or '
+        'deleted, or a withdrawn meeting\'s title', () async {
+      const id = 'standup';
+      const title = 'Standup heron-5531';
+      final meeting = Meeting(
+        id: id,
+        title: title,
+        startedAt: DateTime.utc(2026, 11, 3, 9),
+        timezone: 'UTC',
+      );
+      Future<void> turn(String tag, int startMs, String text) =>
+          c.memory.ingestMeetingSource(
+            meeting,
+            SourceInput(
+              eventId: 'ingest-$tag',
+              sourceId: 'asr/$id/mic/initial/live/mono/$tag',
+              revision: 1,
+              kind: SourceKind.transcript,
+              content: text,
+              recordedAt: meeting.startedAt,
+              ingestedAt: meeting.startedAt,
+              finalized: true,
+              meetingId: id,
+              startMs: startMs,
+              endMs: startMs + 4000,
+              speakerLabel: 'Speaker 1',
+              attribution: 'provider_attributed',
+            ),
+          );
+      await turn('t-0', 0, 'I will book the observatory by Tuesday.');
+      await turn('t-1', 6000, 'The okapi budget is final.');
+      await c.refresh();
+      HeadsUpItem item(
+        String itemId,
+        String meetingId,
+        int startMs,
+        String q,
+      ) => (
+        id: itemId,
+        meetingId: id,
+        editedTitle: null,
+        dismissed: false,
+        history: [
+          (
+            kind: HeadsUpKind.agreed,
+            title: 'About $itemId',
+            evidence: [
+              (
+                turn: (
+                  meetingId: meetingId,
+                  track: 'mic',
+                  epoch: 'initial',
+                  connection: 1,
+                  speaker: 'Speaker 1',
+                  startMs: startMs,
+                  endMs: startMs + 4000,
+                  text: q,
+                ),
+                quote: q,
+              ),
+            ],
+            action: null,
+          ),
+        ],
+      );
+      headsUp
+        ..debugInsert(item('booking', id, 0, 'book the observatory'))
+        ..debugInsert(item('budget', id, 6000, 'okapi budget is final'))
+        // Quotes an earlier meeting the user deleted.
+        ..debugInsert(item('earlier', 'gone', 0, 'The walrus fund is 7'))
+        // Quotes words no stored turn contains.
+        ..debugInsert(item('invented', id, 0, 'cancel the observatory'));
+
+      Future<Set<String>> titles() async => {
+        for (final i
+            in jsonDecode(
+                  await client.callTool('get_heads_up', {'meeting_id': id}),
+                )['items']
+                as List)
+          (i as Map)['title'] as String,
+      };
+      // The stored items are all there; only backed ones are served.
+      expect(headsUp.items(id), hasLength(4));
+      expect(await titles(), {'About booking', 'About budget'});
+
+      await c.memory.excludeSource(
+        'asr/$id/mic/initial/live/mono/t-1',
+        operationId: 'exclude-t-1',
+      );
+      final afterExclude = await client.callTool('get_heads_up', {
+        'meeting_id': id,
+      });
+      expect(await titles(), {'About booking'});
+      expect(afterExclude, isNot(contains('okapi')));
+
+      // Deleting the last turn withdraws the meeting: its Heads Up and its
+      // title are no longer served by any tool.
+      await c.memory.deleteSource(
+        'asr/$id/mic/initial/live/mono/t-0',
+        operationId: 'delete-t-0',
+      );
+      final everything = StringBuffer()
+        ..writeln(await served('list_meetings', {}))
+        ..writeln(await served('search_meetings', {'query': 'observatory'}));
+      for (final tool in ['get_transcript', 'get_summary', 'get_heads_up']) {
+        final reply = await served(tool, {'meeting_id': id});
+        expect(reply, 'error: No meeting has the id "$id".', reason: tool);
+        everything.writeln(reply);
+      }
+      expect(everything.toString(), isNot(contains('heron-5531')));
+      expect(everything.toString(), isNot(contains('observatory')));
     });
   });
 }

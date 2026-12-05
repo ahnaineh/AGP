@@ -1078,6 +1078,15 @@ class DesktopController extends ChangeNotifier {
         'open: recover interrupted turns',
         () => controller.chat.recoverInterrupted(controller._writer),
       );
+      // A question from another app that was cut off by a crash or quit
+      // keeps nothing.
+      await step('open: forget other-app questions', () async {
+        for (final id in await controller.chat.branchIds(
+          prefix: otherAppBranchPrefix,
+        )) {
+          await controller._forgetOtherAppBranch(id);
+        }
+      });
       final events = await step('open: chat events', controller._events);
       if (events.isEmpty) {
         await controller.chat.createConversation(
@@ -1139,14 +1148,14 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
-  Future<List<ChatEvent>> _events() async {
+  Future<List<ChatEvent>> _events({String branchId = branch}) async {
     final events = <ChatEvent>[];
     var cursor = 0;
     while (true) {
       final page = await chat.replay(
         afterSequence: cursor,
         limit: 1000,
-        branchId: branch,
+        branchId: branchId,
       );
       events.addAll(page);
       if (page.length < 1000) break;
@@ -1166,9 +1175,28 @@ class DesktopController extends ChangeNotifier {
     }
     meetings = all;
     transcriptPassageCount = await memory.liveMeetingSourceCount();
+    final projected = _projectTurns(await _events());
+    final reports = await chat.readReports(branch);
+    for (final turn in projected.turns) {
+      final report = reports[turn.runId];
+      if (report == null || turn.status != RunStatus.succeeded) continue;
+      turn.reports = List.unmodifiable([
+        for (final doc in jsonDecode(report) as List)
+          StoredReport.fromJson(doc as Map<String, dynamic>),
+      ]);
+    }
+    timeline = projected.timeline;
+    turns = projected.turns;
+    if (notify) notifyListeners();
+  }
+
+  /// The turns and recording activity a branch's events describe.
+  ({List<Object> timeline, List<SavedTurn> turns}) _projectTurns(
+    List<ChatEvent> events,
+  ) {
     final byRun = <String, SavedTurn>{};
     final items = <Object>[];
-    for (final event in await _events()) {
+    for (final event in events) {
       switch (event.data) {
         case UserSubmitted(:final runId, :final text):
           final turn = SavedTurn(
@@ -1195,27 +1223,20 @@ class DesktopController extends ChangeNotifier {
           break;
       }
     }
-    final reports = await chat.readReports(branch);
-    for (final entry in reports.entries) {
-      final turn = byRun[entry.key];
-      if (turn == null || turn.status != RunStatus.succeeded) continue;
-      turn.reports = List.unmodifiable([
-        for (final doc in jsonDecode(entry.value) as List)
-          StoredReport.fromJson(doc as Map<String, dynamic>),
-      ]);
-    }
     // Fail closed at load, before UI rendering, on unsupported completed payloads.
     for (final turn in byRun.values) {
       if (turn.status == RunStatus.succeeded && turn.answer == null) {
         throw const FormatException('Completed run has no answer envelope');
       }
     }
-    timeline = [
+    final timeline = [
       for (final item in items)
         if (item is! SavedTurn || byRun.containsKey(item.runId)) item,
     ];
-    turns = timeline.whereType<SavedTurn>().toList();
-    if (notify) notifyListeners();
+    return (
+      timeline: timeline,
+      turns: timeline.whereType<SavedTurn>().toList(),
+    );
   }
 
   void configure(SessionProvider? value) {
@@ -2432,19 +2453,74 @@ class DesktopController extends ChangeNotifier {
     String? activeRecordingId,
     String? scopedMeetingId,
     bool useExplicitScope = false,
-    bool fromOtherApp = false,
   }) => _ask(
     question,
     client: client,
     activeRecordingId: activeRecordingId,
     scopedMeetingId: scopedMeetingId,
     useExplicitScope: useExplicitScope,
-    fromOtherApp: fromOtherApp,
   );
 
   /// Submission ids of questions another app asked through the MCP server.
   /// Kept in the chat journal, so learning skips them after a restart too.
   static const otherAppSubmissionPrefix = 'mcp-submission-';
+
+  /// Each question from another app runs on its own new branch with this
+  /// prefix: no desktop chat history goes in, and nothing it says joins the
+  /// user's desktop chat.
+  static const otherAppBranchPrefix = 'mcp-ask-';
+
+  /// Answers a question from another app (the MCP server's `ask` tool) in a
+  /// fresh, isolated context, passes the finished turn to [read], then
+  /// deletes it. The turn sees none of the user's desktop chat and gets no
+  /// personal memory tools; it keeps the read-only meeting tools.
+  Future<T> askFromOtherApp<T>(
+    String question, {
+    String? scopedMeetingId,
+    required Future<T> Function(SavedTurn? turn) read,
+  }) async {
+    final branchId = '$otherAppBranchPrefix${newId()}';
+    await chat.createConversation(
+      _writer,
+      conversationId: branchId,
+      branchId: branchId,
+      title: 'Question from another app',
+    );
+    try {
+      await _ask(
+        question,
+        scopedMeetingId: scopedMeetingId,
+        useExplicitScope: true,
+        fromOtherApp: true,
+        askBranch: branchId,
+      );
+      final turns = _projectTurns(await _events(branchId: branchId)).turns;
+      return await read(turns.lastOrNull);
+    } finally {
+      await _forgetOtherAppBranch(branchId);
+    }
+  }
+
+  /// Deletes every finished turn on another app's branch: the request, the
+  /// answer and tool payloads. Best effort; an unfinished run is recovered and
+  /// deleted the next time Duo opens.
+  Future<void> _forgetOtherAppBranch(String branchId) async {
+    try {
+      final runs = [
+        for (final event in await _events(branchId: branchId))
+          if (event.data case UserSubmitted(:final runId)) runId,
+      ];
+      for (final runId in runs) {
+        if ((await chat.run(runId)).status == RunStatus.queued) {
+          await chat.cancel(_writer, runId);
+        }
+      }
+      if (runs.isEmpty) return;
+      await chat.deleteTurns(_writer, branchId: branchId, runIds: runs);
+    } on Object {
+      // Left for the cleanup at open.
+    }
+  }
 
   Future<void> _ask(
     String question, {
@@ -2454,10 +2530,13 @@ class DesktopController extends ChangeNotifier {
     String? scopedMeetingId,
     bool useExplicitScope = false,
     bool fromOtherApp = false,
+    String askBranch = branch,
   }) async {
     // Another app's question changes nothing and teaches Duo nothing about
     // the user.
     final readOnly = fromOtherApp;
+    // Another app's question never sees or joins the desktop chat.
+    assert(fromOtherApp == (askBranch != branch));
     if (question.trim().isEmpty || question.length > 4000) {
       throw ArgumentError('Enter a question of 1–4,000 characters.');
     }
@@ -2493,8 +2572,8 @@ class DesktopController extends ChangeNotifier {
       if (retryRunId == null) {
         await chat.submit(
           _writer,
-          branchId: branch,
-          expectedVersion: (await chat.branchHead(branch)).version,
+          branchId: askBranch,
+          expectedVersion: (await chat.branchHead(askBranch)).version,
           submissionId: fromOtherApp
               ? '$otherAppSubmissionPrefix$id'
               : 'submission-$id',
@@ -2663,7 +2742,7 @@ class DesktopController extends ChangeNotifier {
             ),
           ).assemble(
             writer: _writer,
-            branchId: branch,
+            branchId: askBranch,
             runId: id,
             isCancelled: isCancelled,
             limits: ContextLimits(
@@ -2713,7 +2792,9 @@ class DesktopController extends ChangeNotifier {
         ],
       ];
       final semanticScores = await embeddings.semanticScores();
-      final personal = personalTools = personalMemoryEnabled
+      // Personal memory stays private to the user: another app's question
+      // gets neither its search nor its save tools.
+      final personal = personalTools = personalMemoryEnabled && !fromOtherApp
           ? PersonalMemoryTools(
               personalMemory,
               canSave: retryRunId == null && !readOnly,
@@ -2935,8 +3016,9 @@ class DesktopController extends ChangeNotifier {
                 ],
               if (answer.web.isNotEmpty)
                 'webEvidence': [for (final w in answer.web) w.toJson()],
-              if (answer.limitations.isNotEmpty)
-                'limitations': answer.limitations,
+              if ([...answer.limitations, ?_actionsNotDone(id)]
+                  case final limitations when limitations.isNotEmpty)
+                'limitations': limitations,
               if (outcome.notesWritten.isNotEmpty)
                 'noteLinks': [
                   for (final note in outcome.notesWritten)
@@ -3057,6 +3139,24 @@ class DesktopController extends ChangeNotifier {
         }
       }
     }
+  }
+
+  /// A note listing the agent actions of [runId] that were denied or failed,
+  /// for example "Not done: Post a Slack message to #general (denied)."
+  /// Saved with the answer, so the answer never reads as if they happened
+  /// after the session's action receipts are gone.
+  String? _actionsNotDone(String runId) {
+    final missed = [
+      for (final entry in agentActions.forRun(runId))
+        if (switch (entry.state) {
+              AgentActionState.denied => 'denied',
+              AgentActionState.failed => 'failed',
+              _ => null,
+            }
+            case final outcome?)
+          '${agentActionLabel(entry.action)} ($outcome)',
+    ];
+    return missed.isEmpty ? null : 'Not done: ${missed.join(', ')}.';
   }
 
   /// Hands a finished exchange to background personal memory learning.

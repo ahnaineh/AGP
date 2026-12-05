@@ -41,6 +41,23 @@ class AgentActionEntry {
   Completer<bool>? _decision;
 }
 
+/// A short name for [action] that says where it was going, without the
+/// message or event body: "Post a Slack message to #general".
+String agentActionLabel(AgentAction action) {
+  String? detail(String label) {
+    for (final (name, value) in action.details) {
+      if (name == label && value.trim().isNotEmpty) return value.trim();
+    }
+    return null;
+  }
+
+  return switch ((detail('Channel'), detail('Event'))) {
+    (final channel?, _) => '${action.title} to $channel',
+    (_, final event?) => '${action.title} "$event"',
+    _ => action.title,
+  };
+}
+
 /// The "Agent actions" setting and the actions of current chat turns.
 ///
 /// The setting is remembered in `agent-actions.json` in the workspace. The

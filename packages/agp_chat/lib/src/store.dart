@@ -189,6 +189,15 @@ final class ChatStore {
     });
   }
 
+  /// Every branch whose id starts with [prefix], in id order.
+  Future<List<String>> branchIds({String prefix = ''}) async => [
+    for (final row in await _rows(
+      'SELECT id FROM branches WHERE substr(id,1,length(?))=? ORDER BY id',
+      [prefix, prefix],
+    ))
+      row.read<String>('id'),
+  ];
+
   Future<Head> branchHead(String branchId) async => _head(
     await _one('SELECT head_sequence,version FROM branches WHERE id=?', [
       checkedId(branchId),
