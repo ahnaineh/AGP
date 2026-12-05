@@ -390,6 +390,118 @@ void main() {
     expect(outcome.answer!.sources.single.sourceId, 'src-m1');
   });
 
+  test('a stripped invented citation leaves the answer partial', () async {
+    final outcome = await ask(
+      agent((r) {
+        final outputs = toolOutputs(r);
+        if (outputs.isEmpty) return toolCall('agp_search', {'query': 'fee'});
+        return answer(
+          'Two dollars [${firstCite(outputs.last)}]. Budget 900 [S99].',
+          citations: [firstCite(outputs.last), 'S99'],
+        );
+      }),
+    );
+    expect(outcome.failure, isNull);
+    // The uncited claim stays, so the answer is no longer fully supported.
+    expect(outcome.answer!.status, AnswerStatus.partial);
+    expect(outcome.answer!.sources.single.sourceId, 'src-m1');
+    expect(outcome.answer!.limitations, [
+      'Removed 1 citation(s) to evidence the assistant was not shown.',
+    ]);
+  });
+
+  ModelResponse cutOff(String value) => ModelResponse(
+    finishReason: FinishReason.length,
+    message: Message(
+      role: Role.model,
+      content: [TextPart(text: value)],
+    ),
+  );
+
+  for (final (reply, saved) in [
+    // A structured reply keeps only the readable prefix of its answer.
+    (
+      r'{"answer":"Two dollars \"flat\", per deli',
+      'Two dollars "flat", per deli',
+    ),
+    // Plain text is kept as it is.
+    ('Two dollars flat, I th', 'Two dollars flat, I th'),
+  ]) {
+    test('a reply cut off every time is saved as partial: $reply', () async {
+      final outcome = await ask(agent((_) => cutOff(reply)));
+      expect(outcome.failure, isNull);
+      expect(outcome.answer!.text, saved);
+      expect(outcome.answer!.status, AnswerStatus.partial);
+      expect(outcome.answer!.sources, isEmpty);
+      expect(outcome.answer!.limitations, [
+        'The reply had no verified structure or citations.',
+      ]);
+    });
+  }
+
+  test(
+    'a cut-off JSON reply with no readable answer is a protocol error',
+    () async {
+      final outcome = await ask(
+        agent((_) => cutOff('{"status":"answered","citations":["S1"],"answ')),
+      );
+      expect(outcome.failure, 'model_protocol');
+      expect(outcome.answer, isNull);
+    },
+  );
+
+  test(
+    'a malformed function call or incomplete reply is asked again',
+    () async {
+      var calls = 0;
+      final outcome = await ask(
+        agent((r) {
+          if (calls++ == 0) throw const RecoverableReplyFailure();
+          expect(r.messages.last.text, contains('could not be read'));
+          return answer('Not discussed.', status: 'not_found');
+        }),
+      );
+      expect(outcome.failure, isNull);
+      expect(outcome.recoveredErrors, 1);
+      expect(outcome.answer!.status, AnswerStatus.notFound);
+    },
+  );
+
+  test('a reply that is never readable ends as a protocol error', () async {
+    var calls = 0;
+    final outcome = await ask(
+      agent((_) {
+        calls++;
+        throw const RecoverableReplyFailure();
+      }),
+    );
+    expect(outcome.failure, 'model_protocol');
+    expect(calls, greaterThan(1));
+  });
+
+  test('readablePartialAnswer decodes the answer prefix', () {
+    expect(
+      readablePartialAnswer('{"answer":"Jon will book the tele'),
+      'Jon will book the tele',
+    );
+    // The text alias, escapes, a cut \u escape and a fence.
+    expect(
+      readablePartialAnswer('```json\n{"text": "a\\nb\\u00e9\\u00'),
+      'a\nbé',
+    );
+    // A nested "answer" is not the top-level one.
+    expect(
+      readablePartialAnswer('{"presentation":{"answer":"no"},"answer":"yes'),
+      'yes',
+    );
+    // A cut surrogate pair drops its first half.
+    expect(readablePartialAnswer(r'{"answer":"ok \ud83d'), 'ok');
+    expect(readablePartialAnswer('{"answer":"'), isNull);
+    expect(readablePartialAnswer('{"citations":["S1"'), isNull);
+    expect(readablePartialAnswer('  plain  '), 'plain');
+    expect(readablePartialAnswer('  '), isNull);
+  });
+
   test('when the budget runs out the model answers with what it has', () async {
     final offered = <bool>[];
     final outcome = await ask(
