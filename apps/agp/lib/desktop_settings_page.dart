@@ -20,6 +20,7 @@ import 'desktop_speech_profiles.dart';
 import 'desktop_transcription_vocabulary.dart';
 import 'ui/preferences/ui_preferences_store.dart';
 import 'ui/settings/appearance_settings_section.dart';
+import 'ui/settings/mcp_server_settings.dart';
 import 'ui/settings/embedding_model_panel.dart';
 import 'ui/settings/models_and_keys_section.dart';
 import 'ui/settings/privacy_data_section.dart';
@@ -194,6 +195,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
           DesktopIntegrationSettings(c.integrations),
           const SizedBox(height: 16),
           McpServersSection(mcp: c.mcp),
+          McpServerSettings(server: c.mcpServer),
         ],
       ),
       _Section.advanced => _advanced(context),
