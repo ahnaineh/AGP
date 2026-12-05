@@ -17,6 +17,23 @@ EECE 503P project by Ali Hnaineh and Aseel Mousa. The code and package names sti
 | **Models** | Any OpenRouter model, OpenAI, Anthropic, Gemini, Ollama, ChatGPT plans and installed agents. You choose a model per role (chat, memory, notes, compaction, Heads Up) in **Settings → AI models**. |
 | **Privacy and control** | Data retention and full reset, keys kept in the system credential store, dictation into the chat box, and four colour themes (Avocado, Figs, Sea, Sunflower). |
 
+## What makes Duo different
+
+Many meeting apps record, transcribe, summarise and let you chat with the transcript. Some are local-first too: [Anarlog](https://www.producthunt.com/p/hyprnote/anarlog) (formerly Hyprnote) is open source, runs on Windows, macOS and Linux, keeps data in local SQLite and supports local models. Duo's differences are in how it answers, what it does during the meeting, and how much of that is measured:
+
+| | Duo | Local-first notepads (e.g. Anarlog) | Cloud note-takers (e.g. Otter, Fireflies, Zoom AI) |
+| --- | --- | --- | --- |
+| Where your meetings live | On your machine | On your machine | Mostly on the vendor's servers |
+| Joins the call as a bot | No, records device audio | No | Often |
+| How questions are answered | An **agent** that plans its own searches across all meetings, reads the original lines and searches again when the first try is not enough | Chat over transcripts and notes | Chat over transcripts and notes |
+| Proof behind each answer | Every claim cites the exact transcript line, and citations are **re-checked before the answer is saved** | Varies | Varies |
+| During the meeting | **Heads Up**: live pop-ups for proposals, agreements, corrections, conflicts and action items, each with the exact quote | Live transcript and notes; no live alerts in its published feature list | Live transcript; in-meeting assistant varies |
+| Taking actions | Calendar, Slack and MCP actions need your approval; instructions spoken in a meeting are treated as data, not commands (tested) | — | Varies |
+| Arabic and mixed-language meetings | Arabic search variants and cross-lingual query translation; English, Arabic and French Heads Up cases | Depends on the model | Depends on the vendor |
+| Published evidence | Measured against a simpler design (0.908 vs 0.562), reproducible offline for $0, independent rerun and a Failure Matrix | — | — |
+
+In short: **local like the privacy-first apps, but with an agent whose answers are cited and checked, live Heads Up during the meeting, and results anyone can reproduce.** The comparison is based on each product's public description as of December 2026; "varies" means it depends on the plan or version.
+
 ## Evaluating the project (start here)
 
 Follow these steps in order. Steps 1 and 3 need no API key.
