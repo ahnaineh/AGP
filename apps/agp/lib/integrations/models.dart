@@ -50,11 +50,17 @@ class IntegrationSource {
     required this.text,
     required this.url,
     this.time,
+    this.end,
+    this.attendees = const [],
   });
   final String id;
   final String text;
   final Uri url;
   final String? time;
+
+  /// Calendar events only: the end time and attendee emails.
+  final String? end;
+  final List<String> attendees;
 }
 
 sealed class IntegrationAction {

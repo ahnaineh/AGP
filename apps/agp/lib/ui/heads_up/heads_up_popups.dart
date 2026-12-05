@@ -58,9 +58,23 @@ class HeadsUpPopupStack extends StatefulWidget {
     this.onHide,
     this.onReviewAll,
     this.onChange,
+    this.reminders,
+    this.onDone,
+    this.onSnooze,
     this.autoHide = const Duration(seconds: 8),
     this.maxVisible = 3,
   });
+
+  /// Items that came back (deadline, reminder, snooze, upcoming meeting).
+  /// They pop up whether or not a meeting is recording. Only ones that
+  /// arrive after the stack is built show.
+  final List<HeadsUpReminder> Function()? reminders;
+
+  /// Marks a resurfaced item done. Null hides the button.
+  final ValueChanged<HeadsUpItem>? onDone;
+
+  /// Snoozes a resurfaced item for an hour. Null hides the button.
+  final ValueChanged<HeadsUpItem>? onSnooze;
 
   /// Notifies when items or the live meeting change.
   final Listenable listenable;
@@ -90,6 +104,10 @@ class HeadsUpPopupStack extends StatefulWidget {
 class _HeadsUpPopupStackState extends State<HeadsUpPopupStack> {
   final _tracker = HeadsUpChangeTracker();
   final _queue = <HeadsUpChange>[];
+
+  /// Why each resurfaced card is showing, by item ID.
+  final _reasons = <String, HeadsUpResurface>{};
+  int _reminderSeq = -1;
 
   @override
   void initState() {
@@ -123,15 +141,41 @@ class _HeadsUpPopupStackState extends State<HeadsUpPopupStack> {
     }
     final changes = _tracker.update(meeting, items);
     final current = {for (final item in items) item.id: item};
+    final returned = <HeadsUpChange>[];
+    try {
+      final reminders = widget.reminders?.call() ?? const [];
+      final last = reminders.lastOrNull?.seq ?? 0;
+      if (_reminderSeq < 0) {
+        _reminderSeq = last;
+      } else {
+        for (final reminder in reminders) {
+          if (reminder.seq <= _reminderSeq) continue;
+          _reasons[reminder.item.id] = reminder.reason;
+          returned.removeWhere((r) => r.item.id == reminder.item.id);
+          returned.add((item: reminder.item, updated: false));
+        }
+        _reminderSeq = last > _reminderSeq ? last : _reminderSeq;
+      }
+    } catch (_) {
+      // Reminders are best effort.
+    }
+    bool replaced(String id) =>
+        changes.any((change) => change.item.id == id) ||
+        returned.any((change) => change.item.id == id);
     final next = [
       for (final popup in _queue)
-        if (meeting != null &&
+        if (_reasons.containsKey(popup.item.id) && !replaced(popup.item.id))
+          popup
+        else if (meeting != null &&
             popup.item.meetingId == meeting &&
             !(current[popup.item.id]?.dismissed ?? true) &&
-            !changes.any((change) => change.item.id == popup.item.id))
+            !replaced(popup.item.id))
           (item: current[popup.item.id]!, updated: popup.updated),
-      ...changes,
+      for (final change in changes)
+        if (!returned.any((r) => r.item.id == change.item.id)) change,
+      ...returned,
     ];
+    _reasons.removeWhere((id, _) => !next.any((popup) => popup.item.id == id));
     for (final change in changes) {
       widget.onChange?.call(change);
     }
@@ -152,7 +196,10 @@ class _HeadsUpPopupStackState extends State<HeadsUpPopupStack> {
 
   void _remove(HeadsUpItem item) {
     if (!mounted) return;
-    setState(() => _queue.removeWhere((popup) => popup.item.id == item.id));
+    setState(() {
+      _queue.removeWhere((popup) => popup.item.id == item.id);
+      _reasons.remove(item.id);
+    });
   }
 
   @override
@@ -194,6 +241,23 @@ class _HeadsUpPopupStackState extends State<HeadsUpPopupStack> {
                 padding: EdgeInsets.only(bottom: tokens.spaceSm),
                 child: HeadsUpPopupCard(
                   change: popup,
+                  reason: _reasons[popup.item.id]?.label,
+                  onDone:
+                      widget.onDone == null ||
+                          !_reasons.containsKey(popup.item.id)
+                      ? null
+                      : () {
+                          _remove(popup.item);
+                          widget.onDone!(popup.item);
+                        },
+                  onSnooze:
+                      widget.onSnooze == null ||
+                          !_reasons.containsKey(popup.item.id)
+                      ? null
+                      : () {
+                          _remove(popup.item);
+                          widget.onSnooze!(popup.item);
+                        },
                   autoHide: widget.autoHide,
                   onTimeout: () => _remove(popup.item),
                   onOpen: () {
@@ -269,9 +333,16 @@ class HeadsUpPopupCard extends StatefulWidget {
     required this.onTimeout,
     this.onDismiss,
     this.onCalendarDraft,
+    this.reason,
+    this.onDone,
+    this.onSnooze,
     this.autoHide = const Duration(seconds: 8),
   });
 
+  /// Why a resurfaced item is back, e.g. "Overdue". Null for a new item.
+  final String? reason;
+  final VoidCallback? onDone;
+  final VoidCallback? onSnooze;
   final HeadsUpChange change;
   final VoidCallback onOpen;
   final VoidCallback onHide;
@@ -324,9 +395,12 @@ class _HeadsUpPopupCardState extends State<HeadsUpPopupCard> {
     final quote = latest.evidence.firstOrNull;
     final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final title = headsUpTitle(item);
-    final heading = widget.change.updated
+    final heading = widget.reason != null
+        ? '${widget.reason} · ${style.label}'
+        : widget.change.updated
         ? 'Updated · ${style.label}'
         : style.label;
+    final facts = headsUpFactLine(item);
 
     final card = Semantics(
       liveRegion: true,
@@ -417,6 +491,18 @@ class _HeadsUpPopupCardState extends State<HeadsUpPopupCard> {
                         ),
                       ],
                     ),
+                    if (facts != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4, right: 8),
+                        child: Text(
+                          facts,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: style.foreground,
+                          ),
+                        ),
+                      ),
                     if (quote != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 6, right: 8),
@@ -466,6 +552,24 @@ class _HeadsUpPopupCardState extends State<HeadsUpPopupCard> {
                             onPressed: calendar,
                             icon: const Icon(Icons.event_outlined, size: 15),
                             label: const Text('Calendar draft'),
+                          ),
+                        if (widget.onDone case final done?)
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: done,
+                            icon: const Icon(Icons.check, size: 15),
+                            label: const Text('Done'),
+                          ),
+                        if (widget.onSnooze case final snooze?)
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              foregroundColor: tokens.textSecondary,
+                            ),
+                            onPressed: snooze,
+                            child: const Text('Snooze 1 h'),
                           ),
                         if (widget.onDismiss case final dismiss?)
                           TextButton(

@@ -26,6 +26,12 @@ class HeadsUpItemCard extends StatefulWidget {
     this.onJumpToTurn,
     this.onOpenReceiptUrl,
     this.onSeen,
+    this.state,
+    this.onToggleDone,
+    this.onSnooze,
+    this.onRemind,
+    this.onSlackDraft,
+    this.onOpenMeeting,
   });
 
   final HeadsUpItem item;
@@ -49,6 +55,19 @@ class HeadsUpItemCard extends StatefulWidget {
   /// Called when the user opens the item, so it stops showing as new.
   final VoidCallback? onSeen;
 
+  /// Done, snoozed and reminder state. Null hides the state chips.
+  final HeadsUpItemState? state;
+
+  /// Each null hides its button.
+  final VoidCallback? onToggleDone;
+  final ValueChanged<DateTime>? onSnooze;
+  final ValueChanged<DateTime>? onRemind;
+  final VoidCallback? onSlackDraft;
+
+  /// Opens the meeting a quote came from, e.g. an earlier meeting.
+  final void Function(String meetingId, FinalizedSpeechTurn turn)?
+  onOpenMeeting;
+
   @override
   State<HeadsUpItemCard> createState() => _HeadsUpItemCardState();
 }
@@ -70,6 +89,14 @@ class _HeadsUpItemCardState extends State<HeadsUpItemCard> {
     final style = HeadsUpKindStyle.of(latest.kind, tokens);
     final dismissed = item.dismissed;
     final actionLine = headsUpActionLine(latest, widget.draft);
+    final factLine = headsUpFactLine(item);
+    final state = widget.state;
+    final done = state?.done ?? false;
+    final snoozed = state?.snoozedUntil?.isAfter(DateTime.now()) ?? false;
+    final crossMeeting = const {
+      HeadsUpKind.pastConflict,
+      HeadsUpKind.prep,
+    }.contains(latest.kind);
     final firstTurn = latest.evidence.firstOrNull?.turn;
     final highlight = widget.focused
         ? tokens.accent
@@ -126,6 +153,38 @@ class _HeadsUpItemCardState extends State<HeadsUpItemCard> {
                                   background: tokens.surfaceSubtle,
                                   outlined: true,
                                 ),
+                              if (headsUpFacts(item)?['yours'] == true)
+                                HeadsUpChip(
+                                  label: 'Yours',
+                                  icon: Icons.person_outline,
+                                  foreground: tokens.accent,
+                                  background: tokens.accentSoft,
+                                ),
+                              if (done)
+                                HeadsUpChip(
+                                  label: 'Done',
+                                  icon: Icons.check_circle_outline,
+                                  foreground: tokens.success,
+                                  background: tokens.successSoft,
+                                ),
+                              if (snoozed)
+                                HeadsUpChip(
+                                  label:
+                                      'Snoozed until '
+                                      '${headsUpWhen(state!.snoozedUntil!)}',
+                                  icon: Icons.snooze,
+                                  foreground: tokens.textMuted,
+                                  background: tokens.surfaceSubtle,
+                                  outlined: true,
+                                ),
+                              if (state?.remindAt case final at?)
+                                HeadsUpChip(
+                                  label: 'Reminder ${headsUpWhen(at)}',
+                                  icon: Icons.notifications_none,
+                                  foreground: tokens.textMuted,
+                                  background: tokens.surfaceSubtle,
+                                  outlined: true,
+                                ),
                             ],
                           ),
                         ),
@@ -157,11 +216,11 @@ class _HeadsUpItemCardState extends State<HeadsUpItemCard> {
                       child: Text(
                         headsUpTitle(item),
                         style: theme.textTheme.titleSmall?.copyWith(
-                          color: dismissed
+                          color: dismissed || done
                               ? tokens.textMuted
                               : tokens.textPrimary,
                           fontWeight: FontWeight.w700,
-                          decoration: dismissed
+                          decoration: dismissed || done
                               ? TextDecoration.lineThrough
                               : null,
                           decorationColor: tokens.textMuted,
@@ -190,15 +249,49 @@ class _HeadsUpItemCardState extends State<HeadsUpItemCard> {
                           ],
                         ),
                       ),
+                    if (factLine != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          factLine,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: style.foreground,
+                          ),
+                        ),
+                      ),
                     for (final source in latest.evidence)
                       Padding(
                         padding: EdgeInsets.only(top: tokens.spaceSm),
-                        child: HeadsUpQuote(
-                          source: source,
-                          accent: dismissed
-                              ? tokens.borderStrong
-                              : style.foreground,
-                          onJump: widget.onJumpToTurn,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            HeadsUpQuote(
+                              source: source,
+                              accent: dismissed
+                                  ? tokens.borderStrong
+                                  : style.foreground,
+                              // A quote from another meeting cannot jump
+                              // in this transcript.
+                              onJump:
+                                  source.turn.meetingId == item.meetingId &&
+                                      !crossMeeting
+                                  ? widget.onJumpToTurn
+                                  : null,
+                            ),
+                            if (widget.onOpenMeeting case final open?
+                                when crossMeeting ||
+                                    source.turn.meetingId != item.meetingId)
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  foregroundColor: tokens.textSecondary,
+                                ),
+                                onPressed: () =>
+                                    open(source.turn.meetingId, source.turn),
+                                icon: const Icon(Icons.open_in_new, size: 14),
+                                label: const Text('Open in meeting'),
+                              ),
+                          ],
                         ),
                       ),
                     if (widget.calendarReceipt case final receipt?)
@@ -231,6 +324,46 @@ class _HeadsUpItemCardState extends State<HeadsUpItemCard> {
                                   ? 'Approve event'
                                   : 'Calendar draft',
                             ),
+                          ),
+                        if (widget.onToggleDone case final toggle?
+                            when !dismissed)
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              foregroundColor: done
+                                  ? tokens.textSecondary
+                                  : tokens.success,
+                            ),
+                            onPressed: toggle,
+                            icon: Icon(
+                              done ? Icons.undo : Icons.check,
+                              size: 15,
+                            ),
+                            label: Text(done ? 'Reopen' : 'Mark done'),
+                          ),
+                        if (widget.onSlackDraft case final slack?
+                            when !dismissed && !done)
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: slack,
+                            icon: const Icon(Icons.forum_outlined, size: 15),
+                            label: const Text('Slack follow-up'),
+                          ),
+                        if (widget.onRemind case final remind?
+                            when !dismissed && !done)
+                          HeadsUpTimeMenu(
+                            label: 'Remind me',
+                            icon: Icons.notifications_none,
+                            onPicked: remind,
+                          ),
+                        if (widget.onSnooze case final snooze?
+                            when !dismissed && !done)
+                          HeadsUpTimeMenu(
+                            label: 'Snooze',
+                            icon: Icons.snooze,
+                            onPicked: snooze,
                           ),
                         if (!dismissed && widget.onEditTitle != null)
                           TextButton(
@@ -553,6 +686,7 @@ List<Widget> headsUpListChildren({
   required List<HeadsUpItem> items,
   required HeadsUpGrouping grouping,
   required Widget Function(HeadsUpItem item) card,
+  bool Function(HeadsUpItem item)? resting,
 }) {
   final tokens = AgpThemeTokens.of(context);
   final theme = Theme.of(context);
@@ -560,6 +694,53 @@ List<Widget> headsUpListChildren({
     padding: EdgeInsets.only(bottom: tokens.spaceSm),
     child: child,
   );
+  if (resting != null) {
+    // Done and snoozed items wait at the end, out of the way.
+    final later = items.where(resting).toList();
+    if (later.isNotEmpty) {
+      return [
+        ...headsUpListChildren(
+          context: context,
+          items: [
+            for (final item in items)
+              if (!later.contains(item)) item,
+          ],
+          grouping: grouping,
+          card: card,
+        ),
+        Padding(
+          padding: EdgeInsets.only(
+            top: tokens.spaceXs,
+            bottom: tokens.spaceXs + 2,
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.done_all, size: 16, color: tokens.textMuted),
+              const SizedBox(width: 6),
+              Text(
+                'DONE AND SNOOZED',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: tokens.textMuted,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.8,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '${later.length}',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: tokens.textMuted,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(child: Divider(color: tokens.borderSubtle)),
+            ],
+          ),
+        ),
+        for (final item in later) spaced(card(item)),
+      ];
+    }
+  }
   if (grouping == HeadsUpGrouping.time) {
     int said(HeadsUpItem item) => item.history.last.evidence.fold(
       0,
@@ -726,6 +907,110 @@ class HeadsUpEmptyState extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// A short local time: "15:30" today, else "Dec 4 09:00".
+String headsUpWhen(DateTime at) {
+  final local = at.toLocal();
+  final now = DateTime.now();
+  final hm =
+      '${local.hour.toString().padLeft(2, '0')}:'
+      '${local.minute.toString().padLeft(2, '0')}';
+  if (local.year == now.year &&
+      local.month == now.month &&
+      local.day == now.day) {
+    return hm;
+  }
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  return '${months[local.month - 1]} ${local.day} $hm';
+}
+
+/// The preset times offered by Snooze and Remind me, from [now].
+List<(String, DateTime)> headsUpTimeChoices(DateTime now) {
+  final tomorrow = DateTime(now.year, now.month, now.day + 1, 9);
+  final untilMonday = (8 - now.weekday) % 7;
+  final monday = DateTime(
+    now.year,
+    now.month,
+    now.day + (untilMonday == 0 ? 7 : untilMonday),
+    9,
+  );
+  return [
+    ('In 1 hour', now.add(const Duration(hours: 1))),
+    ('In 3 hours', now.add(const Duration(hours: 3))),
+    ('Tomorrow 09:00', tomorrow),
+    ('Next Monday 09:00', monday),
+  ];
+}
+
+/// A compact button with preset times and "Pick a time…".
+class HeadsUpTimeMenu extends StatelessWidget {
+  const HeadsUpTimeMenu({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onPicked,
+  });
+
+  final String label;
+  final IconData icon;
+  final ValueChanged<DateTime> onPicked;
+
+  Future<void> _pick(BuildContext context) async {
+    final now = DateTime.now();
+    final day = await showDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: DateTime(now.year, now.month, now.day),
+      lastDate: now.add(const Duration(days: 365)),
+    );
+    if (day == null || !context.mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(now.add(const Duration(hours: 1))),
+    );
+    if (time == null) return;
+    final at = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+    if (at.isAfter(DateTime.now())) onPicked(at);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    return MenuAnchor(
+      menuChildren: [
+        for (final (name, at) in headsUpTimeChoices(DateTime.now()))
+          MenuItemButton(onPressed: () => onPicked(at), child: Text(name)),
+        MenuItemButton(
+          onPressed: () => _pick(context),
+          child: const Text('Pick a time…'),
+        ),
+      ],
+      builder: (context, controller, _) => TextButton.icon(
+        style: TextButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          foregroundColor: tokens.textSecondary,
+        ),
+        onPressed: () =>
+            controller.isOpen ? controller.close() : controller.open(),
+        icon: Icon(icon, size: 15),
+        label: Text(label),
       ),
     );
   }

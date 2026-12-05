@@ -267,4 +267,9 @@ String _kindLabel(HeadsUpKind kind) => switch (kind) {
   HeadsUpKind.corrected => 'Correction',
   HeadsUpKind.conflict => 'Conflict',
   HeadsUpKind.action => 'Action',
+  HeadsUpKind.pastConflict => 'Conflict with an earlier meeting',
+  HeadsUpKind.clash => 'Calendar clash',
+  HeadsUpKind.deadline => 'Deadline',
+  HeadsUpKind.question => 'Open question',
+  HeadsUpKind.prep => 'Before your meeting',
 };
