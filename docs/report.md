@@ -1,6 +1,6 @@
 # Duo: technical report
 
-Duo is a local meeting assistant. It records meetings, transcribes them, and answers questions about them with citations to the exact lines that were said. This report covers who it is for, how the agent is built, how we tested it against a simpler design, how it fails, and how to reproduce every number. Repository state: `main`, 5 December 2026. Unless marked *live*, every result here can be rebuilt offline with no API key.
+Duo is a local meeting assistant. It records meetings, transcribes them, and answers questions about them with citations to the exact lines that were said. This report covers who it is for, how the agent is built, how we tested it against a simpler design, how it fails, and how to reproduce every number. Repository state: `main`, 5 December 2026. Each result names the commit it was recorded on; the Larkspur comparison was recorded on `1189d75`, before the search passages were unified (PR #68). Unless marked *live*, every result here can be rebuilt offline with no API key.
 
 **Main finding.** On the same 110 Larkspur questions, with the same model, judge and budget, the tool-using agent scores **0.908** and single retrieval **0.562** (paired difference **+0.345**, 95% CI +0.271 to +0.423, 3 runs each). The gap holds on the held-out split (+0.354) and on fresh real meetings (AMI: 0.932 vs 0.636). The agent costs about 5× more per correct answer ($0.0107 vs $0.0021) and is slower (p50 10.8 s vs 4.0 s). [Baselines](../eval/results/2026-12-02-baselines/README.md) · [AMI](../eval/results/2026-12-02-ami/README.md)
 
@@ -18,7 +18,7 @@ How often it matters: a median of 2 meetings a week and 8 look-ups a month per p
 
 | Set | Accepted answers | Incorrect among accepted | Incorrect answers caught by "review" |
 |---|---:|---:|---:|
-| Larkspur test (held out, 3 runs) | 172 of 219 | 1 (0.6%) | 5 of 6 |
+| Larkspur test (held out, 3 runs) | 172 of 219 | 1 of 170 graded (0.6%) | 5 of 6 |
 | AMI ES2008 (fresh real meetings) | 15 of 22 | 0 | 1 of 1 |
 
 The price is review time: about 1 answer in 5 is flagged, and most flagged answers are in fact correct. Residual risk: 8.1% of accepted held-out answers miss a detail, usually one item of a list, so for "list every…" questions the user should open the citations. [Acceptance threshold](../eval/results/2026-12-05-acceptance-threshold/README.md)
@@ -31,7 +31,7 @@ The price is review time: about 1 answer in 5 is flagged, and most flagged answe
 
 **What stays deterministic.** The host sets the budget (24 model calls and 120 tool calls), issues the citation handles, re-checks every cited span under the archive's write lock before saving the answer, and rejects any Heads Up item whose quote is not found verbatim in the turn.
 
-**What needs a person.** Calendar events, Slack posts and MCP actions need approval; note and personal-memory writes need the user to opt in. [Threat model](security/threat-model.md)
+**What needs a person.** Every write or send the agent proposes (notes, personal-memory saves, Calendar events, Slack posts, MCP tools not marked read-only) waits for the user's approval under the default **Ask me** setting. A user can switch to **Auto-accept**, which acts and shows a receipt; that is a recorded residual risk. Web search asks first by default. [Threat model](security/threat-model.md)
 
 **Testing the boundary.** We ran the simplest design that uses the same parts, single retrieval, on the same cases (section 4). On AMI, all seven questions the agent won were ones where one search missed the evidence, and the agent searched again on each. [Where the answers differed](../eval/results/2026-12-02-ami/README.md#where-the-answers-differed). The extra searches cost about $0.009 more per correct answer for +0.345 per question.
 
@@ -60,7 +60,7 @@ On fresh real meetings (AMI, 22 questions) the agent scored 0.932 and single ret
 
 ## 6. Tools, state and what the user sees
 
-Each tool, its inputs and the handles it returns are listed in [Assistant execution](platform/agent-execution.md). The host validates every call; a bad call (for example an unknown tool) returns an error to the model so it can recover, and near the budget the agent is forced into a final turn without tools. Original sources, user notes and personal memory use separate handles (S, N, P) with their own lifecycles; chat history and compaction are described in [context and compaction](subsystems/chat/context-and-compaction.md).
+Each tool's required and optional inputs, its result, its errors and its side effects are listed in the [tool contracts](platform/agent-execution.md#tool-contracts), with what the user sees for each error. The host validates every call; a correctable mistake (bad arguments, an unknown tool, a handle the model was never shown) returns an error to the model so it can recover, while withdrawn evidence or a policy denial stops the run before anything is saved. Near the budget the agent is forced into a final turn without tools. Original sources, user notes and personal memory use separate handles (S, N, P) with their own lifecycles; chat history and compaction are described in [context and compaction](subsystems/chat/context-and-compaction.md).
 
 **Stale state.** If a cited source is deleted or excluded while an answer is being written, release stops and nothing is saved; the desktop re-checks citations before publishing. [Threat model](security/threat-model.md#threats-controls-and-evidence)
 

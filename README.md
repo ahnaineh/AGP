@@ -28,9 +28,9 @@ Many meeting apps record, transcribe, summarise and let you chat with the transc
 | How questions are answered | An **agent** that plans its own searches across all meetings, reads the original lines and searches again when the first try is not enough | Chat over transcripts and notes | Chat over transcripts and notes |
 | Proof behind each answer | Every claim cites the exact transcript line, and citations are **re-checked before the answer is saved** | Varies | Varies |
 | During the meeting | **Heads Up**: live pop-ups for proposals, agreements, corrections, conflicts and action items, each with the exact quote | Live transcript and notes; no live alerts in its published feature list | Live transcript; in-meeting assistant varies |
-| Taking actions | Calendar, Slack and MCP actions need your approval; instructions spoken in a meeting are treated as data, not commands (tested) | — | Varies |
+| Taking actions | Every write or send the agent proposes waits for your approval by default (**Ask me**); instructions spoken in a meeting are treated as data, not commands (tested) | — | Varies |
 | Arabic and mixed-language meetings | Arabic search variants and cross-lingual query translation; English, Arabic and French Heads Up cases | Depends on the model | Depends on the vendor |
-| Published evidence | Measured against a simpler design (0.908 vs 0.562), reproducible offline for $0, independent rerun and a Failure Matrix | — | — |
+| Published evaluation | Measured against a simpler design (0.908 vs 0.562), reproducible offline for $0, independent rerun and a Failure Matrix | Not found in public docs | Not found in public docs |
 
 In short: **local like the privacy-first apps, but with an agent whose answers are cited and checked, live Heads Up during the meeting, and results anyone can reproduce.** The comparison is based on each product's public description as of December 2026; "varies" means it depends on the plan or version.
 
@@ -112,7 +112,7 @@ You need one API key for chat, for example from [OpenRouter](https://openrouter.
 
 | # | Do this | You should see |
 | --- | --- | --- |
-| 1 | **Settings (Ctrl+,) → AI models → Add connection.** Add the OpenRouter key and pick a chat model, such as `anthropic/claude-haiku-4.5`. | The connection appears and the model is selected for **Chat** and **Heads-up**. |
+| 1 | **Settings (Ctrl+,) → AI models → Add connection.** Add the OpenRouter key and pick a chat model, such as `anthropic/claude-haiku-5.5`. | The connection appears and the model is selected for **Chat** and **Heads-up**. |
 | 2 | **Meetings → Import text.** Paste or open a transcript from [`eval/benchmarks/larkspur/meetings`](eval/benchmarks/larkspur/meetings). | The meeting appears in the library with its transcript. |
 | 3 | **Ask**: "What was decided in this meeting, and who owns each action?" | An answer within about 10–30 seconds, with citations. Hovering a citation shows the exact quote; clicking it opens that line in the transcript. |
 | 4 | **Ask** about something never said: "What colour did we choose for the office walls?" | Duo says it could not find it, with no invented fact and no unrelated citation. |

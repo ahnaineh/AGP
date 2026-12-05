@@ -26,7 +26,7 @@ Larkspur counts are answers across 3 runs (37 dev and 73 test questions per run)
 
 ## Reading this
 
-- **Accepted answers are almost never wrong.** On the held-out split, 1 of 172 accepted answers was incorrect (0.6%). On the fresh AMI meetings, 0 of 15 were. The "Review" flag caught 5 of the 6 incorrect held-out answers and the only incorrect AMI answer.
+- **Accepted answers are almost never wrong.** On the held-out split, 1 of the 170 graded accepted answers was incorrect (0.6%; the other 2 of 172 were judge errors). On the fresh AMI meetings, 0 of 15 were. The "Review" flag caught 5 of the 6 incorrect held-out answers and the only incorrect AMI answer.
 - **The cost of the rule is review time.** About 1 answer in 5 is flagged on Larkspur test (47 of 219), and 7 of 22 on AMI. Most flagged answers are in fact correct (68–71%), so the flag is cautious, not a verdict.
 - **Residual risk.** 8.1% of accepted held-out answers were partial: correct as far as they go, but missing a required detail, usually one item of a list question. For a question that asks for *every* item ("which suppliers were dropped?"), the user should still open the citations.
 - **Limits.** One model (`anthropic/claude-haiku-5.5`), one LLM judge, 22 fresh questions. The judge's stated verdict disagreed with its own checklist 15 times in 660 Larkspur grades; the harness scores from the checklist. The AMI set is too small to bound the rate of incorrect accepted answers tightly: 0 of 15 is consistent with a true rate of up to about 20% (95% one-sided).
