@@ -36,8 +36,7 @@ import '../../transcript_limits.dart';
 import '../export/export_file.dart';
 import '../export/export_menu.dart';
 import '../preferences/ui_preferences.dart';
-import '../recording/audio_popover.dart'
-    show AgpLiveRecordingDot, formatRecordingDuration;
+import '../recording/audio_popover.dart' show formatRecordingDuration;
 import '../preferences/ui_preferences_store.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'meeting_facts.dart';
