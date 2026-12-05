@@ -953,17 +953,28 @@ class DesktopController extends ChangeNotifier {
   @visibleForTesting
   http.Client? defaultAskClient;
 
-  /// Meeting [id] as the assistant and other apps may see it: not deleted,
-  /// and with active content. A meeting whose every source was excluded or
-  /// deleted is unknown (null), so its title and notes never reach a model
-  /// or another app. The MCP tools and the assistant's note tools both use
-  /// this rule.
-  Future<Meeting?> visibleMeeting(String id) async {
-    if (_deletedMeetings.contains(id) || await memory.isMeetingDeleted(id)) {
+  /// Meeting metadata for chat, export and MCP. Deleted meetings and meetings
+  /// whose sources are all excluded or deleted are hidden. A recording can
+  /// have notes before it has a transcript.
+  Future<Meeting?> visibleMeeting(
+    String id, {
+    bool allowPendingRecording = false,
+  }) async {
+    if (_deletedMeetings.contains(id)) return null;
+    final meeting = await memory.readMeeting(id, includeWithdrawn: false);
+    if (_deletedMeetings.contains(id)) return null;
+    if (meeting != null || !allowPendingRecording) return meeting;
+
+    // Capture can start before the archive has registered its meeting.
+    final capture = notes.captures
+        .where((c) => c.id == id && c.open)
+        .firstOrNull;
+    if (capture == null ||
+        await memory.hasMeetingId(id) ||
+        _deletedMeetings.contains(id)) {
       return null;
     }
-    final found = await memory.meetingSummaries(meetingId: id, limit: 1);
-    return found.firstOrNull?.meeting.id == id ? found.first.meeting : null;
+    return recordingMeeting(capture.id, capture.startedAt);
   }
 
   bool _hasWritesFromTurn(String runId) =>
@@ -2712,31 +2723,21 @@ class DesktopController extends ChangeNotifier {
       ChatContext? answerContext;
       final run = await AnswerRun.start(memory, runId: id);
       inFlight.allowLateRetentionCitation = run.allowLateRetentionCitation;
-      final activeRecording =
-          activeRecordingId == null ||
-              _deletedMeetings.contains(activeRecordingId)
+      final activeRecording = activeRecordingId == null
           ? null
-          : meetings.where((m) => m.id == activeRecordingId).firstOrNull ??
-                notes.captures
-                    .where((c) => c.id == activeRecordingId && c.open)
-                    .map((c) => recordingMeeting(c.id, c.startedAt))
-                    .firstOrNull;
-      final knownMeeting =
+          : await visibleMeeting(
+              activeRecordingId,
+              allowPendingRecording: true,
+            );
+      // Installed agents keep the selected scope to limit their tools.
+      final openMeeting =
           scopeAtSend == null || _deletedMeetings.contains(scopeAtSend)
           ? null
-          : meetings
-                    .where((meeting) => meeting.id == scopeAtSend)
-                    .firstOrNull ??
-                (activeRecording?.id == scopeAtSend ? activeRecording : null);
-      // A withdrawn meeting is not "this meeting": its title stays out of
-      // the prompt, as it does for the note tools. An installed agent keeps
-      // it, because it limits that agent's tools to the meeting.
-      final openMeeting =
-          knownMeeting == null ||
-              config.provider.installed ||
-              knownMeeting.id == activeRecording?.id
-          ? knownMeeting
-          : await visibleMeeting(knownMeeting.id);
+          : scopeAtSend == activeRecording?.id
+          ? activeRecording
+          : config.provider.installed
+          ? meetings.where((meeting) => meeting.id == scopeAtSend).firstOrNull
+          : await visibleMeeting(scopeAtSend);
       if (config.provider.installed &&
           scopeAtSend != null &&
           openMeeting == null) {
@@ -2931,11 +2932,12 @@ class DesktopController extends ChangeNotifier {
               sourceRunId: id,
             )
           : null;
-      // The live recording may have no transcript yet; any other meeting
-      // needs active content, so a withdrawn meeting's notes stay out.
       Future<bool> noteMeetingVisible(String meetingId) async =>
-          meetingId == activeRecording?.id ||
-          await visibleMeeting(meetingId) != null;
+          await visibleMeeting(
+            meetingId,
+            allowPendingRecording: meetingId == activeRecording?.id,
+          ) !=
+          null;
       final writableMeetings = [
         ...meetings,
         if (activeRecording != null &&

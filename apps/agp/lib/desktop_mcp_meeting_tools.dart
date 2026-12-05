@@ -18,11 +18,10 @@ import 'export/export_markdown.dart' show renderMarkdown;
 /// reader, the assistant's hybrid keyword and semantic search, the saved
 /// meeting account, Heads Up, and a normal read-only chat turn for `ask`.
 ///
-/// Deleted meetings and excluded sources never appear: every read goes
-/// through active sources only, meeting ids are checked against the deletion
-/// record and must still have active content (so a withdrawn meeting's title
-/// is never returned), and Heads Up quotes are rechecked against the archive
-/// on every read.
+/// Transcript reads use active sources. Meeting lookups hide deleted meetings
+/// and meetings whose sources have all been excluded or deleted. Recordings
+/// with no sources can still have notes. Heads Up rechecks its quotes against
+/// the archive on every read.
 class DesktopMeetingTools implements McpMeetingData {
   DesktopMeetingTools(this.controller);
 
@@ -43,10 +42,7 @@ class DesktopMeetingTools implements McpMeetingData {
 
   MemoryStore get _memory => controller.memory;
 
-  /// A meeting other apps may see: not deleted, and with active content, the
-  /// same rule [listMeetings] and the assistant's note tools use. A meeting
-  /// whose every source is excluded or deleted is unknown, so its title never
-  /// leaves Duo.
+  /// A meeting lookup uses the same visibility rule as the note tools.
   Future<Meeting> _meeting(String id) async =>
       await controller.visibleMeeting(id) ??
       (throw McpToolFailure('No meeting has the id "$id".'));
@@ -70,6 +66,7 @@ class DesktopMeetingTools implements McpMeetingData {
         .split(RegExp(r'\s+'))
         .where((w) => w.isNotEmpty)
         .toList();
+    // The transcript catalog gets speakers and durations from active chunks.
     final summaries = await _memory.meetingSummaries(
       startedFrom: from,
       startedBefore: before,

@@ -18,6 +18,7 @@ import 'package:agp/desktop_media_import.dart' show importedHeadsUpTurns;
 import 'package:agp/desktop_mcp_server.dart';
 import 'package:agp/desktop_web_search.dart';
 import 'package:agp/export/desktop_export.dart' show loadChatReport;
+import 'package:agp/export/export_document.dart' show ExportFootnote;
 import 'package:agp/export/export_markdown.dart' show renderMarkdown;
 import 'package:agp/integrations/journal.dart';
 import 'package:agp/subtitle_import.dart';
@@ -1156,6 +1157,16 @@ void main() {
         answer: message('{"answer":"Here are the notes.","citations":["N1"]}'),
       );
       c.defaultAskClient = external.client;
+      for (final id in ['hidden', 'gone']) {
+        expect(
+          await served('ask', {
+            'question': 'What did I note?',
+            'meeting_id': id,
+          }),
+          'error: No meeting has the id "$id".',
+        );
+      }
+      expect(external.requests, isEmpty);
       final result = await served('ask', {'question': 'What notes do I have?'});
       expect(external.outputs['notes']?['error'], 'not_found');
       for (final leaked in ['ibex', 'Hidden review']) {
@@ -1195,6 +1206,7 @@ void main() {
         operationId: 'exclude-notes-meeting',
       );
       await c.refresh();
+      await c.selectMeeting(meeting);
       expect(await report(), contains('Cited note unavailable.'));
       expect(await report(), isNot(contains('Lantern review')));
       expect(await report(), isNot(contains('heron lantern')));
@@ -1424,5 +1436,95 @@ void main() {
         isEmpty,
       );
     });
+
+    test(
+      'a recording with no transcript keeps its scope and user notes',
+      () async {
+        c.configure(offlineProvider());
+        final startedAt = DateTime.utc(2026, 11, 6, 9);
+        final id = 'capture-${startedAt.microsecondsSinceEpoch}-ab';
+        const original = 'Ask Leila about the projector.';
+        const revised = 'Ask Sam about the projector.';
+        const added = 'Bring an HDMI cable.';
+        c.notes.startCapture(id, startedAt);
+        c.notes.addUser(id, 'projector-note', original);
+        c.captureTimelineChanged();
+        await _until(() => c.meetings.any((meeting) => meeting.id == id));
+        final meeting = c.meetings.singleWhere((meeting) => meeting.id == id);
+        final read = call('agp_user_notes', {'meeting_id': id}, 'notes');
+        final answer = message(
+          '{"answer":"$original [N1]","citations":["N1"]}',
+        );
+        final live = _ScriptedModel([read], answer: answer);
+        await c.ask(
+          'What did I note?',
+          client: live.client,
+          activeRecordingId: id,
+        );
+        final liveTurn = c.turns.last;
+        expect(liveTurn.status, RunStatus.succeeded, reason: liveTurn.reason);
+
+        c.notes.endCapture(id, 1, 1500, interrupted: false);
+        c.captureTimelineChanged();
+        await c.selectMeeting(meeting);
+        expect(await c.memory.listSources(meetingId: id), isEmpty);
+
+        final desktop = _ScriptedModel([read], answer: answer);
+        await c.ask('What did I note?', client: desktop.client);
+        expect(desktop.requests.first.body, contains('Currently open meeting'));
+        expect(desktop.requests.first.body, contains(meeting.title));
+        expect(desktop.outputs['notes']?['notes'], [
+          {'cite': 'N1', 'text': original},
+        ]);
+        final desktopTurn = c.turns.last;
+        expect(
+          desktopTurn.status,
+          RunStatus.succeeded,
+          reason: desktopTurn.reason,
+        );
+        for (final turn in [liveTurn, desktopTurn]) {
+          final report = await loadChatReport(c, [turn]);
+          final footnote = report.blocks.whereType<ExportFootnote>().single;
+          expect(footnote.attribution, startsWith('${meeting.title} ·'));
+          expect(footnote.quote, original);
+        }
+
+        final external = _ScriptedModel([read], answer: answer);
+        c.defaultAskClient = external.client;
+        final externalResult = await client.callTool('ask', {
+          'question': 'What did I note?',
+          'meeting_id': id,
+        });
+        expect(
+          external.requests.first.body,
+          contains('Currently open meeting'),
+        );
+        expect(external.outputs['notes'], desktop.outputs['notes']);
+        expect(jsonDecode(externalResult)['answer'], contains('> $original'));
+        expect(external.offered, isNot(contains('agp_note_add')));
+
+        await c.agentActions.setMode(AgentActionMode.auto);
+        final write = _ScriptedModel([
+          read,
+          call('agp_note_revise', {'note': 'N1', 'text': revised}, 'revise'),
+          call('agp_note_add', {'meeting_id': id, 'text': added}, 'add'),
+        ], answer: message('{"answer":"Updated your notes.","citations":[]}'));
+        await c.ask(
+          'Change Leila to Sam and add an HDMI cable.',
+          client: write.client,
+        );
+        expect(write.outputs['revise']?['revised'], isNotNull);
+        expect(write.outputs['add']?['saved'], isNotNull);
+        expect(
+          c.turns.last.status,
+          RunStatus.succeeded,
+          reason: c.turns.last.reason,
+        );
+        expect(
+          c.notes.list(id).map((note) => note.text),
+          unorderedEquals([revised, added]),
+        );
+      },
+    );
   });
 }
