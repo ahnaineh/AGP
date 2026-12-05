@@ -386,6 +386,75 @@ void main() {
     );
   }
 
+  test(
+    'legacy Duo note citations export the stored revision’s author',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'agp-legacy-note-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final setup = await DesktopController.open(directory);
+      await setup.memory.ingestMeetingSource(_meeting, _source());
+      const excerpt = 'Duo saved the decision.';
+      setup.notes.applyCorrection(
+        runId: 'earlier-chat',
+        meetingId: _meeting.id,
+        text: '$excerpt Additional details.',
+      );
+      final saved = setup.notes.list(_meeting.id).single;
+      expect(saved.author, 'assistant');
+      final legacy = NoteCitation(
+        meetingId: saved.meetingId,
+        noteId: saved.id,
+        revision: saved.revision,
+        author: 'user',
+        endUtf16: excerpt.length,
+      );
+      await setup.close();
+
+      final store = ChatStore.open(File(p.join(directory.path, 'chat.sqlite')));
+      final writer = await store.acquireWriter('seed');
+      await store.submit(
+        writer,
+        branchId: DesktopController.branch,
+        expectedVersion: 1,
+        submissionId: 'submit',
+        runId: 'saved',
+        text: 'What did Duo save?',
+      );
+      await store.startRun(writer, 'saved');
+      await store.completeText(writer, 'saved', [
+        jsonEncode({
+          'version': 2,
+          'text': 'The decision [1].',
+          'citationOrder': ['N1'],
+          'provider': 'offline',
+          'model': 'fixture',
+          'modelCalls': 2,
+          'toolCalls': 1,
+          'sourceSequence': 1,
+          'evidence': [],
+          'noteEvidence': [legacy.toJson()],
+        }),
+      ], isCancelled: () => false);
+      await store.close();
+
+      final reopened = await DesktopController.open(directory);
+      addTearDown(reopened.close);
+      expect(reopened.turns.single.noteCitations.single.author, 'user');
+      final report = await loadChatReport(reopened, reopened.turns);
+      final footnote = report.blocks.whereType<ExportFootnote>().single;
+      expect(footnote.attribution, endsWith(' · Duo note'));
+      expect(footnote.quote, excerpt);
+
+      reopened.notes.edit(_meeting.id, saved.id, 'A newer revision.');
+      final edited = await loadChatReport(reopened, reopened.turns);
+      final unavailable = edited.blocks.whereType<ExportFootnote>().single;
+      expect(unavailable.attribution, 'Cited note unavailable.');
+      expect(unavailable.quote, isNull);
+    },
+  );
+
   test('exports keep retained notes and label retention tombstones', () async {
     final directory = await Directory.systemTemp.createTemp(
       'agp-retained-export-',

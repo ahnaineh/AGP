@@ -474,6 +474,12 @@ Future<Object?> showReplySources(
                       );
                     }
                     final originals = snapshot.data;
+                    final noteLabels = [
+                      for (final citation in notes)
+                        noteEvidenceLabel(
+                          readSavedNote(controller.notes, citation).note,
+                        ),
+                    ];
                     return ListView(
                       shrinkWrap: true,
                       padding: const EdgeInsets.only(bottom: 16),
@@ -527,7 +533,11 @@ Future<Object?> showReplySources(
                             onTap: () => Navigator.pop(context, ref),
                           ),
                         if (notes.isNotEmpty)
-                          const _SourceSection('User notes'),
+                          _SourceSection(
+                            noteLabels.every((label) => label == 'User note')
+                                ? 'User notes'
+                                : 'Meeting notes',
+                          ),
                         for (final (index, citation) in notes.indexed)
                           ListTile(
                             hoverColor: tokens.surfaceHover,
@@ -549,8 +559,8 @@ Future<Object?> showReplySources(
                             ),
                             title: Text(
                               notes.length == 1 && citationNumber == null
-                                  ? 'User note'
-                                  : 'User note ${citationNumber?.call(citation) ?? index + 1}',
+                                  ? noteLabels[index]
+                                  : '${noteLabels[index]} ${citationNumber?.call(citation) ?? index + 1}',
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: tokens.textPrimary,
                                 fontWeight: FontWeight.w600,
@@ -609,20 +619,17 @@ Future<void> showSavedNoteEvidence(
 }) async {
   final saved = readSavedNote(notes, citation);
   final deleted =
-      saved.text == null &&
+      saved.note == null &&
       (await memory?.meetingDeletedByRetention(citation.meetingId) ?? false);
-  final result = deleted
-      ? (text: null, unavailable: deletedByRetention)
-      : saved;
   if (!context.mounted) return;
   return showDialog<void>(
     context: context,
     builder: (context) {
       final tokens = AgpThemeTokens.of(context);
       final theme = Theme.of(context);
-      final unavailable = result.text == null;
+      final unavailable = saved.note == null;
       return AlertDialog(
-        title: const Text('User note citation'),
+        title: Text('${noteEvidenceLabel(saved.note)} citation'),
         content: SizedBox(
           width: 560,
           child: SingleChildScrollView(
@@ -639,7 +646,8 @@ Future<void> showSavedNoteEvidence(
               child: Padding(
                 padding: EdgeInsets.all(tokens.spaceMd),
                 child: SelectableText(
-                  result.text ?? result.unavailable!,
+                  saved.note?.text ??
+                      (deleted ? deletedByRetention : saved.unavailable!),
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: unavailable ? tokens.warning : tokens.textPrimary,
                     height: 1.5,

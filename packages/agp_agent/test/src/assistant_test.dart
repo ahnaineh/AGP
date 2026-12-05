@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:agp_agent/agp_agent.dart';
+import 'package:agp_agent/src/prompts.dart' show finalTurnNotice;
 import 'package:agp_memory/agp_memory.dart';
 import 'package:drift/native.dart';
 import 'package:genkit/genkit.dart';
@@ -1486,6 +1487,229 @@ void main() {
     expect(passage['speakers'], ['Rania']);
     expect(outcome.answer!.sources.single.sourceId, passage['source_id']);
     expect(outcome.peakContextCharacters, lessThanOrEqualTo(20000));
+  });
+
+  const pluginRead = 'mcp__fixture__read';
+  final pluginReply = {'result': 'p' * 6000};
+  final plugin = HostTool(
+    name: pluginRead,
+    description: 'Read a plugin record.',
+    inputSchema: const {'type': 'object'},
+    call: (_) async => pluginReply,
+  );
+  final notePages = [
+    for (var i = 0; i < 60; i++)
+      UserNote(
+        meetingId: 'm1',
+        noteId: 'n$i',
+        revision: 'r1',
+        text: 'Note $i about the delivery fee. ${'Schedule details. ' * 20}',
+      ),
+  ];
+
+  const floor = {
+    'elided':
+        'Earlier result removed to save space. Its citation handles still work; re-run the tool to see the text.',
+  };
+
+  test('three older note pages leave room for the newest MCP reply', () async {
+    var pages = 0;
+    late List<Object?> delivered;
+    final outcome = await ask(
+      scriptedAgent(
+        ai,
+        (request) {
+          final outputs = toolOutputs(request);
+          if (pages < 3) {
+            final offset = outputs.isEmpty
+                ? 0
+                : (outputs.last! as Map)['next_offset']! as int;
+            return toolCall('agp_user_notes', {
+              'meeting_id': 'm1',
+              'offset': offset,
+            }, 'page-${pages++}');
+          }
+          if (outputs.length == 3) return toolCall(pluginRead, {}, 'plugin');
+          delivered = outputs;
+          return answer('Read the plugin record.');
+        },
+        name: 'm${n++}',
+        maxContextCharacters: 32000,
+        userNotes: (_) async => notePages,
+        hostTools: [plugin],
+      ),
+      history: [ChatTurn.user('h' * 9000)],
+    );
+    expect(outcome.failure, isNull);
+    expect(delivered, hasLength(4));
+    expect(delivered.last, pluginReply);
+    expect(delivered.first, floor);
+  });
+
+  test(
+    'the newest batch retains at least the evidence main would send',
+    () async {
+      const notes = ('agp_user_notes', {'meeting_id': 'm1', 'offset': 59});
+      const search = ('agp_search', {'query': 'delivery fee', 'limit': 1});
+      const transcript = ('agp_read_source', {'source_id': 'src-m1'});
+      const pluginCall = (pluginRead, <String, Object?>{});
+      const oldNotes = ('agp_user_notes', {'meeting_id': 'm1'});
+
+      int wireSize(List<Message> messages) => jsonEncode(
+        messages.map((message) => message.toJson()).toList(),
+      ).length;
+
+      // Earlier pages can change how many handles had been allocated.
+      Object? withoutCites(Object? value) => switch (value) {
+        final Map<Object?, Object?> map => {
+          for (final MapEntry(:key, :value) in map.entries)
+            if (key != 'cite') key: withoutCites(value),
+        },
+        final List<Object?> list => list.map(withoutCites).toList(),
+        _ => value,
+      };
+
+      var keptOnMain = 0, elidedOnMain = 0;
+      for (final (older, latest) in const [
+        ([oldNotes, search, transcript], [pluginCall]),
+        ([oldNotes, pluginCall, search], [notes, pluginCall]),
+        ([oldNotes, transcript, pluginCall], [search, pluginCall]),
+        ([oldNotes, pluginCall, search], [transcript, pluginCall]),
+        ([oldNotes, search, transcript], [pluginCall, pluginCall, pluginCall]),
+      ]) {
+        final batches = [
+          for (final call in older) [call],
+          latest,
+        ];
+        Future<({int peak, List<Message> messages})> replay(int limit) async {
+          var step = 0;
+          late List<Message> messages;
+          final outcome = await ask(
+            scriptedAgent(
+              ai,
+              (request) {
+                if (step == batches.length) {
+                  messages = request.messages;
+                  return answer('Read the evidence.');
+                }
+                final calls = batches[step++];
+                return ModelResponse(
+                  finishReason: FinishReason.stop,
+                  message: Message(
+                    role: Role.model,
+                    content: [
+                      for (final (i, (name, args)) in calls.indexed)
+                        ...toolCall(name, args, '$step-$i').message!.content,
+                    ],
+                  ),
+                );
+              },
+              name: 'm${n++}',
+              maxContextCharacters: limit,
+              userNotes: (_) async => notePages,
+              hostTools: [plugin],
+            ),
+            history: [ChatTurn.user('h' * 9000)],
+          );
+          expect(outcome.failure, isNull);
+          expect(outcome.peakContextCharacters, lessThanOrEqualTo(limit));
+          return (peak: outcome.peakContextCharacters, messages: messages);
+        }
+
+        // The latest built-in call reads one note, hit or short transcript.
+        // It returns the same evidence at both limits before compaction.
+        final raw = await replay(80000);
+        final rawBatch = raw.messages.last;
+        final toolSize = raw.peak - wireSize(raw.messages);
+        for (final context in [32000, 38000]) {
+          final actual = await replay(context);
+          final newestIndex = actual.messages.lastIndexWhere(
+            (message) => message.role == Role.tool,
+          );
+          final delivered = actual.messages[newestIndex];
+          final mainWithLatest = [
+            for (final (index, message) in actual.messages.indexed)
+              if (index == newestIndex)
+                rawBatch
+              else if (message.role == Role.tool)
+                Message(
+                  role: Role.tool,
+                  content: [
+                    for (final part in message.content)
+                      ToolResponsePart(
+                        toolResponse: ToolResponse(
+                          name: part.toolResponse!.name,
+                          ref: part.toolResponse!.ref,
+                          output: floor,
+                        ),
+                      ),
+                  ],
+                )
+              else if (message.text != finalTurnNotice)
+                message,
+          ];
+          // Main sends the full newest batch if it fits with earlier placeholders.
+          // Otherwise it sends no evidence from that batch.
+          if (wireSize(mainWithLatest) + toolSize <= context * 0.85) {
+            keptOnMain++;
+            expect(
+              [
+                for (final part in delivered.content)
+                  withoutCites(part.toolResponse!.output),
+              ],
+              [
+                for (final part in rawBatch.content)
+                  withoutCites(part.toolResponse!.output),
+              ],
+              reason: '$latest after $older at $context characters',
+            );
+          } else {
+            elidedOnMain++;
+          }
+        }
+      }
+      expect(keptOnMain, greaterThan(0));
+      expect(elidedOnMain, greaterThan(0));
+    },
+  );
+
+  test('meeting notes give the model each note’s stored author', () async {
+    late List<Object?> rows;
+    final outcome = await ask(
+      agent(
+        (request) {
+          final outputs = toolOutputs(request);
+          if (outputs.isEmpty) {
+            final prompt = request.messages.first.text;
+            expect(prompt, contains('author "user" is the user\'s own words'));
+            expect(prompt, contains('author "assistant" is a note Duo saved'));
+            return toolCall('agp_user_notes', {'meeting_id': 'm1'});
+          }
+          rows = (outputs.single! as Map)['notes'] as List<Object?>;
+          return answer('The notes cover timing and budget.');
+        },
+        notes: (_) async => const [
+          UserNote(
+            meetingId: 'm1',
+            noteId: 'user-note',
+            revision: 'r1',
+            text: 'Confirm the budget.',
+          ),
+          UserNote(
+            meetingId: 'm1',
+            noteId: 'duo-note',
+            revision: 'r1',
+            text: 'Follow up next week.',
+            author: 'assistant',
+          ),
+        ],
+      ),
+    );
+    expect(outcome.failure, isNull);
+    expect(rows, [
+      {'cite': 'N1', 'author': 'user', 'text': 'Confirm the budget.'},
+      {'cite': 'N2', 'author': 'assistant', 'text': 'Follow up next week.'},
+    ]);
   });
 
   test('a truncated result cannot authorize a guessed memory id', () async {

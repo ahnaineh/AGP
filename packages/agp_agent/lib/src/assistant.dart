@@ -805,14 +805,29 @@ class AssistantAgent<C> {
         bool overSoftLimit() => size(withTools: !forced) > softLimit;
         var compactedToFinal = false;
         if (overSoftLimit()) {
-          _compact(messages, extractTools: extractTools);
-          if (overSoftLimit()) {
-            _compact(messages, extractTools: extractTools, keepLatest: false);
+          final batches = [
+            for (final (index, message) in messages.indexed)
+              if (message.role == Role.tool) index,
+          ];
+          final earlier = batches.take(
+            batches.isEmpty ? 0 : batches.length - 1,
+          );
+          for (final index in earlier) {
+            messages[index] = _extractToolBatch(messages[index], extractTools);
           }
-          if (overSoftLimit()) _compact(messages);
-          if (overSoftLimit()) {
-            final index = messages.lastIndexWhere((m) => m.role == Role.tool);
-            if (index >= 0) {
+          // Retained extracts can use only the room left after reserving the
+          // newest results. Fall back to main's placeholders oldest first.
+          for (final index in earlier) {
+            if (!overSoftLimit()) break;
+            messages[index] = _replaceToolOutputs(
+              messages[index],
+              (_) => _elidedToolResult,
+            );
+          }
+          if (batches.isNotEmpty && overSoftLimit()) {
+            final index = batches.last;
+            messages[index] = _extractToolBatch(messages[index], extractTools);
+            if (overSoftLimit()) {
               final latest = messages[index];
               final soft = _fitToolBatch(
                 latest,
@@ -1319,37 +1334,27 @@ const _elidedToolResult = {
       'Earlier result removed to save space. Its citation handles still work; re-run the tool to see the text.',
 };
 
-/// Shortens tool results while preserving their structure and identifiers,
-/// or replaces them with a placeholder if the extracts still take too much room.
-void _compact(
-  List<Message> messages, {
-  bool keepLatest = true,
-  Set<String> extractTools = const {},
-}) {
-  final indexes = [
-    for (final (i, m) in messages.indexed)
-      if (m.role == Role.tool) i,
-  ];
-  // No tool results yet (a long prompt or history): nothing to compact.
-  final count = keepLatest ? indexes.length - 1 : indexes.length;
-  for (final i in indexes.take(count < 0 ? 0 : count)) {
-    messages[i] = Message(
-      role: Role.tool,
-      content: [
-        for (final p in messages[i].content)
-          if (p.toolResponse case final response?)
-            _withToolOutput(
-              response,
-              extractTools.contains(response.name)
-                  ? _smallerOutput(response.output, _shortened(response.output))
-                  : _elide(response),
-            )
-          else
-            p,
-      ],
-    );
-  }
-}
+Message _extractToolBatch(Message batch, Set<String> extractTools) =>
+    _replaceToolOutputs(batch, (response) {
+      final output = response.output;
+      return extractTools.contains(response.name)
+          ? _smallerOutput(output, _shortened(output))
+          : _elide(response);
+    });
+
+Message _replaceToolOutputs(
+  Message batch,
+  Object? Function(ToolResponse) outputFor,
+) => Message(
+  role: Role.tool,
+  content: [
+    for (final part in batch.content)
+      if (part.toolResponse case final response?)
+        _withToolOutput(response, outputFor(response))
+      else
+        part,
+  ],
+);
 
 const _extractTextFields = {
   'text',

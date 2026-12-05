@@ -151,16 +151,16 @@ Future<ExportFootnote> _noteCitation(
   final visible =
       meeting != null ||
       await controller.memory.meetingDeletedByRetention(note.meetingId);
-  final quote = visible ? readSavedNote(controller.notes, note).text : null;
-  if (quote == null) {
+  final saved = visible ? readSavedNote(controller.notes, note).note : null;
+  if (saved == null) {
     return ExportFootnote(label, 'Cited note unavailable.', null);
   }
   return ExportFootnote(
     label,
     '${meeting?.title ?? 'Meeting note'}'
     '${meeting == null ? '' : ' · ${exportLocalDate(meeting.startedAt)}'}'
-    ' · ${note.author == 'assistant' ? 'Duo note' : 'User note'}',
-    _passageQuote(quote, 0, note.endUtf16),
+    ' · ${noteEvidenceLabel(saved)}',
+    _passageQuote(saved.text, 0, note.endUtf16),
   );
 }
 

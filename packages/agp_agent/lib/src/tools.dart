@@ -25,7 +25,7 @@ const _descriptions = {
       'Search machine-written meeting summaries. Use them to find where to look; confirm claims in transcripts.',
   'agp_read_summary': 'Read a machine-written meeting summary page by page_id.',
   'agp_user_notes':
-      'Read the notes the user wrote on a meeting (meeting_id). Each note has a citation handle (N…). '
+      'Read meeting notes (meeting_id). Each note has an author and a citation handle (N…). '
       'Long lists come in pages: pass next_offset as offset to read more.',
   'agp_note_add':
       'Record a note or correction on a meeting (meeting_id, text). Pass cite with the S… handle of the '
@@ -969,13 +969,14 @@ class _Tools {
       final text = end < n.text.length
           ? '${n.text.substring(0, end)}…'
           : n.text;
-      final cost = text.length + 80;
+      final cost = text.length + n.author.length + 92;
       if (page.isNotEmpty && used + cost > maxResultCharacters) break;
       final handle = _noteHandle(n, endUtf16: end);
       pendingNotes[handle] = n;
       page.add({
         'cite': handle,
         if (n.offsetMs != null) 'at': _offset(n.offsetMs!),
+        'author': n.author,
         'text': text,
         if (end < n.text.length) 'shortened': true,
       });
