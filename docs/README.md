@@ -2,15 +2,17 @@
 
 Start with the [project README](../README.md). To build and run the app, use the [desktop setup guide](../apps/agp/README.md).
 
+**Grading?** Start with the [rubric self-assessment](course/self-assessment.md), then the [rubric evidence index](rubric-evidence.md) and the [technical report](report.md).
+
 | Where | What it is for | Who it is for |
 | --- | --- | --- |
-| [report.md](report.md) | The technical report: problem, design, results and limits. | Graders and reviewers. Read this first. |
+| [report.md](report.md) | The technical report: problem, design, results and limits. | Graders and reviewers. |
 | [rubric-evidence.md](rubric-evidence.md) | Each rubric criterion, with links to the evidence for it. | Graders scoring the project. |
 | [guide/](#guide) | How to use and test the app. | Testers and users. |
 | [design/](#design) | How the app works and why it was built that way. | Reviewers and developers. |
 | [evaluation/](#evaluation) | How we measure answers, retrieval and failure handling. | Graders checking the results. |
 | [research/](#research) | Sources, technology choices and user interviews. | Graders checking the evidence. |
-| [course/](#course) | Rubric plan, demo script and repo governance. | The course team. |
+| [course/](#course) | Rubric self-assessment, rubric plan, demo script and repo governance. | The course team. |
 | [visual/](#visual) | Brand, UI design and screenshot galleries. | Designers and reviewers. |
 | [archive/](archive/README.md) | Old page names and where they went. | Anyone following an old link. |
 
@@ -69,6 +71,7 @@ Platform:
 
 ## Course
 
+- [Rubric self-assessment](course/self-assessment.md): what each top score asks for, and our evidence.
 - [Rubric plan](course/rubric-plan.md): EECE 503P criteria and our evidence.
 - [Demo script](course/demo-script.md): the 10-minute live demo.
 - [Owner acceptance](course/owner-acceptance.md): how changes reach `main`.

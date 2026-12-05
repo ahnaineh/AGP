@@ -40,7 +40,7 @@ In short: **local like the privacy-first apps, but with an agent whose answers a
 
 Otherwise, follow these steps in order. Steps 1 and 3 need no API key.
 
-The full write-up, with every claim linked to its data, is the [technical report](docs/report.md).
+The full write-up, with every claim linked to its data, is the [technical report](docs/report.md). For a criterion-by-criterion view, see the [rubric self-assessment](docs/course/self-assessment.md) (what each 5 asks for, and our evidence) and the [rubric evidence index](docs/rubric-evidence.md) (where each piece of evidence is, and how to check it in 5 minutes).
 
 ### 1. Read the headline result
 
