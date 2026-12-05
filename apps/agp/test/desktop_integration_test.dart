@@ -1525,7 +1525,11 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(AgpApp(controller: c));
-    await tester.tap(find.text('Import text'));
+    await tester.pumpAndSettle();
+    // Import text lives in the Meetings header.
+    await tester.tap(find.text('Meetings').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Import text'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextField, 'Meeting title'),
@@ -1971,7 +1975,8 @@ void main() {
       );
       expect(composer, findsOneWidget);
       expect(find.text('Find exact words across transcripts'), findsNothing);
-      expect(find.text('Import text'), findsOneWidget);
+      // Import text moved out of the sidebar to the Meetings header.
+      expect(find.text('Import text'), findsNothing);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
