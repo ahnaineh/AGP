@@ -188,9 +188,11 @@ void main() {
       'relatedId': 'related-${'b' * 340}',
       'source_ids': ['source-${'c' * 340}'],
       'handle': 'H1',
-      'meeting': 'Planning',
+      'nextPageToken': 'token-${'t' * 500}',
+      'resumeCursor': 'cursor-${'c' * 500}',
+      'token': 'key-${'k' * 500}',
+      'next_page': 'next-${'n' * 500}',
       'date': '2026-12-05',
-      'speakers': ['Rania'],
     };
     late Object? shown;
     final outcome = await ask(
@@ -211,7 +213,13 @@ void main() {
             inputSchema: const {'type': 'object'},
             call: (_) async => {
               'items': [
-                {...metadata, 'text': '$prefix📌${' notes' * 2500}'},
+                {
+                  ...metadata,
+                  'meeting': 'm' * 1200,
+                  'pageTitle': 'p' * 400,
+                  'speakers': ['Rania', 's' * 400, 'Nour'],
+                  'text': '$prefix📌${' notes' * 2500}',
+                },
               ],
             },
           ),
@@ -222,10 +230,84 @@ void main() {
     final shortened = shown! as Map;
     expect(shortened, contains('shortened'));
     expect(shortened['items'], [
-      {...metadata, 'text': '$prefix…'},
+      {
+        ...metadata,
+        'meeting': '${'m' * 120}…',
+        'pageTitle': '${'p' * 120}…',
+        'speakers': ['Rania', '${'s' * 113}…'],
+        'text': '$prefix…',
+      },
     ]);
     expect(outcome.peakContextCharacters, lessThanOrEqualTo(context));
   });
+
+  for (final forceErasure in [false, true]) {
+    test(
+      forceErasure
+          ? 'erasing a mixed batch preserves a declined action'
+          : 'compaction keeps a result when the extract would cost more',
+      () async {
+        final small = {'text': 'x' * 350};
+        late List<Object?> shown;
+        final notes = _Notes();
+        final outcome = await ask(
+          scriptedAgent(
+            ai,
+            (request) {
+              final outputs = toolOutputs(request);
+              if (outputs.isNotEmpty) {
+                shown = outputs;
+                return answer('The note was declined.');
+              }
+              return ModelResponse(
+                finishReason: FinishReason.stop,
+                message: Message(
+                  role: Role.model,
+                  content: [
+                    ...toolCall('demo_read', {
+                      'small': true,
+                    }, 'small').message!.content,
+                    ...toolCall('demo_read', {}, 'large').message!.content,
+                    ...toolCall('agp_note_add', {
+                      'meeting_id': 'm1',
+                      'text': 'The fee is two dollars.',
+                    }, 'write').message!.content,
+                  ],
+                ),
+              );
+            },
+            name: 'm${n++}',
+            maxContextCharacters: 16000,
+            notesWriter: notes,
+            approveAction: (_) async => false,
+            hostTools: [
+              HostTool(
+                name: 'demo_read',
+                description: 'Read planning notes.',
+                inputSchema: const {'type': 'object'},
+                call: (input) async => input['small'] == true
+                    ? small
+                    : {forceErasure ? 'token' : 'text': 'z' * 22000},
+              ),
+            ],
+          ),
+        );
+        expect(outcome.failure, isNull);
+        expect(shown, hasLength(3));
+        if (forceErasure) {
+          expect(shown[1], contains('elided'));
+        } else {
+          expect(shown[0], small);
+          expect(shown[1], contains('shortened'));
+        }
+        expect(shown[2], {
+          'declined': true,
+          'message': contains('do not try it again'),
+        });
+        expect(notes.added, isEmpty);
+      },
+    );
+  }
 
   test(
     'approval guidance appears only when asking with a write tool',

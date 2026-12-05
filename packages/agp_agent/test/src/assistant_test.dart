@@ -580,6 +580,107 @@ void main() {
     expect(outcome.answer!.sources, isEmpty);
   });
 
+  for (final showFullFirst in [false, true]) {
+    test(
+      showFullFirst
+          ? 'a later shortened delivery preserves the earlier full span'
+          : 'a shortened first delivery only verifies the visible prefix',
+      () async {
+        const prefixQuote = 'Shuttle schedule starts on Monday.';
+        const suffixQuote = 'The final departure is cancelled.';
+        final prefix = '$prefixQuote ${'x' * (298 - prefixQuote.length)}';
+        final original = '$prefix📌 ${'regular service ' * 45}$suffixQuote';
+        await store.ingest(
+          SourceInput(
+            eventId: 'shuttle',
+            sourceId: 'shuttle',
+            revision: 1,
+            kind: SourceKind.userMessage,
+            content: original,
+            recordedAt: DateTime.utc(2031),
+            ingestedAt: DateTime.utc(2031),
+            finalized: true,
+          ),
+        );
+        const search = {'query': 'shuttle', 'limit': 1};
+        var calls = 0;
+        final outcome = await ask(
+          scriptedAgent(
+            ai,
+            (request) {
+              calls++;
+              final outputs = toolOutputs(request);
+              if (showFullFirst && calls == 1) {
+                return toolCall('agp_search', search, 'first');
+              }
+              if (calls == (showFullFirst ? 2 : 1)) {
+                if (showFullFirst) {
+                  expect(
+                    (outputs.single as Map)['passages'].single['text'],
+                    original,
+                  );
+                }
+                return ModelResponse(
+                  finishReason: FinishReason.stop,
+                  message: Message(
+                    role: Role.model,
+                    content: [
+                      for (var i = 0; i < 6; i++)
+                        ToolRequestPart(
+                          toolRequest: ToolRequest(
+                            name: 'agp_search',
+                            ref: 'search$i',
+                            input: search,
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              }
+              if (calls == (showFullFirst ? 3 : 2)) {
+                for (final output in outputs.skip(showFullFirst ? 1 : 0)) {
+                  final passage = ((output as Map)['passages'] as List).single;
+                  expect(passage['cite'], 'S1');
+                  expect(passage['text'], '$prefix…');
+                }
+                return toolCall('create_report', {
+                  'title': 'Shuttle schedule',
+                  'sections': [
+                    {
+                      'heading': 'Service',
+                      'blocks': [
+                        for (final quote in [prefixQuote, suffixQuote])
+                          {'type': 'quote', 'text': quote, 'source': 'S1'},
+                      ],
+                    },
+                  ],
+                }, 'report');
+              }
+              return answer('Shuttle schedule [S1].', citations: ['S1']);
+            },
+            name: 'm${n++}',
+            enableReports: true,
+            maxContextCharacters: 15000,
+          ),
+        );
+
+        expect(outcome.failure, isNull);
+        final released = outcome.answer!;
+        final expectedEnd = showFullFirst ? original.length : prefix.length;
+        expect(released.sources.single.startUtf16, 0);
+        expect(released.sources.single.endUtf16, expectedEnd);
+        final report = released.reports.single;
+        expect(report.sources.single.endUtf16, expectedEnd);
+        expect(
+          report.draft.sections.single.blocks.whereType<ReportQuote>().map(
+            (quote) => quote.source,
+          ),
+          ['[1]', showFullFirst ? '[1]' : '(unverified)'],
+        );
+      },
+    );
+  }
+
   test('deleting a cited source mid-answer withholds the answer', () async {
     var deleted = false;
     final outcome = await ask(

@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
@@ -67,8 +68,8 @@ Future<McpConnection> _client(DesktopMcpServer server, String token) =>
       'Authorization': 'Bearer $token',
     });
 
-Map<String, dynamic> _json(String text) =>
-    jsonDecode(text) as Map<String, dynamic>;
+Map<String, dynamic> _json(Object? value) =>
+    Map<String, dynamic>.from(value as Map);
 
 void main() {
   group('Duo MCP server', () {
@@ -133,6 +134,136 @@ void main() {
       expect(await c.mcpServer.token(), token);
       final client = await _client(c.mcpServer, token);
       await client.close();
+    });
+
+    test('a compacted MCP transcript page keeps a usable cursor', () async {
+      await c.importTranscript(
+        meeting: Meeting(
+          id: 'paged',
+          title: 'Paged transcript',
+          startedAt: DateTime.utc(2026, 11, 3),
+          timezone: 'UTC',
+        ),
+        sourceId: 'paged-transcript',
+        revision: 1,
+        text: '${'word ' * 200}last page',
+      );
+      await c.mcpServer.setEnabled(true);
+      final token = await c.mcpServer.token();
+      final plugins = DesktopMcp(dir, keyring: keyring);
+      addTearDown(plugins.close);
+      await plugins.addFromJson(
+        jsonEncode({
+          'mcpServers': {
+            'duo': {
+              'url': c.mcpServer.url.toString(),
+              'headers': {'Authorization': 'Bearer $token'},
+            },
+          },
+        }),
+      );
+      final state = plugins.servers.single;
+      await plugins.reconnect(state.config.name);
+      expect(state.status, McpStatus.connected, reason: state.error);
+      final transcript = plugins.agentTools().singleWhere(
+        (tool) => tool.name == 'mcp__duo__get_transcript',
+      );
+      const args = {'meeting_id': 'paged', 'max_chars': 400};
+      final original = _json(_json(await transcript.call(args))['result']);
+      expect((original['turns'] as List).single['text'], 'word ' * 80);
+
+      final ai = Genkit(isDevEnv: false, promptDir: null);
+      Map<String, dynamic>? compactedReply, following;
+      final model = ai.defineModel(
+        name: 'paged-mcp',
+        fn: (request, _) async {
+          final replies = [
+            for (final message in request.messages)
+              if (message.role == Role.tool)
+                for (final part in message.content)
+                  if (part.toolResponse?.name == transcript.name)
+                    _json(part.toolResponse!.output),
+          ];
+          final List<Part> content;
+          if (replies.isEmpty) {
+            content = [
+              ToolRequestPart(
+                toolRequest: ToolRequest(
+                  name: transcript.name,
+                  ref: 'page',
+                  input: args,
+                ),
+              ),
+              ToolRequestPart(
+                toolRequest: ToolRequest(
+                  name: 'read_detail',
+                  ref: 'detail',
+                  input: const {},
+                ),
+              ),
+            ];
+          } else if (replies.length == 1) {
+            compactedReply = replies.single;
+            final page = _json(replies.single['result']);
+            content = [
+              ToolRequestPart(
+                toolRequest: ToolRequest(
+                  name: transcript.name,
+                  ref: 'following',
+                  input: {...args, 'cursor': page['next_cursor']},
+                ),
+              ),
+            ];
+          } else {
+            following = _json(replies.last['result']);
+            content = [
+              TextPart(text: '{"answer":"Read two pages.","citations":[]}'),
+            ];
+          }
+          return ModelResponse(
+            finishReason: FinishReason.stop,
+            message: Message(role: Role.model, content: content),
+          );
+        },
+      );
+      final agent = AssistantAgent(
+        ai: ai,
+        model: model,
+        capabilities: ModelCapabilities(
+          modelName: model.name,
+          locality: ModelLocality.synthetic,
+          toolCalling: true,
+          maxContextCharacters: 18000,
+        ),
+        hostTools: [
+          transcript,
+          HostTool(
+            name: 'read_detail',
+            description: 'Read the accompanying document.',
+            inputSchema: const {'type': 'object'},
+            call: (_) async => {'text': 'detail ' * 3000},
+          ),
+        ],
+      );
+      final outcome = await agent.answer(
+        run: await AnswerRun.start(c.memory, runId: 'paged-mcp'),
+        question: 'Read the transcript and the accompanying document.',
+        budget: RequestBudget(maxModelCalls: 5),
+        allowedLocalities: {ModelLocality.synthetic},
+      );
+
+      expect(
+        outcome.failure,
+        isNull,
+        reason:
+            '${outcome.modelCalls} model calls, ${outcome.toolCalls} tool calls, transcript reply $compactedReply',
+      );
+      expect(compactedReply, contains('shortened'));
+      final compacted = _json(compactedReply!['result']);
+      expect(compacted['next_cursor'], original['next_cursor']);
+      expect((compacted['turns'] as List).single['text'], '${'word ' * 60}…');
+      expect((following!['turns'] as List).single['continued'], isTrue);
+      expect(following!['next_cursor'], isNot(original['next_cursor']));
     });
 
     test('every tool answers through the MCP client', () async {

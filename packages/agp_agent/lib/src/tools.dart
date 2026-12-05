@@ -184,15 +184,15 @@ class _Tools {
   /// Wordings searched this turn for each query and set of target
   /// languages: the query, then its distinct translations.
   final _wordings = <String, List<String>>{};
+  final _sourceEvidence = <String, (SourceRef, String)>{};
   final sources = <String, SourceRef>{};
-  final sourceTexts = <String, String>{};
   final sourceMeetings = <String, String?>{};
   final notes = <String, NoteCitation>{};
   final personal = <String, PersonalMemoryItem>{};
   final saved = <PersonalMemoryItem>[];
   final reports = <(ReportDraft, DateTime)>[];
   final _noteTexts = <String, String>{};
-  final _shownNoteTexts = <String, String>{};
+  final _shownQuotes = <String, String>{};
   final forgotten = <int>[];
   final notesWritten = <UserNote>[];
   final _handleOf = <String, String>{};
@@ -214,41 +214,100 @@ class _Tools {
   bool usedWeb = false;
   int webSearches = 0;
 
-  void finishBatch({required bool shown}) {
-    if (shown) {
-      run.recordShown(pendingRefs);
-      shownHandles.addAll(pendingHandles);
-      for (final h in pendingHandles) {
-        if (notes[h] case final note?) {
-          shownNotes[h] = note;
-          if (_noteTexts[h] case final text?) {
-            _shownNoteTexts[h] = text;
-          } else {
-            _shownNoteTexts.remove(h);
-          }
-        }
-      }
-      if (pendingNotes.isNotEmpty) agent.onUserNotesShown?.call(pendingNotes);
-      usedPrivateEvidence |= pendingHandles.any(
-        (h) => h.startsWith('P') || h.startsWith('N'),
-      );
-      usedWeb |= pendingHandles.any((h) => h.startsWith('W'));
-    }
+  /// Captures a single tool call's evidence. The caller supplies the output
+  /// that survived compaction when it is ready to send the model request.
+  void Function(Object?)? takeDelivery() {
+    if (pendingHandles.isEmpty && pendingRefs.isEmpty) return null;
+    final handles = pendingHandles.toList();
+    final dependencies = pendingRefs.toList();
+    final userNotes = pendingNotes.toList();
+    final noteEvidence = {
+      for (final h in handles)
+        if (notes[h] case final note?) h: (note, _noteTexts[h]),
+    };
     pendingRefs.clear();
     pendingHandles.clear();
     pendingNotes.clear();
+
+    return (output) {
+      final excerpts = <String, String>{};
+      void collect(Object? value) {
+        if (value is Map) {
+          final handle = value['cite'];
+          final text = value['text'] ?? value['statement'];
+          if (handle is String && text is String) excerpts[handle] = text;
+          value.values.forEach(collect);
+        } else if (value is List) {
+          value.forEach(collect);
+        }
+      }
+
+      if (handles.isNotEmpty) collect(output);
+      run.recordShown(dependencies);
+      for (final h in handles) {
+        final excerpt = excerpts[h];
+        if (_sourceEvidence[h] case (final ref, final original)) {
+          if (excerpt == null) continue;
+          final text = _evidencePrefix(excerpt, original);
+          if (text.length > (_shownQuotes[h]?.length ?? 0)) {
+            final visible = SourceRef(
+              sourceId: ref.sourceId,
+              revision: ref.revision,
+              historical: ref.historical,
+              startUtf16: ref.startUtf16,
+              endUtf16: ref.startUtf16! + text.length,
+            );
+            run.recordShown([visible]);
+            sources[h] = visible;
+            _shownQuotes[h] = text;
+          }
+        } else if (noteEvidence[h] case (final note, final original)) {
+          final sameRevision = shownNotes[h]?.revision == note.revision;
+          if (!sameRevision) {
+            shownNotes[h] = note;
+            _shownQuotes.remove(h);
+          }
+          if (excerpt != null && original != null) {
+            final text = _evidencePrefix(excerpt, original);
+            if (text.length >= (_shownQuotes[h]?.length ?? 0)) {
+              shownNotes[h] = NoteCitation(
+                meetingId: note.meetingId,
+                noteId: note.noteId,
+                revision: note.revision,
+                endUtf16: text.length,
+              );
+              _shownQuotes[h] = text;
+            }
+          }
+        } else if (personal[h] case final item?) {
+          if (excerpt == null) continue;
+          final text = _evidencePrefix(excerpt, item.statement);
+          if (text.length >= (_shownQuotes[h]?.length ?? 0)) {
+            _shownQuotes[h] = text;
+          }
+        }
+        shownHandles.add(h);
+        usedPrivateEvidence |= h.startsWith('P') || h.startsWith('N');
+        usedWeb |= h.startsWith('W');
+      }
+      if (userNotes.isNotEmpty) agent.onUserNotesShown?.call(userNotes);
+    };
   }
+
+  // The clipping marker is tool metadata and lies outside the source span.
+  static String _evidencePrefix(String excerpt, String original) =>
+      excerpt != original && excerpt.endsWith('…')
+      ? excerpt.substring(0, excerpt.length - 1)
+      : excerpt;
 
   String _sourceHandle(SourceRef ref, String text, String? meetingId) {
     final key = jsonEncode(ref.toJson());
     final handle = _handleOf[key] ??= () {
-      final h = 'S${sources.length + 1}';
-      sources[h] = ref;
-      sourceTexts[h] = text;
+      final h = 'S${_sourceEvidence.length + 1}';
+      _sourceEvidence[h] = (ref, text);
       sourceMeetings[h] = meetingId;
       return h;
     }();
-    pendingRefs.add(ref);
     pendingHandles.add(handle);
     return handle;
   }
@@ -479,7 +538,7 @@ class _Tools {
         .replaceAll(']', ')')
         .replaceAll(_spaces, ' ')
         .trim();
-    return clean.length <= max ? clean : '${clean.substring(0, max)}…';
+    return _clipAtScalar(clean, max);
   }
 
   Object _createReport(Map<String, dynamic> input) {
@@ -488,10 +547,21 @@ class _Tools {
     return {'drafted': report.title, 'sections': report.sections.length};
   }
 
-  String? shownQuote(String handle) =>
-      sourceTexts[handle] ??
-      _shownNoteTexts[handle] ??
-      personal[handle]?.statement;
+  String? shownQuote(String handle) => _shownQuotes[handle];
+
+  PersonalMemoryItem? shownPersonal(String handle) {
+    final item = personal[handle];
+    final statement = _shownQuotes[handle];
+    if (item == null || statement == null) return null;
+    if (statement == item.statement) return item;
+    return PersonalMemoryItem(
+      id: item.id,
+      statement: statement,
+      recordedAt: item.recordedAt,
+      topic: item.topic,
+      current: item.current,
+    );
+  }
 
   String _required(Map<String, dynamic> a, String key) {
     final v = a[key];
@@ -607,7 +677,7 @@ class _Tools {
       return _handleOf[key] ??
           pending.putIfAbsent(
             key,
-            () => 'S${sources.length + pending.length + 1}',
+            () => 'S${_sourceEvidence.length + pending.length + 1}',
           );
     }
 
@@ -881,7 +951,7 @@ class _Tools {
       final cost = text.length + 80;
       if (page.isNotEmpty && used + cost > maxResultCharacters) break;
       final handle = _noteHandle(n, endUtf16: end);
-      _noteTexts[handle] = text;
+      _noteTexts[handle] = n.text;
       page.add({
         'cite': handle,
         if (n.offsetMs != null) 'at': _offset(n.offsetMs!),
@@ -981,7 +1051,7 @@ class _Tools {
         title: 'Change one of your notes',
         meetingId: target.meetingId,
         details: [
-          if (_shownNoteTexts[handle] case final before?) ('Before', before),
+          if (_shownQuotes[handle] case final before?) ('Before', before),
           ('After', text),
         ],
       ),
@@ -1109,6 +1179,7 @@ class _Tools {
     personal.removeWhere((h, item) {
       if (item.id != id) return false;
       shownHandles.remove(h);
+      _shownQuotes.remove(h);
       pendingHandles.remove(h);
       return true;
     });

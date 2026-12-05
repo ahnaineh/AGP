@@ -281,6 +281,32 @@ void main() {
   });
 
   group('budget', () {
+    test('web title clipping keeps Unicode scalar boundaries', () async {
+      final prefix = 'x' * 199;
+      final seen = <Object?>[];
+      final outcome = await ask(
+        scriptedAgent(
+          ai,
+          searchThenCite(seen),
+          name: 'm${n++}',
+          webSearch: WebSearchAccess(
+            provider: _FakeSearch([
+              WebSearchHit(
+                url: _hit.url,
+                title: '$prefix📌 rates',
+                snippet: _hit.snippet,
+              ),
+            ]),
+            askFirst: false,
+          ),
+        ),
+      );
+      expect(outcome.failure, isNull);
+      final page = ((seen.single as Map)['results'] as List).single as Map;
+      expect(page['title'], '$prefix…');
+      expect(outcome.answer!.web.single.title, '$prefix…');
+    });
+
     test('a shortened web batch keeps its excerpts and valid handles', () async {
       const context = 17500;
       final queries = ['alpha', 'beta', 'gamma', 'delta', 'echo', 'foxtrot'];

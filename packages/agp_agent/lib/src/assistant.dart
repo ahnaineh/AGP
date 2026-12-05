@@ -674,10 +674,10 @@ class AssistantAgent<C> {
             final value = await toolbox.dispatch(name, args);
             await run.checkpoint(requireCurrent: true);
             check();
-            toolbox.finishBatch(shown: true);
+            toolbox.takeDelivery()?.call(value);
             return value;
           } on _ToolError catch (error) {
-            toolbox.finishBatch(shown: false);
+            toolbox.takeDelivery();
             return {'error': error.code, 'message': error.message};
           } finally {
             next.complete();
@@ -733,7 +733,7 @@ class AssistantAgent<C> {
       }
 
       final initialLength = messages.length;
-      Message? pendingBatch;
+      void Function()? recordDelivery;
       var forced = false, wantFinal = false;
       if (singleRetrieval) {
         // Plain text, not tool messages, so models without tool support can
@@ -765,19 +765,16 @@ class AssistantAgent<C> {
           'query': question.trim(),
           'limit': 15,
         });
-        pendingBatch = batch(jsonEncode(output));
-        messages.add(pendingBatch);
+        final delivery = toolbox.takeDelivery();
+        recordDelivery = () => delivery?.call(output);
+        messages.add(batch(jsonEncode(output)));
       }
       while (true) {
         check();
         if (size(withTools: !forced) > limit * 0.85) {
           _compact(messages, shorten: true);
           if (size(withTools: !forced) > limit * 0.85) {
-            // Shortening preserves the handles, so this still counts as showing
-            // the pending batch unless the erasure pass replaces it too.
-            final pendingIsLatest = identical(messages.last, pendingBatch);
             _compact(messages, shorten: true, keepLatest: false);
-            if (pendingIsLatest) pendingBatch = messages.last;
           }
           if (size(withTools: !forced) > limit * 0.85) _compact(messages);
           if (size(withTools: !forced) > limit * 0.85) {
@@ -802,16 +799,12 @@ class AssistantAgent<C> {
         if (current > peak) peak = current;
         if (current > limit) throw const AgentFailure('context_budget');
 
-        if (pendingBatch != null) {
-          toolbox.finishBatch(
-            shown: messages.any((m) => identical(m, pendingBatch)),
-          );
-          pendingBatch = null;
-        }
         await run.checkpoint(requireCurrent: true);
         check();
         budget.reserveModel();
         models++;
+        recordDelivery?.call();
+        recordDelivery = null;
         final response = await _withCancellation(
           ai.generate<Object?, C>(
             model: model,
@@ -926,6 +919,7 @@ class AssistantAgent<C> {
         );
         final forgottenBefore = toolbox.forgotten.length;
         final results = <Part>[];
+        final deliveries = <int, void Function(Object?)>{};
         for (final request in requests) {
           check();
           Object? output;
@@ -979,6 +973,9 @@ class AssistantAgent<C> {
               'message': 'Arguments do not match the tool schema.',
             };
           }
+          if (toolbox.takeDelivery() case final delivery?) {
+            deliveries[results.length] = delivery;
+          }
           results.add(
             ToolResponsePart(
               toolResponse: ToolResponse(
@@ -993,7 +990,6 @@ class AssistantAgent<C> {
           // Tool arguments, model text and opaque provider continuations may
           // echo a forgotten statement. Start the next call from the question.
           messages.removeRange(initialLength, messages.length);
-          toolbox.finishBatch(shown: false);
           toolbox.reports.clear();
           messages.add(
             Message(
@@ -1007,8 +1003,15 @@ class AssistantAgent<C> {
             ),
           );
         } else {
-          pendingBatch = Message(role: Role.tool, content: results);
-          messages.add(pendingBatch);
+          final batchIndex = messages.length;
+          messages.add(Message(role: Role.tool, content: results));
+          recordDelivery = () {
+            final sent = messages[batchIndex].content;
+            for (final entry in deliveries.entries) {
+              final output = sent[entry.key].toolResponse!.output;
+              if (!identical(output, _elidedToolResult)) entry.value(output);
+            }
+          };
         }
         if (errors > maxRecoverableErrors) wantFinal = true;
       }
@@ -1099,7 +1102,7 @@ class AssistantAgent<C> {
           _checkReport(draft, date, tools, _checkedRefs(report)),
       ],
       notes: [for (final h in ordered) ?tools.shownNotes[h]],
-      personal: [for (final h in ordered) ?tools.personal[h]],
+      personal: [for (final h in ordered) ?tools.shownPersonal(h)],
       web: [for (final h in ordered) ?tools.web[h]],
       limitations: limitations,
       presentation: _presentation(presentation, tools, handles.toSet()),
@@ -1131,7 +1134,7 @@ class AssistantAgent<C> {
                 .where((candidate) => sameReportPassage(candidate, transcript))
                 .firstOrNull;
       final note = tools.shownNotes[handle];
-      final personal = tools.personal[handle];
+      final personal = tools.shownPersonal(handle);
       if (source == null && note == null && personal == null) return unverified;
       return labels.putIfAbsent(handle, () {
         evidence.add((transcript: source, note: note, personal: personal));
@@ -1187,7 +1190,7 @@ class AssistantAgent<C> {
       final quote = row['quote'];
       final value = row['value'];
       final ref = handle is String ? tools.sources[handle] : null;
-      final shown = handle is String ? tools.sourceTexts[handle] : null;
+      final shown = handle is String ? tools.shownQuote(handle) : null;
       if (ref == null ||
           shown == null ||
           !cited.contains(handle) ||
@@ -1226,6 +1229,11 @@ class AssistantAgent<C> {
 }
 
 const _compactedExtractCharacters = 300;
+const _compactedDisplayCharacters = 120;
+const _elidedToolResult = {
+  'elided':
+      'Earlier result removed to save space. Previously shown citation handles still work. Re-run the tool to see the text.',
+};
 
 /// Shortens tool results while preserving their structure and identifiers,
 /// or replaces them with a placeholder if the extracts still take too much room.
@@ -1250,12 +1258,7 @@ void _compact(
               toolResponse: ToolResponse(
                 name: p.toolResponse!.name,
                 ref: p.toolResponse!.ref,
-                output: shorten
-                    ? _shortened(p.toolResponse!.output)
-                    : const {
-                        'elided':
-                            'Earlier result removed to save space. Its citation handles still work; re-run the tool to see the text.',
-                      },
+                output: _compactOutput(p.toolResponse!.output, shorten),
               ),
             )
           else
@@ -1266,50 +1269,85 @@ void _compact(
 }
 
 final _camelCaseBoundary = RegExp(r'([a-z0-9])([A-Z])');
-// Match both built-in and host fields such as meeting_id and relatedId.
-final _toolMetadataField = RegExp(
-  r'(?:^|[_-])(?:ids?|identifiers?|uuids?|guids?|cites?|citations?|handles?|'
-  r'meetings?|titles?|dates?|speakers?|urls?|links?|at|when|time|start|end)$',
+// Match built-in and host fields such as meeting_id and nextPageToken.
+final _opaqueToolField = RegExp(
+  r'^next[_-]|(?:^|[_-])(?:ids?|identifiers?|uuids?|guids?|cites?|'
+  r'citations?|handles?|tokens?|cursors?|dates?|urls?|links?|at|when|time|start|end)$',
 );
+final _displayToolField = RegExp(
+  r'(?:^|[_-])(?:meetings?|titles?|names?|speakers?)$',
+);
+
+String _clipAtScalar(String text, int cap) {
+  if (text.length <= cap) return text;
+  final end = isScalarBoundary(text, cap) ? cap : cap - 1;
+  return '${text.substring(0, end)}…';
+}
+
+Object? _compactOutput(Object? output, bool shorten) {
+  if (!shorten && output is Map && output['declined'] == true) return output;
+  final candidate = shorten ? _shortened(output) : _elidedToolResult;
+  return !identical(candidate, output) &&
+          jsonEncode(candidate).length < jsonEncode(output).length
+      ? candidate
+      : output;
+}
 
 Object? _shortened(Object? output) {
   const notice =
-      'Earlier result shortened to save space: texts are cut to their first '
-      '$_compactedExtractCharacters characters. Handles still work; read the '
-      'source again for the full text.';
+      'Long text was shortened to save space. Read the source again for the full text.';
   if (output is Map && output['shortened'] == notice) return output;
 
   var changed = false;
-  String prefix(String text, Object? field) {
-    if (field is String) {
-      final key = field
-          .replaceAllMapped(_camelCaseBoundary, (m) => '${m[1]}_${m[2]}')
-          .toLowerCase();
-      if (_toolMetadataField.hasMatch(key)) return text;
+  List<String> displayList(List<Object?> values) {
+    final result = <String>[];
+    var room = _compactedDisplayCharacters;
+    for (final value in values.cast<String>()) {
+      if (room <= 0) {
+        changed = true;
+        break;
+      }
+      final text = _clipAtScalar(value, room - 1);
+      result.add(text);
+      room -= text.length + 1;
+      changed |= text != value;
     }
-    var end = _compactedExtractCharacters;
-    if (!isScalarBoundary(text, end)) end--;
-    changed = true;
-    return '${text.substring(0, end)}…';
+    return result;
   }
 
-  Object? shorten(Object? value, [Object? field]) => switch (value) {
-    final String text when text.length > _compactedExtractCharacters => prefix(
-      text,
-      field,
-    ),
-    final Map<Object?, Object?> map => {
-      for (final entry in map.entries)
-        entry.key: shorten(entry.value, entry.key),
-    },
-    final List<Object?> list => [for (final item in list) shorten(item, field)],
-    _ => value,
-  };
+  Object? shorten(Object? value, [String field = '']) {
+    final key = field
+        .replaceAllMapped(_camelCaseBoundary, (m) => '${m[1]}_${m[2]}')
+        .toLowerCase();
+    final display = _displayToolField.hasMatch(key);
+    switch (value) {
+      case final String text:
+        if (_opaqueToolField.hasMatch(key)) return text;
+        final prefix = _clipAtScalar(
+          text,
+          display ? _compactedDisplayCharacters : _compactedExtractCharacters,
+        );
+        changed |= prefix != text;
+        return prefix;
+      case final Map<Object?, Object?> map:
+        return {
+          for (final entry in map.entries)
+            entry.key: shorten(entry.value, entry.key.toString()),
+        };
+      case final List<Object?> list:
+        if (display && list.every((item) => item is String)) {
+          return displayList(list);
+        }
+        return [for (final item in list) shorten(item, field)];
+      default:
+        return value;
+    }
+  }
 
   final extract = shorten(output);
   if (!changed) return output;
-  return extract is Map<Object?, Object?>
-      ? {'shortened': notice, ...extract}
+  return extract is Map<Object?, Object?> && !extract.containsKey('shortened')
+      ? {...extract, 'shortened': notice}
       : extract;
 }
 

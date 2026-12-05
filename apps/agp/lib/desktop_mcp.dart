@@ -212,9 +212,9 @@ class McpToolInfo {
 abstract interface class McpConnection {
   Future<List<McpToolInfo>> listTools();
 
-  /// The tool's text output. Throws [HostToolException] when the tool
+  /// The tool's JSON or text output. Throws [HostToolException] when the tool
   /// reports an error.
-  Future<String> callTool(String name, Map<String, dynamic> arguments);
+  Future<Object?> callTool(String name, Map<String, dynamic> arguments);
   Future<void> close();
 }
 
@@ -586,9 +586,9 @@ class DesktopMcp extends ChangeNotifier {
             'The MCP server "$server" is not connected.',
           );
         }
-        final String text;
+        final Object? result;
         try {
-          text = await connection
+          result = await connection
               .callTool(tool.name, input)
               .timeout(callTimeout);
         } on TimeoutException {
@@ -608,7 +608,9 @@ class DesktopMcp extends ChangeNotifier {
           }, '$waited. Check before trying again.');
         }
         return {
-          'result': text.length > 6000 ? '${text.substring(0, 6000)}…' : text,
+          'result': result is String && result.length > 6000
+              ? '${result.substring(0, 6000)}…'
+              : result,
         };
       },
     );
@@ -706,7 +708,7 @@ class _McpDartConnection implements McpConnection {
   }
 
   @override
-  Future<String> callTool(String name, Map<String, dynamic> arguments) async {
+  Future<Object?> callTool(String name, Map<String, dynamic> arguments) async {
     final result = await _client.callTool(
       mcp.CallToolRequest(name: name, arguments: arguments),
     );
@@ -719,6 +721,19 @@ class _McpDartConnection implements McpConnection {
         'mcp_tool_error',
         text.isEmpty ? 'The tool failed.' : text,
       );
+    }
+    if (result.hasStructuredContent) {
+      return result.structuredContentJson?.toJson();
+    }
+    // Older servers return JSON in a text block. Keep its fields addressable
+    // so transcript extracts can be shortened independently of page cursors.
+    final start = text.trimLeft();
+    if (start.startsWith('{') || start.startsWith('[')) {
+      try {
+        return jsonDecode(text);
+      } on FormatException {
+        // Ordinary text can start with a bracket as well.
+      }
     }
     return text;
   }
