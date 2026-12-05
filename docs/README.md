@@ -5,6 +5,7 @@ Start with the [project README](../README.md). To build and run the app, use the
 | Where | What it is for | Who it is for |
 | --- | --- | --- |
 | [report.md](report.md) | The technical report: problem, design, results and limits. | Graders and reviewers. Read this first. |
+| [rubric-evidence.md](rubric-evidence.md) | Each rubric criterion, with links to the evidence for it. | Graders scoring the project. |
 | [guide/](#guide) | How to use and test the app. | Testers and users. |
 | [design/](#design) | How the app works and why it was built that way. | Reviewers and developers. |
 | [evaluation/](#evaluation) | How we measure answers, retrieval and failure handling. | Graders checking the results. |
