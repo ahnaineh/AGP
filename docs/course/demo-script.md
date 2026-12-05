@@ -15,7 +15,7 @@ A 10-minute live demo, with a 5-minute cut marked ✂. Two presenters: **A** dri
 
 > "Five people we interviewed meet in mixed Arabic and English. They look something up from a past meeting about 8 times a month, and each look-up takes about 15 minutes. Three of the five weren't sure the answer they found was right. One of them, a nutritionist, risks recommending a food a client can't tolerate."
 
-Point to the user-evidence panel on the poster (`docs/product/user-evidence/user-evidence.md`).
+Point to the user-evidence panel on the poster (`docs/research/user-evidence/user-evidence.md`).
 
 ## 0:45 Meet Duo (A, 30 s)
 

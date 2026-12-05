@@ -1,6 +1,6 @@
 # Memory contract artifacts
 
-These JSON Schema Draft 2020-12 artifacts define **version 0.1 proposed wire contracts**, not approved application-wide contracts or an implemented API. [Semantic requirements](../docs/subsystems/memory/contracts.md) describe proposed semantic requirements where structural validation is insufficient. They do not establish approval of the draft.
+These JSON Schema Draft 2020-12 artifacts define **version 0.1 proposed wire contracts**, not approved application-wide contracts or an implemented API. [Semantic requirements](../docs/design/subsystems/memory/contracts.md) describe proposed semantic requirements where structural validation is insufficient. They do not establish approval of the draft.
 
 - [Shared definitions](common.schema.json)
 - [Search request](search-request.schema.json) and [search response](search-response.schema.json)

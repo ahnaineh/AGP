@@ -2,7 +2,7 @@
 // DesktopController, and the real chat widgets show the outcome.
 //
 // Set AGP_INTERFACE_FAILURE_SCREENS to a directory to also write the PNGs in
-// docs/evidence/interface-failures. Normal runs write nothing.
+// docs/evaluation/interface-failures. Normal runs write nothing.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

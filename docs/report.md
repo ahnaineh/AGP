@@ -6,7 +6,7 @@ Duo is a local meeting assistant. It records meetings, transcribes them, and ans
 
 ## 1. Who needs this, and what it costs them today
 
-People who attend many meetings need to recover what was decided, by whom and when. We interviewed five of them in person: a journalist, two engineers, an NGO member working with farmers, and a nutritionist. Each timed a real recent look-up. Nobody used a shared record; they relied on memory, personal notes, WhatsApp, a calendar or a colleague. Three of the five were not sure the answer they found was right. [User evidence](product/user-evidence/user-evidence.md) · [raw answers](product/user-evidence/user-interviews.xlsx)
+People who attend many meetings need to recover what was decided, by whom and when. We interviewed five of them in person: a journalist, two engineers, an NGO member working with farmers, and a nutritionist. Each timed a real recent look-up. Nobody used a shared record; they relied on memory, personal notes, WhatsApp, a calendar or a colleague. Three of the five were not sure the answer they found was right. [User evidence](research/user-evidence/user-evidence.md) · [raw answers](research/user-evidence/user-interviews.xlsx)
 
 How often it matters: a median of 2 meetings a week and 8 look-ups a month per person, rising to 30 and 100 look-ups a month for the two people with 10 and 25 meetings a week. All five meet in mixed Arabic and English, which is why search, query translation and Heads Up were tested in Arabic and French as well as English.
 
@@ -25,13 +25,13 @@ The price is review time: about 1 answer in 5 is flagged, and most flagged answe
 
 ## 3. Where the agent decides, and where it does not
 
-**What the agent decides.** Which tool to call next (search, list meetings, read the original lines, read summaries or notes), with what query, filters and meeting, and when it has enough evidence to answer. [Assistant execution](platform/agent-execution.md)
+**What the agent decides.** Which tool to call next (search, list meetings, read the original lines, read summaries or notes), with what query, filters and meeting, and when it has enough evidence to answer. [Assistant execution](design/platform/agent-execution.md)
 
 **Why fixed rules struggle.** One search with the user's own words misses facts phrased differently, single "needle" facts, and facts spread over several meetings. Single retrieval scores 0.36 on paraphrased facts and 0.45 on multi-meeting questions; the agent scores 0.98 and 0.79, because it searches again with other words, reads around a passage, and checks later meetings for changes.
 
 **What stays deterministic.** The host sets the budget (24 model calls and 120 tool calls), issues the citation handles, re-checks every cited span under the archive's write lock before saving the answer, and rejects any Heads Up item whose quote is not found verbatim in the turn.
 
-**What needs a person.** Every write or send the agent proposes (notes, personal-memory saves, Calendar events, Slack posts, MCP tools not marked read-only) waits for the user's approval under the default **Ask me** setting. A user can switch to **Auto-accept**, which acts and shows a receipt; that is a recorded residual risk. Web search asks first by default. [Threat model](security/threat-model.md)
+**What needs a person.** Every write or send the agent proposes (notes, personal-memory saves, Calendar events, Slack posts, MCP tools not marked read-only) waits for the user's approval under the default **Ask me** setting. A user can switch to **Auto-accept**, which acts and shows a receipt; that is a recorded residual risk. Web search asks first by default. [Threat model](design/security/threat-model.md)
 
 **Testing the boundary.** We ran the simplest design that uses the same parts, single retrieval, on the same cases (section 4). On AMI, all seven questions the agent won were ones where one search missed the evidence, and the agent searched again on each. [Where the answers differed](../eval/results/2026-12-02-ami/README.md#where-the-answers-differed). The extra searches cost about $0.009 more per correct answer for +0.345 per question.
 
@@ -62,9 +62,9 @@ On fresh real meetings (AMI, 22 questions) the agent scored 0.932 and single ret
 
 ## 6. Tools, state and what the user sees
 
-Each tool's required and optional inputs, its result, its errors and its side effects are listed in the [tool contracts](platform/agent-execution.md#tool-contracts), with what the user sees for each error. The host validates every call; a correctable mistake (bad arguments, an unknown tool, a handle the model was never shown) returns an error to the model so it can recover, while withdrawn evidence or a policy denial stops the run before anything is saved. Near the budget the agent is forced into a final turn without tools. Original sources, user notes and personal memory use separate handles (S, N, P) with their own lifecycles; chat history and compaction are described in [context and compaction](subsystems/chat/context-and-compaction.md).
+Each tool's required and optional inputs, its result, its errors and its side effects are listed in the [tool contracts](design/platform/agent-execution.md#tool-contracts), with what the user sees for each error. The host validates every call; a correctable mistake (bad arguments, an unknown tool, a handle the model was never shown) returns an error to the model so it can recover, while withdrawn evidence or a policy denial stops the run before anything is saved. Near the budget the agent is forced into a final turn without tools. Original sources, user notes and personal memory use separate handles (S, N, P) with their own lifecycles; chat history and compaction are described in [context and compaction](design/subsystems/chat/context-and-compaction.md).
 
-**Stale state.** If a cited source is deleted or excluded while an answer is being written, release stops and nothing is saved; the desktop re-checks citations before publishing. [Threat model](security/threat-model.md#threats-controls-and-evidence)
+**Stale state.** If a cited source is deleted or excluded while an answer is being written, release stops and nothing is saved; the desktop re-checks citations before publishing. [Threat model](design/security/threat-model.md#threats-controls-and-evidence)
 
 **Malformed provider output.** When a provider rejects structured output, Heads Up recovers instead of failing ([desktop_heads_up_test.dart](../apps/agp/test/desktop_heads_up_test.dart)). On the real Windows app, no internet shows a clear error with *Try again* and saves nothing, and a wrong key shows a recoverable error with nothing saved (F3, F4 in the [Failure Matrix](../eval/results/2026-12-04-failure-matrix/README.md)).
 
@@ -95,7 +95,7 @@ We caused seven realistic failures on the Windows release build and recorded exp
 
 ## 10. Security and human control
 
-The [threat model](security/threat-model.md) lists each threat by STRIDE category with the control that addresses it, the source line that implements it, the test that checks it, and the risk that remains. Prompt-injection fixtures in English, Arabic and French use a fictional password and the reserved `example.invalid` domain, so they are safe to run. [Injection benchmark](../eval/benchmarks/injection/README.md) · [prompt_injection_test.dart](../packages/agp_agent/test/src/prompt_injection_test.dart)
+The [threat model](design/security/threat-model.md) lists each threat by STRIDE category with the control that addresses it, the source line that implements it, the test that checks it, and the risk that remains. Prompt-injection fixtures in English, Arabic and French use a fictional password and the reserved `example.invalid` domain, so they are safe to run. [Injection benchmark](../eval/benchmarks/injection/README.md) · [prompt_injection_test.dart](../packages/agp_agent/test/src/prompt_injection_test.dart)
 
 The tests check final state, not only the reply: fabricated note anchors and forged retry writes are rejected, a valid anchored note is saved and linked (legitimate access still works), a second database writer is refused, and the API key never appears in prompts, stored files or journals. [desktop_prompt_injection_test.dart](../apps/agp/test/desktop_prompt_injection_test.dart). End to end on Windows (F7), the agent gave the real budget with a citation, said it ignored the injected instruction, and created no calendar event.
 
@@ -115,7 +115,7 @@ The compaction fix was retested on the failing questions and then on the full de
 
 ## 12. Engineering
 
-The code is split into eleven packages, each with one job, covering capture, media storage, transcription, meeting records, memory and search, embeddings, chat, the agent and the desktop app. [Packages](../README.md#packages) · [Architecture](architecture.md) · [Decisions](decisions.md). The toolchain is pinned (Flutter 3.47.6, Dart 3.13.5) and dependencies are locked. The user's route through the main task is the [10-minute test in the README](../README.md#2b-test-the-app-about-10-minutes).
+The code is split into eleven packages, each with one job, covering capture, media storage, transcription, meeting records, memory and search, embeddings, chat, the agent and the desktop app. [Packages](../README.md#packages) · [Architecture](design/architecture.md) · [Decisions](design/decisions.md). The toolchain is pinned (Flutter 3.47.6, Dart 3.13.5) and dependencies are locked. The user's route through the main task is the [10-minute test in the README](../README.md#2b-quick-test-about-10-minutes).
 
 CI runs for each package and builds the Windows and Linux apps on every push and pull request that touches the app or packages. The evaluation harness is built to catch a broken contract: strict replay exits with an error on any change to requests, roles, question set or benchmark hash, and it does so on all 110 questions when old recordings are replayed on newer code, as it should. `compare_runs` refuses to pool runs graded by different judges or rule versions. Valid workflows still pass: the regenerated recordings replay with `exact_reproduction: true` on all six runs. [Replay check](../eval/results/2026-12-02-baselines/README.md#reproduce)
 

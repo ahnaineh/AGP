@@ -13,4 +13,4 @@ Future<void> main() async {
 }
 ```
 
-From this directory, run `dart pub get --enforce-lockfile` and `dart test test integration_test`. Native capture also needs Linux and the PipeWire command-line tools. See the [capture guide](../../docs/subsystems/capture/desktop-tray.md).
+From this directory, run `dart pub get --enforce-lockfile` and `dart test test integration_test`. Native capture also needs Linux and the PipeWire command-line tools. See the [capture guide](../../docs/design/subsystems/capture/desktop-tray.md).

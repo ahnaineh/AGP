@@ -17,4 +17,4 @@ void main() {
 }
 ```
 
-From this directory, run `dart pub get --enforce-lockfile` and `dart test`. See the [desktop organizer guide](../../docs/subsystems/meeting-records/desktop-organizer.md) for user workflows.
+From this directory, run `dart pub get --enforce-lockfile` and `dart test`. See the [desktop organizer guide](../../docs/design/subsystems/meeting-records/desktop-organizer.md) for user workflows.
