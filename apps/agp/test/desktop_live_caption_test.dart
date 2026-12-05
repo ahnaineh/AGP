@@ -16,6 +16,7 @@ LiveCaptionLine line(
   String speaker = 'Speaker 1',
   int atMs = 0,
   bool interim = false,
+  int? endMs,
 }) => (
   turn: (
     meetingId: 'capture-1',
@@ -24,7 +25,7 @@ LiveCaptionLine line(
     connection: connection,
     speaker: speaker,
     startMs: atMs,
-    endMs: atMs + 500,
+    endMs: endMs ?? atMs + 500,
     text: text,
   ),
   at: Duration(milliseconds: atMs),
@@ -50,14 +51,50 @@ Widget _panel(
   ValueChanged<bool>? onAnnounceChanged,
 }) => MaterialApp(
   theme: theme,
-  home: Scaffold(
-    body: LiveTranscriptPanel(
-      captions: captions,
-      announce: announce,
-      onAnnounceChanged: onAnnounceChanged,
-    ),
+  home: _CaptionHarness(
+    captions: captions,
+    announce: announce,
+    onAnnounceChanged: onAnnounceChanged,
   ),
 );
+
+class _CaptionHarness extends StatefulWidget {
+  const _CaptionHarness({
+    required this.captions,
+    required this.announce,
+    this.onAnnounceChanged,
+  });
+
+  final LiveCaptions captions;
+  final bool announce;
+  final ValueChanged<bool>? onAnnounceChanged;
+
+  @override
+  State<_CaptionHarness> createState() => _CaptionHarnessState();
+}
+
+class _CaptionHarnessState extends State<_CaptionHarness> {
+  bool _open = true;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Column(
+      children: [
+        LiveCaptionAnnouncements(
+          captions: widget.captions,
+          enabled: widget.announce && _open,
+        ),
+        LiveTranscriptPanel(
+          captions: widget.captions,
+          announce: widget.announce,
+          onAnnounceChanged: widget.onAnnounceChanged,
+          open: _open,
+          onOpenChanged: (value) => setState(() => _open = value),
+        ),
+      ],
+    ),
+  );
+}
 
 void main() {
   group('LiveCaptions', () {
@@ -197,7 +234,8 @@ void main() {
     );
     final text = tester.widget<Text>(find.text(arabic));
     expect(text.textDirection, TextDirection.rtl);
-    expect(text.style?.fontStyle, FontStyle.italic);
+    final draft = (text.textSpan! as TextSpan).children!.single as TextSpan;
+    expect(draft.style!.fontStyle, FontStyle.italic);
     final english = tester.widget<Text>(find.text('Budget is ready.'));
     expect(english.textDirection, TextDirection.ltr);
 
@@ -226,12 +264,9 @@ void main() {
         ]),
       ),
     );
+    expect(find.bySemanticsLabel('Speaker 1: First words.'), findsOneWidget);
     expect(
-      find.bySemanticsLabel('Microphone · Speaker 1: First words.'),
-      findsOneWidget,
-    );
-    expect(
-      find.bySemanticsLabel('Microphone · Speaker 1: draft (not final)'),
+      find.bySemanticsLabel('Speaker 1: draft (not final)'),
       findsOneWidget,
     );
     expect(find.bySemanticsLabel('Live transcript'), findsOneWidget);
@@ -310,7 +345,7 @@ void main() {
           _panel(
             captionsOf([
               line('final', atMs: 0),
-              line('draft', atMs: 1, interim: true),
+              line('draft', atMs: 600, interim: true),
             ]),
             theme: buildAgpThemeData(tokens: tokens),
           ),
@@ -327,13 +362,21 @@ void main() {
                   .first,
             )
             .color!;
-        for (final label in [
-          'final',
-          'draft',
-          'Microphone · Speaker 1',
-          'Live transcript',
+        final paragraph = tester.widget<Text>(find.text('final draft'));
+        final draft =
+            (paragraph.textSpan! as TextSpan).children!.last as TextSpan;
+        for (final (label, color) in [
+          ('final', paragraph.style!.color!),
+          ('draft', draft.style!.color!),
+          (
+            'speaker',
+            tester.widget<Text>(find.text('Speaker 1')).style!.color!,
+          ),
+          (
+            'title',
+            tester.widget<Text>(find.text('Live transcript')).style!.color!,
+          ),
         ]) {
-          final color = tester.widget<Text>(find.text(label)).style!.color!;
           expect(
             _contrast(color, background),
             greaterThanOrEqualTo(4.5),
@@ -343,6 +386,45 @@ void main() {
       }
     }
   });
+
+  testWidgets(
+    'confirmed fragments flow together and replace the draft in place',
+    (tester) async {
+      final captions = captionsOf([
+        line('We approved', endMs: 400),
+        line('Monday?', atMs: 400, interim: true),
+      ]);
+      await tester.pumpWidget(_panel(captions));
+      final before = tester.widget<Text>(find.text('We approved Monday?'));
+      final runs = (before.textSpan! as TextSpan).children!.cast<TextSpan>();
+      expect(runs.map((span) => span.text), ['We approved', ' Monday?']);
+      expect(runs.first.style, isNull);
+      expect(runs.last.style?.fontStyle, FontStyle.italic);
+
+      captions.put('microphone', 'initial', [
+        line('Thursday.', atMs: 400, endMs: 750),
+        line('I’ll tell the team.', atMs: 800, speaker: 'Speaker 2'),
+        line('They’re ready.', atMs: 2600, speaker: 'Speaker 2'),
+      ]);
+      await tester.pumpWidget(_panel(captions));
+      final confirmed = tester.widget<Text>(find.text('We approved Thursday.'));
+      expect(
+        (confirmed.textSpan! as TextSpan).children!.cast<TextSpan>().map(
+          (span) => span.style,
+        ),
+        everyElement(isNull),
+      );
+      expect(find.textContaining('Monday?'), findsNothing);
+      expect(find.text('I’ll tell the team.'), findsOneWidget);
+      expect(find.text('They’re ready.'), findsOneWidget);
+      expect(find.text('Speaker 2'), findsNWidgets(2));
+      expect(find.textContaining('Microphone ·'), findsNothing);
+      await tester.tap(find.text('Details'));
+      await tester.pump();
+      expect(find.text('Microphone · Speaker 1'), findsOneWidget);
+      expect(find.text('Microphone · Speaker 2'), findsNWidgets(2));
+    },
+  );
 
   testWidgets('the panel can be folded away', (tester) async {
     await tester.pumpWidget(_panel(captionsOf([line('hello')])));

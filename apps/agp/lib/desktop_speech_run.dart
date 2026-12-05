@@ -244,11 +244,19 @@ class DesktopSpeechRun extends ChangeNotifier {
   ];
 
   /// Whether this recording is transcribed live.
-  bool get liveCaptioning =>
-      _recording != null && _config?.mode == SpeechDispatch.live;
+  bool get liveCaptioning => liveCaptionMeetingId != null;
+
+  String? get liveCaptionMeetingId =>
+      _config?.mode == SpeechDispatch.live ? _recording : null;
 
   /// The live transcript of the current recording.
   LiveCaptions get liveCaptions => _captions;
+
+  /// Live transcription gaps remain relevant after capture pauses.
+  String? get pausedCaptionStatus =>
+      _connections.values.any((track) => track.gap)
+      ? 'Live transcription had gaps. You can use saved audio after stopping.'
+      : null;
 
   void startCapture(String captureId) {
     _recording = captureId;
@@ -1412,14 +1420,14 @@ DateTime _recordedAt(String id) {
 const _softTurnSeconds = 45.0;
 const _maxTurnSeconds = 90.0;
 const _capLookbackSeconds = 5.0;
-const _turnPause = 1.2;
+const speechTurnPause = Duration(milliseconds: 1200);
 const _shortPause = 0.25;
 
 bool _speechBoundary(SpeechWord previous, SpeechWord next) =>
     next.speaker != previous.speaker ||
     next.overlap != previous.overlap ||
     next.start < previous.start ||
-    next.start - previous.end > _turnPause;
+    next.start - previous.end > speechTurnPause.inMilliseconds / 1000;
 
 /// Returns the exclusive end of an archive turn. Only a long monologue needs
 /// a length limit, since retrieval chunks the stored text separately.

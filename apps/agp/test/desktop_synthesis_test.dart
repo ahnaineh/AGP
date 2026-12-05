@@ -1011,7 +1011,10 @@ void main() {
     await tester.tap(find.text('Meetings'));
     await tester.pumpAndSettle();
     Future<void> openDialog() async {
-      await tester.tap(find.text('Summary'));
+      final summary = find.text('Summary');
+      await tester.ensureVisible(summary);
+      expect(summary.hitTestable(), findsOneWidget);
+      await tester.tap(summary);
       await tester.runAsync(() async {
         await tester.pump();
         final builder = tester
@@ -1027,6 +1030,13 @@ void main() {
         await builder.future;
       });
       await tester.pumpAndSettle();
+      expect(find.text('Recent synthesis jobs'), findsNothing);
+      expect(find.text('Add next part'), findsNothing);
+      final details = find.text('Details');
+      await tester.ensureVisible(details);
+      await tester.tap(details);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('Recent synthesis jobs'), findsOneWidget);
     }
 
@@ -1036,20 +1046,33 @@ void main() {
     final windowButton = find.widgetWithText(TextButton, 'Add next part');
     expect(tester.widget<FilledButton>(button).onPressed, isNull);
     expect(tester.widget<TextButton>(windowButton).onPressed, isNull);
-    await tester.tap(find.text('Transcript'));
+    final transcript = find.text('Transcript');
+    await tester.ensureVisible(transcript);
+    expect(transcript.hitTestable(), findsOneWidget);
+    await tester.tap(transcript);
     await tester.pumpAndSettle();
     configure();
     await tester.pumpAndSettle();
     await openDialog();
     expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
     expect(tester.widget<TextButton>(windowButton).onPressed, isNotNull);
-    expect(
-      find.byWidgetPredicate(
-        (w) => w is Tooltip && (w.message ?? '').contains('can incur charges'),
-      ),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('Transcript'));
+    for (final scope in [
+      'eligible sources and existing account',
+      'transcript window or selected original spans',
+    ]) {
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Tooltip &&
+              (w.message ?? '').contains(scope) &&
+              (w.message ?? '').contains('can incur charges'),
+        ),
+        findsOneWidget,
+      );
+    }
+    await tester.ensureVisible(transcript);
+    expect(transcript.hitTestable(), findsOneWidget);
+    await tester.tap(transcript);
     await tester.pumpAndSettle();
     expect(
       directory.listSync().where((file) => file.path.endsWith('.jsonl')),

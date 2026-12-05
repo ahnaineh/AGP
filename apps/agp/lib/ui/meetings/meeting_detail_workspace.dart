@@ -8,7 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:path/path.dart' as p;
 
+import '../../desktop_capture.dart';
 import '../../desktop_capture_host.dart';
+import '../../desktop_live_caption.dart';
 import '../../desktop_controller.dart';
 import '../../desktop_evidence.dart';
 import '../../desktop_heads_up.dart';
@@ -30,6 +32,7 @@ import '../../iana_time_zones.dart';
 import '../export/export_file.dart';
 import '../export/export_menu.dart';
 import '../preferences/ui_preferences.dart';
+import '../recording/audio_popover.dart' show formatRecordingDuration;
 import '../preferences/ui_preferences_store.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'meeting_facts.dart';
@@ -79,6 +82,10 @@ class MeetingDetailWorkspace extends StatefulWidget {
     this.highlightNonce = 0,
     this.initialTab,
     this.uiPreferences,
+    this.announceCaptions = false,
+    this.onAnnounceCaptionsChanged,
+    this.liveTranscriptOpen = true,
+    this.onLiveTranscriptOpenChanged,
     @visibleForTesting this.savedAudioLoader,
     @visibleForTesting this.maxExportWavBytes = maxMeetingWavBytes,
   });
@@ -106,6 +113,10 @@ class MeetingDetailWorkspace extends StatefulWidget {
   /// Remembers whether the Notes and Heads Up panel is open and its width.
   /// Without it the panel starts open at the default width each time.
   final UiPreferencesStore? uiPreferences;
+  final bool announceCaptions;
+  final ValueChanged<bool>? onAnnounceCaptionsChanged;
+  final bool liveTranscriptOpen;
+  final ValueChanged<bool>? onLiveTranscriptOpenChanged;
 
   /// Optional test hook returning playable [RecoveryEntry] items for the inline
   /// saved-audio strip without touching disk-backed media libraries.
@@ -208,6 +219,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   Future<(PageSnapshot?, List<MeetingSynthesisJob>)>? _accountData;
   int _lastSynthesisRevision = 0;
   bool _synthesizing = false;
+  bool _synthesisNeedsMore = false;
   bool _openingCitation = false;
   String? _synthesisOutcome;
 
@@ -232,6 +244,11 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       <String, IntegrationReceipt>{};
 
   DesktopController get c => widget.controller;
+
+  String get _recordingId => recordingIdForMeeting(widget.meeting);
+
+  bool get _isActiveRecording =>
+      widget.capture?.activeMeetingId == _recordingId;
 
   @override
   void initState() {
@@ -260,6 +277,10 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   void _resolveDefaultTab() {
     if (widget.initialTab != null || _tabChosen) return;
     if (_defaultTabFor == widget.meeting.id) return;
+    if (_isActiveRecording) {
+      _defaultTabFor = widget.meeting.id;
+      return;
+    }
     if (c.sourcesMeetingId != widget.meeting.id) return;
     _defaultTabFor = widget.meeting.id;
     if (c.sourcesMeetingHasAccount) _activeTab = MeetingDetailTab.summary;
@@ -328,6 +349,8 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       _recordedAudio = null;
       _factsSources = null;
       _accountData = null;
+      _synthesizing = false;
+      _synthesisNeedsMore = false;
       _synthesisOutcome = null;
       _resetNoteDraft();
       _focusedNoteId = null;
@@ -745,24 +768,24 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   }
 
   Future<void> _synthesize({bool windowed = false}) async {
+    final meetingId = widget.meeting.id;
     setState(() {
       _synthesizing = true;
       _synthesisOutcome = null;
     });
     String result;
     var failed = false;
+    var needsMore = false;
     try {
-      final attempt = await c.synthesizeMeeting(
-        widget.meeting.id,
-        windowed: windowed,
-      );
+      final attempt = await c.synthesizeMeeting(meetingId, windowed: windowed);
+      needsMore = attempt.status == 'in_progress';
       result = switch (attempt.status) {
         'committed' =>
           attempt.receipt!.changedRevisions.isEmpty
               ? 'Account unchanged. The review was recorded.'
               : 'Meeting account saved.',
         'idle' => 'This meeting has no available synthesis job.',
-        'in_progress' => 'Window saved. Use Run next window step to continue.',
+        'in_progress' => 'Part saved. Select Add next part to continue.',
         'cancelled' => 'Synthesis cancelled.',
         _ => '${attempt.status}: ${_synthesisReason(attempt.reason)}',
       };
@@ -778,9 +801,10 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       result = 'Synthesis could not finish. Check local storage and provider settings.';
       failed = true;
     }
-    if (!mounted) return;
+    if (!mounted || widget.meeting.id != meetingId) return;
     setState(() {
       _synthesizing = false;
+      _synthesisNeedsMore = needsMore;
       _synthesisOutcome = result;
       _synthesisFailed = failed;
       _accountData = _readAccountData();
@@ -1643,9 +1667,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       children: [
         _MetaBadge(
           icon: Icons.calendar_today_outlined,
-          label:
-              '${localizations.formatMediumDate(started)} · $time · '
-              '${widget.meeting.timezone}',
+          label: '${localizations.formatMediumDate(started)} · $time',
         ),
         if (facts.durationLabel case final duration?)
           _MetaBadge(icon: Icons.schedule_outlined, label: duration),
@@ -1662,9 +1684,11 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
           _MetaBadge(
             icon: status == 'Recording'
                 ? Icons.fiber_manual_record
+                : status == 'Paused'
+                ? Icons.pause_rounded
                 : Icons.mic_none_outlined,
             label: status,
-            highlighted: status == 'Recording',
+            captureStatus: MeetingRowStatus.fromRecordingStatus(status),
           ),
         const _MetaBadge(icon: Icons.lock_outline, label: 'On this device'),
       ],
@@ -1911,6 +1935,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       listenable: Listenable.merge([capture.controls, widget.speech]),
       builder: (context, _) {
         final active = capture.activeMeetingId != null;
+        final state = capture.controls.state;
         if (!active &&
             _recordedAudioFor != widget.meeting.id &&
             capture.canConfigure) {
@@ -1929,14 +1954,28 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
             child: active
                 ? Row(
                     children: [
-                      Icon(Icons.graphic_eq, size: 18, color: tokens.recording),
+                      Icon(
+                        state == DesktopCaptureState.paused
+                            ? Icons.pause_rounded
+                            : Icons.graphic_eq,
+                        size: 18,
+                        color: state == DesktopCaptureState.paused
+                            ? tokens.warning
+                            : tokens.recording,
+                      ),
                       SizedBox(width: tokens.spaceSm),
                       Expanded(
                         child: Text(
-                          recordingIdForMeeting(widget.meeting) ==
-                                  capture.activeMeetingId
-                              ? 'Recording in progress · Audio will be available after the recording ends.'
-                              : 'Finish the current recording to open saved audio.',
+                          !_isActiveRecording
+                              ? 'Finish the current recording to open saved audio.'
+                              : switch (state) {
+                                  DesktopCaptureState.paused =>
+                                    'Recording paused',
+                                  DesktopCaptureState.recording => 'Recording in progress · Audio will be available after the recording ends.',
+                                  DesktopCaptureState.idle =>
+                                    'Saving recording…',
+                                  _ => state.label,
+                                },
                           style: theme.textTheme.bodySmall,
                         ),
                       ),
@@ -2087,7 +2126,22 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         selected?.input.sourceId == row.input.sourceId &&
         selected?.input.revision == row.input.revision;
 
-    if (rows.isEmpty) {
+    final speech = widget.speech;
+    final live =
+        _isActiveRecording && speech?.liveCaptionMeetingId == _recordingId
+        ? LiveTranscriptPanel(
+            key: ValueKey(_recordingId),
+            captions: speech!.liveCaptions,
+            status: widget.capture?.controls.state == DesktopCaptureState.paused
+                ? speech.pausedCaptionStatus
+                : speech.status,
+            announce: widget.announceCaptions,
+            onAnnounceChanged: widget.onAnnounceCaptionsChanged,
+            open: widget.liveTranscriptOpen,
+            onOpenChanged: widget.onLiveTranscriptOpenChanged,
+          )
+        : null;
+    if (rows.isEmpty && live == null) {
       final loading = _sourcesLoading;
       return CustomScrollView(
         key: ValueKey(('meeting-transcript', widget.meeting.id)),
@@ -2159,6 +2213,18 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
             controller: _transcriptScroll,
             slivers: [
               ...leadingSlivers,
+              if (live != null)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      side,
+                      tokens.spaceSm,
+                      side,
+                      tokens.spaceSm,
+                    ),
+                    child: live,
+                  ),
+                ),
               if (historical != null)
                 SliverToBoxAdapter(
                   child: Padding(
@@ -2296,22 +2362,21 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       future: accountFuture,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
-          return Center(
-            child: Padding(
-              padding: EdgeInsets.all(tokens.spaceLg),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'Could not read the local meeting account.',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: tokens.danger,
-                    ),
+          return SingleChildScrollView(
+            padding: EdgeInsets.all(tokens.spaceLg),
+            child: Column(
+              children: [
+                Text(
+                  'Could not read the local meeting account.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: tokens.danger,
                   ),
-                  SizedBox(height: tokens.spaceMd),
-                  _buildSynthesisControls(context, hasAccount: false),
-                ],
-              ),
+                ),
+                SizedBox(height: tokens.spaceMd),
+                _buildSynthesisControls(context, hasAccount: false),
+                _buildSynthesisProgress(context, const []),
+                _buildSummaryDetails(context, null, const []),
+              ],
             ),
           );
         }
@@ -2368,10 +2433,8 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                         ),
                         SizedBox(height: tokens.spaceLg),
                         _buildSynthesisControls(context, hasAccount: false),
-                        if (jobs.isNotEmpty) ...[
-                          SizedBox(height: tokens.spaceLg),
-                          _buildJobs(context, jobs),
-                        ],
+                        _buildSynthesisProgress(context, jobs),
+                        _buildSummaryDetails(context, null, jobs),
                       ],
                     ),
                   ),
@@ -2393,13 +2456,9 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildAccountDetails(context, page, jobs),
-                  SizedBox(height: tokens.spaceMd),
-                  _buildSynthesisControls(context, hasAccount: true),
-                  if (jobs.isNotEmpty) ...[
-                    SizedBox(height: tokens.spaceLg),
-                    _buildJobs(context, jobs),
-                  ],
+                  _buildSynthesisProgress(context, jobs),
+                  _buildAccount(context, page),
+                  _buildSummaryDetails(context, page, jobs),
                 ],
               ),
             ),
@@ -2409,8 +2468,12 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     );
   }
 
-  /// Build summary / Add next part, with the charge note in a tooltip and
-  /// one short line naming the provider.
+  bool get _canSynthesize =>
+      !_synthesizing &&
+      !_openingCitation &&
+      !c.providerBusy &&
+      c.providerForRole(ProviderRole.memory) != null;
+
   Widget _buildSynthesisControls(
     BuildContext context, {
     required bool hasAccount,
@@ -2418,11 +2481,6 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     final theme = Theme.of(context);
     final tokens = AgpThemeTokens.of(context);
     final config = c.providerForRole(ProviderRole.memory);
-    final canSynthesize =
-        !_synthesizing &&
-        !_openingCitation &&
-        !c.providerBusy &&
-        config != null;
     final align = hasAccount
         ? CrossAxisAlignment.start
         : CrossAxisAlignment.center;
@@ -2441,12 +2499,12 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
           children: [
             if (hasAccount)
               FilledButton.tonal(
-                onPressed: canSynthesize ? () => _synthesize() : null,
+                onPressed: _canSynthesize ? () => _synthesize() : null,
                 child: const Text('Build summary'),
               )
             else
               FilledButton(
-                onPressed: canSynthesize ? () => _synthesize() : null,
+                onPressed: _canSynthesize ? () => _synthesize() : null,
                 child: const Text('Build summary'),
               ),
             if (config != null)
@@ -2454,25 +2512,12 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                 message:
                     'Build summary may send this meeting’s eligible sources '
                     'and existing account to ${config.routeLabel}. '
-                    'Add next part sends a window or selected original spans '
-                    'and notes for reconciliation. Each action can incur '
-                    'charges and makes at most one request.',
+                    'This action can incur charges and makes at most one request.',
                 child: Icon(
                   Icons.info_outline,
                   size: 17,
                   color: tokens.textMuted,
                 ),
-              ),
-            TextButton(
-              onPressed: canSynthesize
-                  ? () => _synthesize(windowed: true)
-                  : null,
-              child: const Text('Add next part'),
-            ),
-            if (_synthesizing)
-              TextButton(
-                onPressed: c.cancel,
-                child: const Text('Cancel synthesis'),
               ),
             if (config == null && widget.onOpenConnections != null)
               TextButton.icon(
@@ -2490,54 +2535,149 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
           style: muted,
           textAlign: textAlign,
         ),
-        if (_synthesizing) ...[
-          SizedBox(height: tokens.spaceSm),
-          const DuoLoader.inline(semanticLabel: 'Preparing the summary'),
-        ],
-        if (c.backgroundSynthesisRunning) ...[
-          SizedBox(height: tokens.spaceXs),
-          Text(
-            'Background synthesis is running.',
-            style: theme.textTheme.bodySmall?.copyWith(color: tokens.info),
-            textAlign: textAlign,
-          ),
-        ],
-        if (_synthesisOutcome case final message?) ...[
-          SizedBox(height: tokens.spaceSm),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (_synthesisFailed) ...[
+      ],
+    );
+  }
+
+  Widget _buildSynthesisProgress(
+    BuildContext context,
+    List<MeetingSynthesisJob> jobs,
+  ) {
+    final backgroundBuilding =
+        c.backgroundSynthesisRunning &&
+        jobs.any((job) => job.status == 'leased');
+    final message = _synthesisFailed && _synthesisOutcome != null
+        ? 'Could not build the summary. See Details.'
+        : _synthesisNeedsMore && _synthesisOutcome != null
+        ? 'Summary incomplete. Continue in Details.'
+        : null;
+    if (!_synthesizing && !backgroundBuilding && message == null) {
+      return const SizedBox.shrink();
+    }
+    final tokens = AgpThemeTokens.of(context);
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: tokens.spaceSm),
+      child: Semantics(
+        liveRegion: true,
+        child: Wrap(
+          spacing: tokens.spaceSm,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (_synthesizing || backgroundBuilding) ...[
+              const DuoLoader.inline(semanticLabel: 'Preparing the summary'),
+              const Text('Building summary…'),
+              if (_synthesizing)
+                TextButton(
+                  onPressed: c.cancel,
+                  child: const Text('Cancel synthesis'),
+                ),
+            ] else if (message != null) ...[
+              if (_synthesisFailed)
                 const DuoMark(
                   key: ValueKey('duo-synthesis-error'),
                   size: 24,
                   pose: DuoPose.error,
                 ),
-                SizedBox(width: tokens.spaceSm),
-              ],
-              Flexible(
-                child: Text(
-                  message,
-                  textAlign: textAlign,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: tokens.textPrimary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
+              Text(message),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSummaryDetails(
+    BuildContext context,
+    PageSnapshot? snapshot,
+    List<MeetingSynthesisJob> jobs,
+  ) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    final page = snapshot?.health == EvidenceHealth.supported
+        ? snapshot?.page
+        : null;
+    return ExpansionTile(
+      key: ValueKey(('summary-details', widget.meeting.id)),
+      title: Text('Details', style: theme.textTheme.labelLarge),
+      dense: true,
+      tilePadding: EdgeInsets.symmetric(horizontal: tokens.spaceSm),
+      childrenPadding: EdgeInsets.all(tokens.spaceSm),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : null,
+      children: [
+        if (snapshot != null)
+          _buildSynthesisControls(context, hasAccount: true),
+        Tooltip(
+          message:
+              'Sends a transcript window or selected original spans and '
+              'notes for reconciliation. Each step can incur charges and '
+              'makes at most one request.',
+          child: TextButton(
+            onPressed: _canSynthesize
+                ? () => _synthesize(windowed: true)
+                : null,
+            child: const Text('Add next part'),
           ),
+        ),
+        if (c.backgroundSynthesisRunning)
+          const Text('Background synthesis is running.'),
+        if (_synthesisOutcome case final message?) Text(message),
+        if (page != null) ...[
+          SizedBox(height: tokens.spaceSm),
+          Text(
+            'Account revision ${snapshot!.revision} · Evidence linked',
+            style: theme.textTheme.labelSmall?.copyWith(color: tokens.success),
+          ),
+          for (final block in page.blocks)
+            if (block.evidence.isNotEmpty) ...[
+              SizedBox(height: tokens.spaceSm),
+              Text(block.heading, style: theme.textTheme.labelMedium),
+              _buildSummarySources(context, block.evidence),
+            ],
+        ],
+        if (jobs.isNotEmpty) ...[
+          SizedBox(height: tokens.spaceMd),
+          _buildJobs(context, jobs),
         ],
       ],
     );
   }
 
-  Widget _buildAccountDetails(
-    BuildContext context,
-    PageSnapshot snapshot,
-    List<MeetingSynthesisJob> jobs,
-  ) {
+  Widget _buildSummarySources(BuildContext context, List<SourceRef> refs) {
+    final theme = Theme.of(context);
+    final tokens = AgpThemeTokens.of(context);
+    return Wrap(
+      spacing: tokens.spaceXs,
+      runSpacing: tokens.spaceXs,
+      children: [
+        for (final (i, ref) in refs.indexed)
+          ActionChip(
+            visualDensity: VisualDensity.compact,
+            backgroundColor: tokens.citationBg,
+            side: BorderSide(color: tokens.citationBorder),
+            avatar: Icon(
+              Icons.subdirectory_arrow_right,
+              size: 15,
+              color: tokens.citationText,
+            ),
+            label: Text(
+              'Source ${i + 1} · r${ref.revision}'
+              '${ref.startUtf16 == null ? '' : ' · ${ref.startUtf16}–${ref.endUtf16}'}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: tokens.citationText,
+              ),
+            ),
+            onPressed: _synthesizing || _openingCitation
+                ? null
+                : () => _jumpToCitation(ref),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildAccount(BuildContext context, PageSnapshot snapshot) {
     final theme = Theme.of(context);
     final tokens = AgpThemeTokens.of(context);
     if (snapshot.health != EvidenceHealth.supported) {
@@ -2571,7 +2711,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                           !c.backgroundSynthesisWaiting &&
                           !c.backgroundSynthesisPaused
                       ? 'Background synthesis can rebuild it from the current transcript.'
-                      : 'Select Build summary to repair it from the current transcript.',
+                      : 'Open Details and select Build summary to repair it.',
                 ),
             ],
           ),
@@ -2595,22 +2735,8 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Icon(Icons.verified_outlined, size: 15, color: tokens.success),
-                SizedBox(width: tokens.spaceXs),
-                Flexible(
-                  child: Text(
-                    'Account revision ${snapshot.revision} · Evidence linked',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: tokens.success,
-                    ),
-                  ),
-                ),
-              ],
-            ),
             for (final (index, block) in page.blocks.indexed) ...[
-              SizedBox(height: index == 0 ? tokens.spaceSm : tokens.spaceMd),
+              if (index > 0) SizedBox(height: tokens.spaceMd),
               Text(
                 block.heading,
                 style: theme.textTheme.titleMedium?.copyWith(
@@ -2623,36 +2749,6 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                 textDirection: paragraphDirection(block.body),
                 style: theme.textTheme.bodyLarge?.copyWith(height: 1.5),
               ),
-              if (block.evidence.isNotEmpty) ...[
-                SizedBox(height: tokens.spaceSm),
-                Wrap(
-                  spacing: tokens.spaceXs,
-                  runSpacing: tokens.spaceXs,
-                  children: [
-                    for (final (i, ref) in block.evidence.indexed)
-                      ActionChip(
-                        visualDensity: VisualDensity.compact,
-                        backgroundColor: tokens.citationBg,
-                        side: BorderSide(color: tokens.citationBorder),
-                        avatar: Icon(
-                          Icons.subdirectory_arrow_right,
-                          size: 15,
-                          color: tokens.citationText,
-                        ),
-                        label: Text(
-                          'Source ${i + 1} · r${ref.revision}'
-                          '${ref.startUtf16 == null ? '' : ' · ${ref.startUtf16}–${ref.endUtf16}'}',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: tokens.citationText,
-                          ),
-                        ),
-                        onPressed: _synthesizing || _openingCitation
-                            ? null
-                            : () => _jumpToCitation(ref),
-                      ),
-                  ],
-                ),
-              ],
             ],
           ],
         ),
@@ -2692,6 +2788,9 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                   style: theme.textTheme.labelLarge,
                 ),
                 subtitle: Text(_jobSummary(job)),
+                expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
+                    ? AnimationStyle.noAnimation
+                    : null,
                 expandedCrossAxisAlignment: CrossAxisAlignment.start,
                 expandedAlignment: Alignment.centerLeft,
                 children: [
@@ -2840,6 +2939,11 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     );
   }
 
+  String _noteTranscriptTime(int milliseconds) {
+    final time = formatRecordingDuration(Duration(milliseconds: milliseconds));
+    return time.startsWith('0') ? time.substring(1) : time;
+  }
+
   Widget _buildNotesPane(
     BuildContext context, {
     required List<SourceSnapshot> rows,
@@ -2852,10 +2956,11 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     final sectionIndex = rows.isEmpty
         ? 0
         : _visibleTurnIndex.clamp(0, rows.length - 1);
-    final sectionSpeech = sectionTurn == null
-        ? null
-        : speechSource(sectionTurn.input);
+    final sectionTime = sectionTurn?.input.startMs;
     final passageRef = _selectedPassageRef();
+    final attachmentTime = passageRef == null
+        ? null
+        : c.selectedSource?.input.startMs;
     final filteredNotes = _filterNotesToSection && sectionTurn != null
         ? notes.where((n) => _noteLinkedToTurn(n, sectionTurn.input)).toList()
         : notes;
@@ -2900,9 +3005,9 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                   SizedBox(width: tokens.spaceXs),
                   Expanded(
                     child: Text(
-                      sectionSpeech != null
-                          ? 'In view · ${sectionSpeech.time}'
-                          : 'In view · Segment ${sectionIndex + 1}',
+                      sectionTime != null
+                          ? 'Transcript at ${_noteTranscriptTime(sectionTime)}'
+                          : 'Transcript line ${sectionIndex + 1}',
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: tokens.textSecondary,
                       ),
@@ -2970,6 +3075,15 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                   minLines: 2,
                   maxLines: 5,
                   maxLength: maxMeetingNoteLength,
+                  buildCounter:
+                      (
+                        context, {
+                        required currentLength,
+                        required isFocused,
+                        required maxLength,
+                      }) => currentLength > maxMeetingNoteLength - 1000
+                      ? Text('$currentLength/$maxLength')
+                      : null,
                 ),
                 if (_editingNoteId == null && _draftAnchor != null)
                   Padding(
@@ -2987,7 +3101,11 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                   CheckboxListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Attach selected transcript segment'),
+                    title: Text(
+                      attachmentTime == null
+                          ? 'Attach selected transcript line'
+                          : 'Attach the transcript line at ${_noteTranscriptTime(attachmentTime)}',
+                    ),
                     value: _attachPassage,
                     onChanged: (value) =>
                         setState(() => _attachPassage = value ?? false),
@@ -3269,18 +3387,22 @@ class _MetaBadge extends StatelessWidget {
   const _MetaBadge({
     required this.icon,
     required this.label,
-    this.highlighted = false,
+    this.captureStatus,
   });
 
   final IconData icon;
   final String label;
-  final bool highlighted;
+  final MeetingRowStatus? captureStatus;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
-    final fg = highlighted ? tokens.recording : tokens.textSecondary;
-    final bg = highlighted ? tokens.recordingSoft : tokens.surface;
+    final emphasized =
+        captureStatus == MeetingRowStatus.recording ||
+        captureStatus == MeetingRowStatus.paused;
+    final (fg, bg) = emphasized
+        ? captureStatus!.colors(tokens)
+        : (tokens.textSecondary, tokens.surface);
     return Container(
       height: 26,
       padding: const EdgeInsets.symmetric(horizontal: 9),
@@ -3288,8 +3410,8 @@ class _MetaBadge extends StatelessWidget {
         color: bg,
         shape: StadiumBorder(
           side: BorderSide(
-            color: highlighted
-                ? tokens.recording.withValues(alpha: 0.35)
+            color: emphasized
+                ? fg.withValues(alpha: 0.35)
                 : tokens.borderSubtle,
           ),
         ),
@@ -3305,7 +3427,7 @@ class _MetaBadge extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: highlighted ? fg : tokens.textPrimary,
+                color: emphasized ? fg : tokens.textPrimary,
                 fontWeight: FontWeight.w500,
               ),
             ),

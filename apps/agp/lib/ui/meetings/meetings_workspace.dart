@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
 
+import '../../desktop_capture.dart';
 import '../../desktop_capture_host.dart';
 import '../../desktop_controller.dart';
 import '../../desktop_heads_up.dart';
@@ -49,6 +50,10 @@ class MeetingsWorkspace extends StatefulWidget {
     this.highlightedRevision,
     this.highlightNonce = 0,
     this.uiPreferences,
+    this.announceCaptions = false,
+    this.onAnnounceCaptionsChanged,
+    this.liveTranscriptOpen = true,
+    this.onLiveTranscriptOpenChanged,
   });
 
   final DesktopController controller;
@@ -80,6 +85,10 @@ class MeetingsWorkspace extends StatefulWidget {
 
   /// Remembers the meeting page's Notes and Heads Up panel state.
   final UiPreferencesStore? uiPreferences;
+  final bool announceCaptions;
+  final ValueChanged<bool>? onAnnounceCaptionsChanged;
+  final bool liveTranscriptOpen;
+  final ValueChanged<bool>? onLiveTranscriptOpenChanged;
 
   @override
   State<MeetingsWorkspace> createState() => _MeetingsWorkspaceState();
@@ -176,7 +185,12 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     final id = recordingIdForMeeting(meeting);
     final capture = captures[id];
     if (capture == null && meeting.recordingId == null) return null;
-    if (capture?.open == true) return 'Recording';
+    final host = widget.capture;
+    if (host != null && host.activeMeetingId == id) {
+      final state = host.controls.state;
+      if (state != DesktopCaptureState.idle) return state.label;
+    }
+    if (capture?.open == true) return DesktopCaptureState.recording.label;
     if (widget.speech?.jobRecording == id) return 'Transcribing';
     return switch (c.notes.transcriptionState(id)) {
       RecordingTranscription.complete => 'Transcript ready',
@@ -357,7 +371,12 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([c, widget.speech, widget.headsUp]),
+      listenable: Listenable.merge([
+        c,
+        widget.speech,
+        widget.headsUp,
+        widget.capture?.controls,
+      ]),
       builder: (context, _) {
         final tokens = AgpThemeTokens.of(context);
         final captures = {
@@ -444,6 +463,10 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
             highlightedRevision: _highlightedRevision,
             highlightNonce: _highlightNonce,
             uiPreferences: widget.uiPreferences,
+            announceCaptions: widget.announceCaptions,
+            onAnnounceCaptionsChanged: widget.onAnnounceCaptionsChanged,
+            liveTranscriptOpen: widget.liveTranscriptOpen,
+            onLiveTranscriptOpenChanged: widget.onLiveTranscriptOpenChanged,
           );
 
     if (showDetailOnly) {

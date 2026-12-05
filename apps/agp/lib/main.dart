@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'desktop_capture.dart';
 import 'desktop_capture_host.dart';
 import 'desktop_controller.dart';
 import 'desktop_data_reset.dart';
@@ -68,6 +69,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
           ? await DesktopCaptureHost.open(
               controller.directory,
               notes: controller.notes,
+              uiPreferences: uiPreferences,
               onLifecycle: controller.captureTimelineChanged,
             )
           : null;
@@ -361,6 +363,7 @@ class _DesktopShellState extends State<DesktopShell>
   // Off by default: on Windows, system-audio capture records screen-reader
   // announcements of the live transcript.
   bool _announceCaptions = false;
+  bool _liveTranscriptOpen = true;
   late final DesktopHeadsUp _headsUp;
   DesktopRetention? _retention;
   bool _resetting = false;
@@ -994,6 +997,7 @@ class _DesktopShellState extends State<DesktopShell>
     if (current == _activeCapture) return;
     setState(() {
       _activeCapture = current;
+      if (current != null) _liveTranscriptOpen = true;
     });
     if (ended != null) {
       final messenger = ScaffoldMessenger.of(context);
@@ -1069,9 +1073,11 @@ class _DesktopShellState extends State<DesktopShell>
     final activeId = capture?.activeMeetingId;
     final transcribingId = _speech?.jobRecording;
     return _libraryMeetings.take(5).map((meeting) {
-      final isRecording =
-          activeId == meeting.id ||
-          c.notes.captures.any((item) => item.id == meeting.id && item.open);
+      final state = activeId == recordingIdForMeeting(meeting)
+          ? capture?.controls.state
+          : null;
+      final isRecording = state == DesktopCaptureState.recording;
+      final isPaused = state == DesktopCaptureState.paused;
       final isTranscribing = transcribingId == meeting.id;
       return AgpRecentMeetingItem(
         meetingId: meeting.id,
@@ -1079,6 +1085,7 @@ class _DesktopShellState extends State<DesktopShell>
             ? 'Untitled meeting'
             : meetingDisplayTitle(context, meeting).trim(),
         isRecording: isRecording,
+        isPaused: isPaused,
         isTranscribing: isTranscribing,
       );
     }).toList();
@@ -1101,7 +1108,12 @@ class _DesktopShellState extends State<DesktopShell>
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([c, _speech, widget.uiPreferences]),
+    listenable: Listenable.merge([
+      c,
+      _speech,
+      widget.uiPreferences,
+      widget.capture?.controls,
+    ]),
     builder: (context, _) {
       final prefs = widget.uiPreferences.preferences;
       final chatEvidenceOpen =
@@ -1187,7 +1199,7 @@ class _DesktopShellState extends State<DesktopShell>
                       onThemeModeChanged: (mode) =>
                           unawaited(widget.uiPreferences.setThemeMode(mode)),
                     ),
-                    floatingOverlay: widget.capture == null
+                    bottomBar: widget.capture == null
                         ? null
                         : FloatingRecordingPill(
                             capture: widget.capture,
@@ -1218,12 +1230,10 @@ class _DesktopShellState extends State<DesktopShell>
                           ),
                         if (_speech case final speech?
                             when speech.liveCaptioning)
-                          LiveTranscriptPanel(
+                          LiveCaptionAnnouncements(
+                            key: ValueKey(speech.liveCaptionMeetingId),
                             captions: speech.liveCaptions,
-                            status: speech.status,
-                            announce: _announceCaptions,
-                            onAnnounceChanged: (value) =>
-                                setState(() => _announceCaptions = value),
+                            enabled: _announceCaptions && _liveTranscriptOpen,
                           ),
                         Expanded(
                           child: Stack(
@@ -1295,6 +1305,16 @@ class _DesktopShellState extends State<DesktopShell>
                                             _highlightedRevision,
                                         highlightNonce: _highlightNonce,
                                         uiPreferences: widget.uiPreferences,
+                                        announceCaptions: _announceCaptions,
+                                        onAnnounceCaptionsChanged: (value) =>
+                                            setState(
+                                              () => _announceCaptions = value,
+                                            ),
+                                        liveTranscriptOpen: _liveTranscriptOpen,
+                                        onLiveTranscriptOpenChanged: (value) =>
+                                            setState(
+                                              () => _liveTranscriptOpen = value,
+                                            ),
                                       ),
                                     if (!_settingsOpen &&
                                         _destination == AgpDestination.memory)
@@ -1310,8 +1330,7 @@ class _DesktopShellState extends State<DesktopShell>
                                   top: 12,
                                   right: 16,
                                   left: 16,
-                                  // Clear of the floating recording pill.
-                                  bottom: 96,
+                                  bottom: 12,
                                   child: Align(
                                     alignment: Alignment.topRight,
                                     child: _headsUpPopups(capture),

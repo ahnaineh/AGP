@@ -506,6 +506,7 @@ struct CaptureTray {
   GtkWidget* recording_mark = nullptr;
   GtkWidget* elapsed_label = nullptr;
   GtkWidget* close_button = nullptr;
+  GtkWidget* pin_button = nullptr;
   GtkWidget* detail = nullptr;
   GtkWidget* primary = nullptr;
   GtkWidget* dismiss = nullptr;
@@ -545,6 +546,7 @@ struct CaptureTray {
   bool hidden_to_tray = false;
   bool quitting_from_tray = false;
   bool companion_requested = false;
+  bool companion_pinned = true;
   std::string state = "idle";
   std::string offer_id;
   std::string offer_application;
@@ -1213,12 +1215,29 @@ void MakeNotes(CaptureTray* tray, GtkWidget* content) {
       tray);
 }
 
+void ApplyCompanionPin(CaptureTray* tray) {
+  if (tray->overlay == nullptr || tray->pin_button == nullptr) return;
+  gtk_window_set_keep_above(tray->overlay, tray->companion_pinned);
+  gtk_button_set_label(GTK_BUTTON(tray->pin_button),
+                       tray->companion_pinned ? "Pinned" : "Pin");
+  const char* action = tray->companion_pinned
+                           ? "Unpin companion window"
+                           : "Keep companion window on top";
+  gtk_widget_set_tooltip_text(tray->pin_button, action);
+  atk_object_set_name(gtk_widget_get_accessible(tray->pin_button), action);
+  auto* style = gtk_widget_get_style_context(tray->pin_button);
+  if (tray->companion_pinned) {
+    gtk_style_context_add_class(style, "is-active");
+  } else {
+    gtk_style_context_remove_class(style, "is-active");
+  }
+}
+
 void MakeOverlay(CaptureTray* tray) {
   tray->overlay = GTK_WINDOW(gtk_window_new(GTK_WINDOW_TOPLEVEL));
   gtk_window_set_title(tray->overlay, "AGP Meeting capture");
   gtk_window_set_icon_name(tray->overlay, kIdleIcon);
   gtk_window_set_decorated(tray->overlay, FALSE);
-  gtk_window_set_keep_above(tray->overlay, TRUE);
   gtk_window_set_type_hint(tray->overlay, GDK_WINDOW_TYPE_HINT_UTILITY);
   gtk_window_set_skip_taskbar_hint(tray->overlay, TRUE);
   gtk_window_set_focus_on_map(tray->overlay, FALSE);
@@ -1260,7 +1279,7 @@ void MakeOverlay(CaptureTray* tray) {
   gtk_widget_set_size_request(card, 352, -1);
   gtk_container_add(GTK_CONTAINER(tray->overlay), card);
 
-  // Header row: [● Heading] ... [00:00] [×]
+  // Header row: [● Heading] ... [00:00] [Pin] [×]
   GtkWidget* header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
   gtk_box_pack_start(GTK_BOX(card), header, FALSE, FALSE, 0);
 
@@ -1286,6 +1305,11 @@ void MakeOverlay(CaptureTray* tray) {
   gtk_label_set_attributes(GTK_LABEL(tray->elapsed_label), timer_attrs);
   pango_attr_list_unref(timer_attrs);
   gtk_widget_set_no_show_all(tray->elapsed_label, TRUE);
+
+  tray->pin_button = gtk_button_new();
+  gtk_style_context_add_class(gtk_widget_get_style_context(tray->pin_button),
+                              "capture-btn-secondary");
+  ApplyCompanionPin(tray);
 
   tray->close_button = gtk_button_new_with_label("×");
   gtk_style_context_add_class(gtk_widget_get_style_context(tray->close_button),
@@ -1316,6 +1340,7 @@ void MakeOverlay(CaptureTray* tray) {
   gtk_box_pack_start(GTK_BOX(header), tray->recording_mark, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(header), tray->heading, TRUE, TRUE, 0);
   gtk_box_pack_end(GTK_BOX(header), tray->close_button, FALSE, FALSE, 0);
+  gtk_box_pack_end(GTK_BOX(header), tray->pin_button, FALSE, FALSE, 0);
   gtk_box_pack_end(GTK_BOX(header), tray->elapsed_label, FALSE, FALSE, 0);
 
   // Detail / subtitle line.
@@ -1417,6 +1442,13 @@ void MakeOverlay(CaptureTray* tray) {
   g_signal_connect_swapped(
       tray->close_button, "clicked",
       G_CALLBACK(+[](CaptureTray* self) { CloseOverlay(self); }), tray);
+
+  g_signal_connect_swapped(
+      tray->pin_button, "clicked", G_CALLBACK(+[](CaptureTray* self) {
+        g_autoptr(FlValue) pinned = fl_value_new_bool(!self->companion_pinned);
+        self->Send("setCompanionPinned", pinned);
+      }),
+      tray);
 
   g_signal_connect_swapped(
       tray->pause, "clicked", G_CALLBACK(+[](CaptureTray* self) {
@@ -1715,6 +1747,12 @@ void Update(CaptureTray* tray, FlValue* args) {
   tray->can_stop = ReadBool(args, "canStop");
   tray->can_pause = ReadBool(args, "canPause");
   tray->can_resume = ReadBool(args, "canResume");
+  FlValue* pin = fl_value_lookup_string(args, "companionPinned");
+  if (pin != nullptr && fl_value_get_type(pin) == FL_VALUE_TYPE_BOOL &&
+      tray->companion_pinned != fl_value_get_bool(pin)) {
+    tray->companion_pinned = fl_value_get_bool(pin);
+    ApplyCompanionPin(tray);
+  }
 
   const bool has_offer = !tray->offer_id.empty();
   const bool recording = tray->state == "recording";

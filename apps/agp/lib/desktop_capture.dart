@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'ui/preferences/ui_preferences_store.dart';
+
 /// One detector occurrence. Window, app and stream presence can offer capture.
 /// Only independently verified joined-session evidence can start it automatically.
 final class DesktopMeetingOffer {
@@ -34,6 +36,18 @@ enum DesktopCaptureState {
   stopping,
 }
 
+extension DesktopCaptureStatus on DesktopCaptureState {
+  String get label => switch (this) {
+    DesktopCaptureState.idle => 'Record',
+    DesktopCaptureState.starting => 'Starting…',
+    DesktopCaptureState.recording => 'Recording',
+    DesktopCaptureState.pausing => 'Pausing…',
+    DesktopCaptureState.paused => 'Paused',
+    DesktopCaptureState.resuming => 'Resuming…',
+    DesktopCaptureState.stopping => 'Stopping…',
+  };
+}
+
 /// A null offer means an explicit manual start outside the detector flow.
 typedef StartDesktopCapture = Future<void> Function(DesktopMeetingOffer? offer);
 typedef StopDesktopCapture = Future<void> Function();
@@ -43,6 +57,7 @@ typedef StopDesktopCapture = Future<void> Function();
 final class DesktopCaptureController extends ChangeNotifier {
   DesktopCaptureController._({
     required this._preferences,
+    required UiPreferencesStore? uiPreferences,
     required this._start,
     required this._stop,
     required this._pause,
@@ -52,7 +67,9 @@ final class DesktopCaptureController extends ChangeNotifier {
     required this._preferenceError,
     required this._routesReady,
     Stopwatch? elapsedStopwatch,
-  }) : _elapsedWatch = elapsedStopwatch ?? Stopwatch();
+  }) : _uiPreferences = uiPreferences,
+       _companionPinned = uiPreferences?.preferences.companionPinned ?? true,
+       _elapsedWatch = elapsedStopwatch ?? Stopwatch();
 
   static const _linuxChannel = MethodChannel(
     'org.agp.notebook/desktop_capture',
@@ -62,6 +79,7 @@ final class DesktopCaptureController extends ChangeNotifier {
 
   static Future<DesktopCaptureController> open({
     required File preferences,
+    UiPreferencesStore? uiPreferences,
     required StartDesktopCapture start,
     required StopDesktopCapture stop,
     StopDesktopCapture? pause,
@@ -85,6 +103,7 @@ final class DesktopCaptureController extends ChangeNotifier {
     }
     return DesktopCaptureController._(
       preferences: preferences,
+      uiPreferences: uiPreferences,
       start: start,
       stop: stop,
       pause: pause,
@@ -98,6 +117,8 @@ final class DesktopCaptureController extends ChangeNotifier {
   }
 
   final File _preferences;
+  final UiPreferencesStore? _uiPreferences;
+  bool _companionPinned;
   final StartDesktopCapture _start;
   final StopDesktopCapture _stop;
   final StopDesktopCapture? _pause, _resume;
@@ -168,6 +189,9 @@ final class DesktopCaptureController extends ChangeNotifier {
     _linuxConnected = true;
     _linuxChannel.setMethodCallHandler(_onLinuxAction);
     addListener(_updateLinux);
+    _uiPreferences?.addListener(_syncCompanionPin);
+    _companionPinned =
+        _uiPreferences?.preferences.companionPinned ?? _companionPinned;
     await _sendLinuxState();
   }
 
@@ -436,6 +460,17 @@ final class DesktopCaptureController extends ChangeNotifier {
         await pause();
       case 'resume':
         await resume();
+      case 'setCompanionPinned':
+        if (call.arguments case final bool pinned) {
+          if (_uiPreferences case final preferences?) {
+            await preferences.update(companionPinned: pinned);
+          } else {
+            _companionPinned = pinned;
+            await _sendLinuxState();
+          }
+        } else {
+          throw PlatformException(code: 'invalid-companion-pin');
+        }
       case 'headsUpReview':
         if (call.arguments case final String meetingId) {
           onReviewHeadsUp?.call(meetingId);
@@ -458,6 +493,13 @@ final class DesktopCaptureController extends ChangeNotifier {
   }
 
   void _updateLinux() => unawaited(_sendLinuxState());
+
+  void _syncCompanionPin() {
+    final pinned = _uiPreferences!.preferences.companionPinned;
+    if (pinned == _companionPinned) return;
+    _companionPinned = pinned;
+    _updateLinux();
+  }
 
   /// Updates the companion window's follow-up count. [latest] shows a short
   /// Heads Up line there ("Decision · Book the venue") for a few seconds.
@@ -519,6 +561,7 @@ final class DesktopCaptureController extends ChangeNotifier {
         'canStop': canStop,
         'canPause': canPause,
         'canResume': canResume,
+        'companionPinned': _companionPinned,
         'notesCapture': notesCommand?.call('notesCapture', null),
       });
     } on PlatformException {
@@ -533,7 +576,10 @@ final class DesktopCaptureController extends ChangeNotifier {
     _disposed = true;
     _elapsedWatch.stop();
     _clearOffer();
-    if (_linuxConnected) _linuxChannel.setMethodCallHandler(null);
+    if (_linuxConnected) {
+      _uiPreferences?.removeListener(_syncCompanionPin);
+      _linuxChannel.setMethodCallHandler(null);
+    }
     super.dispose();
   }
 }

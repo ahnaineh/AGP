@@ -35,6 +35,7 @@ class AgpRecentMeetingItem {
     required this.title,
     this.subtitle,
     this.isRecording = false,
+    this.isPaused = false,
     this.isTranscribing = false,
   });
 
@@ -42,6 +43,7 @@ class AgpRecentMeetingItem {
   final String title;
   final String? subtitle;
   final bool isRecording;
+  final bool isPaused;
   final bool isTranscribing;
 }
 
@@ -1003,6 +1005,8 @@ class _AgpSidebarState extends State<AgpSidebar> {
                 subtitle: recent[i].subtitle,
                 statusDotColor: recent[i].isRecording
                     ? tokens.recording
+                    : recent[i].isPaused
+                    ? tokens.warning
                     : recent[i].isTranscribing
                     ? tokens.info
                     : null,
@@ -1188,15 +1192,7 @@ class _AgpSidebarState extends State<AgpSidebar> {
             ? tokens.accentForeground
             : tokens.textSecondary;
 
-        final label = switch (state) {
-          DesktopCaptureState.recording => 'Recording',
-          DesktopCaptureState.paused => 'Paused',
-          DesktopCaptureState.starting => 'Starting…',
-          DesktopCaptureState.stopping => 'Stopping…',
-          DesktopCaptureState.pausing => 'Pausing…',
-          DesktopCaptureState.resuming => 'Resuming…',
-          DesktopCaptureState.idle => 'Record',
-        };
+        final label = state.label;
 
         final indicator = isRecording
             ? AgpLiveRecordingDot(
@@ -1360,20 +1356,20 @@ class _AgpSidebarState extends State<AgpSidebar> {
 /// [Flex] whose axis switches smoothly between horizontal (`>= 760px`) and
 /// vertical (`< 760px`) without remounting [child].
 ///
-/// Optionally layers [floatingOverlay] (such as a `FloatingRecordingPill`) over
-/// the workspace canvas.
+/// Docks [bottomBar] beneath the workspace so scrollable content has a
+/// viewport clear of the recording controls.
 class AgpShellLayout extends StatelessWidget {
   const AgpShellLayout({
     super.key,
     required this.sidebar,
     required this.child,
-    this.floatingOverlay,
+    this.bottomBar,
     this.breakpoint = AgpSidebar.desktopBreakpoint,
   });
 
   final Widget sidebar;
   final Widget child;
-  final Widget? floatingOverlay;
+  final Widget? bottomBar;
   final double breakpoint;
 
   @override
@@ -1390,9 +1386,12 @@ class AgpShellLayout extends StatelessWidget {
             children: [
               sidebar,
               Expanded(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [child, ?floatingOverlay],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: child),
+                    ?bottomBar,
+                  ],
                 ),
               ),
             ],

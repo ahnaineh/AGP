@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
+import 'ui/preferences/ui_preferences_store.dart';
 import 'workspace_store_paths.dart' show requireUnlinkedWorkspaceStores;
 import 'desktop_capture.dart';
 import 'desktop_notes.dart';
@@ -59,6 +60,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
     int segmentFrames = 48000 * 30,
     DesktopNotes? notes,
     VoidCallback? onLifecycle,
+    UiPreferencesStore? uiPreferences,
     @visibleForTesting bool? companionWindowSupported,
   }) async {
     final host = DesktopCaptureHost._(
@@ -75,6 +77,7 @@ final class DesktopCaptureHost extends ChangeNotifier {
     await host._restoreRoutes();
     host.controls = await DesktopCaptureController.open(
       preferences: File(p.join(workspace.path, 'capture-preferences')),
+      uiPreferences: uiPreferences,
       start: (_) => host._start(),
       stop: host._stop,
       pause: host._pause,

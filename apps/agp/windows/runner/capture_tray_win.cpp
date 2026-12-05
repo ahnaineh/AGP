@@ -90,6 +90,7 @@ struct ThemePalette {
 enum class ButtonId {
   kNone = 0,
   kClose,
+  kPin,
   kHeadsUp,
   kNotesToggle,
   kPauseResume,
@@ -455,6 +456,7 @@ struct CaptureTrayWin {
   bool quitting_from_tray = false;
   bool allow_exit = false;
   bool companion_requested = false;
+  bool companion_pinned = true;
   std::string state = "idle";
   std::string offer_id;
   std::string offer_application;
@@ -940,10 +942,12 @@ void CaptureTrayWin::EnsureCompanionCreated() {
   const int initial_h = Scale(140);
   // Create hidden; never steal focus or appear during normal startup.
   companion_hwnd = CreateWindowExW(
-      WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kCompanionClassName, kCompanionTitle,
+      WS_EX_TOOLWINDOW, kCompanionClassName, kCompanionTitle,
       WS_POPUP | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, initial_w,
       initial_h, nullptr, nullptr, GetModuleHandleW(nullptr), this);
   if (companion_hwnd == nullptr) return;
+  SetWindowPos(companion_hwnd, companion_pinned ? HWND_TOPMOST : HWND_NOTOPMOST,
+               0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 
   dpi = QueryWindowDpi(companion_hwnd);
   RecreateFonts();
@@ -1000,7 +1004,7 @@ void CaptureTrayWin::ComputeLayout() {
   HDC measure_dc = GetDC(companion_hwnd);
   int y = pad_top;
 
-  // --- Header row: [●] [Heading ...] [00:00] [×] ---
+  // --- Header row: [●] [Heading ...] [00:00] [Pin] [×] ---
   const int header_h = Scale(26);
   const int close_sz = Scale(24);
   RECT close_rc{card_width - pad_x - close_sz, y + (header_h - close_sz) / 2,
@@ -1009,6 +1013,15 @@ void CaptureTrayWin::ComputeLayout() {
                                PillStyle::kCloseCircle, true, true, false});
 
   int right_cursor = close_rc.left - Scale(6);
+  const int pin_w = Scale(60);
+  const int pin_h = Scale(24);
+  const int pin_y = y + (header_h - pin_h) / 2;
+  RECT pin_rc{right_cursor - pin_w, pin_y, right_cursor, pin_y + pin_h};
+  buttons.push_back(PillButton{
+      ButtonId::kPin, pin_rc, companion_pinned ? L"Pinned" : L"Pin",
+      companion_pinned ? PillStyle::kAccentTint : PillStyle::kSecondary,
+      true, true, false});
+  right_cursor = pin_rc.left - Scale(6);
 
   const bool show_timer = HasActiveCaptureSession();
   timer_visible = show_timer;
@@ -1298,8 +1311,8 @@ void CaptureTrayWin::ResizeAndPositionCompanion(bool initial_placement) {
   if (target_x < work.left) target_x = work.left;
   if (target_y < work.top) target_y = work.top;
 
-  SetWindowPos(companion_hwnd, HWND_TOPMOST, target_x, target_y, card_width,
-               card_height, SWP_NOACTIVATE);
+  SetWindowPos(companion_hwnd, nullptr, target_x, target_y, card_width,
+               card_height, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 void CaptureTrayWin::ShowCompanion(bool activate) {
@@ -2005,6 +2018,10 @@ void CaptureTrayWin::HandleButtonClick(ButtonId id) {
     case ButtonId::kClose:
       CloseCompanionByUser();
       break;
+    case ButtonId::kPin:
+      SendMethod("setCompanionPinned",
+                 std::make_unique<EncodableValue>(!companion_pinned));
+      break;
     case ButtonId::kHeadsUp:
       if (!capture_id.empty()) {
         const std::string meeting = capture_id;
@@ -2328,6 +2345,18 @@ void HandleUpdate(CaptureTrayWin* tray, const EncodableMap& args) {
   tray->can_stop = ReadBool(args, "canStop");
   tray->can_pause = ReadBool(args, "canPause");
   tray->can_resume = ReadBool(args, "canResume");
+  if (const auto pin = args.find(EncodableValue("companionPinned"));
+      pin != args.end()) {
+    const auto* pinned = std::get_if<bool>(&pin->second);
+    if (pinned != nullptr && tray->companion_pinned != *pinned) {
+      tray->companion_pinned = *pinned;
+      if (tray->companion_hwnd != nullptr) {
+        SetWindowPos(tray->companion_hwnd,
+                     *pinned ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+      }
+    }
+  }
 
   const std::string meeting = ReadString(args, "notesCapture");
   if (tray->capture_id != meeting) {
