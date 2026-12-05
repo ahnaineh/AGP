@@ -15,7 +15,14 @@ These runs repeat the main comparison with a different model family. We ran them
 
 On real meetings, the agent loop beats single retrieval by about **+0.3 points** in every run. That matches the direction and rough size of the published Haiku result: 0.932 vs 0.636 on AMI, and 0.908 vs 0.562 on Larkspur. The agent's citations are also grounded about twice as often.
 
-We also ran `gpt-6.2-sol` once with single retrieval on AMI. It scored 0.36 (8 correct), with a model latency p50 of 12.5 s. Its other runs were stopped by app restarts and are not reported here.
+We also ran `gpt-6.2-sol` once per design on AMI:
+
+| AMI ES2008, `gpt-6.2-sol`, 1 run each | Mean score | Correct (of 22) | Grounded citations | Model latency p50 |
+|---|---:|---:|---:|---:|
+| Agent loop | **0.86** | 19 | 80% | 15.8 s |
+| Single retrieval | 0.36 | 8 | 40% | 12.5 s |
+
+The stronger model widens the gap: it does better with tools and worse without them. That is one run each, so the gap is indicative only.
 
 ## Files
 
@@ -23,5 +30,5 @@ Each `*.json` file holds the per-question results and a summary. The `*.cassette
 
 ## Open
 
-- The Larkspur agent runs, and the Sol agent runs, were still in progress when this was written.
+- The Larkspur agent runs (Terra ×3, Sol ×1) and Sol single retrieval on Larkspur were still in progress when this was written.
 - We plan to grade every answer a second time with a Claude judge (`--judge-provider claude-code`), to check that the ranking holds when the judge comes from a different model family.
