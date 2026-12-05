@@ -1,6 +1,6 @@
 part of 'desktop_usage.dart';
 
-// Standard USD rates verified 2026-12-03. See docs/platform/provider-usage.md.
+// Standard USD rates verified 2026-12-03. See docs/design/platform/provider-usage.md.
 // Fixed prices for exact model IDs. Never infer a rate from a model family.
 const _textRates = <(LiveProvider, String), (double, double, double?, double)>{
   // Input, cache read, cache write, output per million tokens.

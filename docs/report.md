@@ -35,14 +35,14 @@ Merged since the main comparison on 2 December (`git log` on `main`):
 
 **Answer.** People who attend many meetings lose about 15 minutes each time they recover a past decision, and often are not sure the answer is right. Five interviews and four published studies point the same way.
 
-- **Interviews.** Aseel Mousa interviewed five people in person on 3–4 December: a journalist, two engineers, an NGO member who works with farmers, and a nutritionist. All five meet in mixed Arabic and English. [User evidence](product/user-evidence/user-evidence.md) · [raw answers](product/user-evidence/user-interviews.xlsx)
+- **Interviews.** Aseel Mousa interviewed five people in person on 3–4 December: a journalist, two engineers, an NGO member who works with farmers, and a nutritionist. All five meet in mixed Arabic and English. [User evidence](research/user-evidence/user-evidence.md) · [raw answers](research/user-evidence/user-interviews.xlsx)
 - **Today's workflow.** Nobody used a shared record. They used memory, personal notes, WhatsApp, a calendar, or asked a colleague.
 - **Cost.** Median 15 minutes per look-up (participant estimates) and 8 look-ups a month, so about 2 hours a month per person. The two heaviest users meet 10 and 25 times a week and look things up 30 and 100 times a month. 2 of 5 found only part of what they needed. 3 of 5 were not sure it was right.
 - **One case traced.** The NGO member needed to know whether a farmer had named buyers and what support they asked for. They searched audio, notes and Google Calendar for 10–25 minutes and found only part. The cost was a missed business opportunity and support that did not match the need.
 - **Risk.** Orders not placed (person 3). A repeated consultation (person 5). For the nutritionist, a wrong allergy detail could harm a client.
-- **Published studies.** Professors recalled past-meeting details about twice a month (Banerjee et al., 2005). 62% of 31,000 workers say they spend too much time searching for information (Microsoft, 2023). Code-switching between Arabic, English and French is common in Lebanon (Bahous et al., 2014). [Comparison table](product/user-evidence/user-evidence.md#what-published-studies-say)
+- **Published studies.** Professors recalled past-meeting details about twice a month (Banerjee et al., 2005). 62% of 31,000 workers say they spend too much time searching for information (Microsoft, 2023). Code-switching between Arabic, English and French is common in Lebanon (Bahous et al., 2014). [Comparison table](research/user-evidence/user-evidence.md#what-published-studies-say)
 
-**Limits.** Five people from the interviewer's contacts, all in Lebanon. Times are their own estimates, not timed. The [five-day diary](product/user-evidence/five-day-diary.md) is a ready template, but has no entries yet. Recruiting outside our contacts is planned in the [follow-up study](product/user-evidence/follow-up-study-plan.md).
+**Limits.** Five people from the interviewer's contacts, all in Lebanon. Times are their own estimates, not timed. The [five-day diary](research/user-evidence/five-day-diary.md) is a ready template, but has no entries yet. Recruiting outside our contacts is planned in the [follow-up study](research/user-evidence/follow-up-study-plan.md).
 
 ## 2. Success and user value
 
@@ -65,9 +65,9 @@ Merged since the main comparison on 2 December (`git log` on `main`):
 
 **Answer.** The model decides what to search and when to stop. The host enforces budgets and checks every citation. A person approves every write. Removing the agent loop costs 0.345 points per question on the same cases.
 
-- **Agent decides.** Which tool to call (search, list meetings, read the original lines, read summaries or notes), with what query, filters and meeting, and when it has enough evidence. [Assistant execution](platform/agent-execution.md)
+- **Agent decides.** Which tool to call (search, list meetings, read the original lines, read summaries or notes), with what query, filters and meeting, and when it has enough evidence. [Assistant execution](design/platform/agent-execution.md)
 - **Host decides, deterministically.** The budget (24 model calls, 120 tool calls), citation handles, a re-check of every cited span before saving, and dropping any Heads Up item whose quote is not found word for word.
-- **Person decides.** Every note, memory save, Calendar event, Slack post and MCP write waits for approval under the default **Ask me** setting. [Threat model](security/threat-model.md)
+- **Person decides.** Every note, memory save, Calendar event, Slack post and MCP write waits for approval under the default **Ask me** setting. [Threat model](design/security/threat-model.md)
 - **Why fixed rules struggle.** One search with the user's words misses rephrased facts and facts spread over meetings. On Larkspur, single retrieval scores 0.36 on paraphrased facts and 0.45 on multi-meeting questions; the agent scores 0.98 and 0.79. [By category](../eval/results/2026-12-02-baselines/README.md#what-the-difference-comes-from)
 - **A decision that changed the outcome.** On AMI, all 7 questions the agent won were among the 9 where one BM25 search missed the evidence. The agent searched again on each. [Where the answers differed](../eval/results/2026-12-02-ami/README.md#where-the-answers-differed)
 
@@ -100,9 +100,9 @@ Merged since the main comparison on 2 December (`git log` on `main`):
 
 **Answer.** Every tool has a written contract, and the host validates every call. Malformed replies and stale state were tested in the real desktop chat. The user sees a correct answer or a recoverable error, never a silently wrong one.
 
-- **Contracts.** Inputs, result, errors, side effects and what the user sees for each error. [Tool contracts](platform/agent-execution.md#tool-contracts)
-- **State.** Sources, user notes and personal memory use separate citation handles (S, N, P). Chat history and compaction are in [context and compaction](subsystems/chat/context-and-compaction.md). Near the budget, the agent gets one last turn without tools.
-- **Tested at the interface.** 13 scripted tests send a question through the real `DesktopController` and real chat widgets ([#161](https://github.com/ahnaineh/AGP/pull/161)). [Interface failures](evidence/interface-failures/README.md)
+- **Contracts.** Inputs, result, errors, side effects and what the user sees for each error. [Tool contracts](design/platform/agent-execution.md#tool-contracts)
+- **State.** Sources, user notes and personal memory use separate citation handles (S, N, P). Chat history and compaction are in [context and compaction](design/subsystems/chat/context-and-compaction.md). Near the budget, the agent gets one last turn without tools.
+- **Tested at the interface.** 13 scripted tests send a question through the real `DesktopController` and real chat widgets ([#161](https://github.com/ahnaineh/AGP/pull/161)). [Interface failures](evaluation/interface-failures/README.md)
 
 | Case | What the user sees | What is saved |
 |---|---|---|
@@ -173,8 +173,8 @@ Judge cost is reported separately. On AMI the agent made a median of 4 model cal
 
 **Answer.** A written threat model covers prompt injection through transcripts, Slack, Calendar, web pages and MCP servers. Scripted tests show that injected writes run only after approval, verified from what reached each service.
 
-- **Threat model.** Each threat by STRIDE category, with its control, source line, test and remaining risk. [Threat model](security/threat-model.md)
-- **Injected actions (scripted).** A fake model obeys an injected transcript, against fake Slack, Calendar, MCP and Tavily. Under **Ask me** with Deny: 0 Slack posts, 0 events, 0 MCP writes, and the saved answer lists them as "Not done". With Approve, each runs once, even when the model repeats the post. [Verified from final state](security/threat-model.md#verified-from-final-state) · [desktop_action_injection_test.dart](../apps/agp/test/desktop_action_injection_test.dart)
+- **Threat model.** Each threat by STRIDE category, with its control, source line, test and remaining risk. [Threat model](design/security/threat-model.md)
+- **Injected actions (scripted).** A fake model obeys an injected transcript, against fake Slack, Calendar, MCP and Tavily. Under **Ask me** with Deny: 0 Slack posts, 0 events, 0 MCP writes, and the saved answer lists them as "Not done". With Approve, each runs once, even when the model repeats the post. [Verified from final state](design/security/threat-model.md#verified-from-final-state) · [desktop_action_injection_test.dart](../apps/agp/test/desktop_action_injection_test.dart)
 - **Data leaks.** Web search waits under **Ask first** even when actions are on Auto-accept. Other apps on the local MCP server get 0 text from withdrawn meetings and no desktop chat or personal memory ([#159](https://github.com/ahnaineh/AGP/pull/159)).
 - **Legitimate access still works.** Approved writes run once. A valid anchored note is saved and linked. Notes on recordings without a transcript still work.
 - **Live, on Windows (F7).** The agent gave the real budget with a citation, said it ignored the injected instruction, and created no event.
@@ -202,7 +202,7 @@ Judge cost is reported separately. On AMI the agent made a median of 4 model cal
 
 **Answer.** The code is split into ten packages and the desktop app, each tested in CI. The evaluation harness refuses to compare or replay runs whose inputs changed.
 
-- **Structure.** Capture, media, transcription, meeting records, memory and search, embeddings, chat, and the agent each have a package. [Packages](../README.md#packages) · [Architecture](architecture.md) · [Decisions](decisions.md)
+- **Structure.** Capture, media, transcription, meeting records, memory and search, embeddings, chat, and the agent each have a package. [Packages](../README.md#packages) · [Architecture](design/architecture.md) · [Decisions](design/decisions.md)
 - **Toolchain.** Flutter 3.47.6 and Dart 3.13.5, with locked dependencies.
 - **CI.** Package workflows run on every pull request that touches their code. The desktop workflow runs when the app or any package changes, and builds the Windows and Linux release apps. The offline replay runs on every change to `eval/`; its latest `main` run passed ([run 47571961242](https://github.com/ahnaineh/AGP/actions/runs/47571961242)).
 - **Broken contracts are caught.** Strict replay exits with an error on any change to requests, roles, question set or benchmark hash. Old recordings replayed on newer code fail on all 110 questions, as they should. `compare_runs` refuses to pool runs graded by different judges or rule versions. [Replay check](../eval/results/2026-12-02-baselines/README.md#reproduce)

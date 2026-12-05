@@ -29,4 +29,4 @@ Future<void> main(List<String> args) async {
 }
 ```
 
-Pass the absolute executable and weights paths, then a compatible PCM WAV file. From this directory, run `dart pub get --enforce-lockfile` and `dart test`. [Desktop transcription guide](../../docs/subsystems/transcription/README.md).
+Pass the absolute executable and weights paths, then a compatible PCM WAV file. From this directory, run `dart pub get --enforce-lockfile` and `dart test`. [Desktop transcription guide](../../docs/design/subsystems/transcription/README.md).

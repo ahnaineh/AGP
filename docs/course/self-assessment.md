@@ -31,8 +31,8 @@ This page goes through the 13 criteria of the EECE 503P Application path. For ea
 | What a 5 asks for | Evidence | |
 |---|---|:---:|
 | A named user and task | People who attend many meetings and need to recover what was decided, by whom and when. [Report §1](../report.md#1-user-and-workflow) | ✅ |
-| One real case traced through today's workflow, with its delay, cost and risk | An NGO member searched audio, notes and a calendar for 10–25 minutes, found only part of the answer, and missed a business opportunity. [User evidence](../product/user-evidence/user-evidence.md) | ✅ |
-| Representative evidence of who faces the problem and how often | 5 in-person interviews: a median of 15 minutes per look-up and 8 look-ups a month, and 3 of 5 were unsure their answer was right. 4 published studies show the same pattern. [Published studies](../product/user-evidence/user-evidence.md#what-published-studies-say) | ◐ |
+| One real case traced through today's workflow, with its delay, cost and risk | An NGO member searched audio, notes and a calendar for 10–25 minutes, found only part of the answer, and missed a business opportunity. [User evidence](../research/user-evidence/user-evidence.md) | ✅ |
+| Representative evidence of who faces the problem and how often | 5 in-person interviews: a median of 15 minutes per look-up and 8 look-ups a month, and 3 of 5 were unsure their answer was right. 4 published studies show the same pattern. [Published studies](../research/user-evidence/user-evidence.md#what-published-studies-say) | ◐ |
 
 **Gap:** the 5 people come from the interviewer's own contacts. The times are their own estimates, and the diary template has no entries yet. The published studies are there so the evidence doesn't rest on our contacts alone.
 
@@ -48,7 +48,7 @@ This page goes through the 13 criteria of the EECE 503P Application path. For ea
 
 | What a 5 asks for | Evidence | |
 |---|---|:---:|
-| Agent decisions vs fixed host checks vs human authority, written down | The model chooses its searches and when to stop. The host enforces budgets, citations and evidence checks. A person approves every write. [Assistant execution](../platform/agent-execution.md) | ✅ |
+| Agent decisions vs fixed host checks vs human authority, written down | The model chooses its searches and when to stop. The host enforces budgets, citations and evidence checks. A person approves every write. [Assistant execution](../design/platform/agent-execution.md) | ✅ |
 | A simpler design tested on the same cases | Single retrieval (search once, then answer): 0.562 vs the agent's 0.908, a gap of +0.345 points (95% CI +0.271 to +0.423). [Comparison](../../eval/results/2026-12-02-baselines/comparison.md) | ✅ |
 | One decision traced that changed an outcome | On AMI, all 7 agent wins were questions where a single search missed the evidence and the agent searched again. [Where the answers differed](../../eval/results/2026-12-02-ami/README.md#where-the-answers-differed) | ✅ |
 
@@ -72,9 +72,9 @@ This page goes through the 13 criteria of the EECE 503P Application path. For ea
 
 | What a 5 asks for | Evidence | |
 |---|---|:---:|
-| A contracts document | Each tool's input, result, errors, side effects and what the user sees. [Tool contracts](../platform/agent-execution.md#tool-contracts) | ✅ |
-| State and memory scope written down | Separate citation handles for sources, notes and personal memory (S, N, P). Compaction rules. [Context and compaction](../subsystems/chat/context-and-compaction.md) | ✅ |
-| A malformed response and stale state tested at the real UI | 13 tests through the real `DesktopController` and chat widgets: broken tool JSON, unseen citations, cut-off replies, a meeting deleted mid-answer, a transcript revised mid-answer. [Interface failures](../evidence/interface-failures/README.md) | ✅ |
+| A contracts document | Each tool's input, result, errors, side effects and what the user sees. [Tool contracts](../design/platform/agent-execution.md#tool-contracts) | ✅ |
+| State and memory scope written down | Separate citation handles for sources, notes and personal memory (S, N, P). Compaction rules. [Context and compaction](../design/subsystems/chat/context-and-compaction.md) | ✅ |
+| A malformed response and stale state tested at the real UI | 13 tests through the real `DesktopController` and chat widgets: broken tool JSON, unseen citations, cut-off replies, a meeting deleted mid-answer, a transcript revised mid-answer. [Interface failures](../evaluation/interface-failures/README.md) | ✅ |
 
 ## 7. Traces and diagnosis
 
@@ -103,8 +103,8 @@ This page goes through the 13 criteria of the EECE 503P Application path. For ea
 
 | What a 5 asks for | Evidence | |
 |---|---|:---:|
-| A threat model | Prompt injection through transcripts, notes, Slack, plugins and extensions. [Threat model](../security/threat-model.md) | ✅ |
-| Protected actions stay blocked, verified from traces and final state | Injected Slack posts, calendar events and MCP writes run 0 times when denied and once when approved, checked at the fake services. [Verified from final state](../security/threat-model.md#verified-from-final-state) | ✅ |
+| A threat model | Prompt injection through transcripts, notes, Slack, plugins and extensions. [Threat model](../design/security/threat-model.md) | ✅ |
+| Protected actions stay blocked, verified from traces and final state | Injected Slack posts, calendar events and MCP writes run 0 times when denied and once when approved, checked at the fake services. [Verified from final state](../design/security/threat-model.md#verified-from-final-state) | ✅ |
 | Legitimate access tested, and remaining risk recorded | Approved actions run exactly once. Other apps can't read private chat or withdrawn quotes (#159). Remaining risks are listed. A live injection benchmark is running ⏳ | ✅ |
 
 ## 11. Error analysis and regression

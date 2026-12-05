@@ -201,7 +201,7 @@ void main() {
     test(
       'Duo palettes keep their documented companion colours where they pass',
       () {
-        // docs/design/duo/README.md `accent`; light Avocado, Sea and Sunflower
+        // docs/visual/duo/README.md `accent`; light Avocado, Sea and Sunflower
         // and dark Figs, Sea and Sunflower are tuned to meet the rules above.
         expect(
           AgpPalettes.avocado.darkTokens.companion,

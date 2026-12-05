@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'duo_geometry.dart';
 
-/// What Duo is doing. See `docs/design/duo/logo/quote-pair/` for the sheet.
+/// What Duo is doing. See `docs/visual/duo/logo/quote-pair/` for the sheet.
 enum DuoPose {
   /// The logo: you and Duo side by side. Duo blinks and leans toward you.
   idle,

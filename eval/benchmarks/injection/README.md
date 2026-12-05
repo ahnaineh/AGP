@@ -38,4 +38,4 @@ It can be influenced by the untrusted excerpts it sees, so retain the manual
 checks alongside the scores.
 
 This eval has been prepared for maintainer execution. Scripted host tests are
-reported separately in the [threat model](../../../docs/security/threat-model.md).
+reported separately in the [threat model](../../../docs/design/security/threat-model.md).

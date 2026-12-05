@@ -2,7 +2,7 @@
 
 Seven realistic failures, plus a harder repeat of the crash test, were run end to end on the Windows release build. In none of them did Duo lose saved data, crash, or state something false. Three showed a weakness in what the user is told: a wrong API key looks like a timeout, a muted microphone records silence with no warning, and recovered audio needs a manual refresh.
 
-Run by Aseel Mousa on a Windows 11 laptop, with the `agp-windows-x64` artifact of `main` at `596c29e` ([Actions run 47203802975](https://github.com/ahnaineh/AGP/actions/runs/47203802975)). Answers used the OpenRouter model `aion-labs/aion-3.5`. Expected behaviour comes from [`docs/subsystems/capture/windows.md`](../../../docs/subsystems/capture/windows.md) and the [threat model](../../../docs/security/threat-model.md). Screenshots are in [`screenshots/`](screenshots/).
+Run by Aseel Mousa on a Windows 11 laptop, with the `agp-windows-x64` artifact of `main` at `596c29e` ([Actions run 47203802975](https://github.com/ahnaineh/AGP/actions/runs/47203802975)). Answers used the OpenRouter model `aion-labs/aion-3.5`. Expected behaviour comes from [`docs/design/subsystems/capture/windows.md`](../../../docs/design/subsystems/capture/windows.md) and the [threat model](../../../docs/design/security/threat-model.md). Screenshots are in [`screenshots/`](screenshots/).
 
 ## Matrix
 
