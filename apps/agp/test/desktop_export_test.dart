@@ -433,7 +433,7 @@ void main() {
           'modelCalls': 2,
           'toolCalls': 1,
           'sourceSequence': 1,
-          'evidence': [],
+          'evidence': const <Object?>[],
           'noteEvidence': [legacy.toJson()],
         }),
       ], isCancelled: () => false);
