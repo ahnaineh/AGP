@@ -8,13 +8,13 @@ EECE 503P project by Ali Hnaineh and Aseel Mousa. The code and package names sti
 
 | Area | What you get |
 | --- | --- |
-| **Record** | One-click recording of the microphone and system audio. Audio is saved in 30-second WAV segments, so a crash loses at most the last unsaved segment. |
-| **Live transcript** | Speech streams to Speechmatics or Deepgram while you record and the transcript appears as people talk. Saved audio can also be transcribed later, or a local Whisper engine can be used. |
+| **Record** | One-click recording of the microphone and system audio. Duo notices when a call starts and offers to record it, and can stop when the call ends. Audio is saved in 30-second WAV segments, so a crash loses at most the last unsaved segment. Duo hides its window from screen sharing and screen recording. |
+| **Live transcript** | Speech streams to Speechmatics or Deepgram while you record and the transcript appears as people talk. Saved audio can also be transcribed later, or a local Whisper engine can be used. A shared vocabulary of names and jargon is sent to every speech engine. You can also import audio, video and subtitle files as meetings. |
 | **Ask** | An agent with 11 tools (search, list meetings, read the original text, summaries, notes, personal memory). It decides what to search, reads the source, searches again if needed, and every claim links back to the transcript. |
 | **Heads Up** | While you record, Duo checks each turn for proposals, agreements, corrections, conflicts and action items, and pops them up live with the exact quote. A calendar event is only a draft until a person approves it. |
 | **Meetings** | A library with summaries, notes, a Heads Up panel, filters and Ctrl+K find across every transcript. Export meetings, reports and chat answers. |
 | **Integrations** | Google Calendar, Slack and MCP tools in chat, each behind an approval setting ("Ask me" or "Auto-accept"). |
-| **Models** | Any OpenRouter model, OpenAI, Anthropic, Gemini, Ollama, ChatGPT plans and installed agents. You choose a model per role (chat, memory, notes, compaction, Heads Up) in **Settings → AI models**. |
+| **Models** | Any OpenRouter model, OpenAI, Anthropic, Gemini, Ollama, ChatGPT plans, installed agents, and local OpenAI-compatible servers (LM Studio, llama.cpp, vLLM). You choose a model per role (chat, memory, notes, compaction, Heads Up) in **Settings → AI models**. |
 | **Privacy and control** | Data retention and full reset, keys kept in the system credential store, dictation into the chat box, and four colour themes (Avocado, Figs, Sea, Sunflower). |
 
 ## What makes Duo different
@@ -38,6 +38,8 @@ In short: **local like the privacy-first apps, but with an agent whose answers a
 
 Follow these steps in order. Steps 1 and 3 need no API key.
 
+The full write-up, with every claim linked to its data, is the [technical report](docs/report.md).
+
 ### 1. Read the headline result
 
 The main question was: **is the agent loop worth its cost compared with the simplest design** (search once, then answer without tools)? Same 110 questions, same model, same judge, 3 runs each.
@@ -57,6 +59,7 @@ The paired difference is **+0.345 points per question (95% interval +0.271 to +0
 | Failure Matrix: 7 real failures on the Windows build | [eval/results/2026-12-04-failure-matrix](eval/results/2026-12-04-failure-matrix/README.md) |
 | Prompt-injection threat model and tests | [docs/security/threat-model.md](docs/security/threat-model.md), [eval/benchmarks/injection](eval/benchmarks/injection) |
 | User interviews | [docs/product/user-evidence](docs/product/user-evidence/user-evidence.md) |
+| When the user can accept an answer and when to review it (threshold applied to fresh cases) | [eval/results/2026-12-05-acceptance-threshold](eval/results/2026-12-05-acceptance-threshold/README.md) |
 | Heads Up calendar cases (English, Arabic, French) | [eval/heads_up](eval/heads_up/README.md) |
 | How the evaluation tools work | [eval/README.md](eval/README.md) |
 

@@ -1,5 +1,7 @@
 # EECE 503P rubric plan (Application path)
 
+> Planning notes from the start of the project. The "Have" and "Gap" columns are out of date; for the current state see the [technical report](../report.md).
+
 Goal: evidence for a 5 on all 13 criteria by submission. The anchors are
 cumulative, so each 5 also needs the 1 and 3 evidence. Team: two members, so the
 expected depth is about 100 hours.
