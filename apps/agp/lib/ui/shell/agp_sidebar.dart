@@ -502,7 +502,7 @@ class _AgpSidebarState extends State<AgpSidebar> {
   }
 
   static String _askOrFindLabel(BuildContext context) =>
-      'Ask or find (${findShortcutLabel(Theme.of(context).platform)})';
+      'Search or ask (${findShortcutLabel(Theme.of(context).platform)})';
 
   Widget _buildAskOrFind(
     BuildContext context,
@@ -547,7 +547,7 @@ class _AgpSidebarState extends State<AgpSidebar> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Ask or find…',
+                            'Search or ask…',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodyMedium?.copyWith(

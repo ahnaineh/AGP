@@ -1167,7 +1167,7 @@ void main() {
           .onPressed,
       isNull,
     );
-    await tester.tap(find.text('Open Connections'));
+    await tester.tap(find.text('AI models'));
     await tester.pumpAndSettle();
     expect(opened, 1);
     expect(find.text('Import a meeting'), findsNothing);

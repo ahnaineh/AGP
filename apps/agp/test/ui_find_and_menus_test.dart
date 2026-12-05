@@ -403,15 +403,15 @@ void main() {
       expect(
         titles,
         containsAll([
-          'New chat',
-          'Open Settings',
-          'Start recording',
-          'Meeting records',
+          'New question',
+          'Settings',
+          'Record',
+          'Manage recordings',
           'Transcribe a saved recording',
         ]),
       );
       expect(
-        actions.singleWhere((item) => item.title == 'Open Settings').shortcut,
+        actions.singleWhere((item) => item.title == 'Settings').shortcut,
         '⌘,',
       );
       expect(
@@ -422,8 +422,8 @@ void main() {
       );
       expect(
         actions
-            .singleWhere((item) => item.title == 'Meeting records')
-            .matches('organize recordings'),
+            .singleWhere((item) => item.title == 'Manage recordings')
+            .matches('meeting records'),
         isTrue,
       );
     });
@@ -536,7 +536,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.widgetWithText(TextButton, 'Meeting records'), findsNothing);
+      expect(
+        find.widgetWithText(TextButton, 'Manage recordings'),
+        findsNothing,
+      );
       expect(find.widgetWithText(TextButton, 'Transcribe'), findsNothing);
       // The in-page transcript search stays.
       expect(
@@ -553,8 +556,8 @@ void main() {
       expect(menus, findsOneWidget);
       await tester.tap(menus);
       await tester.pumpAndSettle();
-      expect(find.text('Meeting records'), findsOneWidget);
-      await tester.tap(find.text('Meeting records'));
+      expect(find.text('Manage recordings'), findsOneWidget);
+      await tester.tap(find.text('Manage recordings'));
       await _waitFor(tester, find.byType(DesktopMeetingRecordsPage));
       await tester.pumpWidget(const SizedBox());
     });

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:agp/ui/meetings/meetings_workspace.dart';
 import 'package:agp/desktop_agent_actions.dart';
 import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_controller.dart';
@@ -183,7 +184,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No meetings yet'), findsOneWidget);
 
-    await tester.tap(find.text('Record a meeting'));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(MeetingsWorkspace),
+        matching: find.text('Record'),
+      ),
+    );
     await tester.pump();
     await tester.pump();
     // Record opens the audio choice by itself when no audio is chosen yet.
@@ -1527,7 +1533,7 @@ void main() {
     // Import text lives in the Meetings header.
     await tester.tap(find.text('Meetings').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, 'Import text'));
+    await tester.tap(find.widgetWithText(TextButton, 'Import a meeting'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextField, 'Meeting title'),
@@ -1978,7 +1984,7 @@ void main() {
       expect(composer, findsOneWidget);
       expect(find.text('Find exact words across transcripts'), findsNothing);
       // Import text moved out of the sidebar to the Meetings header.
-      expect(find.text('Import text'), findsNothing);
+      expect(find.text('Import a meeting'), findsNothing);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -2061,7 +2067,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(titleSearch, findsOneWidget);
       expect(find.byType(AlertDialog), findsNothing);
-      // Ctrl+K opens Find; choosing Go to Ask returns to the kept draft.
+      // Ctrl+K opens Find; choosing Ask returns to the kept draft.
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
@@ -2070,7 +2076,7 @@ void main() {
       await tester.tap(
         find.descendant(
           of: find.byType(FindPalette),
-          matching: find.text('Go to Ask'),
+          matching: find.text('Ask'),
         ),
       );
       await tester.pumpAndSettle();

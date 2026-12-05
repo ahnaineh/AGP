@@ -506,7 +506,7 @@ void main() {
   });
 
   group('Sidebar accessibility and page fade', () {
-    testWidgets('Record and Ask or find can be activated by screen readers', (
+    testWidgets('Record and Search or ask can be activated by screen readers', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(1280, 900);
@@ -535,7 +535,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      tester.semantics.tap(find.semantics.byLabel('Ask or find (Ctrl+K)'));
+      tester.semantics.tap(find.semantics.byLabel('Search or ask (Ctrl+K)'));
       expect(asks, 1);
       tester.semantics.tap(find.semantics.byLabel('Record'));
       await tester.pump();
