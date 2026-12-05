@@ -118,6 +118,7 @@ class QueryTranslator {
   /// Language code to text for each of [languages]. Throws [AgentFailure]: `cancelled` when [cancel]
   /// fires, `translation_timeout`, `translation_failed` when the provider
   /// fails, or `translation_unparseable` when the reply has no translation.
+  /// Provider authorization failures retain their original code.
   Future<Map<String, String>> translate(
     String query,
     List<String> languages, {
@@ -138,8 +139,12 @@ class QueryTranslator {
           (_) => throw const AgentFailure('stopped'),
         ),
       ]);
-      if (response.cause != null) {
-        throw const AgentFailure('translation_failed');
+      switch (response.cause) {
+        case final AgentFailure failure
+            when failure.isProviderAuthorizationFailure:
+          throw failure;
+        case final Object _:
+          throw const AgentFailure('translation_failed');
       }
       final texts = parseQueryTranslations(
         response.message?.text ?? '',
