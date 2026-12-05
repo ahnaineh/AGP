@@ -291,6 +291,23 @@ void main() {
       find.text('Save'),
       () => c.selectedSource?.input.revision == 2,
     );
+    // The new revision lands before the save finishes; let it close the
+    // inline editor, which keeps the row's actions disabled until then.
+    for (
+      var attempt = 0;
+      attempt < 200 &&
+          find
+              .widgetWithText(TextField, 'Transcript text')
+              .evaluate()
+              .isNotEmpty;
+      attempt++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(find.widgetWithText(TextField, 'Transcript text'), findsNothing);
     expect(c.selectedSource!.input.startMs, source.startMs);
     expect(c.selectedSource!.input.endMs, source.endMs);
     expect(find.text('We will meet on Tuesday.'), findsOneWidget);
