@@ -20,30 +20,6 @@ const _resource = 'https://api.openai.com/v1';
 final chatGptUsageSettings = Uri.https('chatgpt.com', '/settings/usage');
 const _planScope = 'chatgpt.tokens.use.direct';
 
-// Only a token endpoint rejection with one of these codes invalidates a
-// saved refresh token. Infrastructure failures leave the grant available.
-bool _rejectedRefresh(int status, Uint8List body) {
-  if (status != 400 && status != 401 && status != 403) return false;
-  try {
-    final code = switch (jsonDecode(utf8.decode(body))) {
-      {'error': final String code} => code,
-      {'error': {'code': final String code}} => code,
-      {'code': final String code} => code,
-      _ => null,
-    };
-    return const {
-      'invalid_grant',
-      'invalid_refresh_token',
-      'token_expired',
-      'refresh_token_expired',
-      'refresh_token_invalidated',
-      'refresh_token_reused',
-    }.contains(code);
-  } on FormatException {
-    return false;
-  }
-}
-
 String _b64(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
 Uint8List _decode(String value) => base64Url.decode(base64Url.normalize(value));
 Uint8List _random(int size) {
@@ -149,7 +125,7 @@ class ChatGptAccounts {
     final result = await _request(method, uri, form: form, token: token);
     if (result.status < 200 || result.status >= 300) {
       if (form?['grant_type'] == 'refresh_token') {
-        if (_rejectedRefresh(result.status, result.body)) {
+        if (isChatGptRefreshRejection(result.status, result.body)) {
           throw const AgentFailure('chatgpt_authorization');
         }
         throw AgentFailure(

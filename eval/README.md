@@ -71,6 +71,67 @@ dart run tool/compare_runs.dart --split test --run agent=a1.json,a2.json,a3.json
 dart run tool/show_trace.dart --traces .../agent-1.json.traces.jsonl.gz --id t012
 ```
 
+### Running without OpenRouter
+
+From `packages/agp_agent`, run `dart run tool/chatgpt_login.dart`. Open the URL
+it prints and grant Duo permission to use your ChatGPT plan. The CLI saves the
+session outside the repository with mode 0600. Run
+`dart run tool/chatgpt_login.dart --list-models` to choose a model slug.
+Use `--session` on the login CLI and `--chatgpt-session` on an evaluator to
+use a different session file. The default is
+`${XDG_CONFIG_HOME:-$HOME/.config}/duo-eval/chatgpt-session.json`.
+The session file requires a filesystem with POSIX permissions.
+
+```sh
+dart run tool/eval_answers.dart --benchmark ../../eval/benchmarks/larkspur \
+  --split test --provider chatgpt --model CHATGPT_MODEL_SLUG \
+  --judge-provider claude-code --output /tmp/duo-plan.json
+```
+
+The judge defaults to the answering provider. Claude Code uses the locally
+authenticated CLI and defaults to `claude-sonnet-5-5`, with up to two concurrent
+judges (`--judge-concurrency`). Use `--judge-model` to select another judge.
+The same provider options work with `rejudge.dart`. Use `--provider chatgpt`
+and `--model` with `--query-translation` in `eval_multilingual.dart`.
+
+The evaluators check arguments and benchmark inputs for the saved ChatGPT access
+and refresh tokens and the configured OpenRouter key. If a credential is present,
+the evaluator exits 65 before sending a prompt. The transport also screens
+requests and provider replies before writing artifacts.
+
+OpenRouter sends a 4,096-token output cap and temperature 0. The ChatGPT plan
+endpoint uses provider defaults for both fields, matching the desktop app and the
+[Sign in with ChatGPT request limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
+Check `generation_controls` in the run config or cassette exchange. A null field
+means the endpoint supplies the default.
+
+Plan runs report input, output, and cached tokens, with zero per-call charges.
+`--list-price-per-mtok in,out` estimates list price in USD per million input and
+output tokens, with cached tokens included in the input. The spend ledger counts
+calls with unknown input or output usage under `usage_missing` and flags the
+affected totals and estimate as lower bounds. When no call reports cached tokens,
+the provider's cached total is `null`. Missing cache counts also flag token
+totals as lower bounds. Reported usage counts for incomplete replies and refusals.
+Replay journals use the original exchange durations.
+
+An authorization failure saves the partial results and exits 77. This includes
+ChatGPT HTTP 401/403, rejected ChatGPT refresh grants, OpenRouter HTTP 401, and
+Claude Code sign-in errors. A live subscription usage-limit stop saves the partial
+results and exits 1. Use `--only` with a fresh output path to resume selected
+questions.
+
+For new answer runs, judge failures appear under `judge_error` with a null score.
+They are counted under `judge_errors` and excluded from `mean_score`. The evaluator
+exits 2 if grading is incomplete. A failed regrade saves the previous valid grade
+and the failed attempt. Replays of older cassettes without `harness_version`
+preserve their published zero-score treatment and historical exit behavior.
+
+For offline replay or regrading from a cassette, pass `--replay` and the recorded
+provider and model flags. Replay needs no provider sign-in or judge process. Older
+cassettes without provider fields default to OpenRouter. The original AMI agent
+requests use the prompt from the pinned AMI revision. Run [the offline reproduction
+script](reproduce.sh) for those historical results.
+
 ### Cross-lingual query translation
 
 `--query-translation` translates each search query into the archive's known languages with the agent's model (one small call per query) and fuses the results of every wording. A passage's language is known only from the transcription: the language the speech provider reported for most of its words, else its recording's configured languages. A benchmark gives those in `story.json` as each meeting's `spoken_languages`, loaded as the recording's configured languages, as the app stores them (Cedar has them; Larkspur does not). Passages of unknown language add no target, and no language is guessed from the text. Targets are the known languages ranked by passage count, at most three; with fewer than two, no call is made. Translation calls are recorded under the role `translate` and count toward the assistant's cost. The Cedar retrieval runner takes the same flag and records the calls in `OUT.cassette.jsonl.gz`. It uses the system SQLite on Linux and macOS (as the app does), so run `dart pub get` once with network access; after that, replays run offline (checked under `unshare -Urn`):
@@ -83,5 +144,11 @@ dart run tool/eval_multilingual.dart ../../eval/benchmarks/cedar --split dev \
 dart run tool/eval_multilingual.dart ../../eval/benchmarks/cedar --split dev \
   --query-translation --replay ../../eval/results/RUN/cedar-dev-retrieval.json.cassette.jsonl.gz --output /tmp/replay.json
 ```
+
+The retrieval report sets `translation_partial` when any answerable question in
+the split lacks a successful translation, including when `--only` limits the run
+or a quota stops it early. It lists translated and untranslated IDs under
+`query_translation`. Conditions with `+translation` aggregate only successfully
+translated questions. The baseline conditions still cover the whole split.
 
 Options: `--e5 DIR` adds local E5 semantic search; `--single-result-chars N` (single retrieval only) raises the character cap on its one search result from the app's 7,000, so the baseline can see all 15 passages for a budget-matched comparison; `--max-model-calls` and `--max-tool-calls` set the per-question budget (defaults 24 and 120, as in the app); `--now` pins the date the assistant sees (default 2026-12-01T09:00Z) so a recording replays on any day; `--only id,id` limits the questions. Replays with `--e5` need the same E5 model files, and assume E5 scores are identical on the replaying machine.

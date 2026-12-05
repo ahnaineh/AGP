@@ -227,6 +227,13 @@ int runCompareRuns(
       errLog.writeln('${c.label}: no question is in split "$split".');
       return 65;
     }
+    final unscored = firstIds.where((id) => c.score(id) == null).length;
+    if (unscored > 0) {
+      errLog.writeln(
+        '${c.label}: $unscored question(s) in split "$split" have no score.',
+      );
+      return 65;
+    }
     configIds[c] = firstIds.toList()..sort();
   }
 
