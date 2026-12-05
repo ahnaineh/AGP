@@ -245,8 +245,9 @@ void main() {
     await tester.pumpWidget(AgpApp(controller: c));
     await tester.tap(find.text('Meetings'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Speaker 1'), findsOneWidget);
-    expect(find.text('4.0–7.2 s'), findsOneWidget);
+    // The row shows the speaker and m:ss; the meta line names them too.
+    expect(find.text('Speaker 1'), findsOneWidget);
+    expect(find.text('0:04'), findsOneWidget);
     // Open the menu in real async so its dialog's database work runs there.
     await tester.runAsync(
       () => tester.tap(find.byTooltip('Transcript segment actions')),

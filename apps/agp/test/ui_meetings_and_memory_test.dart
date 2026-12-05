@@ -979,7 +979,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('4.0–7.2 s'), findsOneWidget);
+        // Rows show m:ss; the exact range lives in the row's Details.
+        expect(find.text('0:04'), findsOneWidget);
         expect(find.text('Speaker 1'), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
       },
@@ -1440,7 +1441,7 @@ void main() {
 
         expect(find.byType(CustomScrollView), findsOneWidget);
         expect(find.text('Speaker 1'), findsOneWidget);
-        expect(find.text('4.0–7.2 s'), findsOneWidget);
+        expect(find.text('0:04'), findsOneWidget);
 
         // Edit text / Delete text sit in each segment's menu, not inline.
         expect(find.text('Edit text'), findsNothing);
@@ -2402,14 +2403,19 @@ void main() {
         final shown = meetingDisplayTitle(context, meeting);
         expect(shown, isNot(contains('2026-10-25T')));
 
-        await tester.tap(find.text('Transcript details'));
+        // Technical fields moved from an inline expander to the row's
+        // "…" › Details.
+        await tester.tap(find.byTooltip('Transcript segment actions').first);
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Details'));
+        await tester.pumpAndSettle();
+        expect(find.text('Transcript details'), findsOneWidget);
         expect(
-          find.textContaining(
-            RegExp(r'Recorded: [^\n]+ \(UTC[+-]\d\d:\d\d\)\n'),
-          ),
+          find.textContaining(RegExp(r'^[^\n]+ \(UTC[+-]\d\d:\d\d\)$')),
           findsOneWidget,
         );
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
 
         await tester.pumpWidget(
           _themedScaffold(
@@ -2518,7 +2524,7 @@ void main() {
         expect(
           {
             'order': visibleTurns.map((turn) => turn.text).toList(),
-            'repaired timestamp': find.text('3.0–3.5 s').evaluate().length,
+            'repaired timestamp': find.text('0:03').evaluate().length,
             'repaired speaker': find.text('Speaker 2').evaluate().length,
           },
           {
