@@ -1535,7 +1535,7 @@ Iterable<_LiveSpeechSpan> _liveSpeechSpans(List<SpeechWord> words) sync* {
     };
     var start = 0, wordIndex = 0;
     while (start < text.length) {
-      final end = _liveTextCut(text, start, pauses);
+      final end = liveSpeechTextCut(text, start, pauses: pauses);
       while (timings[wordIndex].endChar <= start) {
         wordIndex++;
       }
@@ -1562,7 +1562,9 @@ Iterable<_LiveSpeechSpan> _liveSpeechSpans(List<SpeechWord> words) sync* {
   }
 }
 
-int _liveTextCut(String text, int start, Set<int> pauses) {
+/// Finds a sentence, pause, or word boundary within the live turn byte limit.
+/// Falls back to a Unicode scalar boundary for an oversized word.
+int liveSpeechTextCut(String text, int start, {Set<int> pauses = const {}}) {
   var low = start;
   var high = min(text.length, start + maxLiveSpeechTurnBytes);
   while (low < high) {

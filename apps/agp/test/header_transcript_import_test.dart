@@ -40,19 +40,28 @@ void main() {
           parsed.turns.map((turn) => (turn.speaker, turn.startMs, turn.text)),
           expectedTurns.map((turn) => (turn.speaker, turn.startMs, turn.text)),
         );
-        expect(parsed.turns.map((turn) => turn.endMs), [
-          ...expectedTurns.skip(1).map((turn) => turn.startMs),
-          expectedTurns.last.startMs + 2000,
-        ]);
+        for (final (index, turn) in parsed.turns.indexed) {
+          final next = expectedTurns.skip(index + 1).firstOrNull;
+          final end = next == null
+              ? turn.startMs + 2000
+              : next.startMs == turn.startMs
+              ? turn.startMs + 1000
+              : next.startMs;
+          expect(turn.endMs, end);
+          expect(turn.endMs, greaterThan(turn.startMs));
+        }
       });
     }
   });
 
-  test('reads short timestamps, an explicit offset, and optional keys', () {
+  test('reads a header with blank lines and keeps simultaneous starts', () {
     final parsed = parseHeaderTranscript(
       '\ufefftitle: Weekly: Follow-up\r\n'
+      '\r\n'
       'started_at: 2025-09-02T10:30:00+02:00\r\n'
+      '  \r\n'
       '---\r\n'
+      '\r\n'
       '[00:06] دينا: First: a check-in.\r\n'
       '[00:06] دينا: Still speaking.\r\n'
       '[00:00:15.50] Inês: Ready.\r\n',
@@ -62,7 +71,7 @@ void main() {
     expect(parsed.timezone, 'UTC');
     expect(
       parsed.turns.map((turn) => (turn.startMs, turn.endMs, turn.speaker)),
-      [(6000, 6000, 'دينا'), (6000, 15500, 'دينا'), (15500, 17500, 'Inês')],
+      [(6000, 7000, 'دينا'), (6000, 15500, 'دينا'), (15500, 17500, 'Inês')],
     );
     expect(parsed.turns.first.text, 'First: a check-in.');
     expect(parsed.turns.last.cues.single.endMs, 17500);
@@ -72,8 +81,9 @@ void main() {
     for (final text in [
       '',
       'An ordinary note\n---\nSome text',
-      'title: Project\n---\n[00:06] Maya: Hello.',
-      'title: Project\nstarted_at: 2025-09-02T08:30:00Z\nNo separator',
+      'title: Project\n---\nSome text',
+      'Notes for the team\nstarted_at: next week\n',
+      'started_at: next week\nParticipants are TBD.',
     ]) {
       expect(parseHeaderTranscript(text), isNull);
     }
@@ -83,6 +93,10 @@ void main() {
     const heading = 'title: Project\nstarted_at: 2025-09-02T08:30:00Z\n---\n';
     for (final text in [
       heading.replaceFirst('2025-09-02', '2025-02-31'),
+      heading.replaceFirst('---\n', ''),
+      heading.replaceFirst('title: Project\n', ''),
+      'title: Project\n---\n[00:06] Maya: Hello.',
+      heading.replaceFirst('---', 'bad metadata line\n---'),
       heading,
       '$heading[00:06] No speaker',
       '$heading[00:06] Maya:\n',

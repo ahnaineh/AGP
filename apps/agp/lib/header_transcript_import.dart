@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:agp_memory/agp_memory.dart' show parseTimestamp;
 
+import 'desktop_speech_run.dart' show liveSpeechTextCut;
 import 'subtitle_import.dart';
 import 'transcript_limits.dart';
 
@@ -13,7 +15,9 @@ typedef HeaderTranscript = ({
 });
 
 const _lastTurnLengthMs = 2000;
-final _headerLine = RegExp(r'^([a-z_]+):\s*(.*)$');
+const _simultaneousTurnLengthMs = 1000;
+final _headerLine = RegExp(r'^([a-z_]+)\s*:\s*(.*)$');
+final _timedLinePrefix = RegExp(r'^\[\d{1,2}:\d');
 final _turnLine = RegExp(
   r'^\[(\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?)\]\s*([^:]+):\s*(.+)$',
 );
@@ -26,29 +30,52 @@ HeaderTranscript? parseHeaderTranscript(String raw) {
   final lines = LineSplitter.split(raw).iterator;
   final header = <String, String>{};
   var hasDivider = false;
+  var invalidField = false;
   while (lines.moveNext()) {
     final line = lines.current.trim();
+    if (line.isEmpty) continue;
     if (line == '---') {
       hasDivider = true;
       break;
     }
     final field = _headerLine.firstMatch(line);
-    if (field == null) return null;
+    if (field == null) {
+      if (header.isEmpty) return null;
+      invalidField = true;
+      continue;
+    }
     header[field[1]!] = field[2]!;
+  }
+  var hasBody = hasDivider && lines.moveNext();
+  while (hasBody && lines.current.trim().isEmpty) {
+    hasBody = lines.moveNext();
   }
   final title = header['title'];
   final timestamp = header['started_at'];
-  if (!hasDivider || title == null || timestamp == null) {
-    return null;
+  final looksTimed = hasBody && _timedLinePrefix.hasMatch(lines.current.trim());
+  final looksLikeHeader = timestamp != null
+      ? title != null || hasDivider
+      : hasDivider &&
+            title != null &&
+            (header.containsKey('timezone') || looksTimed);
+  if (!looksLikeHeader) return null;
+  if (!hasDivider) {
+    throw const FormatException('End the transcript header with a --- line.');
+  }
+  if (invalidField) {
+    throw const FormatException(
+      'Use key: value for each transcript header field.',
+    );
   }
   if (!transcriptFits(raw)) {
     throw const FormatException(transcriptAdmissionMessage);
   }
-  if (title.isEmpty) {
+  if (title == null || title.isEmpty) {
     throw const FormatException('Enter a title in the transcript header.');
   }
   final DateTime startedAt;
   try {
+    if (timestamp == null) throw const FormatException();
     startedAt = parseTimestamp(timestamp);
   } on FormatException {
     throw const FormatException(
@@ -57,7 +84,7 @@ HeaderTranscript? parseHeaderTranscript(String raw) {
   }
   final timezone = header['timezone'];
   final passages = <({int startMs, String speaker, String text})>[];
-  while (lines.moveNext()) {
+  for (; hasBody; hasBody = lines.moveNext()) {
     final line = lines.current.trim();
     if (line.isEmpty) continue;
     final match = _turnLine.firstMatch(line);
@@ -87,6 +114,10 @@ HeaderTranscript? parseHeaderTranscript(String raw) {
           index + 1 < passages.length
               ? passages[index + 1].startMs
               : passage.startMs + _lastTurnLengthMs,
+          sharesStart:
+              (index > 0 && passages[index - 1].startMs == passage.startMs) ||
+              (index + 1 < passages.length &&
+                  passages[index + 1].startMs == passage.startMs),
         ),
     ]),
   );
@@ -94,18 +125,35 @@ HeaderTranscript? parseHeaderTranscript(String raw) {
 
 SubtitleTurn _asTimedTurn(
   ({int startMs, String speaker, String text}) passage,
-  int endMs,
-) => (
-  startMs: passage.startMs,
-  endMs: endMs,
-  speaker: passage.speaker,
-  text: passage.text,
-  cues: [
-    (
-      startChar: 0,
-      endChar: passage.text.length,
-      startMs: passage.startMs,
-      endMs: endMs,
-    ),
-  ],
-);
+  int nextStartMs, {
+  required bool sharesStart,
+}) {
+  final (:startMs, :speaker, :text) = passage;
+  // Like overlapping subtitles, both speakers keep their original start.
+  final endMs = sharesStart
+      ? math.max(nextStartMs, startMs + _simultaneousTurnLengthMs)
+      : nextStartMs;
+  // Keep one archived source per turn. Cue spans let Heads Up break up
+  // long turns without changing the source text or its citation offsets.
+  int timeAt(int char) => startMs + (endMs - startMs) * char ~/ text.length;
+  final cues = <SubtitleCueSpan>[];
+  var startChar = 0;
+  while (startChar < text.length) {
+    final endChar = liveSpeechTextCut(text, startChar);
+    final cueStartMs = timeAt(startChar);
+    cues.add((
+      startChar: startChar,
+      endChar: endChar,
+      startMs: cueStartMs,
+      endMs: math.max(cueStartMs + 1, timeAt(endChar)),
+    ));
+    startChar = endChar;
+  }
+  return (
+    startMs: startMs,
+    endMs: endMs,
+    speaker: speaker,
+    text: text,
+    cues: cues,
+  );
+}

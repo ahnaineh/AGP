@@ -14,9 +14,12 @@ class _BatchImportEntry {
   String? error;
   bool imported = false;
 
+  bool get isTimed => header != null || kind == MeetingImportKind.subtitles;
+
   String get kindLabel => switch (kind) {
-    MeetingImportKind.text =>
-      header == null ? 'Plain text' : 'Header transcript',
+    MeetingImportKind.text when header != null => 'Header transcript',
+    MeetingImportKind.text when text != null => 'Plain text',
+    MeetingImportKind.text => 'TXT transcript',
     MeetingImportKind.subtitles => 'SRT/VTT subtitles',
     MeetingImportKind.media => 'Audio/video',
     null => 'Unsupported file',
@@ -52,7 +55,7 @@ class _BatchImportEntry {
     return entry;
   }
 
-  Future<void> save(DesktopController controller) async {
+  Future<String> save(DesktopController controller) async {
     final meeting = Meeting(
       id: newId(),
       title: title,
@@ -65,13 +68,16 @@ class _BatchImportEntry {
         sourceId: newId(),
         revision: 1,
         text: plainText,
+        waitForWorkspace: true,
       );
     } else {
       await controller.importSubtitles(
         meeting: meeting,
         turns: header?.turns ?? await _readSubtitleFile(file),
+        waitForWorkspace: true,
       );
     }
+    return meeting.id;
   }
 }
 
@@ -83,6 +89,8 @@ class _BatchImportDialog extends StatefulWidget {
     required this.choosing,
     required this.pickerError,
     required this.chooseFiles,
+    required this.headsUpRoute,
+    required this.onImported,
   });
 
   final List<_BatchImportEntry> entries;
@@ -90,6 +98,8 @@ class _BatchImportDialog extends StatefulWidget {
   final bool choosing;
   final String? pickerError;
   final VoidCallback chooseFiles;
+  final String? Function() headsUpRoute;
+  final Future<void> Function(String)? onImported;
 
   @override
   State<_BatchImportDialog> createState() => _BatchImportDialogState();
@@ -98,14 +108,17 @@ class _BatchImportDialog extends StatefulWidget {
 class _BatchImportDialogState extends State<_BatchImportDialog> {
   _BatchImportEntry? _working;
   bool _finished = false;
+  String? _approvedHeadsUpRoute;
 
   Future<void> _import() async {
+    final approvedRoute = _approvedHeadsUpRoute;
     for (final entry in widget.entries) {
       if (entry.error != null) continue;
       setState(() => _working = entry);
       String? error;
+      String? id;
       try {
-        await entry.save(widget.controller);
+        id = await entry.save(widget.controller);
       } on FormatException catch (e) {
         error = e.message;
       } on FileSystemException {
@@ -124,6 +137,17 @@ class _BatchImportDialogState extends State<_BatchImportDialog> {
         entry.imported = error == null;
         entry.error = error;
       });
+      if (id != null &&
+          entry.isTimed &&
+          approvedRoute != null &&
+          widget.headsUpRoute() == approvedRoute) {
+        try {
+          await widget.onImported?.call(id);
+        } catch (_) {
+          // A review failure does not undo the saved meeting.
+        }
+        if (!mounted) return;
+      }
     }
     setState(() {
       _working = null;
@@ -153,6 +177,7 @@ class _BatchImportDialogState extends State<_BatchImportDialog> {
     final ready = entries.length - imported - failed;
     final running = _working != null;
     final canEdit = !running && !_finished && !widget.choosing;
+    final route = widget.headsUpRoute();
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: tokens.textSecondary,
     );
@@ -179,6 +204,22 @@ class _BatchImportDialogState extends State<_BatchImportDialog> {
                 ),
                 if (widget.pickerError case final error?)
                   Text(error, style: muted?.copyWith(color: tokens.danger)),
+                if (route != null &&
+                    entries.any(
+                      (entry) => entry.error == null && entry.isTimed,
+                    ))
+                  _ImportHeadsUpConsent(
+                    route: route,
+                    transcript: 'timed transcripts',
+                    value: _approvedHeadsUpRoute == route,
+                    onChanged: canEdit
+                        ? (value) => setState(
+                            () => _approvedHeadsUpRoute = value == true
+                                ? route
+                                : null,
+                          )
+                        : null,
+                  ),
               ],
               if (running) ...[
                 Semantics(
@@ -258,7 +299,9 @@ class _BatchImportDialogState extends State<_BatchImportDialog> {
                       ),
                       if (entry.imported)
                         Text(
-                          'Imported',
+                          identical(entry, _working)
+                              ? 'Checking Heads Up…'
+                              : 'Imported',
                           style: muted?.copyWith(color: tokens.success),
                         )
                       else if (identical(entry, _working) &&

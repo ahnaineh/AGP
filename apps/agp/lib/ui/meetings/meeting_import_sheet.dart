@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:agp_memory/agp_memory.dart';
@@ -18,6 +19,35 @@ part 'meeting_import_batch.dart';
 
 const _maxImportFiles = 50;
 
+class _ImportHeadsUpConsent extends StatelessWidget {
+  const _ImportHeadsUpConsent({
+    required this.route,
+    required this.transcript,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String route;
+  final String transcript;
+  final bool value;
+  final ValueChanged<bool?>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => CheckboxListTile(
+    key: const ValueKey('import-heads-up-consent'),
+    dense: true,
+    contentPadding: EdgeInsets.zero,
+    controlAffinity: ListTileControlAffinity.leading,
+    value: value,
+    onChanged: onChanged,
+    title: Text(
+      'Check for Heads Up',
+      style: Theme.of(context).textTheme.titleSmall,
+    ),
+    subtitle: Text('Sends $transcript and speaker names to $route.'),
+  );
+}
+
 /// Opens the meeting import dialog.
 ///
 /// Accepts pasted text, a batch of transcripts or subtitles, or one audio or
@@ -26,7 +56,7 @@ Future<bool?> showMeetingImportDialog(
   BuildContext context,
   DesktopController controller, {
   MeetingMediaImport? media,
-  ValueChanged<String>? onImported,
+  Future<void> Function(String)? onImported,
   String? Function()? headsUpRoute,
   Future<List<XFile>> Function(List<XTypeGroup> groups)? pickFiles,
 }) => showDialog<bool>(
@@ -145,10 +175,9 @@ class MeetingImportDialog extends StatefulWidget {
   /// Turns audio and video into meetings; null hides those formats.
   final MeetingMediaImport? media;
 
-  /// Called with the meeting ID after a single timed or audio import, to start
-  /// Heads Up on the new transcript. Only called when the person ticks
-  /// "Check for Heads Up", which names where the transcript is sent.
-  final ValueChanged<String>? onImported;
+  /// Reviews a saved timed transcript with Heads Up. Only called when the
+  /// person ticks "Check for Heads Up", which names the model connection.
+  final Future<void> Function(String)? onImported;
 
   /// Where Heads Up would send the transcript (a model route), or null when
   /// Heads Up is off or has no connection. Read when the dialog builds.
@@ -180,7 +209,7 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
   bool _saving = false;
   String? _loadedFileName;
   String? _error;
-  String? _pastedError;
+  String? _headerError;
   List<_BatchImportEntry>? _batch;
 
   /// Subtitle turns read from the chosen file.
@@ -208,7 +237,9 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
       widget.onImported == null ? null : widget.headsUpRoute?.call();
 
   void _reviewIfApproved(String id) {
-    if (_reviewHeadsUp && _headsUpRoute != null) widget.onImported?.call(id);
+    if (_reviewHeadsUp && _headsUpRoute != null) {
+      unawaited(widget.onImported?.call(id));
+    }
   }
 
   /// Once the audio is saved, transcription runs on without this dialog.
@@ -326,19 +357,25 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
       }
       final file = files.single;
       final kind = meetingImportKind(file.name);
+      String? headerError;
       switch (kind) {
         case MeetingImportKind.text:
           final text = await readTranscript(file.openRead());
-          final header = parseHeaderTranscript(text);
+          HeaderTranscript? header;
+          try {
+            header = parseHeaderTranscript(text);
+          } on FormatException catch (e) {
+            headerError = e.message;
+          }
           if (!mounted) return;
           setState(() {
             _resetHeader();
             _subtitles = null;
             _media = null;
-            if (header == null) {
-              _transcript.text = text;
+            if (header case final parsed?) {
+              _applyHeader(parsed, fromPaste: false);
             } else {
-              _applyHeader(header, fromPaste: false);
+              _transcript.text = text;
             }
           });
         case MeetingImportKind.subtitles:
@@ -365,7 +402,7 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
       }
       setState(() {
         _batch = null;
-        _pastedError = null;
+        _headerError = headerError;
         _loadedFileName = file.name;
         if (_header == null &&
             (_title.text.trim().isEmpty || kind != MeetingImportKind.text)) {
@@ -428,7 +465,7 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
   }
 
   void _readPastedHeader() {
-    _pastedError = null;
+    _headerError = null;
     try {
       final header = parseHeaderTranscript(_transcript.text);
       if (header == null) {
@@ -438,7 +475,7 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
       }
     } on FormatException catch (e) {
       _resetHeader();
-      _pastedError = e.message;
+      _headerError = e.message;
     }
   }
 
@@ -575,6 +612,8 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
         choosing: _readingFile,
         pickerError: _error,
         chooseFiles: _readFiles,
+        headsUpRoute: () => _headsUpRoute,
+        onImported: widget.onImported,
       );
     }
     final theme = Theme.of(context);
@@ -819,27 +858,17 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
                 ],
                 if (_timedOrMedia && _headsUpRoute != null) ...[
                   SizedBox(height: tokens.spaceSm),
-                  CheckboxListTile(
-                    key: const ValueKey('import-heads-up-consent'),
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
+                  _ImportHeadsUpConsent(
                     value: _reviewHeadsUp,
                     onChanged: _saving
                         ? null
                         : (value) =>
                               setState(() => _reviewHeadsUp = value ?? false),
-                    title: Text(
-                      'Check for Heads Up',
-                      style: theme.textTheme.titleSmall,
-                    ),
-                    subtitle: Text(
-                      'Sends the transcript and speaker names to '
-                      '${_headsUpRoute!}.',
-                    ),
+                    transcript: 'the transcript',
+                    route: _headsUpRoute!,
                   ),
                 ],
-                if ((_error ?? _pastedError) case final message?) ...[
+                if ((_error ?? _headerError) case final message?) ...[
                   SizedBox(height: tokens.spaceMd),
                   DecoratedBox(
                     decoration: BoxDecoration(
@@ -880,7 +909,7 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
             onPressed:
                 _saving ||
                     _readingFile ||
-                    _pastedError != null ||
+                    _headerError != null ||
                     (_media != null && media?.engine == null)
                 ? null
                 : _submit,
