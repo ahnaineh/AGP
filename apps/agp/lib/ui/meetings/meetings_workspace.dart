@@ -488,6 +488,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
                             selected: selected,
                             narrow: narrow,
                             showDetailOnly: showDetailOnly,
+                            pageWidth: constraints.maxWidth,
                           ),
                   ),
                 ],
@@ -506,6 +507,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     required Meeting? selected,
     required bool narrow,
     required bool showDetailOnly,
+    required double pageWidth,
   }) {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
@@ -543,6 +545,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
             onAnnounceCaptionsChanged: widget.onAnnounceCaptionsChanged,
             liveTranscriptOpen: widget.liveTranscriptOpen,
             onLiveTranscriptOpenChanged: widget.onLiveTranscriptOpenChanged,
+            pageWidth: pageWidth,
           );
 
     if (showDetailOnly) {

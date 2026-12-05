@@ -94,6 +94,7 @@ class MeetingDetailWorkspace extends StatefulWidget {
     this.onAnnounceCaptionsChanged,
     this.liveTranscriptOpen = true,
     this.onLiveTranscriptOpenChanged,
+    this.pageWidth,
     @visibleForTesting this.savedAudioLoader,
     @visibleForTesting this.maxExportWavBytes = maxMeetingWavBytes,
   });
@@ -125,6 +126,15 @@ class MeetingDetailWorkspace extends StatefulWidget {
   final ValueChanged<bool>? onAnnounceCaptionsChanged;
   final bool liveTranscriptOpen;
   final ValueChanged<bool>? onLiveTranscriptOpenChanged;
+
+  /// The width of the page this meeting sits in: everything right of the
+  /// sidebar. Notes and Heads Up dock beside the meeting only when it is at
+  /// least [MeetingDetailWorkspace.dockedPanelPageWidth]; below that they
+  /// slide over. When null, the meeting's own width is used.
+  final double? pageWidth;
+
+  /// The narrowest page that keeps Notes and Heads Up docked.
+  static const double dockedPanelPageWidth = 900;
 
   /// Optional test hook returning playable [RecoveryEntry] items for the inline
   /// saved-audio strip without touching disk-backed media libraries.
@@ -1557,9 +1567,11 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
             constraints.maxWidth - _minMainWidth,
           ),
         );
+        final pageWidth = widget.pageWidth ?? constraints.maxWidth;
         final wideMargin =
+            pageWidth >= MeetingDetailWorkspace.dockedPanelPageWidth &&
             constraints.maxWidth - UiPreferences.minMeetingPanelWidth >=
-            _minMainWidth;
+                _minMainWidth;
         _marginAvailable = wideMargin;
         final tab = _activeTab;
         final showMargin = wideMargin && _marginVisible;
@@ -1814,38 +1826,63 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       overflow: TextOverflow.ellipsis,
     );
 
-    final chips = Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        _MetaBadge(
-          icon: Icons.calendar_today_outlined,
-          label: '${localizations.formatMediumDate(started)} · $time',
-        ),
-        if (facts.durationLabel case final duration?)
-          _MetaBadge(icon: Icons.schedule_outlined, label: duration),
-        if (facts.peopleLabel case final people?)
-          _MetaBadge(
-            icon: facts.speakers > 0
-                ? Icons.people_outline
-                : Icons.segment_outlined,
-            label: people,
+    // One muted line instead of five chips. Language and storage sit in
+    // its tooltip; a live or paused recording leads the line in its colour.
+    final status = widget.recordingStatus;
+    final captureStatus = status == null
+        ? null
+        : MeetingRowStatus.fromRecordingStatus(status);
+    final statusColor = switch (captureStatus) {
+      MeetingRowStatus.recording ||
+      MeetingRowStatus.paused => captureStatus!.colors(tokens).$1,
+      _ => tokens.textSecondary,
+    };
+    final metaStyle = theme.textTheme.bodySmall?.copyWith(
+      color: tokens.textSecondary,
+    );
+    final meta = [
+      '${localizations.formatMediumDate(started)} · $time',
+      ?facts.durationLabel,
+      ?(_speakerSummary(rows) ?? facts.peopleLabel),
+    ].join(' · ');
+    final tooltip = [
+      if (facts.languageLabel case final languages?) 'Language: $languages',
+      'Stored on this device',
+    ].join('\n');
+    final metaLine = Tooltip(
+      message: tooltip,
+      child: Row(
+        key: const ValueKey('meeting-meta-line'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (status != null) ...[
+            Icon(
+              status == 'Paused'
+                  ? Icons.pause_rounded
+                  : Icons.fiber_manual_record,
+              size: 10,
+              color: statusColor,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              status,
+              style: metaStyle?.copyWith(
+                color: statusColor,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            Text(' · ', style: metaStyle),
+          ],
+          Flexible(
+            child: Text(
+              meta,
+              style: metaStyle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
-        if (facts.languageLabel case final languages?)
-          _MetaBadge(icon: Icons.translate, label: languages),
-        if (widget.recordingStatus case final status?)
-          _MetaBadge(
-            icon: status == 'Recording'
-                ? Icons.fiber_manual_record
-                : status == 'Paused'
-                ? Icons.pause_rounded
-                : Icons.mic_none_outlined,
-            label: status,
-            captureStatus: MeetingRowStatus.fromRecordingStatus(status),
-          ),
-        const _MetaBadge(icon: Icons.lock_outline, label: 'On this device'),
-      ],
+        ],
+      ),
     );
 
     final actions = Row(
@@ -1876,37 +1913,93 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final stacked = constraints.maxWidth < 640;
+          final heading = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [title, const SizedBox(height: 2), metaLine],
+          );
+          if (!stacked) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: heading),
+                SizedBox(width: tokens.spaceMd),
+                actions,
+              ],
+            );
+          }
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (stacked)
-                title
-              else
-                Row(
-                  children: [
-                    Expanded(child: title),
-                    SizedBox(width: tokens.spaceMd),
-                    actions,
-                  ],
-                ),
+              heading,
               SizedBox(height: tokens.spaceSm),
-              chips,
-              if (stacked) ...[
-                SizedBox(height: tokens.spaceSm),
-                Align(
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
                   alignment: AlignmentDirectional.centerStart,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: AlignmentDirectional.centerStart,
-                    child: actions,
-                  ),
+                  child: actions,
                 ),
-              ],
+              ),
             ],
           );
         },
       ),
     );
+  }
+
+  /// "Maya, Omar, Lina" or "Maya, Omar, Lina +2", using renamed speakers.
+  /// Null when the transcript names nobody.
+  String? _speakerSummary(List<SourceSnapshot> rows) {
+    final names = _speakerDisplayNames(rows);
+    if (names.isEmpty) return null;
+    const shown = 3;
+    final head = names.take(shown).join(', ');
+    return names.length > shown ? '$head +${names.length - shown}' : head;
+  }
+
+  Object? _speakerNamesFor;
+  SpeakerNames? _speakerNamesKey;
+  List<String> _speakerNamesCache = const [];
+
+  /// Speakers in the order they first speak, as the reader named them.
+  List<String> _speakerDisplayNames(List<SourceSnapshot> rows) {
+    final names = _speakerNames;
+    if (identical(_speakerNamesFor, c.sources) &&
+        identical(_speakerNamesKey, names)) {
+      return _speakerNamesCache;
+    }
+    final seen = <String>{};
+    final ordered = <String>[];
+    void add(SourceInput source, String original) {
+      final label = names
+          .forSource(source)
+          .label(original, includeOriginal: false)
+          .trim();
+      if (label.isNotEmpty && seen.add(label.toLowerCase())) {
+        ordered.add(label);
+      }
+    }
+
+    for (final row in rows) {
+      final source = row.input;
+      if (source.speakerLabel case final label? when label.trim().isNotEmpty) {
+        add(source, label.trim());
+        continue;
+      }
+      // Imported text names speakers at line starts; read a bounded number
+      // of lines so long transcripts stay cheap.
+      var lines = 0;
+      for (final line in source.content.split('\n')) {
+        if (++lines > 400) break;
+        if (splitSpeakerLine(line).speaker case final speaker?) {
+          add(source, speaker);
+        }
+      }
+    }
+    _speakerNamesFor = c.sources;
+    _speakerNamesKey = names;
+    return _speakerNamesCache = List.unmodifiable(ordered);
   }
 
   Widget _buildMoreActions(BuildContext context) {
@@ -1998,53 +2091,66 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         tokens.spaceMd,
         tokens.spaceSm,
       ),
-      child: Row(
-        children: [
-          Flexible(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: _DetailTabBar(
-                selected: _activeTab,
-                onSelected: _selectTab,
-                tabs: const [
-                  (MeetingDetailTab.summary, 'Summary', 0),
-                  (MeetingDetailTab.transcript, 'Transcript', 0),
-                ],
-              ),
-            ),
-          ),
-          const Spacer(),
-          if (!panelShown || !wideMargin)
-            Tooltip(
-              message: counts.isEmpty ? label : '$label ($counts)',
-              child: Semantics(
-                button: true,
-                toggled: panelShown,
-                label: counts.isEmpty ? label : '$label, $counts',
-                onTap: () => _togglePanel(wideMargin),
-                excludeSemantics: true,
-                child: OutlinedButton.icon(
-                  key: const ValueKey('meeting-panel-toggle'),
-                  style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                  ),
-                  onPressed: () => _togglePanel(wideMargin),
-                  icon: Icon(
-                    panelShown
-                        ? Icons.view_sidebar
-                        : Icons.view_sidebar_outlined,
-                    size: 16,
-                  ),
-                  label: Text(
-                    notesCount + headsUpCount == 0
-                        ? 'Notes · Heads Up'
-                        : 'Notes $notesCount · Heads Up $headsUpCount',
+      child: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          children: [
+            // The tabs take the room the panel button leaves, so both stay
+            // whole on narrow pages.
+            Expanded(
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: _DetailTabBar(
+                    selected: _activeTab,
+                    onSelected: _selectTab,
+                    tabs: const [
+                      (MeetingDetailTab.summary, 'Summary', 0),
+                      (MeetingDetailTab.transcript, 'Transcript', 0),
+                    ],
                   ),
                 ),
               ),
             ),
-        ],
+            SizedBox(width: tokens.spaceSm),
+            if (!panelShown || !wideMargin)
+              Tooltip(
+                message: counts.isEmpty ? label : '$label ($counts)',
+                child: Semantics(
+                  button: true,
+                  toggled: panelShown,
+                  label: counts.isEmpty ? label : '$label, $counts',
+                  onTap: () => _togglePanel(wideMargin),
+                  excludeSemantics: true,
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('meeting-panel-toggle'),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                    ),
+                    onPressed: () => _togglePanel(wideMargin),
+                    icon: Icon(
+                      panelShown
+                          ? Icons.view_sidebar
+                          : Icons.view_sidebar_outlined,
+                      size: 16,
+                    ),
+                    // Narrow pages keep both main tabs whole: the button
+                    // shows only the counts, and its tooltip says the rest.
+                    label: Text(
+                      constraints.maxWidth < 440
+                          ? (notesCount + headsUpCount == 0
+                                ? 'Notes'
+                                : '$notesCount · $headsUpCount')
+                          : notesCount + headsUpCount == 0
+                          ? 'Notes · Heads Up'
+                          : 'Notes $notesCount · Heads Up $headsUpCount',
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -3213,10 +3319,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     );
   }
 
-  String _noteTranscriptTime(int milliseconds) {
-    final time = formatRecordingDuration(Duration(milliseconds: milliseconds));
-    return time.startsWith('0') ? time.substring(1) : time;
-  }
+  String _noteTranscriptTime(int milliseconds) => transcriptClock(milliseconds);
 
   Widget _buildNotesPane(
     BuildContext context, {
@@ -3474,6 +3577,53 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     );
   }
 
+  /// Grouping, Mark all seen and the time zone, behind one "…".
+  Widget _headsUpOptions(
+    BuildContext context, {
+    required String zone,
+    required int newCount,
+    required VoidCallback onMarkAllSeen,
+  }) {
+    final tokens = AgpThemeTokens.of(context);
+    return PopupMenuButton<String>(
+      key: const ValueKey('heads-up-options'),
+      tooltip: 'Heads Up options',
+      style: IconButton.styleFrom(visualDensity: VisualDensity.compact),
+      icon: Icon(Icons.more_horiz, size: 18, color: tokens.textSecondary),
+      onSelected: (value) => switch (value) {
+        'kind' => setState(() => _headsUpGrouping = HeadsUpGrouping.kind),
+        'time' => setState(() => _headsUpGrouping = HeadsUpGrouping.time),
+        'seen' => onMarkAllSeen(),
+        _ => unawaited(_editHeadsUpTimeZone(zone)),
+      },
+      itemBuilder: (_) => [
+        CheckedPopupMenuItem(
+          value: 'kind',
+          checked: _headsUpGrouping == HeadsUpGrouping.kind,
+          child: const Text('Group by kind'),
+        ),
+        CheckedPopupMenuItem(
+          value: 'time',
+          checked: _headsUpGrouping == HeadsUpGrouping.time,
+          child: const Text('Group by time'),
+        ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          value: 'seen',
+          enabled: newCount > 0,
+          child: const Text('Mark all seen'),
+        ),
+        PopupMenuItem(
+          value: 'zone',
+          child: Text(
+            zone.isEmpty ? 'Set your time zone…' : 'Your time zone: $zone…',
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildHeadsUpPane(BuildContext context, {required bool inlineTab}) {
     final detector = widget.headsUp;
     final theme = Theme.of(context);
@@ -3572,35 +3722,43 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
               ),
               SizedBox(height: tokens.spaceSm),
             ],
+            // One quiet row: the "n new" badge, a time zone nudge when it
+            // is missing, and the rest in "…".
             Padding(
               padding: EdgeInsets.only(bottom: tokens.spaceSm),
-              child: HeadsUpToolbar(
-                grouping: _headsUpGrouping,
-                onGrouping: (value) => setState(() => _headsUpGrouping = value),
-                newCount: newCount,
-                onMarkAllSeen: () =>
-                    _markHeadsUpSeen(visible.where((item) => !item.dismissed)),
-              ),
-            ),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: Padding(
-                padding: EdgeInsets.only(bottom: tokens.spaceSm),
-                child: TextButton.icon(
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    foregroundColor: zone.isEmpty
-                        ? tokens.warning
-                        : tokens.textSecondary,
+              child: Row(
+                children: [
+                  if (newCount > 0)
+                    HeadsUpChip(
+                      label: '$newCount new',
+                      foreground: tokens.accentForeground,
+                      background: tokens.accent,
+                    ),
+                  if (zone.isEmpty)
+                    Flexible(
+                      child: TextButton.icon(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          foregroundColor: tokens.warning,
+                        ),
+                        onPressed: () => _editHeadsUpTimeZone(zone),
+                        icon: const Icon(Icons.public, size: 15),
+                        label: const Text(
+                          'Set your time zone',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  const Spacer(),
+                  _headsUpOptions(
+                    context,
+                    zone: zone,
+                    newCount: newCount,
+                    onMarkAllSeen: () => _markHeadsUpSeen(
+                      visible.where((item) => !item.dismissed),
+                    ),
                   ),
-                  onPressed: () => _editHeadsUpTimeZone(zone),
-                  icon: const Icon(Icons.public, size: 15),
-                  label: Text(
-                    zone.isEmpty
-                        ? 'Your time zone: set it so dates can become events'
-                        : 'Your time zone: $zone',
-                  ),
-                ),
+                ],
               ),
             ),
             if (visible.isEmpty)
@@ -3691,60 +3849,10 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
 // Sub-widgets
 // =============================================================================
 
-/// A 26 px header fact chip.
-class _MetaBadge extends StatelessWidget {
-  const _MetaBadge({
-    required this.icon,
-    required this.label,
-    this.captureStatus,
-  });
-
-  final IconData icon;
-  final String label;
-  final MeetingRowStatus? captureStatus;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AgpThemeTokens.of(context);
-    final emphasized =
-        captureStatus == MeetingRowStatus.recording ||
-        captureStatus == MeetingRowStatus.paused;
-    final (fg, bg) = emphasized
-        ? captureStatus!.colors(tokens)
-        : (tokens.textSecondary, tokens.surface);
-    return Container(
-      height: 26,
-      padding: const EdgeInsets.symmetric(horizontal: 9),
-      decoration: ShapeDecoration(
-        color: bg,
-        shape: StadiumBorder(
-          side: BorderSide(
-            color: emphasized
-                ? fg.withValues(alpha: 0.35)
-                : tokens.borderSubtle,
-          ),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13, color: fg),
-          const SizedBox(width: 5),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: emphasized ? fg : tokens.textPrimary,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+/// A transcript time as "m:ss", or "h:mm:ss" past an hour.
+String transcriptClock(int milliseconds) {
+  final time = formatRecordingDuration(Duration(milliseconds: milliseconds));
+  return time.startsWith('0') ? time.substring(1) : time;
 }
 
 /// Segmented tabs: a filled segment plus semibold text marks the one
@@ -3967,29 +4075,213 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
     line: line,
   );
 
+  /// Track, channel, time range and ids: kept out of the row, one click
+  /// away in the row's menu.
+  Future<void> _showDetails(BuildContext context) {
+    final source = widget.source;
+    final speech = speechSource(source);
+    final rows = <(String, String)>[
+      if (speech != null) ('Audio', speech.route),
+      if (source case SourceInput(:final startMs?, :final endMs?))
+        (
+          'Time',
+          '${startMs / 1000}–${endMs / 1000} s'
+              '${source.sourceId.startsWith('asr/') ? ' on the saved track epoch' : ''}',
+        ),
+      (
+        'Recorded',
+        formatRecordingTime(context, source.recordedAt, offset: true),
+      ),
+      ('Meeting time zone', widget.meetingTimezone),
+      ('Speaker identity', source.speakerPersonId ?? 'unassigned'),
+      if (source.reason case final reason?) ('Correction', reason),
+      ('Source', '${source.sourceId} / revision ${source.revision}'),
+      ('Meeting', source.meetingId ?? ''),
+    ];
+    return showDialog<void>(
+      context: context,
+      builder: (context) {
+        final theme = Theme.of(context);
+        final tokens = AgpThemeTokens.of(context);
+        return AlertDialog(
+          title: const Text('Transcript details'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: SingleChildScrollView(
+              child: SelectionArea(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final (label, value) in rows)
+                      Padding(
+                        padding: EdgeInsets.only(bottom: tokens.spaceSm),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              label,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: tokens.textMuted,
+                              ),
+                            ),
+                            Text(value, style: theme.textTheme.bodySmall),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = AgpThemeTokens.of(context);
     final source = widget.source;
     final speech = speechSource(source);
-    // Imported subtitles carry their own times and speakers.
-    final timeLabel =
-        speech?.time ??
-        (source.startMs != null && source.endMs != null
-            ? '${source.startMs! / 1000}–${source.endMs! / 1000} s'
-            : MaterialLocalizations.of(context)
-                  .formatMediumDate(source.recordedAt.toLocal()));
+    // Speaker and m:ss only; track, channel and range live in Details.
+    final timeLabel = switch (source.startMs) {
+      final start? => transcriptClock(start),
+      null => null,
+    };
     final speakerLabel =
         speech?.speaker ??
         source.speakerLabel ??
         (isGeneratedTranscript(source)
             ? 'Generated transcript'
             : 'Imported transcript');
-    final mono = theme.textTheme.labelSmall?.copyWith(
-      fontFamily: 'monospace',
-      fontFamilyFallback: const ['Consolas', 'DejaVu Sans Mono', 'Menlo'],
-      color: tokens.citationText,
+    final speakerStyle = theme.textTheme.labelLarge?.copyWith(
+      color: tokens.textPrimary,
+      fontWeight: FontWeight.w700,
+    );
+    final muted = theme.textTheme.labelSmall?.copyWith(
+      color: tokens.textMuted,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+
+    final original = source.speakerLabel?.trim();
+    final speaker = original != null && original.isNotEmpty
+        ? _speaker(
+            source.speakerLabel!,
+            _labels.label(source.speakerLabel!),
+            speakerStyle,
+          )
+        : Text(
+            speakerLabel,
+            style: speakerStyle?.copyWith(color: tokens.textSecondary),
+          );
+    final facts = <Widget>[
+      if (timeLabel != null) Text(timeLabel, style: muted),
+      if (source.revision > 1 && source.reason != null)
+        Text('Edited', style: muted),
+    ];
+
+    final trailing = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (widget.linkedNoteCount > 0 && widget.onTapNotes != null)
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              foregroundColor: tokens.accent,
+            ),
+            onPressed: widget.onTapNotes,
+            icon: const Icon(Icons.sticky_note_2_outlined, size: 14),
+            label: Text(
+              '${widget.linkedNoteCount} ${widget.linkedNoteCount == 1 ? 'note' : 'notes'}',
+            ),
+          ),
+        PopupMenuButton<String>(
+          tooltip: 'Transcript segment actions',
+          style: IconButton.styleFrom(visualDensity: VisualDensity.compact),
+          icon: Icon(
+            Icons.more_horiz,
+            size: 18,
+            color: _hovered || widget.active
+                ? tokens.textSecondary
+                : tokens.textMuted,
+          ),
+          onSelected: (value) {
+            if (value == 'edit') widget.onEdit?.call();
+            if (value == 'delete') widget.onDelete();
+            if (value == 'details') unawaited(_showDetails(context));
+          },
+          itemBuilder: (_) => [
+            PopupMenuItem(
+              value: 'edit',
+              enabled: widget.onEdit != null,
+              child: const Row(
+                children: [
+                  Icon(Icons.edit_outlined, size: 17),
+                  SizedBox(width: 10),
+                  Text('Edit text'),
+                ],
+              ),
+            ),
+            const PopupMenuItem(
+              value: 'details',
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline, size: 17),
+                  SizedBox(width: 10),
+                  Text('Details'),
+                ],
+              ),
+            ),
+            const PopupMenuDivider(),
+            PopupMenuItem(
+              value: 'delete',
+              enabled: !widget.busy,
+              child: Row(
+                children: [
+                  Icon(Icons.delete_outline, size: 17, color: tokens.danger),
+                  const SizedBox(width: 10),
+                  Text('Delete text', style: TextStyle(color: tokens.danger)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+
+    final body =
+        widget.editor ??
+        GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onDoubleTap: widget.onEdit,
+          child: SelectionArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _paragraphs(
+                theme,
+                tokens,
+                parseSpeakers: speech == null && source.speakerLabel == null,
+              ),
+            ),
+          ),
+        );
+
+    Widget selectable(Widget child) => InkWell(
+      borderRadius: BorderRadius.circular(tokens.radiusSm),
+      onTap: widget.onSelect,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: child,
+      ),
     );
 
     return MouseRegion(
@@ -4020,198 +4312,67 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
               ),
             ),
           ),
-          padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Speaker, time and the segment's menu on one line.
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(tokens.radiusSm),
-                      onTap: widget.onSelect,
+          padding: const EdgeInsetsDirectional.fromSTEB(10, 4, 4, 6),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // Wide rows put the speaker and time in a gutter beside the
+              // words; narrow rows stack them on one line above.
+              if (constraints.maxWidth >= 520) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 112,
+                      child: selectable(
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            speaker,
+                            if (facts.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Wrap(spacing: tokens.spaceXs, children: facts),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: tokens.spaceMd),
+                    Expanded(
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Wrap(
-                          spacing: tokens.spaceSm,
-                          runSpacing: 2,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            if (source.speakerLabel case final original?
-                                when original.trim().isNotEmpty)
-                              _speaker(
-                                original,
-                                _labels.label(original),
-                                theme.textTheme.labelLarge?.copyWith(
-                                  color: speech == null
-                                      ? tokens.textSecondary
-                                      : _speakerTint(tokens, original),
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              )
-                            else
-                              Text(
-                                speakerLabel,
-                                style: theme.textTheme.labelLarge?.copyWith(
-                                  color: tokens.textSecondary,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            if (source.revision > 1 && source.reason != null)
-                              Text(
-                                'Edited',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: tokens.textMuted,
-                                ),
-                              ),
-                            Text(timeLabel, style: mono),
-                            if (speech != null)
-                              Text(
-                                speech.route,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: tokens.textMuted,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                          ],
-                        ),
+                        padding: const EdgeInsets.only(top: 2),
+                        child: body,
                       ),
                     ),
-                  ),
-                  if (widget.linkedNoteCount > 0 && widget.onTapNotes != null)
-                    TextButton.icon(
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        foregroundColor: tokens.accent,
-                      ),
-                      onPressed: widget.onTapNotes,
-                      icon: const Icon(Icons.sticky_note_2_outlined, size: 14),
-                      label: Text(
-                        '${widget.linkedNoteCount} ${widget.linkedNoteCount == 1 ? 'note' : 'notes'}',
-                      ),
-                    ),
-                  PopupMenuButton<String>(
-                    tooltip: 'Transcript segment actions',
-                    style: IconButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    icon: Icon(
-                      Icons.more_horiz,
-                      size: 18,
-                      color: tokens.textMuted,
-                    ),
-                    onSelected: (value) {
-                      if (value == 'edit') widget.onEdit?.call();
-                      if (value == 'delete') widget.onDelete();
-                    },
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        value: 'edit',
-                        enabled: widget.onEdit != null,
-                        child: const Row(
-                          children: [
-                            Icon(Icons.edit_outlined, size: 17),
-                            SizedBox(width: 10),
-                            Text('Edit text'),
-                          ],
-                        ),
-                      ),
-                      PopupMenuItem(
-                        value: 'delete',
-                        enabled: !widget.busy,
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.delete_outline,
-                              size: 17,
-                              color: tokens.danger,
-                            ),
-                            const SizedBox(width: 10),
-                            Text(
-                              'Delete text',
-                              style: TextStyle(color: tokens.danger),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              Padding(
-                padding: const EdgeInsetsDirectional.only(end: 8),
-                child:
-                    widget.editor ??
-                    GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      onDoubleTap: widget.onEdit,
-                      child: SelectionArea(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: _paragraphs(
-                            theme,
-                            tokens,
-                            parseSpeakers:
-                                speech == null && source.speakerLabel == null,
+                    SizedBox(width: tokens.spaceXs),
+                    trailing,
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: selectable(
+                          Wrap(
+                            spacing: tokens.spaceSm,
+                            runSpacing: 2,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [speaker, ...facts],
                           ),
                         ),
                       ),
-                    ),
-              ),
-              if (widget.active)
-                Theme(
-                  data: theme.copyWith(dividerColor: Colors.transparent),
-                  child: ExpansionTile(
-                    shape: const Border(),
-                    collapsedShape: const Border(),
-                    dense: true,
-                    visualDensity: VisualDensity.compact,
-                    tilePadding: EdgeInsets.zero,
-                    childrenPadding: EdgeInsets.only(bottom: tokens.spaceXs),
-                    title: Text(
-                      'Transcript details',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: tokens.textMuted,
-                      ),
-                    ),
-                    expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SelectableText(
-                        '${source.sourceId} / revision ${source.revision}\n'
-                        'Meeting: ${source.meetingId}\n'
-                        'Recorded: ${formatRecordingTime(context, source.recordedAt, offset: true)}\n'
-                        'Speaker identity: ${source.speakerPersonId ?? 'unassigned'}',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                      Text(
-                        'Meeting timezone: ${widget.meetingTimezone}',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                      if (source case SourceInput(
-                        :final startMs?,
-                        :final endMs?,
-                      ))
-                        Text(
-                          '${startMs / 1000}–${endMs / 1000} s'
-                          '${source.sourceId.startsWith('asr/') ? ' on the saved track epoch' : ''}',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      if (source.reason case final reason?)
-                        Text(
-                          'Correction: $reason',
-                          style: theme.textTheme.bodySmall,
-                        ),
+                      trailing,
                     ],
                   ),
-                ),
-            ],
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    child: body,
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),
