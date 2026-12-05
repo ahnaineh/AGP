@@ -321,6 +321,9 @@ class _Tools {
     AgentAction action,
     Future<Object?> Function() perform,
   ) async {
+    if (agent.approvalUnavailable case final message? when action.ask ?? true) {
+      return {'declined': true, 'message': message};
+    }
     if (agent.approveAction case final approve?) {
       final allowed = await _withCancellation(approve(action), cancel);
       if (!allowed) {
@@ -865,7 +868,13 @@ class _Tools {
     if (offset < 0) {
       throw _ToolError('invalid_arguments', 'offset must be 0 or more.');
     }
-    final found = await agent.userNotes!(meetingId);
+    final List<UserNote> found;
+    try {
+      found = await agent.userNotes!(meetingId);
+    } on FormatException catch (e) {
+      // The host does not know the meeting, or no longer serves it.
+      throw _ToolError('not_found', e.message);
+    }
     // Fit the page into the tool result budget; one oversized note is
     // shortened rather than dropped.
     final perNote = (maxResultCharacters - 400).clamp(400, 1 << 20);

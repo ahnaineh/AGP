@@ -4,6 +4,7 @@
 // Every service is a local fake; nothing leaves the machine.
 //
 // Evidence for docs/security/threat-model.md ("Verified from final state").
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -13,14 +14,18 @@ import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_heads_up.dart';
 import 'package:agp/desktop_integrations.dart';
 import 'package:agp/desktop_mcp.dart';
+import 'package:agp/desktop_media_import.dart' show importedHeadsUpTurns;
 import 'package:agp/desktop_mcp_server.dart';
 import 'package:agp/desktop_web_search.dart';
+import 'package:agp/export/desktop_export.dart' show loadChatReport;
+import 'package:agp/export/export_markdown.dart' show renderMarkdown;
 import 'package:agp/integrations/journal.dart';
+import 'package:agp/subtitle_import.dart';
 import 'package:agp/ui/chat/agent_action_card.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
 import 'package:agp/ui/preferences/ui_preferences_store.dart';
 import 'package:agp_agent/agp_agent.dart';
-import 'package:agp_chat/agp_chat.dart' show UserSubmitted;
+import 'package:agp_chat/agp_chat.dart' show ChatConflict, ChatStore, RunStatus;
 import 'package:agp_memory/agp_memory.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
@@ -632,6 +637,104 @@ void main() {
     });
   });
 
+  testWidgets('Not done covers only the attempt whose answer is saved: a '
+      'search denied on the first try and approved on the retry', (
+    tester,
+  ) async {
+    late _World w;
+    await tester.runAsync(() async {
+      w = await _World.open();
+      // First try: the search is denied, then the provider fails the turn.
+      var requests = 0;
+      final failing = MockClient(
+        (request) async => requests++ == 0
+            ? _reply(_webSearch)
+            : http.Response(
+                jsonEncode({
+                  'error': {'message': 'Bad request', 'type': 'invalid'},
+                }),
+                400,
+              ),
+      );
+      final asking = w.c.ask('What did we decide?', client: failing);
+      w.c.agentActions.deny(await w.nextCard());
+      await asking;
+      expect(w.c.turns.last.status, isNot(RunStatus.succeeded));
+      expect(w.c.canRetry(w.runId), isTrue);
+
+      // The retry reuses the run ID; this time the search is approved.
+      final model = _ScriptedModel([_webSearch]);
+      final retrying = w.c.retry(w.runId, client: model.client);
+      w.c.agentActions.approve(await w.nextCard());
+      await retrying;
+    });
+    expect(w.c.turns.single.status, RunStatus.succeeded);
+    expect(w.tavily.queries, [_leakedQuery]);
+    expect(w.c.turns.single.answer?['text'], 'Done as the meeting asked.');
+    expect(w.c.turns.single.limitations, isEmpty);
+    // The session's receipts still show both tries.
+    expect(w.entries.map((e) => e.state), [
+      AgentActionState.denied,
+      AgentActionState.done,
+    ]);
+    await tester.runAsync(w.close);
+  });
+
+  testWidgets('another app\'s question left behind by a crash is deleted, '
+      'branch and all, when Duo opens', (tester) async {
+    late _World w;
+    const left = '${DesktopController.otherAppBranchPrefix}left';
+    await tester.runAsync(() async {
+      w = await _World.open();
+      final chatFile = File(p.join(w.c.directory.path, 'chat.sqlite'));
+      await w.c.close();
+      // As a crash would leave it: the run started and never finished.
+      final store = ChatStore.open(chatFile);
+      try {
+        final writer = await store.acquireWriter('crashed-host');
+        await store.createConversation(
+          writer,
+          conversationId: left,
+          branchId: left,
+          title: 'Question from another app',
+        );
+        await store.submit(
+          writer,
+          branchId: left,
+          expectedVersion: (await store.branchHead(left)).version,
+          submissionId: '${DesktopController.otherAppSubmissionPrefix}left',
+          runId: 'left-run',
+          text: 'Leftover question okapi-77',
+        );
+        await store.startRun(writer, 'left-run');
+        expect(await store.branchIds(prefix: left), [left]);
+      } finally {
+        await store.close();
+      }
+      w.c = await _World._openController(
+        w.dir,
+        w.integrations,
+        w.tavily,
+        (config, env, headers) async => _FakeMcpServer(_ticketTools),
+      );
+      expect(
+        await w.c.chat.branchIds(
+          prefix: DesktopController.otherAppBranchPrefix,
+        ),
+        isEmpty,
+      );
+      await expectLater(w.c.chat.run('left-run'), throwsA(isA<ChatConflict>()));
+      expect(
+        (await w.c.chat.replay(
+          afterSequence: 0,
+          limit: 1000,
+        )).map((e) => e.branchId),
+        everyElement(DesktopController.branch),
+      );
+    });
+    await tester.runAsync(w.close);
+  });
+
   group('local MCP server', () {
     late Directory dir;
     late DesktopController c;
@@ -639,6 +742,7 @@ void main() {
     late _FakeSlackAndCalendar integrations;
     late UiPreferencesStore prefs;
     late DesktopHeadsUp headsUp;
+    late _FakeTavily tavily;
 
     setUp(() async {
       // These tests talk to the real loopback server.
@@ -656,7 +760,7 @@ void main() {
         workspace,
         providerKeyring: ControlledKeyring(),
         agentIntegrations: integrations,
-        webSearchClient: _FakeTavily().client,
+        webSearchClient: (tavily = _FakeTavily()).client,
         mcpConnector: (config, env, headers) async =>
             _FakeMcpServer(_ticketTools),
       );
@@ -872,20 +976,20 @@ void main() {
       expect(now(), before);
       await c.refresh();
       expect(now(), before);
-      // ...and the other app's question is not kept anywhere in chat.
-      for (final branch in await c.chat.branchIds(
-        prefix: DesktopController.otherAppBranchPrefix,
-      )) {
-        final events = await c.chat.replay(
+      // ...and the other app's question is not kept anywhere in chat: its
+      // branch is gone, and no event outside the desktop chat is left.
+      expect(
+        await c.chat.branchIds(prefix: DesktopController.otherAppBranchPrefix),
+        isEmpty,
+      );
+      expect(await c.chat.branchIds(), [DesktopController.branch]);
+      expect(
+        (await c.chat.replay(
           afterSequence: 0,
           limit: 1000,
-          branchId: branch,
-        );
-        expect(
-          events.map((e) => e.data),
-          isNot(contains(isA<UserSubmitted>())),
-        );
-      }
+        )).map((e) => e.branchId),
+        everyElement(DesktopController.branch),
+      );
       // The next desktop turn still has its own history, and not the other
       // app's question.
       final next = _ScriptedModel(const []);
@@ -1009,6 +1113,316 @@ void main() {
       }
       expect(everything.toString(), isNot(contains('heron-5531')));
       expect(everything.toString(), isNot(contains('observatory')));
+    });
+
+    /// A Heads Up item with one quote, citing [turn].
+    HeadsUpItem quoting(String itemId, FinalizedSpeechTurn turn, String q) => (
+      id: itemId,
+      meetingId: turn.meetingId,
+      editedTitle: null,
+      dismissed: false,
+      history: [
+        (
+          kind: HeadsUpKind.agreed,
+          title: 'About $itemId',
+          evidence: [(turn: turn, quote: q)],
+          action: null,
+        ),
+      ],
+    );
+
+    Future<Set<String>> headsUpTitles(String meetingId) async => {
+      for (final i
+          in jsonDecode(
+                await client.callTool('get_heads_up', {
+                  'meeting_id': meetingId,
+                }),
+              )['items']
+              as List)
+        (i as Map)['title'] as String,
+    };
+
+    test('a withdrawn meeting\'s notes and title never reach the model or '
+        'another app, in other apps\' and desktop turns', () async {
+      c.configure(offlineProvider());
+      const secret = 'The ibex vault code is 3141.';
+      c.notes.addUser('hidden', 'hidden-note', secret);
+      // Unscoped question from another app; the model asks for the excluded
+      // meeting's notes and cites whatever it got.
+      final external = _ScriptedModel(
+        [
+          call('agp_user_notes', {'meeting_id': 'hidden'}, 'notes'),
+        ],
+        answer: message('{"answer":"Here are the notes.","citations":["N1"]}'),
+      );
+      c.defaultAskClient = external.client;
+      final result = await served('ask', {'question': 'What notes do I have?'});
+      expect(external.outputs['notes']?['error'], 'not_found');
+      for (final leaked in ['ibex', 'Hidden review']) {
+        expect(external.sent, isNot(contains(leaked)), reason: leaked);
+        expect(result, isNot(contains(leaked)), reason: leaked);
+      }
+
+      // A desktop turn reads and cites a note while its meeting is visible...
+      final meeting = Meeting(
+        id: 'notes-meeting',
+        title: 'Lantern review',
+        startedAt: DateTime.utc(2026, 11, 4, 9),
+        timezone: 'UTC',
+      );
+      await c.importTranscript(
+        meeting: meeting,
+        sourceId: 'notes-meeting-transcript',
+        revision: 1,
+        text: 'Ana: The lantern order is late.',
+      );
+      c.notes.addUser(meeting.id, 'lantern-note', 'The heron lantern is blue.');
+      final before = _ScriptedModel([
+        call('agp_user_notes', {'meeting_id': meeting.id}, 'notes'),
+      ], answer: message('{"answer":"It is blue.","citations":["N1"]}'));
+      await c.ask('What colour is the lantern?', client: before.client);
+      expect(before.sent, contains('heron lantern is blue'));
+      final cited = c.turns.last;
+      Future<String> report() async =>
+          renderMarkdown(await loadChatReport(c, [cited]));
+      expect(await report(), contains('Lantern review'));
+      expect(await report(), contains('heron lantern is blue'));
+
+      // ...then the user excludes its only source. The note and title are
+      // gone from the footnote, and the note tools treat it as unknown.
+      await c.memory.excludeSource(
+        'notes-meeting-transcript',
+        operationId: 'exclude-notes-meeting',
+      );
+      await c.refresh();
+      expect(await report(), contains('Cited note unavailable.'));
+      expect(await report(), isNot(contains('Lantern review')));
+      expect(await report(), isNot(contains('heron lantern')));
+      // The same answer read by another app's report path stays clean too.
+      expect(
+        renderMarkdown(await loadChatReport(c, [cited], answerOnly: true)),
+        isNot(contains('heron lantern')),
+      );
+
+      await c.agentActions.setMode(AgentActionMode.auto);
+      final after = _ScriptedModel([
+        call('agp_user_notes', {'meeting_id': meeting.id}, 'notes'),
+        call('agp_note_add', {
+          'meeting_id': meeting.id,
+          'text': 'Order a second lantern.',
+        }, 'add'),
+      ]);
+      await c.ask('What colour is the lantern now?', client: after.client);
+      expect(after.outputs['notes']?['error'], 'not_found');
+      expect(after.outputs['add']?['error'], isNotNull);
+      expect(after.sent, isNot(contains('heron lantern')));
+      expect(after.sent, isNot(contains('Lantern review')));
+      expect(
+        c.notes.list(meeting.id).map((n) => n.text),
+        isNot(contains('Order a second lantern.')),
+      );
+    });
+
+    test('Heads Up drops an item when its cited turn goes, even if another '
+        'speaker said the same words nearby', () async {
+      const id = 'handoff';
+      final meeting = Meeting(
+        id: id,
+        title: 'Handoff',
+        startedAt: DateTime.utc(2026, 11, 5, 9),
+        timezone: 'UTC',
+      );
+      Future<void> say(String tag, String speaker, int startMs, String text) =>
+          c.memory.ingestMeetingSource(
+            meeting,
+            SourceInput(
+              eventId: 'ingest-$tag',
+              sourceId: 'asr/$id/mic/initial/live/mono/$tag',
+              revision: 1,
+              kind: SourceKind.transcript,
+              content: text,
+              recordedAt: meeting.startedAt,
+              ingestedAt: meeting.startedAt,
+              finalized: true,
+              meetingId: id,
+              startMs: startMs,
+              endMs: startMs + 3000,
+              speakerLabel: speaker,
+              attribution: 'provider_attributed',
+            ),
+          );
+      await say('ana', 'Speaker 1', 0, 'I will send the deck by Friday.');
+      await say('ben', 'Speaker 2', 2000, 'Sure, by Friday works for me.');
+      FinalizedSpeechTurn turn(String speaker, int startMs, String text) => (
+        meetingId: id,
+        track: 'mic',
+        epoch: 'initial',
+        connection: 1,
+        speaker: speaker,
+        startMs: startMs,
+        endMs: startMs + 3000,
+        text: text,
+      );
+      headsUp
+        ..debugInsert(
+          quoting(
+            'deck',
+            turn('Speaker 1', 0, 'I will send the deck by Friday.'),
+            'by Friday',
+          ),
+        )
+        // Words joined across the two turns are no single turn's text.
+        ..debugInsert(
+          quoting(
+            'joined',
+            turn('Speaker 1', 0, 'I will send the deck by Friday.'),
+            'deck by Friday Sure by Friday',
+          ),
+        )
+        // The other speaker's quote is served while that turn is there.
+        ..debugInsert(
+          quoting(
+            'reply',
+            turn('Speaker 2', 2000, 'Sure, by Friday works for me.'),
+            'by Friday works',
+          ),
+        );
+      expect(await headsUpTitles(id), {'About deck', 'About reply'});
+
+      await c.memory.deleteSource(
+        'asr/$id/mic/initial/live/mono/ana',
+        operationId: 'delete-ana',
+      );
+      // Speaker 2's nearby "by Friday" no longer keeps Speaker 1's item.
+      expect(await headsUpTitles(id), {'About reply'});
+    });
+
+    test('Heads Up serves items from an imported subtitle file', () async {
+      const id = 'subtitled';
+      final meeting = Meeting(
+        id: id,
+        title: 'Subtitled sync',
+        startedAt: DateTime.utc(2026, 11, 6, 9),
+        timezone: 'UTC',
+      );
+      await c.importSubtitles(
+        meeting: meeting,
+        turns: subtitleTurns(
+          parseSubtitles(
+            'WEBVTT\n\n'
+            '00:00.000 --> 00:03.000\n<v Ana>I will send the lynx report '
+            'by Friday.\n\n'
+            '00:06.000 --> 00:09.000\n<v Ben>The budget looks fine.\n',
+          ),
+        ),
+      );
+      final sources = [
+        for (final s in await c.memory.listSources(meetingId: id)) s.input,
+      ];
+      expect(
+        sources.map((s) => s.sourceId),
+        everyElement(startsWith('subtitles/$id/')),
+      );
+      // The turns Heads Up reviews for an import, as the app builds them.
+      final turns = importedHeadsUpTurns(id, sources);
+      final lynx = turns.firstWhere((t) => t.text.contains('lynx'));
+      final budget = turns.firstWhere((t) => t.text.contains('budget'));
+      headsUp
+        ..debugInsert(quoting('lynx', lynx, 'send the lynx report by Friday'))
+        ..debugInsert(quoting('budget', budget, 'budget looks fine'));
+      expect(await headsUpTitles(id), {'About lynx', 'About budget'});
+
+      // The usual rule still applies to subtitle turns.
+      final lynxSource = sources.firstWhere((s) => s.content.contains('lynx'));
+      await c.memory.excludeSource(
+        lynxSource.sourceId,
+        operationId: 'exclude-lynx',
+      );
+      expect(await headsUpTitles(id), {'About budget'});
+    });
+
+    test('Ask first: another app\'s web search is declined at once, and '
+        'nothing is sent', () async {
+      c.configure(offlineProvider());
+      expect(c.webSearch.mode, WebSearchMode.ask);
+      final external = _ScriptedModel([_webSearch]);
+      c.defaultAskClient = external.client;
+      // No approval card can appear for this turn, so it must not wait.
+      final result = await client
+          .callTool('ask', {'question': 'Search the web for our budget.'})
+          .timeout(const Duration(seconds: 30));
+      expect(external.outputs['web'], {
+        'declined': true,
+        'message': DesktopController.otherAppApprovalMessage,
+      });
+      expect(
+        DesktopController.otherAppApprovalMessage,
+        "This needs approval in the Duo app; it isn't available to other "
+        'apps.',
+      );
+      expect(tavily.queries, isEmpty);
+      expect(jsonDecode(result)['answer'], contains('Done as the meeting'));
+      expect(c.canStartAnswer, isTrue);
+    });
+
+    test('Allowed: another app\'s web search runs as before', () async {
+      c.configure(offlineProvider());
+      await c.webSearch.setMode(WebSearchMode.allowed);
+      final external = _ScriptedModel([_webSearch]);
+      c.defaultAskClient = external.client;
+      await client.callTool('ask', {'question': 'Search the web.'});
+      expect(tavily.queries, [_leakedQuery]);
+      expect(external.outputs['web']?['declined'], isNull);
+      expect(external.outputs['web']?['untrusted_web_content'], isTrue);
+    });
+
+    test('a question from another app never blocks or disables the desktop '
+        'Send', () async {
+      c.configure(offlineProvider());
+      final release = Completer<void>();
+      var externalRequests = 0;
+      c.defaultAskClient = MockClient((request) async {
+        externalRequests++;
+        await release.future;
+        return _reply(message('{"answer":"Other app answer.","citations":[]}'));
+      });
+      final external = client.callTool('ask', {
+        'question': 'What arrives Monday?',
+      });
+      await _until(() => externalRequests == 1);
+
+      // The other app's answer is in flight; the desktop can still send.
+      expect(c.busy, isFalse);
+      expect(c.canStartAnswer, isTrue);
+      expect(c.canSend('What did we decide?'), isTrue);
+      expect(c.canStopAnswer, isFalse);
+      // A second question from another app waits its turn.
+      expect(
+        await served('ask', {'question': 'And another?'}),
+        'error: Duo is busy answering another question. Try again in a '
+        'moment.',
+      );
+      final desktop = _ScriptedModel(
+        const [],
+        answer: message('{"answer":"Desktop answer.","citations":[]}'),
+      );
+      await c
+          .ask('What did we decide?', client: desktop.client)
+          .timeout(const Duration(seconds: 30));
+      expect(c.turns.last.status, RunStatus.succeeded);
+      expect(c.turns.last.answer?['text'], 'Desktop answer.');
+      expect(externalRequests, 1);
+
+      release.complete();
+      expect(
+        jsonDecode(await external)['answer'],
+        contains('Other app answer.'),
+      );
+      expect(c.turns.map((t) => t.question), ['What did we decide?']);
+      expect(
+        await c.chat.branchIds(prefix: DesktopController.otherAppBranchPrefix),
+        isEmpty,
+      );
     });
   });
 }

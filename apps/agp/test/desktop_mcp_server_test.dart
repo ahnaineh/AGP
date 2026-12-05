@@ -213,7 +213,9 @@ void main() {
           meetingId: planning.id,
           startMs: 61000,
           endMs: 64000,
-          attribution: 'unknown',
+          // Heads Up names the same speaker for the turn it quotes.
+          speakerLabel: 'Jon',
+          attribution: 'provider_attributed',
         ),
       );
       c.meetingTools.headsUpItems = (meeting) => [

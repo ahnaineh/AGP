@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'desktop_controller.dart';
 import 'desktop_heads_up.dart';
+import 'desktop_media_import.dart' show importedTrackId;
 import 'desktop_mcp_server.dart';
 import 'export/desktop_export.dart' show loadChatReport;
 import 'export/export_content.dart' show headsUpKindLabel;
@@ -42,23 +43,13 @@ class DesktopMeetingTools implements McpMeetingData {
 
   MemoryStore get _memory => controller.memory;
 
-  Future<bool> _hidden(String id) async =>
-      controller.deletedMeetings.contains(id) ||
-      await _memory.isMeetingDeleted(id);
-
   /// A meeting other apps may see: not deleted, and with active content, the
-  /// same rule [listMeetings] uses. A meeting whose every source is excluded
-  /// or deleted is unknown, so its title never leaves Duo.
-  Future<Meeting> _meeting(String id) async {
-    if (!await _hidden(id)) {
-      final found = await _memory.meetingSummaries(meetingId: id, limit: 1);
-      if (found.firstOrNull?.meeting case final meeting?
-          when meeting.id == id) {
-        return meeting;
-      }
-    }
-    throw McpToolFailure('No meeting has the id "$id".');
-  }
+  /// same rule [listMeetings] and the assistant's note tools use. A meeting
+  /// whose every source is excluded or deleted is unknown, so its title never
+  /// leaves Duo.
+  Future<Meeting> _meeting(String id) async =>
+      await controller.visibleMeeting(id) ??
+      (throw McpToolFailure('No meeting has the id "$id".'));
 
   static String _clock(int ms) {
     final d = Duration(milliseconds: ms);
@@ -346,7 +337,7 @@ class DesktopMeetingTools implements McpMeetingData {
         'Duo has no AI model connected. Connect one in Duo first.',
       );
     }
-    if (!controller.canStartAnswer) {
+    if (!controller.canStartOtherAppAnswer) {
       throw const McpToolFailure(
         'Duo is busy answering another question. Try again in a moment.',
       );
@@ -381,13 +372,17 @@ class DesktopMeetingTools implements McpMeetingData {
   }
 }
 
-/// The Heads Up items that may leave Duo: not dismissed, and every quote still
-/// backed by the archive under its own rules. A quote counts only while its
-/// meeting is not deleted and an active, finalized transcript source on the
-/// same recording track and epoch, around the same time, still contains its
-/// words. A turn the user excluded, deleted or corrected away drops the item;
-/// so does an item with no quote. Heads Up stores quotes outside the archive,
-/// so this check runs on every read, not once when the item was made.
+/// The Heads Up items that may leave Duo: not dismissed, and every quote
+/// still backed by the single archived turn it cites. A quote counts only
+/// while its meeting is not deleted and one active, finalized transcript
+/// source contains its words and is that turn: on the same recording track
+/// and epoch, by the same speaker, around the same time. Heads Up records no
+/// archive segment ID for a turn, so speaker and time pick it out. Words
+/// another speaker said nearby, or text joined from neighbouring turns, never
+/// keep an item: once the cited turn is excluded, deleted or corrected away,
+/// the item is dropped. So is an item with no quote. Heads Up stores quotes
+/// outside the archive, so this check runs on every read, not once when the
+/// item was made.
 Future<List<HeadsUpItem>> eligibleHeadsUpItems(
   DesktopController controller,
   Iterable<HeadsUpItem> items,
@@ -407,17 +402,18 @@ Future<List<HeadsUpItem>> eligibleHeadsUpItems(
       memory,
       meeting,
     );
-    final route = 'asr/$meeting/${turn.track}/${turn.epoch}/';
-    const slackMs = 2000;
-    final text = [
-      for (final source in active)
-        if (source.sourceId.startsWith(route) &&
-            (source.startMs ?? -1) < turn.endMs + slackMs &&
-            (source.endMs ?? -1) > turn.startMs - slackMs)
-          source.content,
-    ].join(' ');
     final quote = _comparable(evidence.quote);
-    return quote.isNotEmpty && _comparable(text).contains(quote);
+    if (quote.isEmpty) return false;
+    const slackMs = 2000;
+    final speaker = _speaker(turn.speaker);
+    return active.any(
+      (source) =>
+          transcriptTrack(source, meeting) == (turn.track, turn.epoch) &&
+          _speaker(source.speakerLabel) == speaker &&
+          (source.startMs ?? -1) < turn.endMs + slackMs &&
+          (source.endMs ?? -1) > turn.startMs - slackMs &&
+          _comparable(source.content).contains(quote),
+    );
   }
 
   final kept = <HeadsUpItem>[];
@@ -435,6 +431,29 @@ Future<List<HeadsUpItem>> eligibleHeadsUpItems(
     if (ok) kept.add(item);
   }
   return kept;
+}
+
+/// The recording track and epoch a transcript source of [meetingId] belongs
+/// to, as Heads Up names them. Live and batch speech saves
+/// `asr/<meeting>/<track>/<epoch>/…`. Imported subtitles
+/// (`subtitles/<meeting>/…`) and any other imported transcript are the
+/// imported track, which Heads Up reads as [importedTrackId] in the initial
+/// epoch.
+@visibleForTesting
+(String, String) transcriptTrack(SourceInput source, String meetingId) {
+  final asr = 'asr/$meetingId/';
+  if (source.sourceId.startsWith(asr)) {
+    final parts = source.sourceId.substring(asr.length).split('/');
+    if (parts.length >= 2) return (parts[0], parts[1]);
+  }
+  return (importedTrackId, 'initial');
+}
+
+/// A speaker label as Heads Up and the archive both write it; a missing
+/// label is "Unknown speaker".
+String _speaker(String? label) {
+  final trimmed = label?.trim() ?? '';
+  return (trimmed.isEmpty ? 'Unknown speaker' : trimmed).toLowerCase();
 }
 
 /// Active, finalized transcript sources of [meetingId], in archive order.

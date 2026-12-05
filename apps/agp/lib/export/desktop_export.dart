@@ -25,7 +25,7 @@ Future<ExportDocument> loadGeneratedReport(
       if (ref.source case final source?) {
         sources.add(await _transcriptCitation(memory, meetings, source, label));
       } else if (ref.note case final note?) {
-        sources.add(_noteCitation(controller, meetings, note, label));
+        sources.add(await _noteCitation(controller, meetings, note, label));
       } else {
         sources.add(
           _personalCitation(controller, (
@@ -111,7 +111,12 @@ Future<ExportDocument> loadChatReport(
             source,
             label,
           ),
-          NoteCitation note => _noteCitation(controller, meetings, note, label),
+          NoteCitation note => await _noteCitation(
+            controller,
+            meetings,
+            note,
+            label,
+          ),
           PersonalEvidence item => _personalCitation(controller, item, label),
           WebSource web => _webCitation(web, label),
           _ => throw StateError('Unknown citation type.'),
@@ -136,14 +141,27 @@ ExportFootnote _webCitation(WebSource web, String label) {
   );
 }
 
-ExportFootnote _noteCitation(
+/// A cited note, under its meeting's title. A note on a withdrawn meeting
+/// (deleted, or every source excluded or deleted) is unavailable: neither
+/// its text nor the meeting's title is shown, the same rule the assistant's
+/// note tools and the MCP server use. Two notes stay: those on a recording
+/// still in progress, before its first transcript arrives, and those the user
+/// kept when retention deleted their meeting (shown without its title).
+Future<ExportFootnote> _noteCitation(
   DesktopController controller,
   Map<String, Meeting> meetings,
   NoteCitation note,
   String label,
-) {
+) async {
+  final notes = controller.notes;
+  final visible =
+      notes.captures.any(
+        (capture) => capture.id == note.meetingId && capture.open,
+      ) ||
+      await controller.visibleMeeting(note.meetingId) != null ||
+      await controller.memory.meetingDeletedByRetention(note.meetingId);
   final meeting = meetings[note.meetingId];
-  final quote = readSavedNote(controller.notes, note).text;
+  final quote = visible ? readSavedNote(notes, note).text : null;
   if (quote == null) {
     return ExportFootnote(label, 'Cited note unavailable.', null);
   }
