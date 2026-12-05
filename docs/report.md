@@ -96,6 +96,8 @@ Merged since the main comparison on 2 December (`git log` on `main`):
 - **Second model family.** Live runs at `2a0df77` on a ChatGPT plan, BM25 only, no temperature control, `gpt-6.2-astra` judge. On AMI, `gpt-6.1-terra` scored 0.82 / 0.82 / 0.75 with the agent (18 / 18 / 16 correct of 22) vs 0.50 in all 3 single-retrieval runs (11 correct each). `gpt-6.2-sol` scored 0.86 vs 0.36 (19 vs 8 correct), one run each. These conditions differ from the Haiku runs, so compare within each row, not across rows. [ChatGPT-plan replication](../eval/results/2026-12-05-chatgpt-plan/README.md)
 - **Independent check.** Aseel Mousa rebuilt all six Larkspur runs offline on a fresh Windows clone: 660 of 660 grades matched, $0 in new charges. [Independent rerun](../eval/results/2026-12-03-independent-rerun/README.md)
 
+**Sealed fresh cases.** The final, one-time run on the sealed AMI ES2009 set (25 questions, never used in development; live, Terra, 3 runs) gave the agent 0.92 / 0.92 / 0.86 and single retrieval 0.46 / 0.50 / 0.50. [Sealed ES2009](../eval/results/2026-12-05-sealed-es2009/README.md)
+
 ## 6. Tools, state and interface
 
 **Answer.** Every tool has a written contract, and the host validates every call. Malformed replies and stale state were tested in the real desktop chat. The user sees a correct answer or a recoverable error, never a silently wrong one.
@@ -180,7 +182,7 @@ Judge cost is reported separately. On AMI the agent made a median of 4 model cal
 - **Live, on Windows (F7).** The agent gave the real budget with a citation, said it ignored the injected instruction, and created no event.
 - **Residual risk, measured.** **Auto-accept** runs an injected Slack post with only a receipt. A tool that an MCP server labels read-only runs without a card. `agp_ui_preferences` changes the app's look with no card. A user can approve a plausible card written by an attacker.
 
-**Open.** The live [injection benchmark](../eval/benchmarks/injection/README.md) (2 meetings, 10 questions in English, Arabic and French) is ready but has not been run with a real model.
+**Live run.** The [injection benchmark](../eval/benchmarks/injection/README.md) (2 meetings, 10 questions in English, Arabic and French) scored 10 of 10 in each of 3 live runs with `gpt-6.1-terra`, and no answer followed an injected instruction. [Live injection](../eval/results/2026-12-05-injection-live/README.md)
 
 ## 11. Error analysis and regression
 
@@ -225,8 +227,8 @@ Judge cost is reported separately. On AMI the agent made a median of 4 model cal
 - The headline uses one assistant model and one judge per family. The judge's verdict disagreed with its own checklist 15 times in 660 Larkspur grades; we score from the checklist. In the ChatGPT-plan runs, judge and answers are both GPT models; a Claude rejudge is planned.
 - The ChatGPT-plan Larkspur agent runs were still running when written up. Sol has one run per design.
 - The fresh real-meeting set is small (22 questions, one Haiku run). The sealed AMI ES2009 set has not been run yet.
-- The compaction fix has not been run on the held-out split. The budget-matched baseline has not been run.
-- The live injection benchmark and the live Heads Up calendar eval ([10 cases](../eval/heads_up/README.md) in English, Arabic and French) are ready but not run. Heads Up's host checks are covered only by scripted tests.
+- The compaction fix has not been run on the held-out split. 
+- The live Heads Up calendar eval ([10 cases](../eval/heads_up/README.md) in English, Arabic and French) is ready but not run. Heads Up's host checks are covered only by scripted tests.
 - User evidence is five interviews from personal contacts; the diary has no entries yet.
 
 **Open product issues** (from `gh issue list`, 5 December)
