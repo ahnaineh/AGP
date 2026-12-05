@@ -478,6 +478,7 @@ class _DesktopShellState extends State<DesktopShell>
         DesktopHeadsUp(
           c.directory,
           connection: () => c.headsUpProvider,
+          speakerNamesForMeeting: c.memory.speakerNames,
           beginUsage: c.usage.begin,
           calendar: IntegrationsHeadsUpCalendar(c.integrations),
           notify: showDesktopNotification,
@@ -723,6 +724,10 @@ class _DesktopShellState extends State<DesktopShell>
       _exitAttempt = null;
       return AppExitResponse.cancel;
     }
+    if (!await c.confirmTranscriptNavigation()) {
+      _exitAttempt = null;
+      return AppExitResponse.cancel;
+    }
     if (widget.capture case final capture?) {
       final binding = WidgetsBinding.instance;
       final previous = binding.lifecycleState;
@@ -797,11 +802,14 @@ class _DesktopShellState extends State<DesktopShell>
     }
   }
 
-  void _selectDestination(AgpDestination destination) {
-    if (destination == AgpDestination.settings) {
-      _openSettings();
-      return;
+  Future<bool> _selectDestination(AgpDestination destination) async {
+    if (destination == AgpDestination.settings) return _openSettings();
+    if (_destination == AgpDestination.meetings &&
+        destination != AgpDestination.meetings &&
+        !await c.confirmTranscriptNavigation()) {
+      return false;
     }
+    if (!mounted) return false;
     if (destination != AgpDestination.chat) {
       _chatKey.currentState?.closeEvidence();
     }
@@ -812,15 +820,16 @@ class _DesktopShellState extends State<DesktopShell>
         _evidenceOpen = false;
       }
     });
+    return true;
   }
 
   /// Opens Chat with [question] in the composer, ready to send.
-  void _askInChat(String question) {
+  Future<void> _askInChat(String question) async {
+    if (!await _selectDestination(AgpDestination.chat) || !mounted) return;
     _questionController.value = TextEditingValue(
       text: question,
       selection: TextSelection.collapsed(offset: question.length),
     );
-    _selectDestination(AgpDestination.chat);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _chatKey.currentState?.showComposer();
@@ -828,8 +837,8 @@ class _DesktopShellState extends State<DesktopShell>
     });
   }
 
-  void _newChat() {
-    _selectDestination(AgpDestination.chat);
+  Future<void> _newChat() async {
+    if (!await _selectDestination(AgpDestination.chat) || !mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _chatKey.currentState?.startNewChat();
@@ -837,8 +846,8 @@ class _DesktopShellState extends State<DesktopShell>
     });
   }
 
-  void _openChatTurn(String runId) {
-    _selectDestination(AgpDestination.chat);
+  Future<void> _openChatTurn(String runId) async {
+    if (!await _selectDestination(AgpDestination.chat) || !mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _chatKey.currentState?.revealTurn(runId);
     });
@@ -926,7 +935,15 @@ class _DesktopShellState extends State<DesktopShell>
         ),
         chats: findChatItems(_chatTurns, onOpen: _openChatTurn),
         transcripts: (query) async {
-          final hits = await c.memory.findSources(query, limit: 24);
+          final (hits, names) = (await c.memory.observeRun(() async {
+            final hits = await c.memory.findSources(query, limit: 24);
+            return (
+              hits,
+              await c.memory.speakerNamesFor(
+                hits.map((hit) => hit.input.meetingId),
+              ),
+            );
+          })).value;
           if (!mounted) return const [];
           return findTranscriptItems(
             context,
@@ -934,6 +951,7 @@ class _DesktopShellState extends State<DesktopShell>
             _libraryMeetings,
             query,
             onOpen: _openMeetingFromChat,
+            speakerNames: names,
           );
         },
         ask: (query) => FindItem(
@@ -947,17 +965,23 @@ class _DesktopShellState extends State<DesktopShell>
     );
   }
 
-  void _openSettings() {
+  Future<bool> _openSettings() async {
+    if (_destination == AgpDestination.meetings &&
+        !await c.confirmTranscriptNavigation()) {
+      return false;
+    }
+    if (!mounted) return false;
     _chatKey.currentState?.closeEvidence();
     setState(() {
       _settingsOpen = true;
       _settingsVisited = true;
       _evidenceOpen = false;
     });
+    return true;
   }
 
-  void _openConnections() {
-    _openSettings();
+  Future<void> _openConnections() async {
+    if (!await _openSettings() || !mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _settingsKey.currentState?.openConnections();
     });
@@ -997,9 +1021,7 @@ class _DesktopShellState extends State<DesktopShell>
       final meeting = _libraryMeetings
           .where((item) => item.id == meetingId)
           .firstOrNull;
-      if (meeting != null) {
-        await c.selectMeeting(meeting);
-      }
+      if (meeting != null && !await c.selectMeeting(meeting)) return;
       if (ref != null) {
         await c.inspectCitation(ref);
       }
@@ -1019,9 +1041,7 @@ class _DesktopShellState extends State<DesktopShell>
       final meeting = _libraryMeetings
           .where((item) => item.id == meetingId)
           .firstOrNull;
-      if (meeting != null) {
-        await c.selectMeeting(meeting);
-      }
+      if (meeting != null && !await c.selectMeeting(meeting)) return;
       if (!mounted) return;
       setState(() {
         _settingsOpen = false;
@@ -1030,8 +1050,8 @@ class _DesktopShellState extends State<DesktopShell>
     });
   }
 
-  void _scopeMeetingInChat(String meetingId) {
-    _selectDestination(AgpDestination.chat);
+  Future<void> _scopeMeetingInChat(String meetingId) async {
+    if (!await _selectDestination(AgpDestination.chat) || !mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _chatKey.currentState?.scopeMeeting(meetingId);
@@ -1039,8 +1059,8 @@ class _DesktopShellState extends State<DesktopShell>
     });
   }
 
-  void _openBookmarkFromSidebar(String turnId) {
-    _selectDestination(AgpDestination.chat);
+  Future<void> _openBookmarkFromSidebar(String turnId) async {
+    if (!await _selectDestination(AgpDestination.chat) || !mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _chatKey.currentState?.showBookmarks();
@@ -1161,6 +1181,7 @@ class _DesktopShellState extends State<DesktopShell>
     listenable: Listenable.merge([_headsUp, capture]),
     meeting: () => _exitAttempt == null ? capture.activeMeetingId : null,
     items: _headsUp.items,
+    speakerNames: _headsUp.evidenceSpeakerNames,
     onOpen: (item) =>
         unawaited(_openHeadsUp(item.meetingId, focusItemId: item.id)),
     onCalendarDraft: (item) =>
@@ -1238,9 +1259,7 @@ class _DesktopShellState extends State<DesktopShell>
               final meeting = _libraryMeetings
                   .where((m) => m.id == ended)
                   .firstOrNull;
-              if (meeting != null) {
-                await c.selectMeeting(meeting);
-              }
+              if (meeting != null && !await c.selectMeeting(meeting)) return;
               if (mounted) _selectDestination(AgpDestination.meetings);
             }),
           ),
@@ -1457,6 +1476,7 @@ class _DesktopShellState extends State<DesktopShell>
                           LiveCaptionAnnouncements(
                             key: ValueKey(speech.liveCaptionMeetingId),
                             captions: speech.liveCaptions,
+                            speakerNames: c.memory.speakerNames,
                             enabled: _announceCaptions && _liveTranscriptOpen,
                           ),
                         Expanded(

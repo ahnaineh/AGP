@@ -23,12 +23,13 @@ part 'database.g.dart';
 ///   [MemoryDatabase.derivedTables]), with every derived table rebuilt.
 /// - Format 4: Arabic spelling folded in keyword index bodies and speakers.
 /// - Format 5: known languages on every retrieval chunk.
+/// - Format 6: meeting-scoped speaker names.
 ///
 /// Opening an archive with a format newer than [archiveFormatVersion] fails
 /// closed so older binaries never overwrite or erase newer archives. Opening
-/// an older one drops every derived table, including older diagnostics, and
-/// rebuilds them from the canonical source text.
-const archiveFormatVersion = 5;
+/// an archive from before format 5 rebuilds the derived tables from
+/// canonical source text. The format 5 upgrade only adds the name storage.
+const archiveFormatVersion = 6;
 
 /// Current derived-index marker version for [archiveFormatVersion].
 const derivedIndexVersion =
@@ -80,6 +81,18 @@ class MemoryDatabase extends _$MemoryDatabase {
       await maintainDerivedIndexes?.call(details.hadUpgrade);
     },
   );
+
+  /// Creates the canonical name table when opening an older archive.
+  Future<void> ensureSpeakerNamesTable({bool addChunkColumn = false}) async {
+    final migrator = createMigrator();
+    final table = await customSelect(
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='meeting_speaker_names'",
+    ).getSingleOrNull();
+    if (table == null) await migrator.createTable(meetingSpeakerNames);
+    if (addChunkColumn) {
+      await migrator.addColumn(retrievalChunks, retrievalChunks.speakerNames);
+    }
+  }
 
   /// Every table and index rebuilt from canonical sources, in creation order.
   List<DatabaseSchemaEntity> get derivedTables => [
@@ -144,7 +157,9 @@ class MemoryDatabase extends _$MemoryDatabase {
   }) async {
     for (final c in chunks) {
       await customStatement(
-        'INSERT OR REPLACE INTO retrieval_chunks VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        'INSERT OR REPLACE INTO retrieval_chunks '
+        '(source_id,revision,chunk_index,start_char,end_char,offset_start_ms,offset_end_ms,open_end,speakers,body,languages) '
+        'VALUES (?,?,?,?,?,?,?,?,?,?,?)',
         [
           sourceId,
           revision,

@@ -103,6 +103,99 @@ void main() {
       await dir.delete(recursive: true);
     });
 
+    test('transcript and keyword search show current names only for visible meetings', () async {
+      final started = DateTime.utc(2026, 11, 6);
+      const id = 'mcp-renamed';
+      await c.memory.ingestMeetingSource(
+        Meeting(
+          id: id,
+          title: 'Budget sync',
+          startedAt: started,
+          timezone: 'UTC',
+        ),
+        SourceInput(
+          eventId: 'mcp-name-source',
+          sourceId: 'mcp-name-source',
+          revision: 1,
+          kind: SourceKind.transcript,
+          content: 'We reviewed the procurement budget.',
+          meetingId: id,
+          finalized: true,
+          speakerLabel: 'Speaker 2',
+          recordedAt: started,
+          ingestedAt: started,
+        ),
+      );
+      await c.renameSpeaker(id, importedTranscriptTrack, 'Speaker 2', 'Sara');
+      expect((await c.meetingTools.transcript(id))['turns'], [
+        {
+          'speaker': 'Sara (Speaker 2)',
+          'text': 'We reviewed the procurement budget.',
+        },
+      ]);
+      final renamed = await c.meetingTools.search('Sara', meetingId: id);
+      expect(
+        (renamed['passages'] as List).single['speaker'],
+        'Sara (Speaker 2)',
+      );
+      await c.renameSpeaker(id, importedTranscriptTrack, 'Speaker 2', null);
+      expect(
+        (await c.meetingTools.search('Sara', meetingId: id))['passages'],
+        isEmpty,
+      );
+      await c.renameSpeaker(id, importedTranscriptTrack, 'Speaker 2', 'Sara');
+      await c.memory.excludeSource('mcp-name-source', operationId: 'excluded');
+      expect((await c.meetingTools.search('Sara'))['passages'], isEmpty);
+      expect(
+        (await c.meetingTools.listMeetings(query: 'Sara'))['meetings'],
+        isEmpty,
+      );
+      await expectLater(
+        c.meetingTools.transcript(id),
+        throwsA(isA<McpToolFailure>()),
+      );
+    });
+
+    test(
+      'meeting catalog search finds a renamed one-off imported speaker',
+      () async {
+        final started = DateTime.utc(2026, 11, 6);
+        final meeting = Meeting(
+          id: 'one-off-import',
+          title: 'Imported budget sync',
+          startedAt: started,
+          timezone: 'UTC',
+        );
+        await c.memory.ingestMeetingSource(
+          meeting,
+          SourceInput(
+            eventId: 'one-off',
+            sourceId: 'one-off',
+            revision: 1,
+            kind: SourceKind.transcript,
+            content: 'Rania: The procurement budget was approved.',
+            meetingId: meeting.id,
+            finalized: true,
+            recordedAt: started,
+            ingestedAt: started,
+            startMs: 1000,
+            endMs: 2000,
+          ),
+        );
+        final before = await c.memory.meetingSummaries(meetingId: meeting.id);
+        expect(before.single.speakers, isEmpty);
+        await c.renameSpeaker(
+          meeting.id,
+          importedTranscriptTrack,
+          'Rania',
+          'Sara',
+        );
+        final result = await c.meetingTools.listMeetings(query: 'Sara');
+        final listed = (result['meetings'] as List).single as Map;
+        expect(listed['speakers'], ['Sara (Rania)']);
+      },
+    );
+
     test('is off by default and listens only after it is turned on', () async {
       expect(c.mcpServer.enabled, isFalse);
       expect(c.mcpServer.status, McpServerStatus.off);

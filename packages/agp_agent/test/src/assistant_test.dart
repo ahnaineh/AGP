@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_memory/agp_memory.dart';
+import 'package:crypto/crypto.dart';
 import 'package:drift/native.dart';
 import 'package:genkit/genkit.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -136,6 +137,7 @@ void main() {
     UserNotesReader? notes,
     MeetingNotesWriter? writer,
     SemanticScores? semantic,
+    bool enableReports = false,
   }) => scriptedAgent(
     ai,
     fn,
@@ -147,6 +149,7 @@ void main() {
     userNotes: notes,
     notesWriter: writer,
     semanticScores: semantic,
+    enableReports: enableReports,
   );
 
   Future<AssistantOutcome> ask(
@@ -276,6 +279,132 @@ void main() {
     expect(system, contains('2026-11-30'));
     expect(system, contains('"id":"m1","date":"2026-10-05","title":"Kickoff"'));
   });
+
+  test('unrenamed transcript sends byte-identical prompts and tools', () async {
+    final packets = <Object?>[];
+    final outcome = await ask(
+      agent((request) {
+        packets.add(request.toJson());
+        final outputs = toolOutputs(request);
+        return switch (outputs.length) {
+          0 => toolCall('agp_list_meetings', {}),
+          1 => toolCall('agp_search', {'query': 'delivery fee'}),
+          2 => toolCall('agp_read_source', {'source_id': 'src-m1'}),
+          _ => answer(
+            'Two dollars.',
+            citations: [(outputs.last as Map)['cite'] as String],
+          ),
+        };
+      }),
+    );
+    expect(outcome.failure, isNull);
+    expect(packets, hasLength(4));
+    // Captured from origin/main a814c3b with this scripted conversation.
+    final bytes = utf8.encode(jsonEncode(packets));
+    expect(
+      sha256.convert(bytes).toString(),
+      '8089ce2720beb6255b6e11cb2ecaea5aaa69cee6a8ea02b04660d513a1a5e98f',
+    );
+  });
+
+  test(
+    'renamed speakers round-trip through tools and report quotes keep strict evidence',
+    () async {
+      // The byte-for-byte test above keeps the original plain-text fixture.
+      // This revision is a timed transcript with inline speaker metadata.
+      final original = (await store.readSource('src-m1'))!.input;
+      await store.ingest(
+        SourceInput(
+          eventId: 'timed-revision',
+          sourceId: original.sourceId,
+          revision: 2,
+          kind: original.kind,
+          content: original.content,
+          recordedAt: original.recordedAt,
+          ingestedAt: original.ingestedAt,
+          meetingId: original.meetingId,
+          finalized: true,
+          startMs: 0,
+          endMs: 160000,
+          reason: 'Restore source timing.',
+        ),
+      );
+      final baseline = (await store.searchChunks(
+        ChunkSearchRequest(query: 'delivery fee', speakers: {'Rania'}),
+      )).passages.first;
+      await store.setSpeakerName(
+        'm1',
+        importedTranscriptTrack,
+        'Rania',
+        'Sara',
+      );
+      final outcome = await ask(
+        agent((request) {
+          final outputs = toolOutputs(request);
+          if (outputs.isEmpty) return toolCall('agp_list_meetings', {});
+          if (outputs.length == 1) {
+            final meeting =
+                ((outputs.single as Map)['meetings'] as List).single as Map;
+            final speaker = (meeting['speakers'] as List).firstWhere(
+              (s) => s == 'Sara (Rania)',
+            );
+            return toolCall('agp_search', {
+              'query': 'what did Sara say about the delivery fee?',
+              'speakers': [speaker],
+            });
+          }
+          if (outputs.length == 2) {
+            final passage =
+                ((outputs.last as Map)['passages'] as List).first as Map;
+            expect(passage['speakers'], contains('Sara (Rania)'));
+            return toolCall('agp_read_source', {'source_id': 'src-m1'});
+          }
+          final read = outputs[2] as Map;
+          expect(read['text'], contains('Sara (Rania):'));
+          final cite = read['cite'] as String;
+          if (outputs.length == 3) {
+            final quote = (read['text'] as String).split('\n').first;
+            return toolCall('create_report', {
+              'title': 'Delivery report',
+              'sections': [
+                {
+                  'heading': 'Transcript',
+                  'blocks': [
+                    {'type': 'quote', 'source': cite, 'text': quote},
+                    {
+                      'type': 'quote',
+                      'source': cite,
+                      'text': quote.replaceFirst('Sara', 'Maya'),
+                    },
+                    {
+                      'type': 'quote',
+                      'source': cite,
+                      'text': quote.replaceFirst('kickoff', 'wrap-up'),
+                    },
+                  ],
+                },
+              ],
+            });
+          }
+          return answer('Two dollars.', citations: [cite]);
+        }, enableReports: true),
+      );
+      expect(outcome.failure, isNull);
+      final report = outcome.answer!.reports.single;
+      expect(
+        report.draft.sections.single.blocks.whereType<ReportQuote>().map(
+          (quote) => quote.source,
+        ),
+        ['[1]', '(unverified)', '(unverified)'],
+      );
+      expect(report.evidence.single.transcript?.sourceId, 'src-m1');
+      expect((await store.readCitedPassage(baseline.ref))?.text, baseline.text);
+      expect(
+        (await store.readCitedPassage(outcome.answer!.sources.single))?.text,
+        startsWith('[00:00:04] Rania:'),
+      );
+    },
+  );
 
   Map<String, Object?> hostResults(ModelRequest r) {
     final text = r.messages.last.text;

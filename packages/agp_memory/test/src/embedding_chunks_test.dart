@@ -507,7 +507,7 @@ void main() {
 
       final raw = sqlite3.open(file.path);
       raw.execute(
-        "INSERT INTO retrieval_chunks VALUES ('hidden',1,0,0,13,NULL,NULL,0,'','excluded body',NULL)",
+        "INSERT INTO retrieval_chunks VALUES ('hidden',1,0,0,13,NULL,NULL,0,'','excluded body',NULL,NULL)",
       );
       raw.execute(
         "DELETE FROM source_versions WHERE source_id='active' AND revision=1",

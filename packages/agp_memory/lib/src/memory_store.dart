@@ -13,6 +13,7 @@ import 'chunk_search_models.dart';
 import 'chunking.dart';
 import 'database.dart';
 import 'models.dart';
+import 'speaker_names.dart';
 import 'synthesis_windows.dart';
 
 part 'capture_transcription.dart';
@@ -22,6 +23,14 @@ part 'cited_passage.dart';
 part 'notebook_search.dart';
 part 'chunk_search.dart';
 part 'synthesis_storage.dart';
+part 'speaker_name_storage.dart';
+
+const _meetingVisibility = '''
+  AND (
+    NOT EXISTS (SELECT 1 FROM source_heads WHERE meeting_id=m.id)
+    OR EXISTS (SELECT 1 FROM source_heads WHERE meeting_id=m.id AND state='active')
+  )
+  ''';
 
 /// Transactional application service shared by desktop hosts and replay tools.
 /// Own one instance per database in a host; never expose it as a model SQL tool.
@@ -132,6 +141,11 @@ class MemoryStore {
   }
 
   Future<int> get sequence async => (await _meta()).read<int>('sequence');
+
+  /// Notifies consumers when a committed mutation advances the archive.
+  Stream<void> watchChanges() =>
+      _db.tableUpdates(TableUpdateQuery.onTable(_db.storeMeta)).map((_) {});
+
   Future<int> get policyVersion async =>
       (await _meta()).read<int>('policy_version');
 
@@ -189,7 +203,10 @@ class MemoryStore {
   }
 
   Future<int> _advance() async {
-    await _sql('UPDATE store_meta SET sequence = sequence + 1 WHERE id = 1');
+    await _db.customUpdate(
+      'UPDATE store_meta SET sequence = sequence + 1 WHERE id = 1',
+      updates: {_db.storeMeta},
+    );
     return sequence;
   }
 
@@ -229,7 +246,11 @@ class MemoryStore {
     if (format != null && format > archiveFormatVersion) {
       throw newerArchiveFormat();
     }
-    if (needsUpgrade) return _DerivedIndexState.rebuild;
+    if (needsUpgrade) {
+      return format == 5 && retrieval == derivedIndexVersion
+          ? _DerivedIndexState.addSpeakerNames
+          : _DerivedIndexState.rebuild;
+    }
     if (formatRaw != null && (format == null || format < 1)) {
       _fail(
         'unsupported_archive_format',
@@ -317,7 +338,14 @@ class MemoryStore {
       return;
     }
     try {
-      await _rebuildDerivedIndexes();
+      if (state == _DerivedIndexState.addSpeakerNames) {
+        await _write(() async {
+          await _db.ensureSpeakerNamesTable(addChunkColumn: true);
+          await _db.writeDerivedMarkers();
+        });
+      } else {
+        await _rebuildDerivedIndexes();
+      }
     } on MemoryException {
       rethrow;
     } on Object catch (error) {
@@ -455,11 +483,14 @@ class MemoryStore {
   /// Always advances the sequence: lexical results may differ, so a run
   /// observed before the rebuild must not publish against it.
   Future<void> _publishRebuild() async {
+    await _db.ensureSpeakerNamesTable();
     // Generations stay; a current-profile generation catches up against the
     // new chunks.
     await _db.recreateDerivedTables();
     await _sql('''
       INSERT INTO retrieval_chunks
+          (source_id,revision,chunk_index,start_char,end_char,offset_start_ms,
+           offset_end_ms,open_end,speakers,body,languages)
       SELECT source_id, revision, chunk_index, start_char, end_char,
              offset_start_ms, offset_end_ms, open_end, speakers, body, languages
       FROM temp._rebuild_chunks
@@ -477,6 +508,12 @@ class MemoryStore {
     await _sql(
       'INSERT INTO derived_index_skips SELECT * FROM temp._rebuild_skips',
     );
+    for (final row in await _rows(
+      'SELECT DISTINCT meeting_id FROM meeting_speaker_names WHERE display_name IS NOT NULL',
+    )) {
+      final id = row.read<String>('meeting_id');
+      await _updateSpeakerIndex(id, await speakerNames(id));
+    }
     await _db.writeDerivedMarkers();
     await _cancelUnreadableGenerations(await _activeGenerationId());
     await _advance();
@@ -658,6 +695,7 @@ class MemoryStore {
   }) => _write(() async {
     if (id.trim().isEmpty) throw ArgumentError('Meeting ID is empty');
     if (await isMeetingDeleted(id)) return;
+    await _sql('DELETE FROM meeting_speaker_names WHERE meeting_id=?', [id]);
     final linkedRecording = (await _rows(
       "SELECT json_extract(payload,'\$.recording_id') AS recording_id FROM meeting_records WHERE id=?",
       [id],
@@ -781,14 +819,7 @@ class MemoryStore {
     String id, {
     bool includeWithdrawn = true,
   }) async {
-    final sourceFilter = includeWithdrawn
-        ? ''
-        : '''
-          AND (
-            NOT EXISTS (SELECT 1 FROM source_heads WHERE meeting_id=m.id)
-            OR EXISTS (SELECT 1 FROM source_heads WHERE meeting_id=m.id AND state='active')
-          )
-          ''';
+    final sourceFilter = includeWithdrawn ? '' : _meetingVisibility;
     final rows = await _rows(
       "SELECT m.payload FROM meeting_records m WHERE m.id=? AND m.payload<>'null' "
       '$sourceFilter',
@@ -993,8 +1024,21 @@ class MemoryStore {
       indexed: true,
       languages: input.passageLanguages,
     );
+    if (input.meetingId case final id?
+        when input.kind == SourceKind.transcript) {
+      await _updateSpeakerIndex(
+        id,
+        await speakerNames(id),
+        sourceId: input.sourceId,
+      );
+    }
     final jobs = <String>[];
     if (previous > 0) {
+      await _sql(
+        'UPDATE retrieval_chunks SET speaker_names=NULL '
+        'WHERE source_id=? AND revision=? AND speaker_names IS NOT NULL',
+        [input.sourceId, previous],
+      );
       jobs.addAll(await _invalidate(input.sourceId, seq, purge: false));
     }
     await _clearSynthesisProgress(input.meetingId);
@@ -1091,8 +1135,14 @@ class MemoryStore {
       );
     }
     final rows = await _rows(
-      'SELECT v.source_id FROM source_versions v JOIN source_heads s ON s.id=v.source_id AND s.revision=v.revision WHERE s.state=\'active\' AND instr(lower(v.content),lower(?)) > 0 ORDER BY v.recorded_at,v.source_id LIMIT ?',
-      [text, limit],
+      'SELECT v.source_id FROM source_versions v JOIN source_heads s '
+      "ON s.id=v.source_id AND s.revision=v.revision WHERE s.state='active' "
+      'AND (instr(lower(v.content),lower(?)) > 0 '
+      'OR instr(lower($_speakerLabelSql),lower(?)) > 0 OR EXISTS ('
+      'SELECT 1 FROM retrieval_chunks c JOIN json_each(c.speaker_names) n '
+      'WHERE c.source_id=s.id AND c.revision=s.revision AND instr(n.value,?) > 0)) '
+      'ORDER BY v.recorded_at,v.source_id LIMIT ?',
+      [text, text.trim(), SpeakerNames.key(text), limit],
     );
     final results = <SourceSnapshot>[];
     for (final row in rows) {
@@ -1749,22 +1799,26 @@ ORDER BY v.page_id LIMIT ?
       )) {
         continue;
       }
-      final revision = oldRevision + 1;
-      // Invalidations are visible revisions too: a proposal based on the old
-      // page cannot remove its citations and accidentally resurrect its prose.
-      await _sql(
-        'INSERT INTO page_versions(page_id,revision,payload,health,commit_sequence) SELECT page_id,?,payload,health,? FROM page_versions WHERE page_id=? AND revision=?',
-        [revision, seq, id, oldRevision],
-      );
-      await _sql(
-        'INSERT INTO source_dependencies SELECT page_id,?,source_id,source_revision FROM source_dependencies WHERE page_id=? AND page_revision=?',
-        [revision, id, oldRevision],
-      );
-      await _sql('UPDATE page_heads SET revision=? WHERE id=?', [revision, id]);
-      await _cancelJobs(id, ['repair_page', 'reindex_page']);
-      jobs.add(await _enqueue('repair_page', id, revision, seq));
+      jobs.add(await _queuePageRepair(id, oldRevision, seq));
     }
     return jobs;
+  }
+
+  Future<String> _queuePageRepair(String id, int oldRevision, int seq) async {
+    final revision = oldRevision + 1;
+    // Invalidations are visible revisions too: a proposal based on the old
+    // page cannot remove its citations and accidentally resurrect its prose.
+    await _sql(
+      'INSERT INTO page_versions(page_id,revision,payload,health,commit_sequence) SELECT page_id,?,payload,health,? FROM page_versions WHERE page_id=? AND revision=?',
+      [revision, seq, id, oldRevision],
+    );
+    await _sql(
+      'INSERT INTO source_dependencies SELECT page_id,?,source_id,source_revision FROM source_dependencies WHERE page_id=? AND page_revision=?',
+      [revision, id, oldRevision],
+    );
+    await _sql('UPDATE page_heads SET revision=? WHERE id=?', [revision, id]);
+    await _cancelJobs(id, ['repair_page', 'reindex_page']);
+    return _enqueue('repair_page', id, revision, seq);
   }
 
   Future<void> _cancelJobs(
@@ -1967,7 +2021,7 @@ ORDER BY v.page_id LIMIT ?
   });
 }
 
-enum _DerivedIndexState { upToDate, rebuild }
+enum _DerivedIndexState { upToDate, addSpeakerNames, rebuild }
 
 /// Opens through [ArchiveOpener] (the single-writer lock) and rethrows the
 /// structured open failure it recorded, since drift's isolate channel

@@ -71,15 +71,6 @@ Future<bool?> showMeetingImportDialog(
   ),
 );
 
-/// Opens the themed transcript revision editor dialog.
-Future<({String text, String reason})?> showMeetingEditDialog(
-  BuildContext context,
-  SourceInput source,
-) => showDialog<({String text, String reason})>(
-  context: context,
-  builder: (_) => _MeetingEditDialog(source: source),
-);
-
 /// Confirms deletion of a single transcript segment/source.
 Future<bool?> showDeleteTranscriptDialog(BuildContext context) {
   final tokens = AgpThemeTokens.of(context);
@@ -1231,97 +1222,6 @@ class _MediaSummary extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _MeetingEditDialog extends StatefulWidget {
-  const _MeetingEditDialog({required this.source});
-
-  final SourceInput source;
-
-  @override
-  State<_MeetingEditDialog> createState() => _MeetingEditDialogState();
-}
-
-class _MeetingEditDialogState extends State<_MeetingEditDialog> {
-  late final TextEditingController _text = TextEditingController(
-    text: widget.source.content,
-  );
-  final TextEditingController _reason = TextEditingController();
-
-  @override
-  void dispose() {
-    _text.dispose();
-    _reason.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AgpThemeTokens.of(context);
-    return AlertDialog(
-      title: const Text('Edit transcript text'),
-      scrollable: true,
-      content: SizedBox(
-        width: 600,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Saves a new transcript revision while preserving prior revision history.',
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: tokens.textSecondary),
-            ),
-            SizedBox(height: tokens.spaceMd),
-            TextField(
-              autofocus: true,
-              controller: _text,
-              minLines: 5,
-              maxLines: 12,
-              decoration: const InputDecoration(
-                labelText: 'Transcript text',
-                alignLabelWithHint: true,
-              ),
-            ),
-            SizedBox(height: tokens.spaceMd),
-            TextField(
-              controller: _reason,
-              maxLength: 500,
-              decoration: const InputDecoration(
-                labelText: 'Correction reason',
-                hintText: 'Why was this transcript corrected?',
-              ),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        ListenableBuilder(
-          listenable: Listenable.merge([_text, _reason]),
-          builder: (context, _) {
-            final valid =
-                _text.text.trim().isNotEmpty &&
-                _reason.text.trim().isNotEmpty &&
-                _text.text != widget.source.content &&
-                transcriptFits(_text.text);
-            return FilledButton(
-              onPressed: valid
-                  ? () => Navigator.pop(context, (
-                      text: _text.text,
-                      reason: _reason.text,
-                    ))
-                  : null,
-              child: const Text('Save revision'),
-            );
-          },
-        ),
-      ],
     );
   }
 }

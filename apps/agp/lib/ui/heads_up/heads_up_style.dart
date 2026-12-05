@@ -163,7 +163,10 @@ String? headsUpActionLine(
 
 /// The one-line facts of a follow-up item, e.g. "Owner Sam · Due 2026-12-04
 /// · Yours", or null for a detected kind.
-String? headsUpFactLine(HeadsUpItem item) {
+String? headsUpFactLine(
+  HeadsUpItem item, {
+  String Function(String)? speakerLabel,
+}) {
   final facts = headsUpFacts(item);
   if (facts == null) return null;
   String when(Object? value) => value is String
@@ -188,7 +191,8 @@ String? headsUpFactLine(HeadsUpItem item) {
         titles.whereType<String>().take(6).join(' · '),
     ],
     HeadsUpKind.question => [
-      if (facts['asked_by'] case final String who) 'Asked by $who',
+      if (facts['asked_by'] case final String who)
+        'Asked by ${speakerLabel?.call(who) ?? who}',
       'No answer by the end of the meeting',
     ],
     _ => const <String>[],
