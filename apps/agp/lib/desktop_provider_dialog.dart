@@ -223,6 +223,7 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
               final restoreError = c.connectionRestoreError(profile.id);
               final statusText = authorized
                   ? (profile.provider.keyless ||
+                            profile.keyOptional ||
                             profile.remembersKey && profile.autoConnect
                         ? 'Connected · reconnects at startup'
                         : 'Connected until Duo closes')
@@ -276,7 +277,11 @@ class _ConnectionsPanelState extends State<ConnectionsPanel> {
                             ),
                             const SizedBox(width: 8),
                             Text(
-                              providerName(profile.provider),
+                              switch (profile.baseUrl) {
+                                final url? =>
+                                  '${providerName(profile.provider)} · ${Uri.parse(url).authority}',
+                                null => providerName(profile.provider),
+                              },
                               maxLines: 1,
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: tokens.textMuted,
@@ -637,6 +642,9 @@ class _ConnectionEditor extends StatefulWidget {
 class _ConnectionEditorState extends State<_ConnectionEditor> {
   late final _name = TextEditingController(text: widget.profile?.name);
   final _key = TextEditingController();
+  late final _server = TextEditingController(
+    text: widget.profile?.baseUrl ?? compatibleServerPresets.first.url,
+  );
   late LiveProvider _provider =
       widget.profile?.provider ??
       (widget.recovery ? LiveProvider.openai : LiveProvider.openrouter);
@@ -647,8 +655,11 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
   void dispose() {
     _name.dispose();
     _key.dispose();
+    _server.dispose();
     super.dispose();
   }
+
+  bool get _compatible => _provider == LiveProvider.openaiCompatible;
 
   Future<void> _save() async {
     setState(() {
@@ -677,7 +688,11 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
             ? ProfileKeyChange.keep
             : ProfileKeyChange.remember,
         key: key,
-        authorizeForSession: key.isNotEmpty || _provider == LiveProvider.local,
+        authorizeForSession:
+            key.isNotEmpty ||
+            _provider == LiveProvider.local ||
+            (_compatible && prior?.remembersKey != true),
+        baseUrl: _compatible ? _server.text.trim() : null,
       );
       if (mounted) {
         if (prior == null) widget.onCreated?.call(c.providerProfiles.last.id);
@@ -714,7 +729,9 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
                     (p) => !p.foregroundChat,
                   ))
                     if (!widget.recovery ||
-                        (value != LiveProvider.openrouter && !value.speechOnly))
+                        (value != LiveProvider.openrouter &&
+                            value != LiveProvider.openaiCompatible &&
+                            !value.speechOnly))
                       DropdownMenuItem(
                         value: value,
                         child: Text(providerName(value)),
@@ -737,6 +754,10 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
                   labelText: widget.recovery ? 'Model ID' : 'Connection name',
                 ),
               ),
+              if (_compatible) ...[
+                SizedBox(height: tokens.spaceSm + 2),
+                CompatibleServerField(_server, enabled: !_working),
+              ],
               if (_provider == LiveProvider.local)
                 Padding(
                   padding: EdgeInsets.symmetric(vertical: tokens.spaceSm),
@@ -756,6 +777,8 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
                     child: Text(
                       widget.profile?.remembersKey == true
                           ? 'The key is in your system keyring. Leave this empty to keep it.'
+                          : _compatible
+                          ? 'Optional. Most servers on this computer need no key. A key is saved in your system keyring and sent only to this address.'
                           : 'The key is saved in your system keyring and reconnects at every startup until you disconnect.',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: tokens.textSecondary,
@@ -873,6 +896,7 @@ class _ConnectionAuthState extends State<ConnectionAuth> {
         ],
       );
     }
+    final keyless = widget.profile.keyOptional;
     if (ready) {
       return TextButton(
         onPressed: enabled
@@ -887,7 +911,7 @@ class _ConnectionAuthState extends State<ConnectionAuth> {
         Wrap(
           spacing: 8,
           children: [
-            if (keyring || local)
+            if (keyring || keyless)
               OutlinedButton(
                 onPressed: enabled
                     ? () => _run(() => c.authorizeConnection(id))
@@ -903,7 +927,13 @@ class _ConnectionAuthState extends State<ConnectionAuth> {
             if (!local && !_open)
               TextButton(
                 onPressed: enabled ? () => setState(() => _open = true) : null,
-                child: Text(keyring ? 'Use a different key' : 'Enter key'),
+                child: Text(
+                  keyring
+                      ? 'Use a different key'
+                      : keyless
+                      ? 'Use a key'
+                      : 'Enter key',
+                ),
               ),
           ],
         ),
@@ -924,6 +954,87 @@ class _ConnectionAuthState extends State<ConnectionAuth> {
           ),
         ],
         if (_error case final message?) _Notice(message),
+      ],
+    );
+  }
+}
+
+/// Common OpenAI-compatible servers and their default local addresses.
+const compatibleServerPresets = [
+  (name: 'LM Studio', url: 'http://127.0.0.1:1234/v1'),
+  (name: 'llama.cpp', url: 'http://127.0.0.1:8080/v1'),
+  (name: 'vLLM', url: 'http://127.0.0.1:8000/v1'),
+];
+
+/// The server address, with one-tap presets and the http/https rule.
+class CompatibleServerField extends StatefulWidget {
+  const CompatibleServerField(
+    this.controller, {
+    super.key,
+    required this.enabled,
+  });
+  final TextEditingController controller;
+  final bool enabled;
+
+  @override
+  State<CompatibleServerField> createState() => _CompatibleServerFieldState();
+}
+
+class _CompatibleServerFieldState extends State<CompatibleServerField> {
+  String? get _problem {
+    final text = widget.controller.text.trim();
+    if (text.isEmpty) return null;
+    try {
+      parseCompatibleServerUrl(text);
+      return null;
+    } on AgentFailure catch (error) {
+      return compatibleServerMessage(error.code);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    final current = widget.controller.text.trim();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: tokens.spaceXs + 2,
+          runSpacing: tokens.spaceXs,
+          children: [
+            for (final preset in compatibleServerPresets)
+              ChoiceChip(
+                label: Text(preset.name),
+                visualDensity: VisualDensity.compact,
+                selected: current == preset.url,
+                onSelected: widget.enabled
+                    ? (_) => setState(() => widget.controller.text = preset.url)
+                    : null,
+              ),
+          ],
+        ),
+        SizedBox(height: tokens.spaceSm),
+        TextField(
+          controller: widget.controller,
+          enabled: widget.enabled,
+          autocorrect: false,
+          enableSuggestions: false,
+          keyboardType: TextInputType.url,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            labelText: 'Server address',
+            hintText: 'http://127.0.0.1:1234/v1',
+            errorText: _problem,
+            errorMaxLines: 3,
+            helperText: 'Plain http works on this computer or a private network. Use https for anything else.',
+            helperMaxLines: 2,
+            helperStyle: theme.textTheme.bodySmall?.copyWith(
+              color: tokens.textSecondary,
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -1066,6 +1177,8 @@ class _ConnectionModelsState extends State<_ConnectionModels> {
 
   bool get _router => widget.profile.provider == LiveProvider.openrouter;
   bool get _ollama => widget.profile.provider == LiveProvider.local;
+  bool get _compatible =>
+      widget.profile.provider == LiveProvider.openaiCompatible;
   ProviderCredential? get _credential =>
       widget.c.connectionCredential(widget.profile.id);
   ProviderRole get _role => switch (_capability) {
@@ -1079,7 +1192,7 @@ class _ConnectionModelsState extends State<_ConnectionModels> {
   @override
   void initState() {
     super.initState();
-    if (_router || _ollama) {
+    if (_router || _ollama || _compatible) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _loadCatalog());
     }
   }
@@ -1193,6 +1306,15 @@ class _ConnectionModelsState extends State<_ConnectionModels> {
     final role = _role;
     if (_ollama) {
       _catalog['ollama'] = await _localModels();
+    } else if (_compatible) {
+      final credential = _credential;
+      if (credential == null) {
+        throw const ProviderProfileException('Connect this server first.');
+      }
+      _catalog['server'] = [
+        for (final id in await listCompatibleModels(credential))
+          (id: id, name: id),
+      ];
     } else {
       final catalog = _routerCatalog();
       final updated = <String, List<RouterModel>>{};
@@ -1229,6 +1351,41 @@ class _ConnectionModelsState extends State<_ConnectionModels> {
     await _persistCatalog();
   }, discovery: true);
 
+  /// Duo's chat agent finds meeting evidence by calling tools. A model that
+  /// answers without them is saved for text work only.
+  Future<(ConnectionModel, String?)> _checkTools(String model) async {
+    final credential = _credential;
+    if (credential == null) {
+      throw const ProviderProfileException('Connect this server first.');
+    }
+    final result = await checkCompatibleToolCalling(
+      credential,
+      model,
+      beginUsage: widget.c.usage.begin,
+    );
+    ConnectionModel saved(ModelCapability capability) =>
+        (id: model, upstream: null, capability: capability);
+    return switch (result) {
+      CompatibleToolCheck.supported => (saved(ModelCapability.chat), null),
+      CompatibleToolCheck.textOnly => (
+        saved(ModelCapability.text),
+        '$model did not call tools, so it cannot answer in Chat: Chat searches your meetings with tools. It is saved for memory, note suggestions, summaries and Heads Up. Load a tool-capable model on the server, or check its chat template, to use it in Chat.',
+      ),
+      CompatibleToolCheck.modelMissing => throw const ProviderProfileException(
+        'The server does not know this model. Pick one from the server list, and check that the address ends in /v1.',
+      ),
+      CompatibleToolCheck.unauthorized => throw const ProviderProfileException(
+        'The server refused the API key.',
+      ),
+      CompatibleToolCheck.unreachable => throw const ProviderProfileException(
+        'The server did not answer. Check that it is running and the model is loaded.',
+      ),
+      CompatibleToolCheck.failed => throw const ProviderProfileException(
+        'The server sent an unexpected answer to a test request.',
+      ),
+    };
+  }
+
   Future<void> _choose(RouterModel model) async {
     setState(() {
       _model.text = model.id;
@@ -1249,9 +1406,14 @@ class _ConnectionModelsState extends State<_ConnectionModels> {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
     final profile = widget.profile;
-    final discovery = _router || _ollama;
+    final discovery = _router || _ollama || _compatible;
     final enabled = !_working && !widget.c.busy && !widget.c.changingProvider;
-    final models = _catalog[_ollama ? 'ollama' : _modelsKey];
+    final models =
+        _catalog[_ollama
+            ? 'ollama'
+            : _compatible
+            ? 'server'
+            : _modelsKey];
     final upstreams = _catalog[_upstreamsKey];
     final needle = _search.text.trim().toLowerCase();
     final catalogMatches = models
@@ -1299,7 +1461,9 @@ class _ConnectionModelsState extends State<_ConnectionModels> {
                     ),
                   ),
                   subtitle: Text(
-                    model.capability.label,
+                    _compatible && model.capability == ModelCapability.text
+                        ? '${model.capability.label} · no tools, so not for Chat'
+                        : model.capability.label,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: tokens.textSecondary,
                     ),
@@ -1356,14 +1520,18 @@ class _ConnectionModelsState extends State<_ConnectionModels> {
                     ? _refresh
                     : null,
                 icon: const Icon(Icons.refresh, size: 17),
-                label: const Text('Refresh catalog'),
+                label: Text(
+                  _compatible ? 'List server models' : 'Refresh catalog',
+                ),
               ),
             ),
-            if (_router && _credential == null)
+            if ((_router || _compatible) && _credential == null)
               Padding(
                 padding: EdgeInsets.only(bottom: tokens.spaceXs),
                 child: Text(
-                  'Unlock the connection to refresh the catalog.',
+                  _compatible
+                      ? 'Connect the server to list its models, or type a model ID below.'
+                      : 'Unlock the connection to refresh the catalog.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: tokens.textMuted,
                   ),
@@ -1481,23 +1649,33 @@ class _ConnectionModelsState extends State<_ConnectionModels> {
                   enabled &&
                       !_working &&
                       validProviderModel(profile.provider, candidate.id) &&
+                      (!_compatible || _credential != null) &&
+                      !profile.models.any(
+                        (item) => _compatible && item.id == candidate.id,
+                      ) &&
                       (!_router ||
                           (upstreams?.any((item) => item.id == _pin) ??
                               false)) &&
                       !profile.models.contains(candidate)
                   ? () => _run(() async {
+                      var saved = candidate;
+                      String? notice;
+                      if (_compatible) {
+                        (saved, notice) = await _checkTools(candidate.id);
+                      }
                       await widget.c.setConnectionModels(profile.id, [
                         ...profile.models,
-                        candidate,
+                        saved,
                       ]);
                       if (!mounted) return;
                       setState(() {
                         _model.clear();
                         _pin = null;
+                        _notice = notice;
                       });
                     })
                   : null,
-              child: const Text('Save model'),
+              child: Text(_compatible ? 'Check and save model' : 'Save model'),
             ),
           ),
         ],

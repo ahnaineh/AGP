@@ -130,6 +130,17 @@ class ProviderUsage {
     pendingConnectionId: connectionId,
   );
 
+  /// A self-hosted server costs nothing per request; any reported tokens stay.
+  ProviderUsage _selfHosted() => ProviderUsage(
+    inputTokens: inputTokens,
+    cacheReadTokens: cacheReadTokens,
+    cacheWriteTokens: cacheWriteTokens,
+    outputTokens: outputTokens,
+    totalTokens: totalTokens,
+    cost: 0,
+    cacheSavings: 0,
+  );
+
   static final _generationId = RegExp(r'^gen-[A-Za-z0-9_-]+$');
 
   static bool _isGenerationId(String id) =>
@@ -170,6 +181,10 @@ class ProviderUsage {
     Map<String, dynamic> response, {
     Map<String, String> headers = const {},
   }) {
+    // OpenAI-compatible servers report chat completions usage, when at all.
+    if (provider == LiveProvider.openaiCompatible) {
+      return ProviderUsage.fromResponse(LiveProvider.local, response);
+    }
     final error = response['error'];
     final metadataError = error is Map ? error['metadata'] : null;
     final raw =
