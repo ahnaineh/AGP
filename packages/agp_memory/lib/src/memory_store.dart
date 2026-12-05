@@ -729,6 +729,16 @@ class MemoryStore {
     });
   }
 
+  /// The stored metadata for meeting [id], or null.
+  Future<Meeting?> readMeeting(String id) async {
+    final rows = await _rows(
+      "SELECT payload FROM meeting_records WHERE id = ? AND payload<>'null'",
+      [id],
+    );
+    if (rows.isEmpty) return null;
+    return Meeting.fromJson(_decode(rows.single.read<String>('payload')));
+  }
+
   /// Host browser API. Metadata is stored with the canonical evidence, not a
   /// second app-owned manifest. Pagination is ordered by stable identity.
   Future<List<Meeting>> listMeetings({int offset = 0, int limit = 100}) async {

@@ -1804,7 +1804,7 @@ void main() {
         await tester.tap(find.text('Open import'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Import transcript text'), findsOneWidget);
+        expect(find.text('Import a meeting'), findsOneWidget);
         expect(find.widgetWithText(TextField, 'Meeting title'), findsOneWidget);
         expect(
           find.widgetWithText(TextField, 'Transcript text'),
@@ -1830,7 +1830,7 @@ void main() {
         });
         await tester.pumpAndSettle();
 
-        expect(find.text('Import transcript text'), findsNothing);
+        expect(find.text('Import a meeting'), findsNothing);
         expect(controller.meetings.single.title, 'Streamlined Import Meeting');
         expect(
           controller.selectedSource?.input.content,

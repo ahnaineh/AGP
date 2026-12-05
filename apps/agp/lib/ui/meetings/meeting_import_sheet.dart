@@ -1,24 +1,40 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:agp_memory/agp_memory.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
+import '../../desktop_capture.dart' show DesktopCaptureFailure;
 import '../../desktop_controller.dart';
+import '../../desktop_media_import.dart';
 import '../../desktop_meeting_picker.dart' show meetingDisplayTitle;
+import '../../subtitle_import.dart';
 import '../../transcript_limits.dart';
+import '../duo/duo_mark.dart';
 import '../theme/agp_theme_tokens.dart';
 
-/// Opens the streamlined transcript import dialog.
+/// Opens the meeting import dialog.
 ///
-/// Keeps primary inputs clean (`Meeting title`, optional date, `Transcript text`,
-/// and `.txt` file picker) while tucking explicit UUIDs, ISO timestamps, and
-/// revision fields behind a collapsed disclosure.
+/// One file picker takes a transcript (.txt), subtitles (.srt, .vtt) or an
+/// audio or video file. Audio needs [media]; without it the picker offers
+/// text and subtitles only. Explicit UUIDs, ISO timestamps and revision
+/// fields for text stay behind a collapsed disclosure.
 Future<bool?> showMeetingImportDialog(
   BuildContext context,
-  DesktopController controller,
-) => showDialog<bool>(
+  DesktopController controller, {
+  MeetingMediaImport? media,
+  ValueChanged<String>? onImported,
+  Future<XFile?> Function(List<XTypeGroup> groups)? pickFile,
+}) => showDialog<bool>(
   context: context,
   barrierDismissible: false,
-  builder: (_) => _MeetingImportDialog(controller: controller),
+  builder: (_) => MeetingImportDialog(
+    controller: controller,
+    media: media,
+    onImported: onImported,
+    pickFile: pickFile,
+  ),
 );
 
 /// Opens the themed transcript revision editor dialog.
@@ -108,17 +124,36 @@ Future<bool?> showDeleteMeetingDialog(
   );
 }
 
-class _MeetingImportDialog extends StatefulWidget {
-  const _MeetingImportDialog({required this.controller});
+/// The import dialog. Public for widget tests; open it with
+/// [showMeetingImportDialog].
+class MeetingImportDialog extends StatefulWidget {
+  const MeetingImportDialog({
+    super.key,
+    required this.controller,
+    this.media,
+    this.onImported,
+    this.pickFile,
+  });
 
   final DesktopController controller;
 
+  /// Turns audio and video into meetings; null hides those formats.
+  final MeetingMediaImport? media;
+
+  /// Called with the meeting ID after a subtitle or audio import, to start
+  /// Heads Up on the new transcript.
+  final ValueChanged<String>? onImported;
+
+  /// Replaces the system file picker in tests.
+  final Future<XFile?> Function(List<XTypeGroup> groups)? pickFile;
+
   @override
-  State<_MeetingImportDialog> createState() => _MeetingImportDialogState();
+  State<MeetingImportDialog> createState() => _MeetingImportDialogState();
 }
 
-class _MeetingImportDialogState extends State<_MeetingImportDialog> {
+class _MeetingImportDialogState extends State<MeetingImportDialog> {
   DesktopController get controller => widget.controller;
+  MeetingMediaImport? get media => widget.media;
 
   late final TextEditingController _meetingId;
   late final TextEditingController _title;
@@ -135,6 +170,23 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
   bool _saving = false;
   String? _loadedFileName;
   String? _error;
+
+  /// Subtitle turns read from the chosen file.
+  List<SubtitleTurn>? _subtitles;
+
+  /// The chosen audio or video file.
+  File? _media;
+  int? _mediaBytes;
+
+  /// Where an audio import is, while it runs.
+  String? _progress;
+  MediaImportStage? _stage;
+
+  bool get _fromFile => _subtitles != null || _media != null;
+
+  /// Once the audio is saved, transcription runs on without this dialog.
+  bool get _backgroundable =>
+      _saving && _stage == MediaImportStage.transcribing;
   late DateTime _selectedDateUtc;
 
   @override
@@ -213,40 +265,131 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
     });
   }
 
+  List<XTypeGroup> get _typeGroups => [
+    XTypeGroup(
+      label: media == null
+          ? 'Transcripts and subtitles'
+          : 'Transcripts, subtitles, audio and video',
+      extensions: [
+        ...textImportExtensions,
+        ...subtitleImportExtensions,
+        if (media != null) ...mediaImportExtensions,
+      ],
+    ),
+  ];
+
   Future<void> _readFile() async {
     setState(() {
       _readingFile = true;
       _error = null;
     });
     try {
-      final file = await openFile(
-        acceptedTypeGroups: const [
-          XTypeGroup(label: 'UTF-8 transcript', extensions: ['txt']),
-        ],
-      );
+      final file = await (widget.pickFile ?? _openFile)(_typeGroups);
       if (file == null || !mounted) return;
-      final text = await readTranscript(file.openRead());
-      if (!mounted) return;
-      setState(() {
-        _transcript.text = text;
-        _loadedFileName = file.name;
-        if (_title.text.trim().isEmpty && file.name.isNotEmpty) {
-          final base = file.name.replaceFirst(
-            RegExp(r'\.txt$', caseSensitive: false),
-            '',
+      final kind = meetingImportKind(file.name);
+      switch (kind) {
+        case MeetingImportKind.text:
+          final text = await readTranscript(file.openRead());
+          if (!mounted) return;
+          setState(() {
+            _subtitles = null;
+            _media = null;
+            _transcript.text = text;
+          });
+        case MeetingImportKind.subtitles:
+          final bytes = await file.length() > maxSubtitleBytes
+              ? throw const FormatException(
+                  'The subtitle file is larger than 8 MiB.',
+                )
+              : await file.readAsBytes();
+          final turns = subtitleTurns(
+            parseSubtitles(decodeSubtitleBytes(Uint8List.fromList(bytes))),
           );
-          if (base.trim().isNotEmpty) _title.text = base.trim();
+          if (turns.isEmpty) {
+            throw const FormatException('The subtitle file has no text.');
+          }
+          if (!mounted) return;
+          setState(() {
+            _media = null;
+            _subtitles = turns;
+            _attachToCurrent = false;
+          });
+        case MeetingImportKind.media when media != null:
+          final size = await file.length();
+          if (!mounted) return;
+          setState(() {
+            _subtitles = null;
+            _media = File(file.path);
+            _mediaBytes = size;
+            _attachToCurrent = false;
+          });
+        case _:
+          throw const FormatException('Duo cannot import this kind of file.');
+      }
+      setState(() {
+        _loadedFileName = file.name;
+        if (_title.text.trim().isEmpty || kind != MeetingImportKind.text) {
+          if (!_attachToCurrent) _title.text = importTitle(file.name);
         }
       });
     } on FormatException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'Could not read the transcript file.');
+        setState(() => _error = 'Could not read the file.');
       }
     } finally {
       if (mounted) setState(() => _readingFile = false);
     }
+  }
+
+  static Future<XFile?> _openFile(List<XTypeGroup> groups) =>
+      openFile(acceptedTypeGroups: groups);
+
+  void _clearFile() => setState(() {
+    _subtitles = null;
+    _media = null;
+    _mediaBytes = null;
+    _loadedFileName = null;
+    _error = null;
+  });
+
+  String get _fileTitle {
+    final typed = _title.text.trim();
+    return typed.isNotEmpty ? typed : importTitle(_loadedFileName ?? 'Import');
+  }
+
+  Future<void> _importSubtitles(List<SubtitleTurn> turns) async {
+    final id = newId();
+    await controller.importSubtitles(
+      meeting: Meeting(
+        id: id,
+        title: _fileTitle,
+        startedAt: _selectedDateUtc,
+        timezone: 'UTC',
+      ),
+      turns: turns,
+    );
+    widget.onImported?.call(id);
+  }
+
+  Future<void> _importMedia(MeetingMediaImport media, File file) async {
+    final id = await media.run(
+      file,
+      title: _fileTitle,
+      onStage: (stage, detail) {
+        if (mounted) {
+          setState(() {
+            _stage = stage;
+            _progress = detail;
+          });
+        }
+      },
+    );
+    await controller.refresh();
+    final meeting = controller.meetings.where((m) => m.id == id).firstOrNull;
+    if (meeting != null) await controller.selectMeeting(meeting);
+    widget.onImported?.call(id);
   }
 
   Future<void> _submit() async {
@@ -255,6 +398,16 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
       _error = null;
     });
     try {
+      if (_subtitles case final turns?) {
+        await _importSubtitles(turns);
+        if (mounted) Navigator.pop(context, true);
+        return;
+      }
+      if ((_media, media) case (final file?, final media?)) {
+        await _importMedia(media, file);
+        if (mounted) Navigator.pop(context, true);
+        return;
+      }
       final timestamp = _startedAt.text.trim();
       if (!timestamp.endsWith('Z') &&
           (timestamp.length < 6 ||
@@ -280,10 +433,41 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
         reason: _reason.text.trim(),
       );
       if (mounted) Navigator.pop(context, true);
+    } on MediaTranscriptionFailure catch (e) {
+      if (!mounted) return;
+      await controller.refresh();
+      setState(() {
+        _saving = false;
+        _stage = null;
+        _progress = null;
+        _media = null;
+        _loadedFileName = null;
+        _error =
+            'The audio was saved, but transcription did not finish: '
+            '${e.message} Try again from ⋯ → Transcribe a saved recording.';
+      });
+    } on MediaImportFailure catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _stage = null;
+        _progress = null;
+        _error = e.message;
+      });
+    } on DesktopCaptureFailure catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _stage = null;
+        _progress = null;
+        _error = e.message;
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _saving = false;
+        _stage = null;
+        _progress = null;
         _error = e is ArgumentError
             ? e.message.toString()
             : e is MemoryException
@@ -304,9 +488,9 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
     );
 
     return PopScope(
-      canPop: !_saving,
+      canPop: !_saving || _backgroundable,
       child: AlertDialog(
-        title: const Text('Import transcript text'),
+        title: const Text('Import a meeting'),
         content: SizedBox(
           width: 600,
           child: SingleChildScrollView(
@@ -315,14 +499,17 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Paste transcript text or load a UTF-8 .txt file up to '
-                  '$transcriptSizeLabel. Everything stays on this device.',
+                  media == null
+                      ? 'Paste transcript text, or choose a .txt transcript '
+                            'or .srt or .vtt subtitles.'
+                      : 'Paste transcript text, or choose a .txt transcript, '
+                            '.srt or .vtt subtitles, or an audio or video file.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: tokens.textSecondary,
                   ),
                 ),
                 SizedBox(height: tokens.spaceMd),
-                if (selectedMeeting != null) ...[
+                if (selectedMeeting != null && !_fromFile) ...[
                   Material(
                     color: tokens.surfaceSubtle,
                     clipBehavior: Clip.antiAlias,
@@ -356,6 +543,7 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
                   controller: _title,
                   enabled: !_saving && !_readingFile && !_attachToCurrent,
                   autofocus: true,
+                  onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                     labelText: 'Meeting title',
                     hintText: 'e.g. Q3 Product Planning',
@@ -367,22 +555,30 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
                   runSpacing: tokens.spaceSm,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    OutlinedButton.icon(
-                      onPressed: _saving || _readingFile || _attachToCurrent
-                          ? null
-                          : _pickDate,
-                      icon: const Icon(Icons.calendar_today_outlined, size: 16),
-                      label: Text('Date: $dateLabel'),
-                    ),
+                    if (_media == null)
+                      OutlinedButton.icon(
+                        onPressed: _saving || _readingFile || _attachToCurrent
+                            ? null
+                            : _pickDate,
+                        icon: const Icon(
+                          Icons.calendar_today_outlined,
+                          size: 16,
+                        ),
+                        label: Text('Date: $dateLabel'),
+                      ),
                     OutlinedButton.icon(
                       onPressed: _saving || _readingFile ? null : _readFile,
                       icon: const Icon(Icons.upload_file_outlined, size: 16),
-                      label: Text(_readingFile ? 'Reading…' : 'Read .txt file'),
+                      label: Text(_readingFile ? 'Reading…' : 'Choose file…'),
                     ),
                     if (_loadedFileName != null)
                       Chip(
                         avatar: Icon(
-                          Icons.description_outlined,
+                          _media != null
+                              ? Icons.graphic_eq
+                              : _subtitles != null
+                              ? Icons.subtitles_outlined
+                              : Icons.description_outlined,
                           size: 16,
                           color: tokens.accent,
                         ),
@@ -390,109 +586,123 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
                           _loadedFileName!,
                           overflow: TextOverflow.ellipsis,
                         ),
+                        onDeleted: _saving || !_fromFile ? null : _clearFile,
+                        deleteButtonTooltipMessage: 'Remove file',
                       ),
                   ],
                 ),
                 SizedBox(height: tokens.spaceMd),
-                TextField(
-                  controller: _transcript,
-                  enabled: !_saving && !_readingFile,
-                  minLines: 6,
-                  maxLines: 12,
-                  decoration: const InputDecoration(
-                    labelText: 'Transcript text',
-                    hintText: 'Paste speaker notes or transcript text here…',
-                    alignLabelWithHint: true,
-                  ),
-                ),
-                SizedBox(height: tokens.spaceSm),
-                Material(
-                  color: tokens.surfaceSubtle.withValues(alpha: 0.6),
-                  clipBehavior: Clip.antiAlias,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(tokens.radiusMd),
-                    side: BorderSide(color: tokens.borderSubtle),
-                  ),
-                  child: Theme(
-                    data: theme.copyWith(dividerColor: Colors.transparent),
-                    child: ExpansionTile(
-                      tilePadding: EdgeInsets.symmetric(
-                        horizontal: tokens.spaceMd,
-                      ),
-                      childrenPadding: EdgeInsets.fromLTRB(
-                        tokens.spaceMd,
-                        0,
-                        tokens.spaceMd,
-                        tokens.spaceMd,
-                      ),
-                      title: Text(
-                        'Advanced identities & revision',
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: tokens.textSecondary,
-                        ),
-                      ),
-                      children: [
-                        Text(
-                          'Corrections reuse the source ID and increment its '
-                          'revision; meeting metadata is immutable.',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: tokens.textMuted,
-                          ),
-                        ),
-                        SizedBox(height: tokens.spaceMd),
-                        TextField(
-                          controller: _meetingId,
-                          enabled: !_saving && !_readingFile,
-                          decoration: const InputDecoration(
-                            labelText: 'Meeting ID',
-                          ),
-                        ),
-                        SizedBox(height: tokens.spaceSm),
-                        TextField(
-                          controller: _startedAt,
-                          enabled: !_saving && !_readingFile,
-                          decoration: const InputDecoration(
-                            labelText:
-                                'Started at (ISO 8601, with Z or offset)',
-                          ),
-                        ),
-                        SizedBox(height: tokens.spaceSm),
-                        TextField(
-                          controller: _timezone,
-                          enabled: !_saving && !_readingFile,
-                          decoration: const InputDecoration(
-                            labelText: 'Timezone label',
-                          ),
-                        ),
-                        SizedBox(height: tokens.spaceSm),
-                        TextField(
-                          controller: _sourceId,
-                          enabled: !_saving && !_readingFile,
-                          decoration: const InputDecoration(
-                            labelText: 'Source ID',
-                          ),
-                        ),
-                        SizedBox(height: tokens.spaceSm),
-                        TextField(
-                          controller: _revision,
-                          enabled: !_saving && !_readingFile,
-                          decoration: const InputDecoration(
-                            labelText: 'Revision',
-                          ),
-                        ),
-                        SizedBox(height: tokens.spaceSm),
-                        TextField(
-                          controller: _reason,
-                          enabled: !_saving && !_readingFile,
-                          decoration: const InputDecoration(
-                            labelText:
-                                'Correction reason (required for revision > 1)',
-                          ),
-                        ),
-                      ],
+                if (_subtitles case final turns?)
+                  _SubtitleSummary(turns: turns)
+                else if ((_media, media) case (final file?, final media?))
+                  _MediaSummary(
+                    file: file,
+                    bytes: _mediaBytes,
+                    media: media,
+                    stage: _saving ? _stage : null,
+                    progress: _saving ? _progress : null,
+                  )
+                else
+                  TextField(
+                    controller: _transcript,
+                    enabled: !_saving && !_readingFile,
+                    minLines: 6,
+                    maxLines: 12,
+                    decoration: const InputDecoration(
+                      labelText: 'Transcript text',
+                      hintText: 'Paste speaker notes or transcript text here…',
+                      alignLabelWithHint: true,
                     ),
                   ),
-                ),
+                if (!_fromFile) ...[
+                  SizedBox(height: tokens.spaceSm),
+                  Material(
+                    color: tokens.surfaceSubtle.withValues(alpha: 0.6),
+                    clipBehavior: Clip.antiAlias,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(tokens.radiusMd),
+                      side: BorderSide(color: tokens.borderSubtle),
+                    ),
+                    child: Theme(
+                      data: theme.copyWith(dividerColor: Colors.transparent),
+                      child: ExpansionTile(
+                        tilePadding: EdgeInsets.symmetric(
+                          horizontal: tokens.spaceMd,
+                        ),
+                        childrenPadding: EdgeInsets.fromLTRB(
+                          tokens.spaceMd,
+                          0,
+                          tokens.spaceMd,
+                          tokens.spaceMd,
+                        ),
+                        title: Text(
+                          'Advanced identities & revision',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                        children: [
+                          Text(
+                            'Corrections reuse the source ID and increment its '
+                            'revision; meeting metadata is immutable.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: tokens.textMuted,
+                            ),
+                          ),
+                          SizedBox(height: tokens.spaceMd),
+                          TextField(
+                            controller: _meetingId,
+                            enabled: !_saving && !_readingFile,
+                            decoration: const InputDecoration(
+                              labelText: 'Meeting ID',
+                            ),
+                          ),
+                          SizedBox(height: tokens.spaceSm),
+                          TextField(
+                            controller: _startedAt,
+                            enabled: !_saving && !_readingFile,
+                            decoration: const InputDecoration(
+                              labelText:
+                                  'Started at (ISO 8601, with Z or offset)',
+                            ),
+                          ),
+                          SizedBox(height: tokens.spaceSm),
+                          TextField(
+                            controller: _timezone,
+                            enabled: !_saving && !_readingFile,
+                            decoration: const InputDecoration(
+                              labelText: 'Timezone label',
+                            ),
+                          ),
+                          SizedBox(height: tokens.spaceSm),
+                          TextField(
+                            controller: _sourceId,
+                            enabled: !_saving && !_readingFile,
+                            decoration: const InputDecoration(
+                              labelText: 'Source ID',
+                            ),
+                          ),
+                          SizedBox(height: tokens.spaceSm),
+                          TextField(
+                            controller: _revision,
+                            enabled: !_saving && !_readingFile,
+                            decoration: const InputDecoration(
+                              labelText: 'Revision',
+                            ),
+                          ),
+                          SizedBox(height: tokens.spaceSm),
+                          TextField(
+                            controller: _reason,
+                            enabled: !_saving && !_readingFile,
+                            decoration: const InputDecoration(
+                              labelText: 'Correction reason (required for revision > 1)',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
                 if (_error case final message?) ...[
                   SizedBox(height: tokens.spaceMd),
                   DecoratedBox(
@@ -519,13 +729,257 @@ class _MeetingImportDialogState extends State<_MeetingImportDialog> {
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: _saving ? null : () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
+          if (_backgroundable)
+            // The saved audio keeps transcribing; the meeting opens when done.
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Continue in background'),
+            )
+          else
+            TextButton(
+              onPressed: _saving ? null : () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
           FilledButton(
-            onPressed: _saving || _readingFile ? null : _submit,
-            child: Text(_saving ? 'Saving…' : 'Import'),
+            onPressed:
+                _saving ||
+                    _readingFile ||
+                    (_media != null && media?.engine == null)
+                ? null
+                : _submit,
+            child: Text(
+              _saving
+                  ? (_media != null ? 'Importing…' : 'Saving…')
+                  : _media != null
+                  ? 'Import and transcribe'
+                  : 'Import',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _clock(int ms) {
+  final total = ms ~/ 1000;
+  final h = total ~/ 3600, m = total % 3600 ~/ 60, sec = total % 60;
+  String two(int v) => v.toString().padLeft(2, '0');
+  return h > 0 ? '$h:${two(m)}:${two(sec)}' : '$m:${two(sec)}';
+}
+
+/// A small bordered panel in the dense Settings style.
+class _Panel extends StatelessWidget {
+  const _Panel({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.surfaceSubtle,
+        borderRadius: BorderRadius.circular(tokens.radiusMd),
+        border: Border.all(color: tokens.borderSubtle),
+      ),
+      child: Padding(padding: EdgeInsets.all(tokens.spaceMd), child: child),
+    );
+  }
+}
+
+/// What a subtitle file will become: passages, speakers, length and the
+/// first few lines.
+class _SubtitleSummary extends StatelessWidget {
+  const _SubtitleSummary({required this.turns});
+
+  final List<SubtitleTurn> turns;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = AgpThemeTokens.of(context);
+    final speakers = subtitleSpeakers(turns);
+    final length = turns.fold(
+      0,
+      (end, turn) => end > turn.endMs ? end : turn.endMs,
+    );
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: tokens.textSecondary,
+    );
+    return _Panel(
+      child: Column(
+        key: const ValueKey('subtitle-import-summary'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${turns.length} ${turns.length == 1 ? 'passage' : 'passages'}'
+            ' · ${_clock(length)} long'
+            '${speakers.isEmpty ? '' : ' · ${speakers.length} ${speakers.length == 1 ? 'speaker' : 'speakers'}'}',
+            style: theme.textTheme.titleSmall,
+          ),
+          if (speakers.isNotEmpty) ...[
+            SizedBox(height: tokens.spaceXs),
+            Text(
+              speakers.take(6).join(', ') +
+                  (speakers.length > 6
+                      ? ' and ${speakers.length - 6} more'
+                      : ''),
+              style: muted,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+          SizedBox(height: tokens.spaceSm),
+          for (final turn in turns.take(3))
+            Padding(
+              padding: EdgeInsets.only(top: tokens.spaceXs),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 52,
+                    child: Text(
+                      _clock(turn.startMs),
+                      style: muted?.copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          if (turn.speaker case final speaker?)
+                            TextSpan(
+                              text: '$speaker  ',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          TextSpan(text: turn.text),
+                        ],
+                      ),
+                      style: theme.textTheme.bodySmall,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          SizedBox(height: tokens.spaceSm),
+          Text(
+            'Times and speakers come from the file. Stays on this device.',
+            style: muted,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The chosen audio or video file, the engine that will transcribe it, and
+/// progress while it runs.
+class _MediaSummary extends StatelessWidget {
+  const _MediaSummary({
+    required this.file,
+    required this.bytes,
+    required this.media,
+    required this.stage,
+    required this.progress,
+  });
+
+  final File file;
+  final int? bytes;
+  final MeetingMediaImport media;
+  final MediaImportStage? stage;
+  final String? progress;
+
+  static String _size(int bytes) => bytes >= 1 << 30
+      ? '${(bytes / (1 << 30)).toStringAsFixed(1)} GB'
+      : bytes >= 1 << 20
+      ? '${(bytes / (1 << 20)).toStringAsFixed(1)} MB'
+      : '${(bytes / 1024).ceil()} KB';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = AgpThemeTokens.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: tokens.textSecondary,
+    );
+    final engine = media.engine;
+    final running = stage != null;
+    return _Panel(
+      child: Row(
+        key: const ValueKey('media-import-summary'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DuoMark(
+            size: 40,
+            pose: engine == null
+                ? DuoPose.notFound
+                : running
+                ? (stage == MediaImportStage.transcribing
+                      ? DuoPose.listening
+                      : DuoPose.searching)
+                : DuoPose.idle,
+            animate: running,
+            semanticLabel: running ? 'Importing' : null,
+          ),
+          SizedBox(width: tokens.spaceMd),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  running
+                      ? (stage == MediaImportStage.transcribing
+                            ? 'Transcribing'
+                            : 'Reading audio')
+                      : [
+                          'Audio${bytes == null ? '' : ' · ${_size(bytes!)}'}',
+                          if (engine != null)
+                            'Transcribed by ${media.engineLabel}',
+                        ].join(' · '),
+                  style: theme.textTheme.titleSmall,
+                ),
+                SizedBox(height: tokens.spaceXs),
+                if (running)
+                  Text(
+                    progress ?? '',
+                    key: const ValueKey('media-import-progress'),
+                    style: muted,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  )
+                else if (engine == null) ...[
+                  Text(
+                    'Choose a transcription engine to import audio.',
+                    style: muted,
+                  ),
+                  if (media.onSettings case final open?) ...[
+                    SizedBox(height: tokens.spaceSm),
+                    OutlinedButton(
+                      onPressed: () {
+                        Navigator.pop(context, false);
+                        open();
+                      },
+                      child: const Text('Open Connections'),
+                    ),
+                  ],
+                ] else
+                  Text(
+                    engine.provider.cloud
+                        ? 'Duo saves a copy in this workspace, then sends the '
+                              'audio to ${media.engineLabel}.'
+                        : 'Duo saves a copy in this workspace and transcribes '
+                              'it on this device.',
+                    style: muted,
+                  ),
+              ],
+            ),
           ),
         ],
       ),

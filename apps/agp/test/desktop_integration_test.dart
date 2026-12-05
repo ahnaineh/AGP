@@ -1547,7 +1547,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(c.meetings.single.title, 'UI synthetic import');
     expect(c.selectedSource!.input.content == text, isTrue);
-    expect(find.text('Import transcript text'), findsNothing);
+    expect(find.text('Import a meeting'), findsNothing);
     expect(find.text('Find exact words across transcripts'), findsOneWidget);
     expect(find.text('UI synthetic import'), findsWidgets);
     expect(tester.takeException(), isNull);
