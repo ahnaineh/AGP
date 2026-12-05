@@ -13,13 +13,27 @@ import 'openrouter_model.dart';
 ChatTransport chatGptTransport(
   Future<String> Function() access, {
   http.Client? client,
+  bool Function(Object?)? containsCredential,
   Duration timeout = openRouterAttemptTimeout,
 }) => (body) async {
   final c = client ?? http.Client();
+  String? token;
+  Object? incompleteUsage;
+  String incompleteBody({bool recoverable = false}) => jsonEncode({
+    if (recoverable) 'recoverable_reply': true,
+    'usage': ?_responsesUsage(incompleteUsage),
+  });
+  bool sensitive(Object? value) =>
+      containsCredential?.call(value) == true ||
+      (value is String && token != null && value.contains(token));
   try {
-    final token = await access();
-    if (body.contains(token)) throw OpenRouterFailure(credentialInRequest);
-    final payload = chatToResponses(jsonDecode(body) as Map<String, dynamic>);
+    token = await access();
+    final chat = jsonDecode(body) as Map<String, dynamic>;
+    final payload = chatToResponses(chat);
+    final encoded = jsonEncode(payload);
+    if (sensitive(body) || sensitive(chat) || sensitive(encoded)) {
+      throw OpenRouterFailure(credentialInRequest);
+    }
     final request =
         http.Request('POST', Uri.parse('$chatGptResource/responses'))
           ..followRedirects = false
@@ -28,18 +42,24 @@ ChatTransport chatGptTransport(
             'authorization': 'Bearer $token',
             'accept': 'text/event-stream',
           })
-          ..body = jsonEncode(payload);
+          ..body = encoded;
     return await (() async {
       final response = await c.send(request);
       if (response.statusCode != 200) {
         await response.stream.listen(null).cancel();
         return (status: response.statusCode, body: '{}');
       }
-      final data = await readChatGptPlanResponse(response.stream);
-      if (jsonEncode(data).contains(token)) {
+      final data = await readChatGptPlanResponse(
+        response.stream,
+        onIncompleteUsage: (usage) => incompleteUsage = usage,
+      );
+      if (sensitive(data) || sensitive(jsonEncode(data))) {
         return (
           status: 200,
-          body: '{"credential_redacted":true,"usage":{"cost":0}}',
+          body: jsonEncode({
+            credentialRedacted: true,
+            'usage': ?_responsesUsage(data['usage']),
+          }),
         );
       }
       final result = jsonEncode(
@@ -47,18 +67,16 @@ ChatTransport chatGptTransport(
       );
       return (
         status: 200,
-        body: result.contains(token)
-            ? '{"credential_redacted":true,"usage":{"cost":0}}'
-            : result,
+        body: sensitive(result) ? '{"credential_redacted":true}' : result,
       );
     })().timeout(timeout);
   } on RecoverableReplyFailure {
-    return (status: 200, body: '{"recoverable_reply":true}');
+    return (status: 200, body: incompleteBody(recoverable: true));
   } on AgentFailure catch (error) {
     return switch (error.code) {
-      'chatgpt_limit' => (status: 429, body: '{}'),
-      'chatgpt_authorization' => (status: 403, body: '{}'),
-      _ => (status: 422, body: '{}'),
+      'chatgpt_limit' => (status: 429, body: incompleteBody()),
+      'chatgpt_authorization' => (status: 403, body: incompleteBody()),
+      _ => (status: 422, body: incompleteBody()),
     };
   } on FormatException {
     return (status: 422, body: '{}');
@@ -142,18 +160,29 @@ Map<String, Object?> responsesToChat(Map<String, dynamic> data, String model) {
           'function': {'name': item['name'], 'arguments': item['arguments']},
         },
   ];
-  final usage = data['usage'] as Map?;
-  return completionBody(
-    parts.where((p) => p.isText).map((p) => p.text).join(),
-    finishReason: finish == FinishReason.length
-        ? 'length'
-        : calls.isEmpty
-        ? 'stop'
-        : 'tool_calls',
-    calls: calls,
-    continuation: items,
-    input: usage?['input_tokens'] as num?,
-    output: usage?['output_tokens'] as num?,
-    cached: (usage?['input_tokens_details'] as Map?)?['cached_tokens'] as num?,
+  return {
+    ...completionBody(
+      parts.where((p) => p.isText).map((p) => p.text).join(),
+      finishReason: finish == FinishReason.length
+          ? 'length'
+          : calls.isEmpty
+          ? 'stop'
+          : 'tool_calls',
+      calls: calls,
+      continuation: items,
+    ),
+    'usage': ?_responsesUsage(data['usage']),
+  };
+}
+
+Map<String, Object?>? _responsesUsage(Object? usage) {
+  if (usage is! Map) return null;
+  final input = usage['input_tokens'];
+  final output = usage['output_tokens'];
+  final cached = (usage['input_tokens_details'] as Map?)?['cached_tokens'];
+  return completionUsage(
+    input is num ? input : null,
+    output is num ? output : null,
+    cached is num ? cached : null,
   );
 }

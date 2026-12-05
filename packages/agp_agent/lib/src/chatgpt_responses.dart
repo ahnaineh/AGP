@@ -4,8 +4,9 @@ part of 'live_provider.dart';
 /// completion. Keep completed items for servers that omit them from the final
 /// envelope. Bound both a single unterminated event and the whole turn.
 Future<Map<String, dynamic>> readChatGptPlanResponse(
-  Stream<List<int>> stream,
-) async {
+  Stream<List<int>> stream, {
+  void Function(Object? usage)? onIncompleteUsage,
+}) async {
   const maxBytes = 8 * 1024 * 1024;
   var received = 0;
   final data = <String>[];
@@ -43,11 +44,17 @@ Future<Map<String, dynamic>> readChatGptPlanResponse(
       case 'response.incomplete' when _cutOffByOutputLimit(value['response']):
         // The same reply the API key path gets. The tool loop asks the model
         // to send it again, shorter.
-        return withItems(value['response'] as Map<String, dynamic>);
+        final result = value['response'] as Map<String, dynamic>;
+        onIncompleteUsage?.call(result['usage']);
+        result['output'] ??= <Map<String, dynamic>>[];
+        return withItems(result);
       case 'error' || 'response.failed' || 'response.incomplete':
         final response = value['response'];
         final error = response is Map ? response['error'] : value['error'];
         final code = error is Map ? error['code'] : value['code'];
+        if (value['type'] == 'response.incomplete' && response is Map) {
+          onIncompleteUsage?.call(response['usage']);
+        }
         throw switch (code) {
           'rate_limit_exceeded' ||
           'usage_limit_reached' ||
@@ -137,11 +144,7 @@ Map<String, dynamic> chatGptResponsesBody(
     throw const AgentFailure('provider_status');
   }
   final items = (d['output'] as List).cast<Map<String, dynamic>>();
-  final hasAnswer = items.any(
-    (item) =>
-        item['type'] == 'function_call' ||
-        (item['type'] == 'message' && item['phase'] == 'final_answer'),
-  );
+  final hasAnswer = _hasResponsesAnswer(items);
   final parts = <Part>[];
   for (final item in items) {
     switch (item['type']) {
@@ -184,4 +187,42 @@ Map<String, dynamic> chatGptResponsesBody(
     }
   }
   return (finish, parts, items);
+}
+
+const _chatGptContextKey = 'agp_chatgpt_continuation';
+
+Map<String, dynamic> chatGptContinuationMetadata(
+  String model,
+  List<dynamic> items,
+) => {
+  _chatGptContextKey: {'model': model, 'items': items},
+};
+
+List<dynamic>? chatGptContinuationItems(Message message) =>
+    (message.metadata?[_chatGptContextKey] as Map?)?['items'] as List<dynamic>?;
+
+bool _hasResponsesAnswer(List<Map<String, dynamic>> items) => items.any(
+  (item) =>
+      item['type'] == 'function_call' ||
+      (item['type'] == 'message' && item['phase'] == 'final_answer'),
+);
+
+/// Count the visible text and tool requests through the normal message
+/// representation. Only opaque items missing from those parts add overhead.
+Map<String, dynamic> messageForContextBudget(Message message) {
+  final items = chatGptContinuationItems(message)?.cast<Map<String, dynamic>>();
+  if (items == null) return message.toJson();
+  final json = Map<String, dynamic>.of(message.toJson());
+  final hasAnswer = _hasResponsesAnswer(items);
+  final opaque = [
+    for (final item in items)
+      if (item['type'] == 'reasoning' ||
+          (hasAnswer &&
+              item['type'] == 'message' &&
+              item['phase'] == 'commentary'))
+        item,
+  ];
+  json.remove('metadata');
+  if (opaque.isNotEmpty) json['metadata'] = opaque;
+  return json;
 }

@@ -9,11 +9,9 @@ import 'package:genkit/genkit.dart';
 
 import 'arabic_search.dart';
 import 'cassette.dart';
-import 'chatgpt_login.dart';
-import 'chatgpt_model.dart';
 import 'dev_translations.dart';
 import 'eval_providers.dart';
-import 'judge.dart' show benchmarkContainsCredential;
+import 'judge.dart' show benchmarkHasCredential, loadEvalBenchmark;
 import 'openrouter_model.dart';
 import 'query_translation.dart';
 
@@ -26,7 +24,19 @@ import 'query_translation.dart';
 /// translation call is recorded in OUTPUT.cassette.jsonl.gz; pass --replay
 /// with that cassette to rerun offline with no key. Each meeting's
 /// story.json `spoken_languages` are its recording's configured languages.
-Future<void> main(List<String> args) async {
+Future<void> main(List<String> args) async =>
+    exit(await runEvalMultilingual(args));
+
+Future<int> runEvalMultilingual(
+  List<String> args, {
+  Map<String, String>? environment,
+  StringSink? outSink,
+  StringSink? errSink,
+  ChatTransport? liveTransport,
+}) async {
+  final env = environment ?? Platform.environment;
+  final outLog = outSink ?? stdout;
+  final errLog = errSink ?? stderr;
   final parser = ArgParser()
     ..addFlag('english-baseline', negatable: false)
     ..addOption('split', allowed: ['dev', 'test'], defaultsTo: 'test')
@@ -47,16 +57,42 @@ Future<void> main(List<String> args) async {
     )
     ..addOption('replay', help: 'Translation cassette to replay offline');
   addEvalProviderOptions(parser);
-  final model = Platform.environment['AGP_E5_TEST_INSTALL'];
+  final model = env['AGP_E5_TEST_INSTALL'];
   late ArgResults options;
   late final EvalProviders providers;
   try {
     options = parser.parse(args);
+  } on FormatException {
+    if (await malformedEvalArgsContainCredential(args, env)) {
+      errLog.writeln('A command argument contains a provider credential.');
+      return 65;
+    }
+    errLog.writeln('Invalid arguments for eval_multilingual.dart.');
+    return 64;
+  }
+  try {
     providers = EvalProviders(
       options,
-      environment: Platform.environment,
+      environment: env,
       args: args,
+      liveOverride: liveTransport,
     );
+    await providers.prepare(offline: true);
+  } on OpenRouterFailure {
+    errLog.writeln('A command argument contains a provider credential.');
+    return 65;
+  } on FormatException catch (error) {
+    if (await malformedEvalArgsContainCredential(args, env)) {
+      errLog.writeln('A command argument contains a provider credential.');
+      return 65;
+    }
+    errLog.writeln(error.message);
+    return 78;
+  } on FileSystemException {
+    errLog.writeln('Could not read the ChatGPT session.');
+    return 78;
+  }
+  try {
     if (options.rest.length != 1) {
       throw const FormatException('Expected one benchmark directory');
     }
@@ -80,20 +116,38 @@ Future<void> main(List<String> args) async {
       File(out).parent.createSync(recursive: true);
     }
   } on FormatException catch (error) {
-    stderr
+    errLog
       ..writeln(error.message)
       ..writeln(
         'Usage: dart run tool/eval_multilingual.dart BENCHMARK [options]',
       )
       ..writeln(parser.usage);
-    exitCode = 64;
-    return;
+    return 64;
   }
 
-  final benchmark = await Benchmark.load(Directory(options.rest.single));
+  final Benchmark benchmark;
+  try {
+    benchmark = await loadEvalBenchmark(
+      Directory(options.rest.single),
+      providers.credentials.contains,
+    );
+  } on OpenRouterFailure {
+    errLog.writeln('The benchmark contains a provider credential.');
+    return 65;
+  }
   final splits = {options.option('split')!};
   final defaultLanguage = options.flag('english-baseline') ? 'en' : null;
   final translationPath = options.option('dev-translations');
+  if (translationPath != null) {
+    final raw = await File(translationPath).readAsString();
+    if (providers.credentials.contains(raw) ||
+        providers.credentials.contains(jsonDecode(raw))) {
+      errLog.writeln(
+        'The dev translation input contains a provider credential.',
+      );
+      return 65;
+    }
+  }
   final translations = translationPath == null
       ? null
       : await loadDevTranslations(benchmark, File(translationPath));
@@ -114,14 +168,23 @@ Future<void> main(List<String> args) async {
         capUsd: double.parse(options.option('spend-cap')!),
         output: options.option('output')!,
         replay: options.option('replay'),
-        environment: Platform.environment,
+        environment: env,
         args: args,
+        liveTransport: liveTransport,
+        providerSetup: providers,
       );
-    } on FormatException catch (error) {
-      stderr.writeln(error.message);
-      exitCode = 78;
+    } on OpenRouterFailure {
+      errLog.writeln('A translation input contains a provider credential.');
       await standard.close();
-      return;
+      return 65;
+    } on FormatException catch (error) {
+      errLog.writeln(error.message);
+      await standard.close();
+      return 78;
+    } on FileSystemException {
+      errLog.writeln('Could not read the ChatGPT session or replay input.');
+      await standard.close();
+      return 78;
     }
   }
   Map<String, Object?>? diagnostic;
@@ -138,7 +201,7 @@ Future<void> main(List<String> args) async {
         defaultLanguage: defaultLanguage,
       ),
     );
-    if (queryTranslation != null) {
+    if (queryTranslation != null && queryTranslation.translatedIds.isNotEmpty) {
       reports.add(
         await evaluateRetrieval(
           benchmark,
@@ -146,6 +209,7 @@ Future<void> main(List<String> args) async {
           adapter: queryTranslation.adapter(),
           adapterId: 'bm25+translation',
           splits: splits,
+          only: queryTranslation.translatedIds,
           defaultLanguage: defaultLanguage,
         ),
       );
@@ -218,7 +282,8 @@ Future<void> main(List<String> args) async {
             defaultLanguage: defaultLanguage,
           ),
         );
-        if (queryTranslation != null) {
+        if (queryTranslation != null &&
+            queryTranslation.translatedIds.isNotEmpty) {
           reports
             ..add(
               await evaluateRetrieval(
@@ -230,6 +295,7 @@ Future<void> main(List<String> args) async {
                 ),
                 adapterId: 'e5+translation',
                 splits: splits,
+                only: queryTranslation.translatedIds,
                 defaultLanguage: defaultLanguage,
               ),
             )
@@ -240,6 +306,7 @@ Future<void> main(List<String> args) async {
                 adapter: queryTranslation.adapter(scores: scores),
                 adapterId: 'hybrid+translation',
                 splits: splits,
+                only: queryTranslation.translatedIds,
                 defaultLanguage: defaultLanguage,
               ),
             );
@@ -269,38 +336,59 @@ Future<void> main(List<String> args) async {
         for (final condition in ['e5', 'hybrid'])
           condition: 'AGP_E5_TEST_INSTALL was not set',
       },
+    if (queryTranslation != null)
+      'translation_partial': queryTranslation.partial,
     'conditions': reports,
     if (diagnostic != null)
       'diagnostics': {'dev_query_translation': diagnostic},
     if (queryTranslation != null)
       'query_translation': queryTranslation.toJson(),
   });
-  stdout.writeln(report);
+  outLog.writeln(report);
   if (options.option('output') case final out?) {
     File(out).writeAsStringSync(report);
   }
   if (queryTranslation?.details['stop_reason'] case final String stop
-      when options.option('replay') == null) {
-    stderr.writeln(
+      when options.option('replay') == null ||
+          queryTranslation!.authorizationFailed) {
+    errLog.writeln(
       '$stop. Partial results saved to ${options.option('output')}.',
     );
-    exitCode = 1;
+    return queryTranslation!.authorizationFailed
+        ? evalAuthorizationExitCode
+        : 1;
   }
   if (queryTranslation?.divergences.isNotEmpty ?? false) {
-    stderr.writeln(queryTranslation!.divergences.join('\n'));
-    stderr.writeln('Replay diverged; see query_translation.replay.');
-    exitCode = 1;
+    errLog.writeln(queryTranslation!.divergences.join('\n'));
+    errLog.writeln('Replay diverged; see query_translation.replay.');
+    return 1;
   }
+  return 0;
 }
 
 /// Each selected question's search wordings, from one recorded translation
 /// call per question.
 class QueryTranslationRun {
-  QueryTranslationRun(this.wordings, this.rows, this.details, this.divergences);
+  QueryTranslationRun(
+    this.wordings,
+    this.rows,
+    this.details,
+    this.divergences, {
+    required this.eligibleIds,
+    this.authorizationFailed = false,
+  });
   final Map<String, List<String>> wordings;
   final List<Map<String, Object?>> rows;
   final Map<String, Object?> details;
   final List<String> divergences;
+  final Set<String> eligibleIds;
+  final bool authorizationFailed;
+
+  late final translatedIds = {
+    for (final row in rows)
+      if (row['status'] == 'ok') row['id']! as String,
+  };
+  bool get partial => translatedIds.length != eligibleIds.length;
 
   /// Translated wordings the encoder refused, per question: dropped, as the
   /// agent drops them, while the search goes on with the others.
@@ -337,6 +425,9 @@ class QueryTranslationRun {
 
   Map<String, Object?> toJson() => {
     ...details,
+    'partial': partial,
+    'translated_question_ids': translatedIds.toList(),
+    'untranslated_question_ids': eligibleIds.difference(translatedIds).toList(),
     'summary': {
       for (final status in rows.map((r) => r['status']).toSet())
         '$status': rows.where((r) => r['status'] == status).length,
@@ -375,56 +466,53 @@ Future<QueryTranslationRun> translateQuestions(
   required Map<String, String> environment,
   required List<String> args,
   ChatTransport? liveTransport,
+  EvalProviders? providerSetup,
 }) async {
-  final cassette = replay == null ? null : readCassetteData(File(replay));
+  final providers =
+      providerSetup ??
+      EvalProviders.configured(
+        provider: provider,
+        environment: environment,
+        args: args,
+        sessionPath: sessionPath,
+        listPrice: listPrice,
+        liveOverride: liveTransport,
+      );
+  final credentials = providers.credentials;
+  final eligible = {
+    for (final q in benchmark.questions)
+      if (splits.contains(q.split) && !q.expectAbstain) q.id,
+  };
+  await providers.prepare(offline: replay != null || targets.isEmpty);
+  if (benchmarkHasCredential(benchmark, credentials.contains)) {
+    throw OpenRouterFailure(credentialInRequest);
+  }
+  final cassette = replay == null
+      ? null
+      : readCassetteData(
+          File(replay),
+          containsCredential: credentials.contains,
+        );
+  final legacy = cassette != null && cassette.header?.harnessVersion == null;
   // Before any provider call, so a paid response always has somewhere to go.
   File(output).parent.createSync(recursive: true);
   final headerMismatch = cassette == null
       ? const <String>[]
       : (cassette.header ?? CassetteHeader()).providerProblems(provider);
   if (headerMismatch.isNotEmpty) {
-    return QueryTranslationRun({}, [], {
-      'provider': provider.flag,
-    }, headerMismatch);
+    return QueryTranslationRun(
+      {},
+      [],
+      {'provider': provider.flag},
+      headerMismatch,
+      eligibleIds: eligible,
+    );
   }
   final selectedModel = modelFor(provider, modelId);
-  ProviderCredential? credential;
-  ChatTransport? live;
   // With no target nothing is sent, so no key or session is needed.
-  if (cassette == null && targets.isNotEmpty) {
-    if (provider == EvalProvider.chatgpt) {
-      if (liveTransport != null) {
-        live = liveTransport;
-      } else {
-        final session = ChatGptSession(
-          sessionPath ?? defaultChatGptSessionPath(environment),
-        );
-        await session.validate();
-        live = chatGptTransport(session.access);
-      }
-    } else {
-      final key = environment['OPENROUTER_API_KEY'];
-      if (liveTransport == null && (key == null || key.trim().isEmpty)) {
-        throw const FormatException(
-          'Set OPENROUTER_API_KEY, or pass --replay CASSETTE.',
-        );
-      }
-      if (key != null && key.trim().isNotEmpty) {
-        try {
-          credential = ProviderCredential(LiveProvider.openrouter, key);
-        } on AgentFailure {
-          throw const FormatException('Invalid OpenRouter API key.');
-        }
-        if (credential.containsOpenRouterCredential(args) ||
-            benchmarkContainsCredential(benchmark, credential)) {
-          throw const FormatException(
-            'An argument or the benchmark contains the OpenRouter API key.',
-          );
-        }
-      }
-      live = liveTransport ?? openRouterTransport(credential!);
-    }
-  }
+  final live = cassette == null && targets.isNotEmpty
+      ? providers.transport(provider)
+      : null;
   final questions = [
     for (final q in benchmark.questions)
       if (splits.contains(q.split) &&
@@ -477,7 +565,7 @@ Future<QueryTranslationRun> translateQuestions(
             q.id,
             // Without a target no request is sent, and no key was read.
             live ?? (_) => throw StateError('No translation target'),
-            credential: credential,
+            containsCredential: credentials.contains,
           )
         : QuestionTape.replay(q.id, cassette.exchanges[q.id] ?? const []);
     final ai = Genkit(isDevEnv: false, promptDir: null);
@@ -491,6 +579,7 @@ Future<QueryTranslationRun> translateQuestions(
         tape,
         ledger,
         replay: cassette != null,
+        legacyRequest: legacy,
       );
       if (targets.isEmpty) throw const AgentFailure('one_language');
       final texts = await evalQueryTranslator(
@@ -499,7 +588,10 @@ Future<QueryTranslationRun> translateQuestions(
       ).translate(q.query, targets);
       wordings[q.id] = searchWordings(q.query, texts, targets);
     } on AgentFailure catch (e) {
-      failure = tape.limits[provider]?.toString() ?? e.code;
+      failure =
+          ledger.authorizationFailure?.code ??
+          tape.limits[provider]?.toString() ??
+          e.code;
       wordings[q.id] = [q.query];
     } finally {
       await ai.shutdown();
@@ -522,37 +614,49 @@ Future<QueryTranslationRun> translateQuestions(
       'failure': failure,
       ...tape.trace(),
     });
-    if (cassette == null && ledger.stopReason != null) break;
+    if (ledger.stopped && !legacy) break;
   }
   files
     ..setHeader(
       CassetteHeader(
+        harnessVersion: legacy ? null : currentHarnessVersion,
         benchmark: benchmark.id,
         benchmarkHash: benchmark.hash,
         splits: sortedSplits,
         capUsd: ledger.capUsd,
-        questionIds: [for (final row in rows) row['id']! as String],
+        questionIds: legacy
+            ? [for (final row in rows) row['id']! as String]
+            : questionIds,
         provider: provider.flag,
         listPrice: ledger.listPrice,
         stopsOnUnknownCharge: ledger.stopOnUnknownCharge,
       ),
     )
     ..write();
-  return QueryTranslationRun(wordings, rows, {
-    'model': selectedModel,
-    'provider': provider.flag,
-    if (ledger.listPrice case final price?)
-      'list_price_per_mtok': [price.input, price.output],
-    if (ledger.stopReason case final stop?) 'stop_reason': '$stop',
-    'targets': targets,
-    'spend': ledger.toJson(),
-    if (replay != null)
-      'replay': {
-        'of': replay,
-        'exact_reproduction': divergences.isEmpty,
-        'divergences': divergences,
-      },
-  }, divergences);
+  return QueryTranslationRun(
+    wordings,
+    rows,
+    {
+      'model': selectedModel,
+      'provider': provider.flag,
+      if (ledger.listPrice case final price?)
+        'list_price_per_mtok': [price.input, price.output],
+      'generation_controls': generationControls(provider),
+      if ((ledger.authorizationFailure ?? ledger.stopReason) case final stop?)
+        'stop_reason': '$stop',
+      'targets': targets,
+      'spend': ledger.toJson(),
+      if (replay != null)
+        'replay': {
+          'of': replay,
+          'exact_reproduction': divergences.isEmpty,
+          'divergences': divergences,
+        },
+    },
+    divergences,
+    eligibleIds: eligible,
+    authorizationFailed: ledger.authorizationFailure != null,
+  );
 }
 
 Future<IndexCoverage> _index(

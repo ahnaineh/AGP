@@ -63,6 +63,7 @@ class Exchange {
     this.error,
     this.request,
     this.hasExplicitRole = true,
+    this.generationControls,
   });
   factory Exchange.fromJson(Map<String, Object?> j) {
     final recordedRole = j['role'] as String?;
@@ -75,6 +76,7 @@ class Exchange {
       body: j['body'] as String?,
       latencyMs: j['latency_ms']! as int,
       error: j['error'] as String?,
+      generationControls: j['generation_controls'] as Map<String, dynamic>?,
     );
   }
   final int sequence;
@@ -96,6 +98,7 @@ class Exchange {
 
   /// The request body, kept in memory for traces only.
   final String? request;
+  final Map<String, dynamic>? generationControls;
 
   Map<String, Object?> toJson() => {
     'seq': sequence,
@@ -105,6 +108,7 @@ class Exchange {
     'body': body,
     'latency_ms': latencyMs,
     'error': ?error,
+    'generation_controls': ?generationControls,
   };
 }
 
@@ -123,22 +127,26 @@ class QuestionTape {
   QuestionTape.record(
     this.questionId,
     ChatTransport live, {
-    this._credential,
+    ProviderCredential? credential,
+    bool Function(Object?)? containsCredential,
     this.judge,
   }) : _live = live,
+       _containsCredential =
+           containsCredential ?? credential?.containsOpenRouterCredential,
        _replay = null;
   QuestionTape.replay(this.questionId, List<Exchange> recorded)
     : _live = null,
       judge = null,
       _replay = recorded,
-      _credential = null;
+      _containsCredential = null;
 
-  final ProviderCredential? _credential;
+  final bool Function(Object?)? _containsCredential;
   final String questionId;
   final ChatTransport? _live, judge;
   final limits = <EvalProvider, EvalUsageLimit>{};
   final List<Exchange>? _replay;
   final exchanges = <Exchange>[];
+  int? get lastLatencyMs => exchanges.lastOrNull?.latencyMs;
 
   /// The first replay mismatch. Genkit reports a failed model call on its
   /// response instead of throwing, so the harness reads this, not exceptions.
@@ -171,6 +179,7 @@ class QuestionTape {
           latencyMs: e.latencyMs,
           error: e.error,
           request: e.error == credentialInRequest ? null : body,
+          generationControls: e.generationControls,
         ),
       );
       if (e.error == credentialInRequest) {
@@ -195,6 +204,7 @@ class QuestionTape {
         latencyMs: watch.elapsedMilliseconds,
         error: error,
         request: request,
+        generationControls: _requestControls(request),
       ),
     );
     if (_containsKey(body)) {
@@ -215,6 +225,7 @@ class QuestionTape {
           body: r.body,
           latencyMs: watch.elapsedMilliseconds,
           request: body,
+          generationControls: _requestControls(body),
         ),
       );
       return r;
@@ -236,13 +247,30 @@ class QuestionTape {
   };
 
   bool _containsKey(String body) {
-    final credential = _credential;
-    if (credential == null) return false;
-    if (credential.containsOpenRouterCredential(body)) return true;
+    final contains = _containsCredential;
+    if (contains == null) return false;
+    if (contains(body)) return true;
     try {
-      return credential.containsOpenRouterCredential(jsonDecode(body));
+      return contains(jsonDecode(body));
     } on FormatException {
       return false;
+    }
+  }
+
+  Map<String, dynamic>? _requestControls(String? body) {
+    if (body == null) return null;
+    try {
+      return switch (jsonDecode(body)) {
+        {'generation_controls': final Map<String, dynamic> controls} =>
+          controls,
+        {'max_tokens': final num cap, 'temperature': final num temp} => {
+          'max_tokens': cap,
+          'temperature': temp,
+        },
+        _ => null,
+      };
+    } on FormatException {
+      return null;
     }
   }
 
@@ -303,16 +331,16 @@ class QuestionTape {
       final redacted =
           e.error == credentialRedacted ||
           (e.body != null && isCredentialRedacted(e.body!));
-      if (e.body != null && (e.status == 200 || redacted)) {
+      if (e.body != null) {
         try {
           final data = jsonDecode(e.body!) as Map<String, Object?>;
           final choices = data['choices'] as List?;
-          if (choices != null && choices.isNotEmpty) {
+          if (e.status == 200 && choices != null && choices.isNotEmpty) {
             message = (choices.first as Map)['message'];
           }
           usage = (data['usage'] as Map?)?.cast<String, Object?>();
         } on Object {
-          message = {'unparseable_body': e.body};
+          if (e.status == 200) message = {'unparseable_body': e.body};
         }
       }
       calls.add({
@@ -323,6 +351,11 @@ class QuestionTape {
         'latency_ms': e.latencyMs,
         'request_messages': (req?['messages'] as List?)?.length,
         'usage': usage,
+        if (e.error != credentialInRequest)
+          if (readEvalTokenUsage(usage)
+              case (input: null, output: _, cached: _) ||
+                  (input: _, output: null, cached: _))
+            'usage_missing': true,
         'response': message,
         if (redacted || e.error == credentialInRequest)
           credentialRedacted: true,
@@ -365,9 +398,12 @@ double? sumExchangeCosts(Iterable<Exchange> exchanges, {bool metered = true}) {
   return total;
 }
 
+const currentHarnessVersion = 2;
+
 /// Optional cassette-level metadata recorded alongside exchanges.
 class CassetteHeader {
   CassetteHeader({
+    this.harnessVersion,
     this.benchmark,
     this.benchmarkHash,
     this.splits,
@@ -380,6 +416,7 @@ class CassetteHeader {
     this.listPrice,
   }) : judgeProvider = judgeProvider ?? provider;
   factory CassetteHeader.fromJson(Map<String, Object?> j) => CassetteHeader(
+    harnessVersion: j['harness_version'] as int?,
     benchmark: j['benchmark'] as String?,
     benchmarkHash: j['benchmark_hash'] as String?,
     splits: (j['splits'] as List?)?.cast<String>(),
@@ -397,6 +434,7 @@ class CassetteHeader {
       _ => null,
     },
   );
+  final int? harnessVersion;
   final String? benchmark;
   final String? benchmarkHash;
   final List<String>? splits;
@@ -424,6 +462,7 @@ class CassetteHeader {
 
   Map<String, Object?> toJson() => {
     'type': 'header',
+    'harness_version': ?harnessVersion,
     'provider': provider,
     'judge_provider': judgeProvider,
     if (listPrice case final price?)
@@ -602,7 +641,10 @@ class RunFiles {
 }
 
 /// Recorded header, per-question expectations and exchanges from a cassette.
-CassetteData readCassetteData(File file) {
+CassetteData readCassetteData(
+  File file, {
+  bool Function(Object?)? containsCredential,
+}) {
   CassetteHeader? header;
   final byQuestion = <String, List<Exchange>>{};
   final questions = <String, RecordedQuestion>{};
@@ -611,7 +653,13 @@ CassetteData readCassetteData(File file) {
   final text = utf8.decode(gzip.decode(file.readAsBytesSync()));
   for (final line in const LineSplitter().convert(text)) {
     if (line.trim().isEmpty) continue;
+    if (containsCredential?.call(line) == true) {
+      throw OpenRouterFailure(credentialInRequest);
+    }
     final j = jsonDecode(line) as Map<String, Object?>;
+    if (containsCredential?.call(j) == true) {
+      throw OpenRouterFailure(credentialInRequest);
+    }
     switch (j['type']) {
       case 'header':
         if (header != null) problems.add('DuplicateRecord(header)');

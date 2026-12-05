@@ -101,19 +101,16 @@ Future<int> runEvalAnswers(
   final ArgResults o;
   try {
     o = parser.parse(args);
-  } on FormatException catch (e) {
-    errLog.writeln(e.message);
+  } on FormatException {
+    if (await malformedEvalArgsContainCredential(args, env)) {
+      errLog.writeln('A command argument contains a provider credential.');
+      return 65;
+    }
+    errLog.writeln('Invalid arguments for eval_answers.dart.');
     return 64;
   }
   final replayPath = o.option('replay');
   final reparse = o.flag('reparse');
-  if (reparse && replayPath == null) {
-    errLog.writeln('--reparse requires --replay CASSETTE.');
-    return 64;
-  }
-  final replay = replayPath == null
-      ? null
-      : _loadReplaySpec(replayPath, errLog);
   late final EvalProviders providers;
   try {
     providers = EvalProviders(
@@ -125,9 +122,38 @@ Future<int> runEvalAnswers(
       judgeOverride: judgeTransport,
     );
   } on FormatException catch (error) {
+    if (await malformedEvalArgsContainCredential(args, env)) {
+      errLog.writeln('A command argument contains a provider credential.');
+      return 65;
+    }
     errLog.writeln(error.message);
     return 64;
   }
+  final credentials = providers.credentials;
+  final _ReplaySpec? replay;
+  try {
+    await providers.prepare(offline: replayPath != null);
+    replay = replayPath == null
+        ? null
+        : _loadReplaySpec(replayPath, errLog, credentials.contains);
+  } on OpenRouterFailure {
+    errLog.writeln(
+      'A command argument or replay input contains a provider credential.',
+    );
+    return 65;
+  } on FormatException catch (error) {
+    errLog.writeln(error.message);
+    return 78;
+  } on FileSystemException {
+    errLog.writeln('Could not read the ChatGPT session or replay input.');
+    return 78;
+  }
+  if (reparse && replayPath == null) {
+    errLog.writeln('--reparse requires --replay CASSETTE.');
+    return 64;
+  }
+  final legacy =
+      replay != null && replay.cassette.header?.harnessVersion == null;
   final provider = providers.provider, judgeProvider = providers.judge;
   if (replay != null) {
     final problems = providers.replayProblems(replay.cassette.header);
@@ -152,21 +178,6 @@ Future<int> runEvalAnswers(
     errLog.writeln(error.message);
     return 64;
   }
-  if (replay == null) {
-    try {
-      await providers.prepare();
-    } on OpenRouterFailure {
-      errLog.writeln('A command argument contains the OpenRouter API key.');
-      return 65;
-    } on FormatException catch (error) {
-      errLog.writeln(error.message);
-      return 78;
-    } on FileSystemException {
-      errLog.writeln('Could not read the ChatGPT session.');
-      return 78;
-    }
-  }
-  final credential = providers.credential;
   final live = replay == null ? providers.transport(provider) : null;
   final liveJudge = replay == null
       ? providers.transport(judgeProvider, grading: true)
@@ -205,9 +216,14 @@ Future<int> runEvalAnswers(
     tokenReporting: providers.tokenReporting,
     listPrice: providers.listPrice ?? replay?.cassette.header?.listPrice,
   );
-  final benchmark = await Benchmark.load(Directory(o.option('benchmark')!));
-  if (benchmarkContainsCredential(benchmark, credential)) {
-    errLog.writeln('The benchmark contains the OpenRouter API key.');
+  final Benchmark benchmark;
+  try {
+    benchmark = await loadEvalBenchmark(
+      Directory(o.option('benchmark')!),
+      credentials.contains,
+    );
+  } on OpenRouterFailure {
+    errLog.writeln('The benchmark contains a provider credential.');
     return 65;
   }
   final split = o.option('split')!;
@@ -263,7 +279,7 @@ Future<int> runEvalAnswers(
         );
       }
       final hasSplitInfo = replay.questionIds.every(
-        (id) => replay.expectedQuestions[id]?.split != null,
+        (id) => replay!.expectedQuestions[id]?.split != null,
       );
       expectedIds = hasSplitInfo
           ? {
@@ -333,7 +349,7 @@ Future<int> runEvalAnswers(
         ? QuestionTape.record(
             q.id,
             live!,
-            credential: credential,
+            containsCredential: credentials.contains,
             judge: liveJudge,
           )
         : QuestionTape.replay(
@@ -349,6 +365,7 @@ Future<int> runEvalAnswers(
           tape,
           ledger,
           replay: replay != null,
+          legacyRequest: legacy,
         );
     final ai = Genkit(isDevEnv: false, promptDir: null);
     // A separate instance, so the translation model can share the agent's
@@ -414,7 +431,8 @@ Future<int> runEvalAnswers(
     return () async {
       Map<String, Object?>? judgement;
       String? judgeError;
-      if (answer != null) {
+      var authorizationFailure = ledger.authorizationFailure;
+      if (answer != null && authorizationFailure == null) {
         final judge = Genkit(isDevEnv: false, promptDir: null);
         try {
           judgement = await judgeAnswer(
@@ -426,6 +444,7 @@ Future<int> runEvalAnswers(
           );
         } catch (e) {
           judgeError = '$e';
+          if (e is EvalAuthorizationFailure) authorizationFailure = e;
         } finally {
           await judge.shutdown();
         }
@@ -464,7 +483,7 @@ Future<int> runEvalAnswers(
         'category': q.category,
         'query': q.query,
         'status': answer == null ? 'failed' : 'answered',
-        'failure': outcome?.failure ?? crash,
+        'failure': outcome?.failure ?? crash ?? authorizationFailure?.code,
         'answer': answer?.text,
         'answer_status': answer == null
             ? null
@@ -474,7 +493,9 @@ Future<int> runEvalAnswers(
         'grounded_citations': grounded,
         'judgement': judgement,
         'judge_error': ?judgeError,
-        'score': scoreForVerdict(verdict),
+        'score': !legacy && (judgeError != null || authorizationFailure != null)
+            ? null
+            : scoreForVerdict(verdict),
         'grading': grading,
         'model_calls': outcome?.modelCalls,
         'tool_calls': outcome?.toolCalls,
@@ -589,7 +610,7 @@ Future<int> runEvalAnswers(
             ),
           );
         outLog.writeln(
-          '${q.id.padRight(4)} ${(verdict ?? row['status']).toString().padRight(10)}'
+          '${q.id.padRight(4)} ${(judgeError != null ? 'judge_error' : verdict ?? row['status']).toString().padRight(10)}'
           ' ${ledger.progressLabel}  ${q.query}',
         );
       };
@@ -602,7 +623,10 @@ Future<int> runEvalAnswers(
   final concurrency = replay == null ? providers.judgeConcurrency : 1;
   try {
     for (final q in selectedQuestions) {
-      if (replay == null && ledger.stopReason != null) break;
+      if (ledger.authorizationFailure != null ||
+          (replay == null && ledger.stopReason != null)) {
+        break;
+      }
       final finish = await answerQuestion(q);
       pending.add(finish());
       if (pending.length >= concurrency) {
@@ -617,6 +641,7 @@ Future<int> runEvalAnswers(
     files
       ..setHeader(
         CassetteHeader(
+          harnessVersion: legacy ? null : currentHarnessVersion,
           benchmark: benchmark.id,
           benchmarkHash: benchmark.hash,
           splits: splits.toList()..sort(),
@@ -650,6 +675,10 @@ Future<int> runEvalAnswers(
       'judge_model': judgeId,
       'provider': provider.flag,
       'judge_provider': judgeProvider.flag,
+      'generation_controls': {
+        'assistant': generationControls(provider),
+        'judge': generationControls(judgeProvider),
+      },
       if (judgeProvider == EvalProvider.claudeCode)
         'judge_concurrency': concurrency,
       if (ledger.listPrice case final price?)
@@ -681,13 +710,17 @@ Future<int> runEvalAnswers(
       },
     'splits': splits.toList()..sort(),
     'question_ids': [for (final r in rows) r['id']! as String],
-    'summary': summarizeRows(rows),
+    'summary': summarizeRows(rows, legacyJudgeScores: legacy),
     'by_category': {
       for (final c in rows.map((r) => r['category'] as String).toSet())
-        c: summarizeRows(rows.where((r) => r['category'] == c).toList()),
+        c: summarizeRows(
+          rows.where((r) => r['category'] == c).toList(),
+          legacyJudgeScores: legacy,
+        ),
     },
     'spend': ledger.toJson(),
-    if (ledger.stopReason case final stop?) 'stop_reason': '$stop',
+    if ((ledger.authorizationFailure ?? ledger.stopReason) case final stop?)
+      'stop_reason': '$stop',
     'questions': rows,
   };
   out.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(report));
@@ -703,6 +736,10 @@ Future<int> runEvalAnswers(
   }
   // A replay that did not reproduce the recording is a failed check; the
   // report above still records which questions diverged and why.
+  if (ledger.authorizationFailure case final failure?) {
+    errLog.writeln('$failure. Partial results saved to ${out.path}.');
+    return evalAuthorizationExitCode;
+  }
   if (divergences.isNotEmpty) {
     errLog.writeln(
       'Replay diverged with ${divergences.length} issue(s); see the report.',
@@ -712,6 +749,13 @@ Future<int> runEvalAnswers(
   if (ledger.stopReason case final stop? when replay == null) {
     errLog.writeln('$stop. Partial results saved to ${out.path}.');
     return 1;
+  }
+  final judgeErrors = (report['summary']! as Map)['judge_errors'] as int;
+  if (!legacy && judgeErrors > 0) {
+    errLog.writeln(
+      'Judging incomplete: $judgeErrors question(s) have judge errors.',
+    );
+    return judgeErrorExitCode;
   }
   return 0;
 }
@@ -760,8 +804,15 @@ class _ReplaySpec {
   final Map<String, RecordedQuestion> expectedQuestions;
 }
 
-_ReplaySpec _loadReplaySpec(String cassettePath, StringSink errLog) {
-  final cassette = readCassetteData(File(cassettePath));
+_ReplaySpec _loadReplaySpec(
+  String cassettePath,
+  StringSink errLog,
+  bool Function(Object?) containsCredential,
+) {
+  final cassette = readCassetteData(
+    File(cassettePath),
+    containsCredential: containsCredential,
+  );
   Map<String, Object?>? sidecar;
   const suffix = '.cassette.jsonl.gz';
   final reportFile = File(
@@ -775,6 +826,9 @@ _ReplaySpec _loadReplaySpec(String cassettePath, StringSink errLog) {
           jsonDecode(reportFile.readAsStringSync()) as Map<String, Object?>;
     } on Object {
       sidecar = null;
+    }
+    if (containsCredential(sidecar)) {
+      throw OpenRouterFailure(credentialInRequest);
     }
   }
   final expected = <String, RecordedQuestion>{};

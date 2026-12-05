@@ -94,13 +94,41 @@ judges (`--judge-concurrency`). Use `--judge-model` to select another judge.
 The same provider options work with `rejudge.dart`. Use `--provider chatgpt`
 and `--model` with `--query-translation` in `eval_multilingual.dart`.
 
+The evaluators check arguments and benchmark inputs for the saved ChatGPT access
+and refresh tokens and the configured OpenRouter key. If a credential is present,
+the evaluator exits 65 before sending a prompt. The transport also screens
+requests and provider replies before writing artifacts.
+
+OpenRouter sends a 4,096-token output cap and temperature 0. The ChatGPT plan
+endpoint uses provider defaults for both fields, matching the desktop app and the
+[Sign in with ChatGPT request limits](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).
+Check `generation_controls` in the run config or cassette exchange. A null field
+means the endpoint supplies the default.
+
 Plan runs report input, output, and cached tokens, with zero per-call charges.
-`--list-price-per-mtok in,out` estimates list-price spend using USD rates per
-million input and output tokens, with cached tokens included in the input.
-A usage-limit stop saves the partial report and cassette. Use `--only` with
-a new output path to rerun selected questions. For offline replay or regrading
-from a cassette, pass `--replay` and the recorded provider and model flags.
-Replay needs no session or judge process. Older cassettes use OpenRouter.
+`--list-price-per-mtok in,out` estimates list price in USD per million input and
+output tokens, with cached tokens included in the input. The spend ledger counts
+calls with unknown token usage under `usage_missing` and flags the affected token
+totals and list-price estimate as lower bounds. Usage reported by an incomplete
+reply counts even when the next attempt succeeds. Replay journals use the
+original exchange durations.
+
+An authorization failure (ChatGPT HTTP 401/403 or OpenRouter HTTP 401) saves the
+partial results and exits 77. A live subscription usage-limit stop saves the
+partial results and exits 1. Use `--only` with a fresh output path to resume
+selected questions.
+
+For new answer runs, judge failures appear under `judge_error` with a null score.
+They are counted under `judge_errors` and excluded from `mean_score`. The evaluator
+exits 2 if grading is incomplete. A failed regrade saves the previous valid grade
+and the failed attempt. Replays of older cassettes without `harness_version`
+preserve their published zero-score treatment and historical exit behavior.
+
+For offline replay or regrading from a cassette, pass `--replay` and the recorded
+provider and model flags. Replay needs no provider sign-in or judge process. Older
+cassettes without provider fields default to OpenRouter. The original AMI agent
+requests use the prompt from the pinned AMI revision. Run [the offline reproduction
+script](reproduce.sh) for those historical results.
 
 ### Cross-lingual query translation
 
@@ -114,5 +142,11 @@ dart run tool/eval_multilingual.dart ../../eval/benchmarks/cedar --split dev \
 dart run tool/eval_multilingual.dart ../../eval/benchmarks/cedar --split dev \
   --query-translation --replay ../../eval/results/RUN/cedar-dev-retrieval.json.cassette.jsonl.gz --output /tmp/replay.json
 ```
+
+The retrieval report sets `translation_partial` when any answerable question in
+the split lacks a successful translation, including when `--only` limits the run
+or a quota stops it early. It lists translated and untranslated IDs under
+`query_translation`. Conditions with `+translation` aggregate only successfully
+translated questions. The baseline conditions still cover the whole split.
 
 Options: `--e5 DIR` adds local E5 semantic search; `--single-result-chars N` (single retrieval only) raises the character cap on its one search result from the app's 7,000, so the baseline can see all 15 passages for a budget-matched comparison; `--max-model-calls` and `--max-tool-calls` set the per-question budget (defaults 24 and 120, as in the app); `--now` pins the date the assistant sees (default 2026-12-01T09:00Z) so a recording replays on any day; `--only id,id` limits the questions. Replays with `--e5` need the same E5 model files, and assume E5 scores are identical on the replaying machine.

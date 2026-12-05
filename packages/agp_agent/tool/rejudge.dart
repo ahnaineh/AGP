@@ -62,12 +62,15 @@ Future<int> runRejudge(
   final ArgResults o;
   try {
     o = parser.parse(args);
-  } on FormatException catch (e) {
-    errLog.writeln(e.message);
+  } on FormatException {
+    if (await malformedEvalArgsContainCredential(args, env)) {
+      errLog.writeln('A command argument contains a provider credential.');
+      return 65;
+    }
+    errLog.writeln('Invalid arguments for rejudge.dart.');
     return 64;
   }
   final replayPath = o.option('replay');
-  final replay = replayPath == null ? null : readCassetteData(File(replayPath));
   late final EvalProviders providers;
   try {
     providers = EvalProviders(
@@ -78,9 +81,36 @@ Future<int> runRejudge(
       liveOverride: liveTransport,
     );
   } on FormatException catch (error) {
+    if (await malformedEvalArgsContainCredential(args, env)) {
+      errLog.writeln('A command argument contains a provider credential.');
+      return 65;
+    }
     errLog.writeln(error.message);
     return 64;
   }
+  final credentials = providers.credentials;
+  final CassetteData? replay;
+  try {
+    await providers.prepare(answers: false, offline: replayPath != null);
+    replay = replayPath == null
+        ? null
+        : readCassetteData(
+            File(replayPath),
+            containsCredential: credentials.contains,
+          );
+  } on OpenRouterFailure {
+    errLog.writeln(
+      'A command argument or replay input contains a provider credential.',
+    );
+    return 65;
+  } on FormatException catch (error) {
+    errLog.writeln(error.message);
+    return 78;
+  } on FileSystemException {
+    errLog.writeln('Could not read the ChatGPT session or replay input.');
+    return 78;
+  }
+  final legacy = replay != null && replay.header?.harnessVersion == null;
   final judgeProvider = providers.judge;
   if (replay != null) {
     final problems = providers.replayProblems(replay.header);
@@ -88,21 +118,7 @@ Future<int> runRejudge(
       errLog.writeln(problems.join('\n'));
       return 1;
     }
-  } else {
-    try {
-      await providers.prepare(answers: false);
-    } on OpenRouterFailure {
-      errLog.writeln('A command argument contains the OpenRouter API key.');
-      return 65;
-    } on FormatException catch (error) {
-      errLog.writeln(error.message);
-      return 78;
-    } on FileSystemException {
-      errLog.writeln('Could not read the ChatGPT session.');
-      return 78;
-    }
   }
-  final credential = providers.credential;
   final out = File(o.option('output')!);
   if (out.existsSync()) {
     errLog.writeln('Refusing to overwrite ${out.path}');
@@ -119,10 +135,14 @@ Future<int> runRejudge(
     return 64;
   }
   final reportPath = o.option('report')!;
-  final report =
-      jsonDecode(File(reportPath).readAsStringSync()) as Map<String, Object?>;
-  if (credential?.containsOpenRouterCredential(report) == true) {
-    errLog.writeln('The input report contains the OpenRouter API key.');
+  final rawReport = File(reportPath).readAsStringSync();
+  if (credentials.contains(rawReport)) {
+    errLog.writeln('The input report contains a provider credential.');
+    return 65;
+  }
+  final report = jsonDecode(rawReport) as Map<String, Object?>;
+  if (credentials.contains(report)) {
+    errLog.writeln('The input report contains a provider credential.');
     return 65;
   }
   final rows = (report['questions']! as List)
@@ -145,9 +165,14 @@ Future<int> runRejudge(
     errLog.writeln('Cannot replay $replayPath: ${replay.problems.join('; ')}.');
     return 65;
   }
-  final benchmark = await Benchmark.load(Directory(o.option('benchmark')!));
-  if (benchmarkContainsCredential(benchmark, credential)) {
-    errLog.writeln('The benchmark contains the OpenRouter API key.');
+  final Benchmark benchmark;
+  try {
+    benchmark = await loadEvalBenchmark(
+      Directory(o.option('benchmark')!),
+      credentials.contains,
+    );
+  } on OpenRouterFailure {
+    errLog.writeln('The benchmark contains a provider credential.');
     return 65;
   }
   final questions = {for (final q in benchmark.questions) q.id: q};
@@ -195,9 +220,13 @@ Future<int> runRejudge(
     utf8.decode(gzip.decode(tracesFile.readAsBytesSync())),
   )) {
     if (line.trim().isEmpty) continue;
+    if (credentials.contains(line)) {
+      errLog.writeln('An input trace contains a provider credential.');
+      return 65;
+    }
     final t = Map<String, Object?>.from(jsonDecode(line) as Map);
-    if (credential?.containsOpenRouterCredential(t) == true) {
-      errLog.writeln('An input trace contains the OpenRouter API key.');
+    if (credentials.contains(t)) {
+      errLog.writeln('An input trace contains a provider credential.');
       return 65;
     }
     final tid = t['id'] as String?;
@@ -332,7 +361,11 @@ Future<int> runRejudge(
         : null;
     final recorded = replay?.exchanges[id] ?? const <Exchange>[];
     final tape = replay == null
-        ? QuestionTape.record(id, live!, credential: credential)
+        ? QuestionTape.record(
+            id,
+            live!,
+            containsCredential: credentials.contains,
+          )
         : QuestionTape.replay(id, recorded);
     // Each paid attempt has one identity: new for a live call, the recorded
     // one on replay (derived from the exchanges for older cassettes), so
@@ -373,6 +406,7 @@ Future<int> runRejudge(
         tape,
         ledger,
         replay: replay != null,
+        legacyRequest: legacy,
       );
       final judgement = await judgeAnswer(
         ai,
@@ -471,7 +505,10 @@ Future<int> runRejudge(
   final selectedRows = rows.where((r) => only.contains(r['id'])).toList();
   final concurrency = replay == null ? providers.judgeConcurrency : 1;
   for (var i = 0; i < selectedRows.length; i += concurrency) {
-    if (replay == null && ledger.stopReason != null) break;
+    if (ledger.authorizationFailure != null ||
+        (replay == null && ledger.stopReason != null)) {
+      break;
+    }
     await Future.wait(selectedRows.skip(i).take(concurrency).map(grade));
   }
   // Every row's trace, with its cited passages, so the output can be
@@ -491,6 +528,7 @@ Future<int> runRejudge(
   files
     ..setHeader(
       CassetteHeader(
+        harnessVersion: legacy ? null : currentHarnessVersion,
         benchmark: benchmark.id,
         benchmarkHash: benchmark.hash,
         capUsd: ledger.capUsd,
@@ -520,22 +558,31 @@ Future<int> runRejudge(
         'provider': providers.provider.flag,
         'judge_provider': judgeProvider.flag,
         'judge_model': judgeId,
+        'generation_controls': generationControls(judgeProvider),
         if (judgeProvider == EvalProvider.claudeCode)
           'judge_concurrency': concurrency,
         if (ledger.listPrice case final price?)
           'list_price_per_mtok': [price.input, price.output],
       },
-      if (ledger.stopReason case final stop?) 'stop_reason': '$stop',
+      if ((ledger.authorizationFailure ?? ledger.stopReason) case final stop?)
+        'stop_reason': '$stop',
       // An earlier re-grade of the input report, kept with its spend.
       'previous': ?previousRejudged,
     }
-    ..['summary'] = summarizeRows(rows)
+    ..['summary'] = summarizeRows(rows, legacyJudgeScores: legacy)
     ..['by_category'] = {
       for (final c in rows.map((r) => r['category']! as String).toSet())
-        c: summarizeRows(rows.where((r) => r['category'] == c).toList()),
+        c: summarizeRows(
+          rows.where((r) => r['category'] == c).toList(),
+          legacyJudgeScores: legacy,
+        ),
     };
   out.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(report));
   outLog.writeln(jsonEncode(report['summary']));
+  if (ledger.authorizationFailure case final failure?) {
+    errLog.writeln('$failure. Partial results saved to ${out.path}.');
+    return evalAuthorizationExitCode;
+  }
   if (ledger.stopReason case final stop? when replay == null) {
     errLog.writeln('$stop. Partial results saved to ${out.path}.');
   }
@@ -543,7 +590,13 @@ Future<int> runRejudge(
     errLog.writeln(
       'Rejudge failed on ${errors.length} question(s): ${(errors.keys.toList()..sort()).join(', ')}',
     );
-    return 1;
+    return legacy ? 1 : judgeErrorExitCode;
+  }
+  if (!legacy && rows.any((row) => row.containsKey('judge_error'))) {
+    errLog.writeln(
+      'Judging incomplete: the report still contains judge errors.',
+    );
+    return judgeErrorExitCode;
   }
   return 0;
 }

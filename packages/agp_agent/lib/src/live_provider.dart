@@ -1308,9 +1308,12 @@ class LiveModelRegistration {
     return envelope['items'] as List;
   }
 
-  Map<String, dynamic> _metadata(List<dynamic> items) => {
-    _contextKey: {'model': modelId, 'items': items},
-  };
+  Map<String, dynamic> _metadata(List<dynamic> items) =>
+      provider == LiveProvider.chatgpt
+      ? chatGptContinuationMetadata(modelId, items)
+      : {
+          _contextKey: {'model': modelId, 'items': items},
+        };
   void _plain(Part p) {
     if (p.metadata?.isNotEmpty == true) {
       throw const AgentFailure('provider_unsupported_part');

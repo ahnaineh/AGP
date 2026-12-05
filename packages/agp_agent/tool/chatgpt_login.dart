@@ -49,10 +49,11 @@ String defaultChatGptSessionPath(Map<String, String> env) {
 }
 
 class ChatGptSession {
-  ChatGptSession(String path, {this.client}) : file = File(path);
+  ChatGptSession(String path, {this.client, this.onTokens}) : file = File(path);
 
   final File file;
   final http.Client? client;
+  final void Function(String access, String refresh)? onTokens;
   Future<String>? _refreshing;
 
   // Check both the lexical path and its resolved ancestors. A linked
@@ -126,12 +127,13 @@ class ChatGptSession {
       if (value case {
         'client_id': String(isNotEmpty: true),
         'sub': String(isNotEmpty: true),
-        'access_token': String(isNotEmpty: true),
-        'refresh_token': String(isNotEmpty: true),
+        'access_token': final String access,
+        'refresh_token': final String refresh,
         'expires': int(),
         'scope': final String scope,
         'host_id': String(isNotEmpty: true),
-      } when _hasPlanScope(scope)) {
+      } when access.isNotEmpty && refresh.isNotEmpty && _hasPlanScope(scope)) {
+        onTokens?.call(access, refresh);
         return value.cast<String, Object?>();
       }
     } on FormatException {
@@ -211,6 +213,9 @@ class ChatGptSession {
           .then(http.Response.fromStream)
           .timeout(const Duration(seconds: 30));
       if (response.statusCode == 429) throw const AgentFailure('chatgpt_limit');
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        throw const AgentFailure('chatgpt_authorization');
+      }
       if (response.statusCode != 200) {
         throw FormatException(
           'ChatGPT session request failed (HTTP ${response.statusCode}).',
@@ -462,6 +467,10 @@ class ChatGptSession {
         'refresh_token': current['refresh_token'] as String,
       });
       final rotated = _tokens(grant, current);
+      onTokens?.call(
+        rotated['access_token'] as String,
+        rotated['refresh_token'] as String,
+      );
       await _save(target, rotated);
       return rotated['access_token'] as String;
     });

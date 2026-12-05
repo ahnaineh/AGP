@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:agp_agent/src/live_provider.dart' show messageForContextBudget;
 import 'package:agp_memory/agp_memory.dart';
 import 'package:crypto/crypto.dart';
 import 'package:genkit/genkit.dart';
@@ -183,6 +184,126 @@ void main() {
         'name': _tool,
         'arguments': '{"query":"prices"}',
       });
+    },
+  );
+
+  test(
+    'equivalent ChatGPT tool history has the same context size as chat completions',
+    () async {
+      final toolCall = Map<String, Object?>.of(_output.last)
+        ..['arguments'] = jsonEncode({'query': 'long search query ' * 4000});
+      final chatGptReply = responsesToChat(_responses([toolCall]), _model);
+      final chatReply = jsonDecode(jsonEncode(chatGptReply)) as Map;
+      ((chatReply['choices'] as List).single['message'] as Map).remove(
+        responsesOutputKey,
+      );
+      final ai = Genkit(isDevEnv: false, promptDir: null);
+      addTearDown(ai.shutdown);
+      Future<Message> generate(EvalProvider provider, Object body) async {
+        final model = defineOpenRouterModel(
+          ai,
+          modelId: _model,
+          provider: provider,
+          ledger: SpendLedger(capUsd: 1),
+          transport: (_) async => (status: 200, body: jsonEncode(body)),
+        );
+        return (await ai.generate<Object?, dynamic>(
+          model: model,
+          prompt: 'Test',
+          returnToolRequests: true,
+        )).message!;
+      }
+
+      final chatGpt = await generate(EvalProvider.chatgpt, chatGptReply);
+      final openRouter = await generate(EvalProvider.openrouter, chatReply);
+      expect(jsonEncode(chatGpt.toJson()).length, greaterThan(120000));
+      expect(
+        jsonEncode(messageForContextBudget(chatGpt)),
+        jsonEncode(openRouter.toJson()),
+      );
+      expect(chatGpt.metadata, isNotNull);
+    },
+  );
+
+  test(
+    'missing usage is unknown and an incomplete retry preserves known usage',
+    () async {
+      final requests = <Map<String, dynamic>>[];
+      final client = MockClient((request) async {
+        requests.add(jsonDecode(request.body) as Map<String, dynamic>);
+        if (requests.length == 1) {
+          return http.Response(
+            _sse('response.incomplete', {
+              'status': 'incomplete',
+              'incomplete_details': {'reason': 'fixture'},
+              'usage': {'input_tokens': 20, 'output_tokens': 7},
+            }),
+            200,
+          );
+        }
+        final completed = _responses([
+          {
+            'type': 'message',
+            'role': 'assistant',
+            'status': 'completed',
+            'phase': 'final_answer',
+            'content': [
+              {'type': 'output_text', 'text': 'Two dollars.'},
+            ],
+          },
+        ])..remove('usage');
+        return http.Response(_sse('response.completed', completed), 200);
+      });
+      final ai = Genkit(isDevEnv: false, promptDir: null);
+      addTearDown(ai.shutdown);
+      final tape = QuestionTape.record(
+        'q1',
+        chatGptTransport(() async => _token, client: client),
+      );
+      final ledger = SpendLedger(
+        capUsd: 1,
+        tokenReporting: true,
+        listPrice: (input: 2, output: 5),
+      );
+      final model = defineOpenRouterModel(
+        ai,
+        modelId: _model,
+        provider: EvalProvider.chatgpt,
+        transport: tape.transport,
+        ledger: ledger,
+      );
+      final first = await ai.generate<Object?, dynamic>(
+        model: model,
+        prompt: 'Test',
+      );
+      expect(first.cause, isNotNull);
+      final retry = await ai.generate<Object?, dynamic>(
+        model: model,
+        prompt: 'Retry',
+      );
+      expect(retry.text, 'Two dollars.');
+      expect(ledger.toJson(), containsPair('usage_missing', 1));
+      expect(
+        ledger.toJson(),
+        containsPair('token_totals_are_lower_bounds', true),
+      );
+      expect(
+        ledger.toJson(),
+        containsPair('estimated_list_price_is_lower_bound', true),
+      );
+      expect(ledger.estimatedListPriceUsd, closeTo(0.000075, 1e-12));
+      expect(ledger.promptTokens, 20);
+      expect(ledger.completionTokens, 7);
+      expect(
+        jsonDecode(tape.exchanges.last.body!) as Map,
+        isNot(contains('usage')),
+      );
+      expect(tape.exchanges.first.generationControls, {
+        'max_output_tokens': null,
+        'temperature': null,
+      });
+      expect(requests, everyElement(isNot(contains('temperature'))));
+      expect(requests, everyElement(isNot(contains('max_output_tokens'))));
     },
   );
 

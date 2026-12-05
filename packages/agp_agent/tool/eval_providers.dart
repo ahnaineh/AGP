@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:agp_agent/agp_agent.dart';
 import 'package:args/args.dart';
 import 'package:genkit/genkit.dart';
@@ -6,6 +8,7 @@ import 'cassette.dart';
 import 'chatgpt_login.dart';
 import 'chatgpt_model.dart';
 import 'claude_code_model.dart';
+import 'eval_credentials.dart';
 import 'openrouter_model.dart';
 
 const openRouterEvalModel = 'anthropic/claude-haiku-5.5';
@@ -41,23 +44,46 @@ void addEvalProviderOptions(ArgParser parser, {bool judge = false}) {
 class EvalProviders {
   EvalProviders(
     ArgResults options, {
+    required Map<String, String> environment,
+    required List<String> args,
+    bool judging = false,
+    ChatTransport? liveOverride,
+    ChatTransport? judgeOverride,
+  }) : this.configured(
+         provider: EvalProvider.values.byName(options.option('provider')!),
+         sessionPath: options.option('chatgpt-session'),
+         listPrice: _listPrice(options.option('list-price-per-mtok')),
+         requestedJudge: judging ? options.option('judge-provider') : null,
+         concurrencyOption: judging
+             ? options.option('judge-concurrency')
+             : null,
+         environment: environment,
+         args: args,
+         judging: judging,
+         liveOverride: liveOverride,
+         judgeOverride: judgeOverride,
+       );
+
+  EvalProviders.configured({
+    required this.provider,
     required this.environment,
     required this.args,
+    this.sessionPath,
+    this.listPrice,
     this.judging = false,
     this.liveOverride,
     this.judgeOverride,
-  }) : provider = EvalProvider.values.byName(options.option('provider')!),
-       sessionPath = options.option('chatgpt-session'),
-       listPrice = _listPrice(options.option('list-price-per-mtok')) {
+    String? requestedJudge,
+    String? concurrencyOption,
+  }) {
     judge = judging
         ? EvalProvider.values.firstWhere(
-            (p) =>
-                p.flag == (options.option('judge-provider') ?? provider.flag),
+            (p) => p.flag == (requestedJudge ?? provider.flag),
           )
         : provider;
-    final concurrency = judging
-        ? int.tryParse(options.option('judge-concurrency')!)
-        : 1;
+    final concurrency = concurrencyOption == null
+        ? 1
+        : int.tryParse(concurrencyOption);
     if (concurrency == null || concurrency < 1) {
       throw const FormatException(
         '--judge-concurrency must be a positive integer.',
@@ -75,7 +101,7 @@ class EvalProviders {
   late final int judgeConcurrency;
   final String? sessionPath;
   final ListPrice? listPrice;
-  ProviderCredential? credential;
+  final credentials = EvalCredentials();
   ChatGptSession? _session;
 
   bool get tokenReporting => !provider.metered || !judge.metered;
@@ -87,21 +113,25 @@ class EvalProviders {
       );
 
   // Set up only the live routes that this entry point will actually call.
-  Future<void> prepare({bool answers = true}) async {
+  Future<void> prepare({bool answers = true, bool offline = false}) async {
     final routes = {if (answers) provider, if (judging) judge};
-    final needsOpenRouter = routes.contains(EvalProvider.openrouter);
     final key = environment['OPENROUTER_API_KEY'];
-    if (needsOpenRouter && key != null && key.trim().isNotEmpty) {
+    if (key != null && key.trim().isNotEmpty) {
       try {
-        credential = ProviderCredential(LiveProvider.openrouter, key);
-      } on AgentFailure {
-        throw const FormatException(
-          'Invalid OpenRouter API key configuration.',
+        credentials.openRouter = ProviderCredential(
+          LiveProvider.openrouter,
+          key,
         );
+      } on AgentFailure {
+        if (!offline && routes.contains(EvalProvider.openrouter)) {
+          throw const FormatException(
+            'Invalid OpenRouter API key configuration.',
+          );
+        }
       }
-      if (credential!.containsOpenRouterCredential(args)) {
-        throw OpenRouterFailure(credentialInRequest);
-      }
+    }
+    if (credentials.contains(args)) {
+      throw OpenRouterFailure(credentialInRequest);
     }
     final realRoutes = {
       if (answers && liveOverride == null) provider,
@@ -110,16 +140,30 @@ class EvalProviders {
           !(liveOverride != null && (!answers || judge == provider)))
         judge,
     };
-    if (realRoutes.contains(EvalProvider.openrouter) && credential == null) {
+    final needsSession = !offline && realRoutes.contains(EvalProvider.chatgpt);
+    if (sessionPath != null ||
+        needsSession ||
+        (routes.contains(EvalProvider.chatgpt) &&
+            (environment.containsKey('HOME') ||
+                environment.containsKey('XDG_CONFIG_HOME')))) {
+      final path = sessionPath ?? defaultChatGptSessionPath(environment);
+      if (needsSession || await File(path).exists()) {
+        _session = ChatGptSession(
+          path,
+          onTokens: credentials.rememberChatGptTokens,
+        );
+        await _session!.validate();
+      }
+    }
+    if (credentials.contains(args)) {
+      throw OpenRouterFailure(credentialInRequest);
+    }
+    if (!offline &&
+        realRoutes.contains(EvalProvider.openrouter) &&
+        credentials.openRouter == null) {
       throw const FormatException(
         'Set OPENROUTER_API_KEY, or pass --replay CASSETTE.',
       );
-    }
-    if (realRoutes.contains(EvalProvider.chatgpt)) {
-      _session = ChatGptSession(
-        sessionPath ?? defaultChatGptSessionPath(environment),
-      );
-      await _session!.validate();
     }
   }
 
@@ -133,8 +177,13 @@ class EvalProviders {
         : liveOverride;
     return override ??
         switch (route) {
-          EvalProvider.openrouter => openRouterTransport(credential!),
-          EvalProvider.chatgpt => chatGptTransport(_session!.access),
+          EvalProvider.openrouter => openRouterTransport(
+            credentials.openRouter!,
+          ),
+          EvalProvider.chatgpt => chatGptTransport(
+            _session!.access,
+            containsCredential: credentials.contains,
+          ),
           EvalProvider.claudeCode => claudeCodeTransport(),
         };
   }
@@ -176,6 +225,7 @@ ModelRef<dynamic> defineEvalModel(
   QuestionTape tape,
   SpendLedger ledger, {
   required bool replay,
+  bool legacyRequest = false,
 }) => defineOpenRouterModel(
   ai,
   modelId: id,
@@ -183,5 +233,40 @@ ModelRef<dynamic> defineEvalModel(
   ledger: ledger,
   provider: provider,
   questionLimits: tape.limits,
+  legacyRequest: legacyRequest,
+  exchangeLatencyMs: () => tape.lastLatencyMs,
   backoff: replay ? (_) => Duration.zero : null,
 );
+
+// ArgParser and option validation can fail before a route is selected. Inspect
+// the explicit or default session without refreshing it before reporting an
+// invalid invocation.
+Future<bool> malformedEvalArgsContainCredential(
+  List<String> args,
+  Map<String, String> environment,
+) async {
+  String? sessionPath;
+  for (final (i, arg) in args.indexed) {
+    if (arg.startsWith('--chatgpt-session=')) {
+      sessionPath = arg.substring('--chatgpt-session='.length);
+    } else if (arg == '--chatgpt-session' && i + 1 < args.length) {
+      sessionPath = args[i + 1];
+    }
+  }
+  final providers = EvalProviders.configured(
+    provider: EvalProvider.chatgpt,
+    environment: environment,
+    args: args,
+    sessionPath: sessionPath,
+  );
+  try {
+    await providers.prepare(offline: true);
+  } on OpenRouterFailure {
+    return true;
+  } on FormatException {
+    // A missing or invalid session cannot identify a credential.
+  } on FileSystemException {
+    // No session was readable for this malformed invocation.
+  }
+  return false;
+}

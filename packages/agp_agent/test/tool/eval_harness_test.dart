@@ -9,6 +9,7 @@ import '../../tool/cassette.dart' show readCassetteData;
 import '../../tool/claude_code_model.dart';
 import '../../tool/compare_runs.dart';
 import '../../tool/eval_answers.dart';
+import '../../tool/eval_multilingual.dart' show runEvalMultilingual;
 import '../../tool/judge.dart';
 import '../../tool/openrouter_model.dart';
 import '../../tool/rejudge.dart';
@@ -154,7 +155,11 @@ void main() {
           );
         },
       );
-      expect(exitCode, 0, reason: '$logs');
+      expect(
+        exitCode,
+        status == 401 ? evalAuthorizationExitCode : 0,
+        reason: '$logs',
+      );
       expect(
         requests,
         hasLength(1),
@@ -201,6 +206,171 @@ void main() {
       expect(dir.listSync().whereType<File>(), isEmpty);
     },
   );
+
+  test(
+    'both ChatGPT session tokens are screened by all three entry points',
+    () async {
+      const access = 'fake-access-canary-for-round-one';
+      const refresh = 'fake-refresh-canary-for-round-one';
+      final sessionDir = await Directory('/tmp').createTemp('eval-token-test-');
+      addTearDown(() => sessionDir.delete(recursive: true));
+      final session = File('${sessionDir.path}/session.json')
+        ..writeAsStringSync(
+          jsonEncode({
+            'client_id': 'fixture',
+            'sub': 'fixture',
+            'host_id': 'fixture',
+            'scope': 'chatgpt.tokens.use.direct',
+            'expires': 0,
+            'access_token': access,
+            'refresh_token': refresh,
+          }),
+        );
+      expect((await Process.run('chmod', ['600', session.path])).exitCode, 0);
+      final clean = _writeBenchmark(dir, questions: _defaultQuestions());
+      final backupReport = File('${dir.path}/input.json')
+        ..writeAsStringSync('{"questions":[]}');
+      final logs = StringBuffer();
+      const models = ['--provider', 'chatgpt', '--model', 'gpt-fixture'];
+      final sessionArgs = ['--chatgpt-session', session.path];
+      final out = '${dir.path}/blocked.json';
+      Future<({int status, String body})> blocked(String _) async =>
+          fail('Credential-bearing input reached the provider');
+      for (final token in [access, refresh]) {
+        final questions = _defaultQuestions();
+        questions.last['query'] = 'Does this include $token?';
+        final unsafe = _writeBenchmark(
+          dir,
+          name: 'bad-${token == access}',
+          questions: questions,
+        );
+        for (final benchmark in [clean.path, unsafe.path]) {
+          final argLeak = benchmark == clean.path;
+          final output = argLeak ? '$out-$token' : out;
+          final outputArgs = ['--output', output, ...sessionArgs];
+          expect(
+            await runEvalAnswers(
+              ['--benchmark', benchmark, ...outputArgs, ...models],
+              liveTransport: blocked,
+              environment: {},
+              outSink: logs,
+              errSink: logs,
+            ),
+            65,
+          );
+          expect(
+            await runRejudge(
+              [
+                '--benchmark',
+                benchmark,
+                '--report',
+                backupReport.path,
+                '--only',
+                't001',
+                '--judge-provider',
+                'chatgpt',
+                ...outputArgs,
+              ],
+              liveTransport: blocked,
+              environment: {},
+              outSink: logs,
+              errSink: logs,
+            ),
+            65,
+          );
+          expect(
+            await runEvalMultilingual(
+              [benchmark, ...outputArgs, ...models],
+              liveTransport: blocked,
+              environment: {},
+              outSink: logs,
+              errSink: logs,
+            ),
+            65,
+          );
+          expect(File(output).existsSync(), isFalse);
+        }
+        expect(
+          await runEvalAnswers(
+            [
+              '--benchmark',
+              clean.path,
+              '--output',
+              out,
+              ...sessionArgs,
+              ...models,
+            ],
+            environment: {},
+            outSink: logs,
+            errSink: logs,
+            liveTransport: (_) async =>
+                (status: 422, body: 'Provider echoed $token'),
+          ),
+          0,
+        );
+        for (final file in dir.listSync().whereType<File>().where(
+          (f) => f.path.startsWith(out),
+        )) {
+          final bytes = file.readAsBytesSync();
+          expect(
+            utf8.decode(file.path.endsWith('.gz') ? gzip.decode(bytes) : bytes),
+            isNot(contains(token)),
+            reason: file.path,
+          );
+          file.deleteSync();
+        }
+      }
+      expect(
+        logs.toString(),
+        allOf(isNot(contains(access)), isNot(contains(refresh))),
+      );
+    },
+  );
+
+  for (final (provider, status) in [
+    ('chatgpt', 401),
+    ('chatgpt', 403),
+    ('openrouter', 401),
+  ]) {
+    test(
+      '$provider HTTP $status stops before a second answer or judge request',
+      () async {
+        final benchmark = _writeBenchmark(dir, questions: _defaultQuestions());
+        final output = '${dir.path}/authorization.json';
+        final err = StringBuffer();
+        var calls = 0;
+        expect(
+          await runEvalAnswers(
+            [
+              '--benchmark',
+              benchmark.path,
+              '--output',
+              output,
+              '--split',
+              'all',
+              '--provider',
+              provider,
+              '--model',
+              if (provider == 'chatgpt') 'gpt-fixture' else 'test/model',
+            ],
+            liveTransport: (_) async {
+              calls++;
+              return (status: status, body: '{}');
+            },
+            environment: {},
+            errSink: err,
+            outSink: StringBuffer(),
+          ),
+          evalAuthorizationExitCode,
+        );
+        expect(calls, 1);
+        expect(err.toString(), contains('authorization failed'));
+        final report = jsonDecode(File(output).readAsStringSync()) as Map;
+        expect(((report['questions'] as List).single as Map)['score'], isNull);
+        expect((report['summary'] as Map)['mean_score'], isNull);
+      },
+    );
+  }
 
   group('eval_answers record, strict replay, and reparse', () {
     test(
@@ -356,6 +526,10 @@ void main() {
         expect(cassette.header!.judgeProvider, 'claude-code');
         for (final exchanges in cassette.exchanges.values) {
           expect(exchanges.map((e) => e.role), ['agent', 'judge']);
+          expect(exchanges.first.generationControls, {
+            'max_output_tokens': null,
+            'temperature': null,
+          });
         }
         final report = jsonDecode(File(recorded).readAsStringSync()) as Map;
         expect((report['spend'] as Map)['spent_usd'], 0);
@@ -364,6 +538,10 @@ void main() {
           closeTo(.00014, 1e-12),
         );
         expect((report['config'] as Map)['judge_concurrency'], 2);
+        expect((report['config'] as Map)['generation_controls'], {
+          'assistant': {'max_output_tokens': null, 'temperature': null},
+          'judge': <String, Object?>{},
+        });
 
         Future<int> replay(
           String output,
@@ -1150,39 +1328,36 @@ void main() {
       },
     );
 
-    test(
-      'preserves real spend-cap failure, writes partial results, and exits 1',
-      () async {
-        final base = await recordBase();
-        final rejOut = '${dir.path}/partial-rejudge.json';
-        // Cap 0.04 allows d001 (0.05 -> after d001 spent=0.05 >= 0.04), so t001 hits spend_cap.
-        final code = await runRejudge(
-          [
-            '--benchmark',
-            base.bench.path,
-            '--report',
-            base.reportPath,
-            '--only',
-            'd001,t001',
-            '--spend-cap',
-            '0.04',
-            '--output',
-            rejOut,
-          ],
-          liveTransport: _fakeTransport(judgeCost: 0.05),
-          outSink: StringBuffer(),
-          errSink: StringBuffer(),
-        );
-        expect(code, 1);
-        expect(File(rejOut).existsSync(), isTrue);
-        final rep = jsonDecode(File(rejOut).readAsStringSync()) as Map;
-        final rejudged = rep['rejudged'] as Map;
-        expect(rejudged['questions'], ['d001']);
-        final errors = rejudged['errors'] as Map;
-        expect(errors['t001'], contains('OpenRouterFailure(spend_cap'));
-        expect(errors['t001'], isNot(contains('Judge returned no JSON')));
-      },
-    );
+    test('preserves real spend-cap failure and writes partial results', () async {
+      final base = await recordBase();
+      final rejOut = '${dir.path}/partial-rejudge.json';
+      // Cap 0.04 allows d001 (0.05 -> after d001 spent=0.05 >= 0.04), so t001 hits spend_cap.
+      final code = await runRejudge(
+        [
+          '--benchmark',
+          base.bench.path,
+          '--report',
+          base.reportPath,
+          '--only',
+          'd001,t001',
+          '--spend-cap',
+          '0.04',
+          '--output',
+          rejOut,
+        ],
+        liveTransport: _fakeTransport(judgeCost: 0.05),
+        outSink: StringBuffer(),
+        errSink: StringBuffer(),
+      );
+      expect(code, judgeErrorExitCode);
+      expect(File(rejOut).existsSync(), isTrue);
+      final rep = jsonDecode(File(rejOut).readAsStringSync()) as Map;
+      final rejudged = rep['rejudged'] as Map;
+      expect(rejudged['questions'], ['d001']);
+      final errors = rejudged['errors'] as Map;
+      expect(errors['t001'], contains('OpenRouterFailure(spend_cap'));
+      expect(errors['t001'], isNot(contains('Judge returned no JSON')));
+    });
   });
 
   group('review fixes', () {
@@ -1341,6 +1516,77 @@ void main() {
       },
     );
 
+    test(
+      'judge parse errors are unscored, with a legacy replay denominator',
+      () async {
+        final bench = _writeBenchmark(dir, questions: _defaultQuestions());
+        final orig = '${dir.path}/invalid-judge.json';
+        final record = await run(
+          bench,
+          orig,
+          [],
+          live: _fakeTransport(
+            judgeReply: (prompt) =>
+                prompt.contains('Question: What is the backup fee?')
+                ? 'Malformed grade'
+                : '{"propositions":[true],"forbidden_violated":[false],'
+                      '"abstained":false,"verdict":"correct","notes":"ok"}',
+          ),
+        );
+        expect(record.code, judgeErrorExitCode);
+        final summary = record.report!['summary'] as Map;
+        expect(summary['mean_score'], 1.0);
+        expect(summary['judge_errors'], 1);
+        final rows = record.report!['questions'] as List;
+        expect((rows.last as Map)['score'], isNull);
+        final cassette = '$orig.cassette.jsonl.gz';
+        final current = await run(bench, '${dir.path}/current.json', [
+          '--replay',
+          cassette,
+        ]);
+        expect(current.code, judgeErrorExitCode);
+        expect(
+          (current.report!['replay'] as Map)['exact_reproduction'],
+          isTrue,
+        );
+
+        final lines = readLines(cassette);
+        lines.first.remove('harness_version');
+        lines.firstWhere(
+          (r) => r['type'] == 'question' && r['question'] == 't001',
+        )['score'] = 0.0;
+        writeLines(cassette, lines);
+        final legacy = await run(bench, '${dir.path}/legacy.json', [
+          '--replay',
+          cassette,
+        ]);
+        expect(legacy.code, 0);
+        expect((legacy.report!['summary'] as Map)['mean_score'], 0.5);
+        expect((legacy.report!['replay'] as Map)['exact_reproduction'], isTrue);
+      },
+    );
+
+    test('replay journals use the duration saved in each exchange', () async {
+      final bench = _writeBenchmark(dir, questions: _defaultQuestions());
+      final orig = '${dir.path}/timing.json';
+      expect((await run(bench, orig, [], live: _fakeTransport())).code, 0);
+      final cassette = '$orig.cassette.jsonl.gz';
+      final lines = readLines(cassette);
+      final exchanges = lines.where((row) => row.containsKey('seq')).toList();
+      for (final (i, row) in exchanges.indexed) {
+        row['latency_ms'] = 1000 + i;
+      }
+      writeLines(cassette, lines);
+      final output = '${dir.path}/timing-replay.json';
+      expect((await run(bench, output, ['--replay', cassette])).code, 0);
+      final journal = File(
+        '$output.journal.jsonl',
+      ).readAsLinesSync().map(jsonDecode);
+      expect(journal.map((row) => (row as Map)['latency_ms']), [
+        for (final row in exchanges) row['latency_ms'],
+      ]);
+    });
+
     test('a recorded judge transport error replays strictly', () async {
       final bench = _writeBenchmark(dir, questions: _defaultQuestions());
       final orig = '${dir.path}/socket.json';
@@ -1356,7 +1602,7 @@ void main() {
           return fake(body);
         },
       );
-      expect(recorded.code, 0);
+      expect(recorded.code, judgeErrorExitCode);
       final rows = (recorded.report!['questions']! as List)
           .cast<Map<String, Object?>>();
       expect(rows.first['judge_error'], contains('SocketException'));
@@ -1364,7 +1610,7 @@ void main() {
         '--replay',
         '$orig.cassette.jsonl.gz',
       ]);
-      expect(replay.code, 0, reason: replay.err);
+      expect(replay.code, judgeErrorExitCode, reason: replay.err);
       expect((replay.report!['replay']! as Map)['exact_reproduction'], isTrue);
     });
 
@@ -1387,7 +1633,7 @@ void main() {
           return (status: r.status, body: jsonEncode(data));
         },
       );
-      expect(recorded.code, 0);
+      expect(recorded.code, judgeErrorExitCode);
       final report = recorded.report!;
       final rows = (report['questions']! as List).cast<Map<String, Object?>>();
       expect(rows.first['assistant_cost_usd'], isNull);
@@ -1399,21 +1645,19 @@ void main() {
       expect(rows.last['failure'], isNotNull);
       expect((report['summary']! as Map)['assistant_cost_usd'], isNull);
       expect((report['spend']! as Map)['spent_usd'], isNull);
-      final out = StringBuffer();
+      final compareError = StringBuffer();
       expect(
         runCompareRuns(
           ['--split', 'all', '--run', 'x=$orig'],
-          outSink: out,
-          errSink: StringBuffer(),
+          outSink: StringBuffer(),
+          errSink: compareError,
         ),
-        0,
+        65,
       );
-      final row = out
-          .toString()
-          .split('\n')
-          .firstWhere((l) => l.startsWith('| x '));
-      // Assistant cost n/a; the refused judge call cost nothing.
-      expect(row, contains(r'| n/a | $0.0000 |'));
+      expect(
+        compareError.toString(),
+        contains('1 question(s) in split "all" have no score.'),
+      );
     });
 
     test('a subset replay reports only its own spend', () async {
@@ -1572,7 +1816,7 @@ void main() {
                 judgeReply: (_) => jsonEncode({'verdict': 'correct'}),
               ),
             ),
-            1,
+            judgeErrorExitCode,
           );
           // Second and third re-grades succeed.
           final second = '${dir.path}/rejudge-2.json';
@@ -1704,7 +1948,7 @@ void main() {
           '--output',
           capped,
         ], live: _fakeTransport(judgeCost: 0.3));
-        expect(code, 1);
+        expect(code, judgeErrorExitCode);
         final (replayCode, replayed, _) = await rejudgeArgs([
           '--benchmark',
           b.bench.path,
@@ -1717,7 +1961,7 @@ void main() {
           '--output',
           '${dir.path}/capped-subset.json',
         ]);
-        expect(replayCode, 1);
+        expect(replayCode, judgeErrorExitCode);
         final errors = (replayed!['rejudged']! as Map)['errors']! as Map;
         expect(errors['t001'], contains('spend_cap'));
       });
@@ -1998,7 +2242,7 @@ Bob: The delivery fee is now three dollars.
       // so its judge call is refused.
       expect(
         (await run(bench, orig, ['--spend-cap', '0.67'], live: priced())).code,
-        0,
+        judgeErrorExitCode,
       );
       final rows =
           (jsonDecode(File(orig).readAsStringSync()) as Map)['questions']
@@ -2010,7 +2254,11 @@ Bob: The delivery fee is now three dollars.
         '--replay',
         '$orig.cassette.jsonl.gz',
       ]);
-      expect(subset.code, 0, reason: '${subset.report?['replay']}');
+      expect(
+        subset.code,
+        judgeErrorExitCode,
+        reason: '${subset.report?['replay']}',
+      );
     });
 
     test('benchmarks check out with LF even under core.autocrlf', () async {
