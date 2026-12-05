@@ -37,7 +37,9 @@ class _UsageLimitsState extends State<_UsageLimits> {
 
   bool _showProvider(LiveProvider provider) {
     if (widget.provider != null) return provider == widget.provider;
-    return !provider.foregroundChat ||
+    // Self-hosted servers report no limits; show them once they have usage.
+    return !provider.foregroundChat &&
+            provider != LiveProvider.openaiCompatible ||
         (widget.report?.providers.containsKey(provider) ?? false);
   }
 

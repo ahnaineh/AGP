@@ -1218,10 +1218,19 @@ class DesktopController extends ChangeNotifier {
     required ProfileKeyChange keyChange,
     required String key,
     bool authorizeForSession = false,
+    String? baseUrl,
   }) => _changeProviderProfile(() async {
-    final credential = authorizeForSession
-        ? ProviderCredential(provider, key)
-        : null;
+    final compatible = provider == LiveProvider.openaiCompatible;
+    var credential = !authorizeForSession
+        ? null
+        : compatible
+        ? compatibleCredential(
+            baseUrl ??
+                (id == null ? null : _providerProfiles.find(id).baseUrl) ??
+                '',
+            key,
+          )
+        : ProviderCredential(provider, key);
     String? notice;
     ({String id, bool retiredKey}) saved;
     try {
@@ -1232,6 +1241,7 @@ class DesktopController extends ChangeNotifier {
         model: model,
         keyChange: keyChange,
         key: key,
+        baseUrl: baseUrl,
       );
     } on ProviderKeyringException catch (error) {
       // Without a usable keyring, keep the connection and its key for this
@@ -1249,8 +1259,13 @@ class DesktopController extends ChangeNotifier {
         model: model,
         keyChange: ProfileKeyChange.keep,
         key: '',
+        baseUrl: baseUrl,
       );
       notice = _keyringFallbackNotice(error.problem);
+    }
+    // A server edited without a new key reconnects with the saved one.
+    if (compatible && credential != null && key.isEmpty) {
+      credential = await _providerProfiles.authorize(saved.id);
     }
     if (credential != null && !_closing) {
       _connectionCredentials[saved.id] = provider == LiveProvider.openrouter
@@ -1269,7 +1284,8 @@ class DesktopController extends ChangeNotifier {
     if (credential != null &&
         notice == null &&
         (keyChange == ProfileKeyChange.remember ||
-            provider == LiveProvider.local)) {
+            provider == LiveProvider.local ||
+            (compatible && keyChange == ProfileKeyChange.keep))) {
       await _providerProfiles.setAutoConnect(saved.id, true);
     }
     if (saved.retiredKey) await _cleanProviderKeyring();
