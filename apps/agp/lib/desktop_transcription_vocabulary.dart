@@ -131,10 +131,15 @@ bool _distinctiveCase(String term) => term
 /// distinctive terms. Words from an alias are merged into one word that
 /// keeps the first start and the last end. Only words from one speaker
 /// are merged.
+///
+/// A multi-word alias never spans a speech boundary: a speaker change, a
+/// pause over [maxAliasPause], a word that ends a sentence, or one of
+/// [breaks] (seconds where the audio was cut, such as a capture gap).
 List<SpeechWord> applyVocabulary(
   List<SpeechWord> words,
-  List<VocabularyTerm> terms,
-) {
+  List<VocabularyTerm> terms, {
+  List<double> breaks = const [],
+}) {
   if (terms.isEmpty || words.isEmpty) return words;
   final patterns = <(List<String>, String)>[];
   for (final item in terms) {
@@ -161,7 +166,7 @@ List<SpeechWord> applyVocabulary(
       for (var k = 0; k < pattern.length && match; k++) {
         match =
             keys[i + k] == pattern[k] &&
-            words[i + k].speaker == words[i].speaker;
+            (k == 0 || _joined(words[i + k - 1], words[i + k], breaks));
       }
       if (!match) continue;
       final first = words[i], last = words[end - 1];
@@ -183,6 +188,18 @@ List<SpeechWord> applyVocabulary(
   }
   return out;
 }
+
+/// Longer silences usually separate phrases, not syllables of one name.
+const maxAliasPause = 0.5;
+
+final _sentenceEnd = RegExp(r'[.!?؟…。]["”’)\]]*$');
+
+/// Whether [next] continues the same stretch of speech as [previous].
+bool _joined(SpeechWord previous, SpeechWord next, List<double> breaks) =>
+    previous.speaker == next.speaker &&
+    next.start - previous.end <= maxAliasPause &&
+    !_sentenceEnd.hasMatch(previous.text) &&
+    !breaks.any((at) => at > previous.start && at <= next.start);
 
 /// The user's custom transcription vocabulary, saved in the workspace.
 class TranscriptionVocabulary extends ChangeNotifier {
@@ -253,14 +270,34 @@ class TranscriptionVocabulary extends ChangeNotifier {
   Future<void> add(String term, {String? soundsLike}) =>
       _change((terms) => terms..add(_checked(terms, term, soundsLike)));
 
-  Future<void> replace(int index, String term, {String? soundsLike}) =>
+  /// Replaces the term spelled [original]. Terms are found by spelling, not
+  /// position, so earlier queued changes cannot point this at another term.
+  Future<void> replace(String original, String term, {String? soundsLike}) =>
       _change((terms) {
+        final index = _indexOf(terms, original);
         final others = [...terms]..removeAt(index);
         terms[index] = _checked(others, term, soundsLike);
         return terms;
       });
 
-  Future<void> remove(int index) => _change((terms) => terms..removeAt(index));
+  Future<void> remove(String term) => _change((terms) {
+    final index = terms.indexWhere(
+      (item) => item.term.toLowerCase() == term.toLowerCase(),
+    );
+    // Already gone, for example removed twice in a row.
+    if (index >= 0) terms.removeAt(index);
+    return terms;
+  });
+
+  int _indexOf(List<VocabularyTerm> terms, String term) {
+    final index = terms.indexWhere(
+      (item) => item.term.toLowerCase() == term.toLowerCase(),
+    );
+    if (index < 0) {
+      throw VocabularyFailure('"$term" is no longer in the list.');
+    }
+    return index;
+  }
 
   /// Adds every term that is valid and new; returns how many were added.
   Future<int> addAll(Iterable<String> candidates) async {
@@ -279,7 +316,19 @@ class TranscriptionVocabulary extends ChangeNotifier {
     return added;
   }
 
+  Future<void> _queue = Future.value();
+
+  /// Runs changes one at a time. Each edit starts from the list the previous
+  /// change saved, so quick changes in a row never drop a term.
   Future<void> _change(
+    List<VocabularyTerm> Function(List<VocabularyTerm>) edit,
+  ) {
+    final run = _queue.then((_) => _apply(edit));
+    _queue = run.then<void>((_) {}, onError: (Object _) {});
+    return run;
+  }
+
+  Future<void> _apply(
     List<VocabularyTerm> Function(List<VocabularyTerm>) edit,
   ) async {
     if (loadError case final error?) throw VocabularyFailure(error);

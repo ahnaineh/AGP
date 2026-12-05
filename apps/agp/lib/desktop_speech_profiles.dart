@@ -596,16 +596,20 @@ Future<List<SpeechWord>> localSpeech(
       throw const SpeechFailure('The local transcript exceeded 64 MiB.');
     }
     final rows = jsonDecode(await result.readAsString()) as List;
-    return applyVocabulary([
-      for (final row in rows)
-        speechWord(
-          row['start'],
-          row['end'],
-          row['text'],
-          row['speaker'] as String?,
-          overlap: row['overlap'] == true,
-        ),
-    ], vocabulary);
+    return applyVocabulary(
+      [
+        for (final row in rows)
+          speechWord(
+            row['start'],
+            row['end'],
+            row['text'],
+            row['speaker'] as String?,
+            overlap: row['overlap'] == true,
+          ),
+      ],
+      vocabulary,
+      breaks: captureBreaks,
+    );
   } on ProcessException {
     throw const SpeechFailure(
       'Could not start Python. Check that the configured interpreter is executable.',

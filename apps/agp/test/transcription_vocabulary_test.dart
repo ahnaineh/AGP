@@ -67,8 +67,8 @@ void main() {
       await reloaded.load();
       expect(reloaded.terms, list.terms);
 
-      await reloaded.replace(1, 'EECE 503P', soundsLike: 'e e c e');
-      await reloaded.remove(0);
+      await reloaded.replace('eece 503p', 'EECE 503P', soundsLike: 'e e c e');
+      await reloaded.remove('Larkspur');
       final again = TranscriptionVocabulary(root);
       await again.load();
       expect(again.terms, [
@@ -78,6 +78,41 @@ void main() {
       for (final item in [list, reloaded, again]) {
         item.dispose();
       }
+    });
+
+    test('quick changes in a row never lose a term', () async {
+      final list = TranscriptionVocabulary(root);
+      await list.add('Larkspur');
+      // Started together, without waiting: each change must build on the
+      // one before it, not on the list as it was when it was called.
+      final added = list.addAll(['EECE 503P', 'Nour', 'Larkspur']);
+      final changes = [
+        list.add('Aseel', soundsLike: 'a seal'),
+        added,
+        list.replace('Larkspur', 'Larkspur', soundsLike: 'lark spur'),
+        list.remove('Nour'),
+        list.add('أسيل'),
+        list.remove('Nour'),
+      ];
+      await Future.wait(changes);
+      expect(await added, 2);
+      final expected = [
+        (term: 'Larkspur', soundsLike: 'lark spur'),
+        (term: 'EECE 503P', soundsLike: null),
+        (term: 'Aseel', soundsLike: 'a seal'),
+        (term: 'أسيل', soundsLike: null),
+      ];
+      expect(list.terms, expected);
+      // A failed change does not block the ones queued after it.
+      final failed = list.add('aseel');
+      final after = list.add('Haddad');
+      await expectLater(failed, throwsA(isA<VocabularyFailure>()));
+      await after;
+      final saved = TranscriptionVocabulary(root);
+      await saved.load();
+      expect(saved.terms, [...expected, (term: 'Haddad', soundsLike: null)]);
+      list.dispose();
+      saved.dispose();
     });
 
     test('rejects duplicates, long terms and unsafe characters', () async {
@@ -176,6 +211,32 @@ void main() {
       // Words from two speakers are never merged.
       expect(after.last.text, 'spur');
       expect(applyVocabulary(before, const []), same(before));
+    });
+
+    test('aliases never span a pause, sentence end, speaker or gap', () {
+      String fixed(List<SpeechWord> words, {List<double> breaks = const []}) =>
+          applyVocabulary(
+            words,
+            _terms,
+            breaks: breaks,
+          ).map((word) => word.text).join(' ');
+      // Control: one stretch of speech is merged.
+      expect(fixed([_w(0, 'lark'), _w(.4, 'spur')]), 'Larkspur');
+      // A pause longer than half a second.
+      expect(fixed([_w(0, 'lark'), _w(1.0, 'spur')]), 'lark spur');
+      // The first word ends a sentence, in English or Arabic.
+      expect(fixed([_w(0, 'lark.'), _w(.4, 'Spur')]), 'lark. Spur');
+      expect(fixed([_w(0, 'lark?'), _w(.4, 'spur')]), 'lark? spur');
+      expect(fixed([_w(0, 'lark؟'), _w(.4, 'spur')]), 'lark؟ spur');
+      // A speaker turn.
+      expect(fixed([_w(0, 'lark'), _w(.4, 'spur', speaker: '2')]), 'lark spur');
+      // A capture gap between the words.
+      expect(
+        fixed([_w(0, 'lark'), _w(.4, 'spur')], breaks: [.35]),
+        'lark spur',
+      );
+      // A comma is not a sentence end.
+      expect(fixed([_w(0, 'lark,'), _w(.4, 'spur')]), 'Larkspur');
     });
 
     test('plain names keep the case the engine chose', () {
