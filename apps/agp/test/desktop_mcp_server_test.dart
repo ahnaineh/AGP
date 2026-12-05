@@ -160,75 +160,101 @@ void main() {
       );
     }
 
-    test(
-      'a compacted MCP reply preserves text alongside structured data',
-      () async {
-        final prefix = 'Plugin text ' * 25;
-        const metadata = {'status': 'ready', 'cursor': 'next-page'};
-        final server = mcp.StreamableMcpServer(
-          host: '127.0.0.1',
-          port: 0,
-          path: '/mcp',
-          serverFactory: (_) =>
-              mcp.McpServer(
-                const mcp.Implementation(name: 'mixed-plugin', version: '1'),
-              )..registerTool(
-                'read_detail',
-                description: 'Read details alongside status metadata.',
-                inputSchema: mcp.JsonSchema.object(),
-                annotations: const mcp.ToolAnnotations(readOnlyHint: true),
-                callback: (_, _) async => mcp.CallToolResult(
-                  content: [
-                    mcp.TextContent(text: jsonEncode(metadata)),
-                    mcp.TextContent(text: '$prefix${'overflow ' * 4000}'),
-                  ],
-                  structuredContent: metadata,
-                ),
-              ),
-        );
-        await server.start();
-        addTearDown(server.stop);
-        await c.mcp.addFromJson(
-          jsonEncode({
-            'mcpServers': {
-              'mixed': {'url': 'http://127.0.0.1:${server.boundPort}/mcp'},
+    for (final pretty in [false, true]) {
+      test(
+        'a compacted MCP reply preserves distinct text with a ${pretty ? 'formatted' : 'compact'} JSON mirror',
+        () async {
+          const advisory =
+              'The delivery was cancelled; do not use the scheduled date.';
+          const distinctJson = '{"status":"cancelled"}';
+          final text = '$advisory\n$distinctJson\n${'Plugin text ' * 4000}';
+          final metadata = {
+            'status': 'scheduled',
+            'cursor': 'next-page',
+            'details': {
+              'ids': ['q' * 512],
+              'priority': 1,
             },
-          }),
-        );
-        await c.mcp.reconnect('mixed');
-        expect(c.mcp.servers.single.status, McpStatus.connected);
+          };
+          final mirror = pretty
+              ? const JsonEncoder.withIndent('  ').convert({
+                  'details': {
+                    'priority': 1.0,
+                    'ids': ['q' * 512],
+                  },
+                  'cursor': 'next-page',
+                  'status': 'scheduled',
+                })
+              : jsonEncode(metadata);
+          final server = mcp.StreamableMcpServer(
+            host: '127.0.0.1',
+            port: 0,
+            path: '/mcp',
+            serverFactory: (_) =>
+                mcp.McpServer(
+                  const mcp.Implementation(name: 'mixed-plugin', version: '1'),
+                )..registerTool(
+                  'read_detail',
+                  description: 'Read details alongside status metadata.',
+                  inputSchema: mcp.JsonSchema.object(),
+                  annotations: const mcp.ToolAnnotations(readOnlyHint: true),
+                  callback: (_, _) async => mcp.CallToolResult(
+                    content: [
+                      mcp.TextContent(text: mirror),
+                      const mcp.TextContent(text: advisory),
+                      const mcp.TextContent(text: distinctJson),
+                      mcp.TextContent(text: 'Plugin text ' * 4000),
+                    ],
+                    structuredContent: metadata,
+                  ),
+                ),
+          );
+          await server.start();
+          addTearDown(server.stop);
+          await c.mcp.addFromJson(
+            jsonEncode({
+              'mcpServers': {
+                'mixed': {'url': 'http://127.0.0.1:${server.boundPort}/mcp'},
+              },
+            }),
+          );
+          await c.mcp.reconnect('mixed');
+          expect(c.mcp.servers.single.status, McpStatus.connected);
 
-        c.configure(offlineProvider());
-        Map<String, dynamic>? delivered;
-        var step = 0;
-        await c.ask(
-          'Read the plugin details.',
-          client: MockClient((request) async {
-            if (step++ == 0) {
-              return openAiResponse(
-                call('mcp__mixed__read_detail', {}, 'detail'),
+          c.configure(offlineProvider());
+          Map<String, dynamic>? delivered;
+          var step = 0;
+          await c.ask(
+            'Read the plugin details.',
+            client: MockClient((request) async {
+              if (step++ == 0) {
+                return openAiResponse(
+                  call('mcp__mixed__read_detail', {}, 'detail'),
+                );
+              }
+              final input = _json(jsonDecode(request.body))['input'] as List;
+              final output = input.singleWhere(
+                (item) => item['type'] == 'function_call_output',
               );
-            }
-            final input = _json(jsonDecode(request.body))['input'] as List;
-            final output = input.singleWhere(
-              (item) => item['type'] == 'function_call_output',
-            );
-            delivered = _json(jsonDecode(output['output'] as String));
-            return openAiResponse(
-              message('{"answer":"Details read.","citations":[]}'),
-            );
-          }),
-        );
-        expect(c.turns.single.status.name, 'succeeded');
-        expect(delivered, contains('shortened'));
-        expect(delivered!['result'], {
-          'text': '$prefix…',
-          'structuredContent': metadata,
-        });
-      },
-    );
+              delivered = _json(jsonDecode(output['output'] as String));
+              return openAiResponse(
+                message('{"answer":"Details read.","citations":[]}'),
+              );
+            }),
+          );
+          expect(c.turns.single.status.name, 'succeeded');
+          expect(delivered, contains('shortened'));
+          expect(delivered!['result'], {
+            'text': '${text.substring(0, 300)}…',
+            'structuredContent': metadata,
+          });
+        },
+      );
+    }
 
-    test('a compacted MCP transcript page keeps a usable cursor', () async {
+    test('a compacted MCP transcript page resumes inside a shortened turn', () async {
+      final firstText = 'word ' * 60;
+      final remainingText = 'The next undelivered words. ${'other ' * 100}end.';
       await c.importTranscript(
         meeting: Meeting(
           id: 'paged',
@@ -238,12 +264,16 @@ void main() {
         ),
         sourceId: 'paged-transcript',
         revision: 1,
-        text: '${'word ' * 200}last page',
+        text: '$firstText$remainingText',
       );
       final transcript = await transcriptTool();
-      const args = {'meeting_id': 'paged', 'max_chars': 400};
+      const args = {'meeting_id': 'paged', 'max_chars': 1000};
       final original = _json(_json(await transcript.call(args))['result']);
-      expect((original['turns'] as List).single['text'], 'word ' * 80);
+      expect(
+        (original['turns'] as List).single['text'],
+        '$firstText$remainingText',
+      );
+      expect(original, isNot(contains('next_cursor')));
 
       final ai = Genkit(isDevEnv: false, promptDir: null);
       Map<String, dynamic>? compactedReply, following;
@@ -333,14 +363,15 @@ void main() {
       );
       expect(compactedReply, contains('shortened'));
       final compacted = _json(compactedReply!['result']);
-      expect(compacted['next_cursor'], original['next_cursor']);
-      expect((compacted['turns'] as List).single['text'], '${'word ' * 60}…');
-      expect((following!['turns'] as List).single['continued'], isTrue);
-      expect(following!['next_cursor'], isNot(original['next_cursor']));
+      expect(compacted['next_cursor'], '0:300');
+      expect((compacted['turns'] as List).single['text'], '$firstText…');
+      final nextTurn = (following!['turns'] as List).single as Map;
+      expect(nextTurn['continued'], isTrue);
+      expect(nextTurn['text'], remainingText);
     });
 
     test(
-      'a default MCP transcript page delivers timed turns and its cursor',
+      'a truncated MCP transcript page resumes at the first omitted turn',
       () async {
         final startedAt = DateTime.utc(2026, 11, 3);
         await c.memory.putMeeting(
@@ -441,8 +472,10 @@ void main() {
         expect(jsonEncode(firstPage).length, greaterThanOrEqualTo(6000));
         expect(retained, turns.take(retained.length).toList());
         expect(first!['omitted_count'], 200 - retained.length);
-        expect(firstPage['next_cursor'], original['next_cursor']);
-        expect((next!['turns'] as List).single['text'], turnText(200));
+        expect(firstPage['next_cursor'], '${retained.length}:0');
+        expect((next!['turns'] as List).map((turn) => turn['text']), [
+          for (var i = retained.length; i <= 200; i++) turnText(i),
+        ]);
         expect(next, isNot(contains('next_cursor')));
         expect(outcome.peakContextCharacters, lessThanOrEqualTo(32000));
       },

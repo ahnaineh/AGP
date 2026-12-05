@@ -7,7 +7,7 @@ import 'package:sqlite3/sqlite3.dart';
 
 import 'workspace_resources.dart';
 
-typedef PersonalEvidence = ({int id, String? fingerprint});
+typedef PersonalEvidence = ({int id, String? fingerprint, int? endUtf16});
 
 String personalFingerprint(PersonalMemoryItem item) => sha256
     .convert(utf8.encode(jsonEncode([item.statement, item.topic])))

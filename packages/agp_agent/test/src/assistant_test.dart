@@ -1522,6 +1522,56 @@ void main() {
     expect(personal.items, hasLength(40));
   });
 
+  test('compaction keeps plugin next steps and opaque cursor tokens', () async {
+    final steps = [
+      for (var i = 0; i < 700; i++)
+        'Step $i. Confirm the chart with the project team.',
+    ];
+    final cursor = 'opaque-cursor-' * 30;
+    final token = 'opaque-page-token-' * 30;
+    Object? delivered;
+    final outcome = await ask(
+      scriptedAgent(
+        ai,
+        (request) {
+          final outputs = toolOutputs(request);
+          if (outputs.isEmpty) return toolCall('read_plan', {});
+          delivered = outputs.single;
+          return answer('Read the plan.');
+        },
+        name: 'm${n++}',
+        maxContextCharacters: 16000,
+        hostTools: [
+          HostTool(
+            name: 'read_plan',
+            description: 'Read the plan.',
+            inputSchema: const {'type': 'object'},
+            call: (_) async => {
+              'result': {
+                'status': 'scheduled',
+                'nextCursor': cursor,
+                'next_page_token': token,
+                'next_steps': steps,
+              },
+            },
+          ),
+        ],
+      ),
+    );
+    expect(outcome.failure, isNull);
+    final output = delivered as Map;
+    expect(output, containsPair('truncated', true));
+    final plan = output['result'] as Map;
+    expect(plan, containsPair('status', 'scheduled'));
+    expect(plan, containsPair('nextCursor', cursor));
+    expect(plan, containsPair('next_page_token', token));
+    final retained = plan['next_steps'] as List;
+    expect(retained, isNotEmpty);
+    expect(retained, steps.take(retained.length).toList());
+    expect(output['omitted_count'], steps.length - retained.length);
+    expect(outcome.peakContextCharacters, lessThanOrEqualTo(16000));
+  });
+
   test('a note found with agp_user_notes is revised by its handle', () async {
     final writer = _Notes();
     late Object? bad;

@@ -847,9 +847,14 @@ void main() {
       await dir.delete(recursive: true);
     });
 
+    Future<Map<String, Object?>> requestMcp(
+      String tool,
+      Map<String, dynamic> args,
+    ) async => (await client.callTool(tool, args)) as Map<String, Object?>;
+
     Future<String> served(String tool, Map<String, dynamic> args) async {
       try {
-        return await client.callTool(tool, args);
+        return jsonEncode(await requestMcp(tool, args));
       } on HostToolException catch (e) {
         return 'error: ${e.message}';
       }
@@ -958,7 +963,7 @@ void main() {
         call('agp_personal_search', {'query': 'locker code'}, 'personal'),
       ]);
       c.defaultAskClient = external.client;
-      final result = await client.callTool('ask', {
+      final result = await requestMcp('ask', {
         'question': 'What did I tell you earlier?',
       });
       expect(external.requests, hasLength(2));
@@ -966,9 +971,9 @@ void main() {
       expect(external.outputs['personal']?['error'], 'unknown_tool');
       for (final leaked in ['mango-8812', 'kiwi-4417', 'locker code is']) {
         expect(external.sent, isNot(contains(leaked)), reason: leaked);
-        expect(result, isNot(contains(leaked)), reason: leaked);
+        expect(jsonEncode(result), isNot(contains(leaked)), reason: leaked);
       }
-      expect(jsonDecode(result)['answer'], contains('Done as the meeting'));
+      expect(result['answer'], contains('Done as the meeting'));
 
       // The user's desktop chat is unchanged, now and after a reload...
       List<(String, String, Object?)> now() => [
@@ -1078,10 +1083,8 @@ void main() {
 
       Future<Set<String>> titles() async => {
         for (final i
-            in jsonDecode(
-                  await client.callTool('get_heads_up', {'meeting_id': id}),
-                )['items']
-                as List)
+            in (await requestMcp('get_heads_up', {'meeting_id': id}))['items']
+                as List<Object?>)
           (i as Map)['title'] as String,
       };
       // The stored items are all there; only backed ones are served.
@@ -1092,11 +1095,9 @@ void main() {
         'asr/$id/mic/initial/live/mono/t-1',
         operationId: 'exclude-t-1',
       );
-      final afterExclude = await client.callTool('get_heads_up', {
-        'meeting_id': id,
-      });
+      final afterExclude = await requestMcp('get_heads_up', {'meeting_id': id});
       expect(await titles(), {'About booking'});
-      expect(afterExclude, isNot(contains('okapi')));
+      expect(jsonEncode(afterExclude), isNot(contains('okapi')));
 
       // Deleting the last turn withdraws the meeting: its Heads Up and its
       // title are no longer served by any tool.
@@ -1134,12 +1135,10 @@ void main() {
 
     Future<Set<String>> headsUpTitles(String meetingId) async => {
       for (final i
-          in jsonDecode(
-                await client.callTool('get_heads_up', {
-                  'meeting_id': meetingId,
-                }),
-              )['items']
-              as List)
+          in (await requestMcp('get_heads_up', {
+                'meeting_id': meetingId,
+              }))['items']
+              as List<Object?>)
         (i as Map)['title'] as String,
     };
 
@@ -1360,9 +1359,9 @@ void main() {
       final external = _ScriptedModel([_webSearch]);
       c.defaultAskClient = external.client;
       // No approval card can appear for this turn, so it must not wait.
-      final result = await client
-          .callTool('ask', {'question': 'Search the web for our budget.'})
-          .timeout(const Duration(seconds: 30));
+      final result = await requestMcp('ask', {
+        'question': 'Search the web for our budget.',
+      }).timeout(const Duration(seconds: 30));
       expect(external.outputs['web'], {
         'declined': true,
         'message': DesktopController.otherAppApprovalMessage,
@@ -1373,7 +1372,7 @@ void main() {
         'apps.',
       );
       expect(tavily.queries, isEmpty);
-      expect(jsonDecode(result)['answer'], contains('Done as the meeting'));
+      expect(result['answer'], contains('Done as the meeting'));
       expect(c.canStartAnswer, isTrue);
     });
 
@@ -1398,9 +1397,7 @@ void main() {
         await release.future;
         return _reply(message('{"answer":"Other app answer.","citations":[]}'));
       });
-      final external = client.callTool('ask', {
-        'question': 'What arrives Monday?',
-      });
+      final external = requestMcp('ask', {'question': 'What arrives Monday?'});
       await _until(() => externalRequests == 1);
 
       // The other app's answer is in flight; the desktop can still send.
@@ -1426,10 +1423,7 @@ void main() {
       expect(externalRequests, 1);
 
       release.complete();
-      expect(
-        jsonDecode(await external)['answer'],
-        contains('Other app answer.'),
-      );
+      expect((await external)['answer'], contains('Other app answer.'));
       expect(c.turns.map((t) => t.question), ['What did we decide?']);
       expect(
         await c.chat.branchIds(prefix: DesktopController.otherAppBranchPrefix),
@@ -1491,7 +1485,7 @@ void main() {
 
         final external = _ScriptedModel([read], answer: answer);
         c.defaultAskClient = external.client;
-        final externalResult = await client.callTool('ask', {
+        final externalResult = await requestMcp('ask', {
           'question': 'What did I note?',
           'meeting_id': id,
         });
@@ -1500,7 +1494,7 @@ void main() {
           contains('Currently open meeting'),
         );
         expect(external.outputs['notes'], desktop.outputs['notes']);
-        expect(jsonDecode(externalResult)['answer'], contains('> $original'));
+        expect(externalResult['answer'], contains('> $original'));
         expect(external.offered, isNot(contains('agp_note_add')));
 
         await c.agentActions.setMode(AgentActionMode.auto);

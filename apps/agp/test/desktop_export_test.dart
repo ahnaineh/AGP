@@ -290,77 +290,91 @@ void main() {
     }
   });
 
-  test(
-    'a compacted note exports only its delivered prefix after reopening',
-    () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'agp-compact-note-',
-      );
-      addTearDown(() => directory.delete(recursive: true));
-      Future<DesktopController> open() => DesktopController.open(
-        directory,
-        mcpConnector: (_, _, _) async => _LongMcpReply(),
-      );
-      var controller = await open();
-      addTearDown(() => controller.close());
-      await controller.memory.ingestMeetingSource(_meeting, _source());
-      await controller.refresh();
-      controller.configure(offlineProvider());
-      await controller.mcp.addFromJson(
-        '{"mcpServers":{"fixture":{"command":"fixture"}}}',
-      );
-      await controller.mcp.reconnect('fixture');
-      final prefix = 'Budget notes ' * 23 + '.';
-      final body =
-          '${prefix}The rest of these notes follows below. ${'detail ' * 16}';
-      controller.notes.addUser(_meeting.id, 'snippet', body);
-      final saved = controller.notes.list(_meeting.id).single;
-      Map<String, dynamic>? delivered;
-      var step = 0;
-      await controller.ask(
-        'What does my note say?',
-        client: MockClient((request) async {
-          if (step++ == 0) {
-            final page = call('agp_user_notes', {
-              'meeting_id': _meeting.id,
-            }, 'note');
-            return _response(
-              page,
-              more: [call('mcp__fixture__read_detail', {}, 'detail')],
+  for (final author in ['user', 'assistant']) {
+    test(
+      'a compacted $author note exports its delivered prefix after reopening',
+      () async {
+        final directory = await Directory.systemTemp.createTemp(
+          'agp-compact-note-',
+        );
+        addTearDown(() => directory.delete(recursive: true));
+        Future<DesktopController> open() => DesktopController.open(
+          directory,
+          mcpConnector: (_, _, _) async => _LongMcpReply(),
+        );
+        var controller = await open();
+        addTearDown(() => controller.close());
+        await controller.memory.ingestMeetingSource(_meeting, _source());
+        await controller.refresh();
+        controller.configure(offlineProvider());
+        await controller.mcp.addFromJson(
+          '{"mcpServers":{"fixture":{"command":"fixture"}}}',
+        );
+        await controller.mcp.reconnect('fixture');
+        final prefix = 'Budget notes ' * 23 + '.';
+        final body =
+            '${prefix}The rest of these notes follows below. ${'detail ' * 16}';
+        if (author == 'user') {
+          controller.notes.addUser(_meeting.id, 'snippet', body);
+        } else {
+          controller.notes.applyCorrection(
+            runId: 'earlier-chat',
+            meetingId: _meeting.id,
+            text: body,
+          );
+        }
+        final saved = controller.notes.list(_meeting.id).single;
+        expect(saved.author, author);
+        Map<String, dynamic>? delivered;
+        var step = 0;
+        await controller.ask(
+          'What does my note say?',
+          client: MockClient((request) async {
+            if (step++ == 0) {
+              final page = call('agp_user_notes', {
+                'meeting_id': _meeting.id,
+              }, 'note');
+              return _response(
+                page,
+                more: [call('mcp__fixture__read_detail', {}, 'detail')],
+              );
+            }
+            final input = (jsonDecode(request.body) as Map)['input'] as List;
+            final reply = input.singleWhere(
+              (item) =>
+                  item['type'] == 'function_call_output' &&
+                  item['call_id'] == 'note',
             );
-          }
-          final input = (jsonDecode(request.body) as Map)['input'] as List;
-          final reply = input.singleWhere(
-            (item) =>
-                item['type'] == 'function_call_output' &&
-                item['call_id'] == 'note',
-          );
-          final output = jsonDecode(reply['output'] as String) as Map;
-          delivered = (output['notes'] as List)
-              .cast<Map<String, dynamic>>()
-              .single;
-          return _response(
-            message(
-              '{"answer":"The note discusses the budget [N1].","citations":["N1"]}',
-            ),
-          );
-        }),
-      );
-      expect(controller.turns.single.status, RunStatus.succeeded);
-      expect(delivered, containsPair('text', '$prefix…'));
+            final output = jsonDecode(reply['output'] as String) as Map;
+            delivered = (output['notes'] as List)
+                .cast<Map<String, dynamic>>()
+                .single;
+            return _response(
+              message(
+                '{"answer":"The note discusses the budget [N1].","citations":["N1"]}',
+              ),
+            );
+          }),
+        );
+        expect(controller.turns.single.status, RunStatus.succeeded);
+        expect(delivered, containsPair('text', '$prefix…'));
 
-      await controller.close();
-      controller = await open();
-      final cite = controller.turns.single.noteCitations.single;
-      expect((cite.noteId, cite.revision), ('snippet', saved.revision));
-      final report = await loadChatReport(
-        controller,
-        controller.turns,
-        answerOnly: true,
-      );
-      expect(report.blocks.whereType<ExportFootnote>().single.quote, prefix);
-    },
-  );
+        await controller.close();
+        controller = await open();
+        final cite = controller.turns.single.noteCitations.single;
+        expect((cite.noteId, cite.revision), (saved.id, saved.revision));
+        final report = await loadChatReport(
+          controller,
+          controller.turns,
+          answerOnly: true,
+        );
+        expect(report.blocks.whereType<ExportFootnote>().single.quote, prefix);
+        controller.notes.edit(_meeting.id, saved.id, 'A newer note revision.');
+        final edited = await loadChatReport(controller, controller.turns);
+        expect(edited.blocks.whereType<ExportFootnote>().single.quote, isNull);
+      },
+    );
+  }
 
   test('exports keep retained notes and label retention tombstones', () async {
     final directory = await Directory.systemTemp.createTemp(
@@ -913,62 +927,128 @@ void main() {
     },
   );
 
-  test('a shortened personal-memory citation reopens after restart', () async {
-    final directory = await Directory.systemTemp.createTemp(
-      'agp-personal-export-',
-    );
-    addTearDown(() => directory.delete(recursive: true));
-    var controller = await DesktopController.open(directory);
-    addTearDown(() => controller.close());
-    controller.configure(offlineProvider());
-    controller.setPersonalMemoryEnabled(true);
-    for (var i = 0; i < 9; i++) {
-      controller.personalMemory.save(
-        statement: 'Travel route $i. ${'x' * 450}',
-      );
-    }
-    final prefix = 'I travel by tram. ${'Latest stop details. ' * 20}';
-    const suffix = 'Use the north entrance.';
-    final entry = controller.personalMemory.save(statement: '$prefix$suffix');
-    var step = 0;
-    await controller.ask(
-      'How do I travel?',
-      client: MockClient((request) async {
-        if (step++ == 0) {
-          Map<String, Object?> search(int i) =>
-              call('agp_personal_search', {'query': 'travel'}, 'personal-$i');
-          return _response(
-            search(0),
-            more: [for (var i = 1; i < 6; i++) search(i)],
-          );
-        }
-        expect(request.body, contains('I travel by tram.'));
-        expect(request.body, isNot(contains(suffix)));
-        return _response(
-          message(
-            '{"answer":"By tram [P1].","status":"answered","citations":["P1"]}',
-          ),
+  for (final showFullFirst in [false, true]) {
+    test(
+      showFullFirst
+          ? 'a compacted personal-memory citation keeps the earlier full delivery'
+          : 'a compacted personal-memory citation exports only the delivered prefix',
+      () async {
+        final directory = await Directory.systemTemp.createTemp(
+          'agp-personal-export-',
         );
-      }),
-    );
-    expect(controller.turns.single.status, RunStatus.succeeded);
+        addTearDown(() => directory.delete(recursive: true));
+        Future<DesktopController> open() => DesktopController.open(
+          directory,
+          mcpConnector: (_, _, _) async => _LongMcpReply(),
+        );
+        var controller = await open();
+        addTearDown(() => controller.close());
+        controller.configure(offlineProvider());
+        controller.setPersonalMemoryEnabled(true);
+        await controller.mcp.addFromJson(
+          '{"mcpServers":{"fixture":{"command":"fixture"}}}',
+        );
+        await controller.mcp.reconnect('fixture');
+        final prefix = 'I travel by tram. 🚋 ${'Latest stop details. ' * 21}'
+            .substring(0, 300);
+        const suffix = 'Use the north entrance.';
+        final entry = controller.personalMemory.save(
+          statement: '$prefix${'Route details. ' * 8}$suffix',
+        );
+        Map<String, Object?> search(String id) =>
+            call('agp_personal_search', {'query': 'travel'}, id);
+        String? statementIn(http.Request request, String callId) {
+          final input = (jsonDecode(request.body) as Map)['input'] as List;
+          final reply = input.singleWhere(
+            (item) =>
+                item['type'] == 'function_call_output' &&
+                item['call_id'] == callId,
+          );
+          final output = jsonDecode(reply['output'] as String) as Map;
+          return (output['entries'] as List).first['statement'] as String?;
+        }
 
-    await controller.close();
-    controller = await DesktopController.open(directory);
-    final turn = controller.turns.single;
-    expect(turn.personalEvidence.single.id, entry.id);
-    Future<String?> reopenedQuote() async {
-      final report = await loadChatReport(controller, [turn], answerOnly: true);
-      return report.blocks.whereType<ExportFootnote>().single.quote;
-    }
+        final firstBatch = showFullFirst ? 1 : 0;
+        String? longDelivery, shortDelivery;
+        var step = 0;
+        await controller.ask(
+          'Create a downloadable report about how I travel.',
+          client: MockClient((request) async {
+            final turn = step++;
+            if (showFullFirst && turn == 0) return _response(search('first'));
+            if (turn == firstBatch) {
+              if (showFullFirst) longDelivery = statementIn(request, 'first');
+              return _response(
+                search('personal'),
+                more: [call('mcp__fixture__read_detail', {}, 'detail')],
+              );
+            }
+            if (turn == firstBatch + 1) {
+              shortDelivery = statementIn(request, 'personal');
+              return _response(
+                call('create_report', {
+                  'title': 'Travel preferences',
+                  'summary': 'I travel by tram [P1].',
+                  'sections': [
+                    {
+                      'heading': 'Route',
+                      'blocks': [
+                        {
+                          'type': 'quote',
+                          'text': 'I travel by tram.',
+                          'source': 'P1',
+                        },
+                      ],
+                    },
+                  ],
+                }, 'report'),
+              );
+            }
+            return _response(
+              message(
+                '{"answer":"By tram [P1].","status":"answered","citations":["P1"]}',
+              ),
+            );
+          }),
+        );
+        expect(
+          controller.turns.single.status,
+          RunStatus.succeeded,
+          reason: controller.turns.single.reason,
+        );
+        if (showFullFirst) expect(longDelivery, entry.statement);
+        expect(shortDelivery, '$prefix…');
 
-    expect(await reopenedQuote(), entry.statement);
-    controller.personalMemory.edit(
-      entry.id,
-      statement: '${prefix}Use the south entrance.',
+        await controller.close();
+        controller = await open();
+        final turn = controller.turns.single;
+        expect(turn.personalEvidence.single.id, entry.id);
+        final expectedQuote = showFullFirst ? entry.statement : prefix;
+        expect(turn.personalEvidence.single.endUtf16, expectedQuote.length);
+        Future<String?> reopenedQuote() async {
+          final report = await loadChatReport(controller, [
+            turn,
+          ], answerOnly: true);
+          return report.blocks.whereType<ExportFootnote>().single.quote;
+        }
+
+        final saved = turn.reports.single;
+        expect(await reopenedQuote(), expectedQuote);
+        final generated = await loadGeneratedReport(controller, saved);
+        expect(
+          generated.blocks.whereType<ExportFootnote>().single.quote,
+          expectedQuote,
+        );
+        controller.personalMemory.edit(
+          entry.id,
+          statement: '${prefix}Use the south entrance.',
+        );
+        expect(await reopenedQuote(), isNull);
+        final edited = await loadGeneratedReport(controller, saved);
+        expect(edited.blocks.whereType<ExportFootnote>().single.quote, isNull);
+      },
     );
-    expect(await reopenedQuote(), isNull);
-  });
+  }
 
   test(
     'an older mapped answer cannot turn unverified numeric groups into links',

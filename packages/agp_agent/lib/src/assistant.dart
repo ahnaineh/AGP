@@ -23,6 +23,7 @@ class PersonalMemoryItem {
     required this.recordedAt,
     this.topic,
     this.current = true,
+    this.endUtf16,
   });
   final int id;
   final String statement;
@@ -31,6 +32,10 @@ class PersonalMemoryItem {
 
   /// False when a later entry replaced this one.
   final bool current;
+
+  /// End of the delivered prefix when cited. The statement stays whole so
+  /// the host can verify the identity of the saved entry.
+  final int? endUtf16;
 }
 
 /// Host-owned personal memory. The model decides when to use it.
@@ -1330,7 +1335,7 @@ void _compact(
 final _camelCaseBoundary = RegExp(r'([a-z0-9])([A-Z])');
 // Match built-in and host fields such as meeting_id and nextPageToken.
 final _opaqueToolField = RegExp(
-  r'^next[_-]|(?:^|[_-])(?:ids?|identifiers?|uuids?|guids?|cites?|'
+  r'^next[_-]page$|(?:^|[_-])(?:ids?|identifiers?|uuids?|guids?|cites?|'
   r'citations?|handles?|tokens?|cursors?|dates?|urls?|links?|at|when|time|start|end)$',
 );
 final _displayToolField = RegExp(
@@ -1399,12 +1404,9 @@ Object? _fitToolListPrefix(Object? output, int limit) {
     var left = items, omitted = 0;
     Object? visit(Object? value) {
       if (value is Map) {
-        return {
-          for (final entry in value.entries)
-            entry.key: _isOpaqueToolField(entry.key.toString())
-                ? entry.value
-                : visit(entry.value),
-        };
+        return _withTranscriptResume(value, {
+          for (final entry in value.entries) entry.key: visit(entry.value),
+        });
       }
       if (value is List) {
         final count = left.clamp(0, value.length);
@@ -1450,8 +1452,44 @@ String _normalizedToolField(String field) => field
     .replaceAllMapped(_camelCaseBoundary, (m) => '${m[1]}_${m[2]}')
     .toLowerCase();
 
-bool _isOpaqueToolField(String field) =>
-    _opaqueToolField.hasMatch(_normalizedToolField(field));
+final _transcriptCursor = RegExp(r'^(\d+):(\d+)$');
+
+// Duo transcript pages carry their starting position, even on the last page.
+// If compaction drops text or rows, resume from the first undelivered unit.
+Map<Object?, Object?> _withTranscriptResume(
+  Map<Object?, Object?> original,
+  Map<Object?, Object?> kept,
+) {
+  if ((original, kept) case (
+    {
+      'transcript_start_cursor': final String start,
+      'turns': final List<Object?> turns,
+    },
+    {'turns': final List<Object?> visible},
+  )) {
+    final position = _transcriptCursor.firstMatch(start);
+    if (position == null) return kept;
+    final index = int.tryParse(position[1]!);
+    final offset = int.tryParse(position[2]!);
+    if (index == null || offset == null) return kept;
+    for (final (i, turn) in visible.indexed) {
+      if ((turn, turns[i]) case (
+        {'text': final String excerpt},
+        {'text': final String full},
+      ) when excerpt != full && excerpt.endsWith('…')) {
+        final end = (i == 0 ? offset : 0) + excerpt.length - 1;
+        kept['turns'] = visible.take(i + 1).toList();
+        kept['next_cursor'] = '${index + i}:$end';
+        return kept;
+      }
+    }
+    if (visible.length < turns.length) {
+      kept['next_cursor'] =
+          '${index + visible.length}:${visible.isEmpty ? offset : 0}';
+    }
+  }
+  return kept;
+}
 
 Object? _shortened(Object? output) {
   const notice =
@@ -1477,10 +1515,10 @@ Object? _shortened(Object? output) {
 
   Object? shorten(Object? value, [String field = '']) {
     final key = _normalizedToolField(field);
-    if (_opaqueToolField.hasMatch(key)) return value;
     final display = _displayToolField.hasMatch(key);
     switch (value) {
       case final String text:
+        if (_opaqueToolField.hasMatch(key)) return text;
         final prefix = _clipAtScalar(
           text,
           display ? _compactedDisplayCharacters : _compactedExtractCharacters,
@@ -1488,10 +1526,10 @@ Object? _shortened(Object? output) {
         changed |= prefix != text;
         return prefix;
       case final Map<Object?, Object?> map:
-        return {
+        return _withTranscriptResume(map, {
           for (final entry in map.entries)
             entry.key: shorten(entry.value, entry.key.toString()),
-        };
+        });
       case final List<Object?> list:
         if (display && list.every((item) => item is String)) {
           return displayList(list);

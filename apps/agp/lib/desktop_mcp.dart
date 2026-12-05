@@ -727,8 +727,9 @@ class _McpDartConnection implements McpConnection {
       final structured = result.structuredContentJson?.toJson();
       // MCP servers can mirror structured data as JSON text for older
       // clients. Keep that data once so large pages retain room for turns.
-      final mirror = jsonEncode(structured);
-      final text = blocks.where((block) => block.trim() != mirror).join('\n');
+      final text = blocks
+          .where((block) => !_mirrorsStructuredContent(block, structured))
+          .join('\n');
       return text.isEmpty
           ? structured
           : {'text': text, 'structuredContent': structured};
@@ -752,4 +753,28 @@ class _McpDartConnection implements McpConnection {
     await _client.close().catchError((Object _) {});
     await _transport.close().catchError((Object _) {});
   }
+}
+
+bool _mirrorsStructuredContent(String text, Object? structured) {
+  final candidate = text.trim();
+  if (!candidate.startsWith('{')) return false;
+  try {
+    return _sameJson(jsonDecode(candidate), structured);
+  } on FormatException {
+    return false;
+  }
+}
+
+bool _sameJson(Object? left, Object? right) {
+  if (left is Map && right is Map) {
+    return left.length == right.length &&
+        left.keys.every(
+          (key) => right.containsKey(key) && _sameJson(left[key], right[key]),
+        );
+  }
+  if (left is List && right is List) {
+    return left.length == right.length &&
+        left.indexed.every((entry) => _sameJson(entry.$2, right[entry.$1]));
+  }
+  return left == right;
 }

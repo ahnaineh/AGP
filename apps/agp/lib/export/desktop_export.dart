@@ -31,6 +31,7 @@ Future<ExportDocument> loadGeneratedReport(
           _personalCitation(controller, (
             id: ref.personalId!,
             fingerprint: ref.fingerprint,
+            endUtf16: ref.endUtf16,
           ), label),
         );
       }
@@ -211,7 +212,7 @@ ExportFootnote _personalCitation(
   return ExportFootnote(
     label,
     'Personal memory · ${exportLocalDate(entry.recordedAt)} · User',
-    _passageQuote(entry.statement, 0, entry.statement.length),
+    _passageQuote(entry.statement, 0, ref.endUtf16 ?? entry.statement.length),
   );
 }
 

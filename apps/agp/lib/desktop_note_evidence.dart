@@ -11,7 +11,9 @@ import 'desktop_notes.dart';
     meetingId: citation.meetingId,
     noteId: citation.noteId,
   ));
-  if (note == null || note.author != citation.author) {
+  // The stored identity and revision also cover notes Duo saved on behalf
+  // of the user, including citations already marked with the user role.
+  if (note == null) {
     return (text: null, unavailable: 'The cited note is unavailable.');
   }
   if (note.revision != citation.revision) {

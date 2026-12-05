@@ -71,7 +71,11 @@ class SavedTurn {
     for (final item
         in answer?['personalEvidence'] as List<Object?>? ?? const [])
       if (item case {'entry': final int id})
-        (id: id, fingerprint: item['fingerprint'] as String?),
+        (
+          id: id,
+          fingerprint: item['fingerprint'] as String?,
+          endUtf16: item['end_utf16'] as int?,
+        ),
   ];
 
   /// Web pages the answer cites. Shown as web links, never as meeting
@@ -3162,6 +3166,7 @@ class DesktopController extends ChangeNotifier {
                     {
                       'entry': item.id,
                       'fingerprint': personalFingerprint(item),
+                      'end_utf16': ?item.endUtf16,
                     },
                 ],
               if (answer.web.isNotEmpty)

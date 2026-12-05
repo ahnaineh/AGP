@@ -561,8 +561,21 @@ class _Tools {
 
   String? shownQuote(String handle) => _shownQuotes[handle];
 
-  PersonalMemoryItem? shownPersonal(String handle) =>
-      shownHandles.contains(handle) ? personal[handle] : null;
+  PersonalMemoryItem? shownPersonal(String handle) {
+    final item = personal[handle];
+    final excerpt = _shownQuotes[handle];
+    if (!shownHandles.contains(handle) || item == null || excerpt == null) {
+      return null;
+    }
+    return PersonalMemoryItem(
+      id: item.id,
+      statement: item.statement,
+      recordedAt: item.recordedAt,
+      topic: item.topic,
+      current: item.current,
+      endUtf16: excerpt.length,
+    );
+  }
 
   String _required(Map<String, dynamic> a, String key) {
     final v = a[key];
@@ -1092,7 +1105,9 @@ class _Tools {
 
   String _personalHandle(PersonalMemoryItem item) {
     for (final e in personal.entries) {
-      if (e.value.id == item.id) {
+      if (e.value.id == item.id &&
+          e.value.statement == item.statement &&
+          e.value.topic == item.topic) {
         pendingHandles.add(e.key);
         return e.key;
       }

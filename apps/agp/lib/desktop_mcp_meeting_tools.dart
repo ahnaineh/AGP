@@ -211,6 +211,7 @@ class DesktopMeetingTools implements McpMeetingData {
         );
       }
     }
+    final pageStart = '$index:$start';
     final page = <Map<String, Object?>>[];
     var budget = maxChars;
     while (index < parts.length && budget > 0) {
@@ -246,6 +247,8 @@ class DesktopMeetingTools implements McpMeetingData {
     return {
       'meeting_id': meeting.id,
       'title': meeting.title,
+      // A compacted page needs a resume position even on the last page.
+      'transcript_start_cursor': pageStart,
       'turns': page,
       if (index < parts.length) 'next_cursor': '$index:$start',
       if (parts.isEmpty)
