@@ -21,7 +21,7 @@ class ProviderAdapters {
         'singleEvents': 'true',
         'orderBy': 'startTime',
         'maxResults': '$limit',
-        'fields': 'items(id,htmlLink,summary,start)',
+        'fields': 'items(id,htmlLink,summary,start,end,attendees(email))',
       }),
       token: token,
     );
@@ -40,6 +40,16 @@ class ProviderAdapters {
               {'date': final String time} => time,
               _ => null,
             },
+            end: switch (event['end']) {
+              {'dateTime': final String time} ||
+              {'date': final String time} => time,
+              _ => null,
+            },
+            attendees: [
+              if (event['attendees'] case final List<Object?> people)
+                for (final person in people.take(50))
+                  if (person case {'email': final String email}) email,
+            ],
           ),
     ];
   }

@@ -41,6 +41,7 @@ import 'meeting_overflow_menu.dart';
 import '../duo/duo_loader.dart';
 import '../duo/duo_mark.dart';
 import '../heads_up/heads_up_card.dart';
+import '../heads_up/heads_up_follow_up.dart';
 import '../heads_up/heads_up_style.dart';
 
 /// A view inside [MeetingDetailWorkspace].
@@ -3329,38 +3330,59 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
               context: context,
               items: visible,
               grouping: _headsUpGrouping,
-              card: (item) => HeadsUpItemCard(
-                key: ValueKey(item.id),
-                item: item,
-                status: headsUpStatus(item, detector.seen(item)),
-                draft: drafts[item.id]!,
-                initiallyExpanded: drafts[item.id]!.event != null,
-                calendarReceipt: _calendarReceipts[item.id],
-                onSeen: () => _markHeadsUpSeen([item]),
-                onEditTitle: () => _editHeadsUpTitle(item),
-                onToggleDismiss: () => _toggleHeadsUpDismissed(item),
-                onCalendarDraft: () {
-                  _markHeadsUpSeen([item]);
-                  _openCalendarDraft(item, drafts[item.id]!);
-                },
-                onJumpToTurn: (turn) {
-                  _markHeadsUpSeen([item]);
-                  _jumpToEvidenceTurn(turn);
-                },
-                onOpenReceiptUrl: (Uri url) async {
-                  try {
-                    await c.integrations.openUrl(url);
-                  } catch (_) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Could not open the event.'),
-                        ),
-                      );
+              resting: detector.isResting,
+              card: (item) {
+                final followUp = headsUpFollowUpActions(
+                  context,
+                  detector: detector,
+                  item: item,
+                  integrations: c.integrations,
+                  agentActions: c.agentActions,
+                );
+                return HeadsUpItemCard(
+                  key: ValueKey(item.id),
+                  item: item,
+                  state: followUp.state,
+                  onToggleDone: followUp.onToggleDone,
+                  onSnooze: followUp.onSnooze,
+                  onRemind: followUp.onRemind,
+                  onSlackDraft: followUp.onSlackDraft,
+                  onOpenMeeting: (id, _) {
+                    final meeting = c.meetings
+                        .where((meeting) => meeting.id == id)
+                        .firstOrNull;
+                    if (meeting != null) unawaited(c.selectMeeting(meeting));
+                  },
+                  status: headsUpStatus(item, detector.seen(item)),
+                  draft: drafts[item.id]!,
+                  initiallyExpanded: drafts[item.id]!.event != null,
+                  calendarReceipt: _calendarReceipts[item.id],
+                  onSeen: () => _markHeadsUpSeen([item]),
+                  onEditTitle: () => _editHeadsUpTitle(item),
+                  onToggleDismiss: () => _toggleHeadsUpDismissed(item),
+                  onCalendarDraft: () {
+                    _markHeadsUpSeen([item]);
+                    _openCalendarDraft(item, drafts[item.id]!);
+                  },
+                  onJumpToTurn: (turn) {
+                    _markHeadsUpSeen([item]);
+                    _jumpToEvidenceTurn(turn);
+                  },
+                  onOpenReceiptUrl: (Uri url) async {
+                    try {
+                      await c.integrations.openUrl(url);
+                    } catch (_) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Could not open the event.'),
+                          ),
+                        );
+                      }
                     }
-                  }
-                },
-              ),
+                  },
+                );
+              },
             ),
             if (items.any((item) => item.dismissed))
               CheckboxListTile(

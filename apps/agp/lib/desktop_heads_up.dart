@@ -4,15 +4,18 @@ import 'dart:io';
 import 'dart:math' show min;
 
 import 'package:agp_agent/agp_agent.dart';
+import 'package:agp_memory/agp_memory.dart' show words;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 import 'workspace_store_paths.dart' show requireUnlinkedWorkspaceStores;
 import 'desktop_heads_up_actions.dart';
+import 'desktop_heads_up_calendar.dart';
 import 'desktop_provider_profiles.dart';
 import 'desktop_saved_recordings.dart' show captureStartedAt;
 import 'desktop_speech_run.dart'
@@ -20,6 +23,9 @@ import 'desktop_speech_run.dart'
 import 'iana_time_zones.dart';
 
 export 'desktop_speech_run.dart' show FinalizedSpeechTurn;
+
+part 'desktop_heads_up_follow_ups.dart';
+part 'desktop_heads_up_reminders.dart';
 
 typedef HeadsUpCalendarDraft = ({
   String itemId,
@@ -32,7 +38,41 @@ typedef HeadsUpCalendarDraft = ({
 
 typedef CalendarDraftHandoff = Future<void> Function(HeadsUpCalendarDraft);
 
-enum HeadsUpKind { proposal, agreed, corrected, conflict, action }
+enum HeadsUpKind {
+  proposal,
+  agreed,
+  corrected,
+  conflict,
+  action,
+
+  /// A decision here contradicts a decision from an earlier meeting.
+  pastConflict,
+
+  /// An agreed time overlaps an event in the connected Google Calendar.
+  clash,
+
+  /// An action with an owner and a due date, nudged before and after it.
+  deadline,
+
+  /// A question nobody answered by the end of the meeting.
+  question,
+
+  /// Open items from earlier meetings, gathered before a calendar event.
+  prep,
+}
+
+/// The kinds the live detector may emit. The others come from follow-up
+/// checks after an item is published or the meeting ends.
+const headsUpDetectedKinds = {
+  HeadsUpKind.proposal,
+  HeadsUpKind.agreed,
+  HeadsUpKind.corrected,
+  HeadsUpKind.conflict,
+  HeadsUpKind.action,
+};
+
+bool _detected(HeadsUpItem item) =>
+    headsUpDetectedKinds.contains(item.history.last.kind);
 
 /// Whether the user has looked at a Heads Up item's latest revision.
 enum HeadsUpSeen { unseen, updated, seen }
@@ -67,8 +107,12 @@ class DesktopHeadsUp extends ChangeNotifier {
     required this.connection,
     this.client,
     this.beginUsage,
+    this.calendar,
+    this.notify,
     @visibleForTesting this.interval = const Duration(seconds: 3),
-  }) : _path = p.join(workspace.path, 'heads-up-v1.sqlite'),
+    @visibleForTesting DateTime Function()? clock,
+  }) : now = clock ?? DateTime.now,
+       _path = p.join(workspace.path, 'heads-up-v1.sqlite'),
        _journalDirectory = Directory(
          p.join(workspace.path, 'heads-up-requests'),
        );
@@ -86,6 +130,14 @@ class DesktopHeadsUp extends ChangeNotifier {
   final BeginProviderUsage? beginUsage;
   final SessionProvider? Function() connection;
   final Duration interval;
+
+  /// The connected Google Calendar, for clashes and "Before your meeting".
+  /// Null or disconnected skips both silently.
+  final HeadsUpCalendar? calendar;
+
+  /// Shows a desktop notification; null shows in-app pop-ups only.
+  final HeadsUpNotify? notify;
+  final DateTime Function() now;
   Database? _database;
   Database get _db => _database ??= _open();
 
@@ -124,6 +176,7 @@ class DesktopHeadsUp extends ChangeNotifier {
           BEFORE INSERT ON metrics
           WHEN EXISTS (SELECT 1 FROM deleted_meetings WHERE id=NEW.meeting)
           BEGIN SELECT RAISE(IGNORE); END;
+        $_followUpTables
       ''');
       return db;
     } catch (_) {
@@ -186,6 +239,8 @@ class DesktopHeadsUp extends ChangeNotifier {
   void resetSettings() => _transaction(() {
     _db.execute('DELETE FROM options');
     _db.execute('DELETE FROM calendar_options');
+    _db.execute('DELETE FROM reminder_options');
+    _db.execute('DELETE FROM slack_options');
   });
 
   DateTime? turnWallTime(FinalizedSpeechTurn turn) {
@@ -227,6 +282,18 @@ class DesktopHeadsUp extends ChangeNotifier {
   String? _meeting;
   int _requests = 0;
   String? issue;
+
+  // Follow-up checks run one at a time after the live check.
+  Future<void>? _followUps;
+  // The current meeting's recent turns, for the end-of-meeting wrap-up.
+  String? _transcriptMeeting;
+  final _transcript = <FinalizedSpeechTurn>[];
+  int _transcriptBytes = 0;
+  // The reminder scheduler.
+  Timer? _reminderTimer;
+  bool _checkingReminders = false;
+  final _resurfaced = <HeadsUpReminder>[];
+  int _reminderSeq = 0;
 
   void acceptFinalizedTurns(
     List<FinalizedSpeechTurn> turns, {
@@ -283,6 +350,7 @@ class DesktopHeadsUp extends ChangeNotifier {
         }
         _pending.add(turn);
         _receivedAt[turn] = _clock.elapsedMilliseconds;
+        _remember(turn);
       }
       _schedule();
     } catch (_) {
@@ -358,14 +426,16 @@ class DesktopHeadsUp extends ChangeNotifier {
   /// Completes buffered processing during a normal room/app exit. Capture
   /// itself never waits on the detector.
   Future<void> drain() async {
-    while (_running != null || _pending.isNotEmpty) {
+    while (_running != null || _pending.isNotEmpty || _followUps != null) {
       if (_running case final running?) {
         await running;
-      } else {
+      } else if (_pending.isNotEmpty) {
         _wake?.cancel();
         _wake = null;
         _running = _detect().whenComplete(() => _running = null);
         await _running;
+      } else if (_followUps case final followUps?) {
+        await followUps;
       }
     }
   }
@@ -413,7 +483,7 @@ class DesktopHeadsUp extends ChangeNotifier {
       final known = <HeadsUpItem>[];
       final turns = {...batch};
       var bytes = batch.fold(0, (sum, turn) => sum + _encodedSize(turn));
-      for (final item in items(meeting, limit: 16)) {
+      for (final item in items(meeting).where(_detected).take(16)) {
         final context = item.history.last.evidence
             .map((e) => e.turn)
             .where((t) => !turns.contains(t));
@@ -540,10 +610,14 @@ class DesktopHeadsUp extends ChangeNotifier {
         for (final value in raw)
           _parse(value, ordered, batch, known, days, zone),
       ];
+      final published = <String>[];
       _transaction(() {
         var accepted = 0;
         for (final (existing, revision) in updates) {
-          if (_apply(meeting, existing, revision)) accepted++;
+          if (_apply(meeting, existing, revision) case final id?) {
+            accepted++;
+            published.add(id);
+          }
         }
         final result = raw.isEmpty
             ? 'quiet'
@@ -554,6 +628,7 @@ class DesktopHeadsUp extends ChangeNotifier {
       });
       outcome = '';
       issue = null;
+      _followUp(meeting, published);
     } on FormatException {
       outcome = 'invalid_response';
       issue = 'Heads-up skipped a result with invalid evidence.';
@@ -623,7 +698,7 @@ class DesktopHeadsUp extends ChangeNotifier {
       final structured = headsUpAction(kind);
       final type =
           structured?.storedAs ??
-          HeadsUpKind.values.where((value) => value.name == kind).firstOrNull;
+          headsUpDetectedKinds.where((value) => value.name == kind).firstOrNull;
       if (type == null || (type == HeadsUpKind.corrected && item == null)) {
         throw const FormatException('Invalid status transition.');
       }
@@ -673,8 +748,10 @@ class DesktopHeadsUp extends ChangeNotifier {
     throw const FormatException('Invalid detection item.');
   }
 
-  bool _apply(String meeting, String? existing, HeadsUpRevision revision) {
-    final itemsForMeeting = items(meeting);
+  /// Saves [revision] and returns its item ID, or null when it is rejected.
+  String? _apply(String meeting, String? existing, HeadsUpRevision revision) {
+    final allItems = items(meeting);
+    final itemsForMeeting = allItems.where(_detected).toList();
     final revisionAction = actionKey(revision.action);
     final match = itemsForMeeting
         .where(
@@ -694,7 +771,7 @@ class DesktopHeadsUp extends ChangeNotifier {
                   )),
         )
         .firstOrNull;
-    if (match == null && itemsForMeeting.length >= _itemCap) return false;
+    if (match == null && allItems.length >= _itemCap) return null;
     if (match != null) {
       final last = match.history.last;
       final sameAction = actionKey(last.action) == revisionAction;
@@ -709,7 +786,7 @@ class DesktopHeadsUp extends ChangeNotifier {
           (last.kind == revision.kind &&
               sameAction &&
               _sameEvidence(last.evidence, revision.evidence))) {
-        return false;
+        return null;
       }
     }
     final anchor = revision.evidence.first;
@@ -722,8 +799,8 @@ class DesktopHeadsUp extends ChangeNotifier {
     final id =
         match?.id ??
         'heads-up-${sha256.convert(utf8.encode(jsonEncode(identity))).toString().substring(0, 32)}';
-    if (match == null && itemsForMeeting.any((item) => item.id == id)) {
-      return false;
+    if (match == null && allItems.any((item) => item.id == id)) {
+      return null;
     }
     _write((
       id: id,
@@ -732,7 +809,7 @@ class DesktopHeadsUp extends ChangeNotifier {
       dismissed: match?.dismissed ?? false,
       history: [...?match?.history, revision],
     ));
-    return true;
+    return id;
   }
 
   static bool _sameTitle(String a, String b) =>
@@ -763,6 +840,7 @@ class DesktopHeadsUp extends ChangeNotifier {
       _db.execute('DELETE FROM seen WHERE meeting=?', [id]);
       _db.execute('DELETE FROM metrics WHERE meeting=?', [id]);
       _db.execute('DELETE FROM calendar_audio_clocks WHERE meeting=?', [id]);
+      _deleteFollowUpState(id);
     });
     notifyListeners();
   }
@@ -785,8 +863,10 @@ class DesktopHeadsUp extends ChangeNotifier {
   int count(String meeting) {
     try {
       return _db.select(
-            'SELECT COUNT(*) AS count FROM items WHERE meeting = ? AND visible = 1',
-            [meeting],
+            'SELECT COUNT(*) AS count FROM items WHERE meeting = ? AND visible = 1 '
+            'AND id NOT IN (SELECT id FROM item_state '
+            'WHERE done = 1 OR snoozed_until > ?)',
+            [meeting, now().microsecondsSinceEpoch],
           ).single['count']
           as int;
     } on SqliteException {
@@ -973,6 +1053,9 @@ class DesktopHeadsUp extends ChangeNotifier {
     [meeting, outcome, elapsed, received, accepted],
   );
 
+  // For the part files' extensions, which cannot call it directly.
+  void _changed() => notifyListeners();
+
   List<Row> metrics(String meeting) => _db.select(
     'SELECT * FROM metrics WHERE meeting = ? ORDER BY id',
     [meeting],
@@ -981,6 +1064,7 @@ class DesktopHeadsUp extends ChangeNotifier {
   @override
   void dispose() {
     _closed = true;
+    _stopReminders();
     _cancelPending();
     _database?.close();
     super.dispose();
@@ -1025,7 +1109,7 @@ final _schema = <String, dynamic>{
           'kind': {
             'type': 'string',
             'enum': [
-              ...HeadsUpKind.values.map((kind) => kind.name),
+              ...headsUpDetectedKinds.map((kind) => kind.name),
               ...headsUpActions.map((action) => action.name),
             ],
           },
