@@ -6,15 +6,18 @@
 eval/reproduce.sh
 ```
 
-From the repository root on Linux or macOS, use Bash, Git with full history,
-Dart 3.13.5, Python 3 and system SQLite (`libsqlite3-dev` on Debian/Ubuntu).
-The script fetches locked Dart dependencies, then runs offline without an API
-key. It rebuilds the Larkspur comparison and checks strict replay, the AMI
-ES2008 results, the `d017` failure and compaction results, and the acceptance
-table when present. A failed check stops the script with a nonzero exit code.
+From the repository root on Linux or macOS, use Bash, Git, Dart 3.13.5,
+Python 3 and system SQLite (`libsqlite3-dev` on Debian/Ubuntu).
+Setup fetches any missing pinned commits from `origin` and installs locked
+Dart dependencies. The evaluations then run offline without an API key.
+The script checks individual questions and their comparison tables for
+Larkspur and AMI ES2008, replays the Larkspur compaction runs, and checks the
+`d017` failure trace and the acceptance table when published.
+A failed check stops the script with a nonzero exit code.
 
-Reports and logs go to a fresh temporary directory. Use `--out DIR` to choose
-a new or empty directory. On Windows, the [PowerShell
+Reports and logs go to a fresh directory under `TMPDIR` (default `/tmp`).
+Use `--out DIR` to choose a new or empty directory. Both locations must resolve
+outside the repository work tree. On Windows, the [PowerShell
 reproducer](results/2026-12-03-independent-rerun/reproduce.ps1) covers the
 Larkspur comparison and strict replay.
 

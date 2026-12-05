@@ -13,25 +13,47 @@ die() {
 case ${1-} in
   '')
     [[ $# -eq 0 ]] || { usage >&2; exit 2; }
-    out=$(mktemp -d "${TMPDIR:-/tmp}/agp-reproduce.XXXXXXXX")
     ;;
   --out)
     [[ $# -eq 2 && -n $2 ]] || { usage >&2; exit 2; }
-    mkdir -p -- "$2"
-    out=$(cd -- "$2" && pwd -P)
-    contents=$(find "$out" -mindepth 1 -maxdepth 1 -print -quit)
-    [[ -z $contents ]] || die "Output directory must be empty ($out)."
     ;;
   -h|--help) usage; exit 0 ;;
   *) usage >&2; exit 2 ;;
 esac
-out=$(cd -- "$out" && pwd -P)
 
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+
+outside_checkout() {
+  python3 -I - "$repo" "$1" "$2" <<'PY'
+import sys
+from pathlib import Path
+
+repo = Path(sys.argv[1])
+label, path = sys.argv[2], Path(sys.argv[3]).resolve()
+if path == repo or repo in path.parents:
+    sys.exit(f"{label} must be outside the repository work tree ({path}).")
+print(path)
+PY
+}
+
+TMPDIR=$(outside_checkout TMPDIR "${TMPDIR:-/tmp}")
+export TMPDIR
+if [[ ${1-} == --out ]]; then
+  out=$(outside_checkout --out "$2")
+  mkdir -p -- "$out"
+  contents=$(find "$out" -mindepth 1 -maxdepth 1 -print -quit)
+  [[ -z $contents ]] || die "Output directory must be empty ($out)."
+else
+  out=$(mktemp -d "${TMPDIR%/}/agp-reproduce.XXXXXXXX")
+fi
+
 results="$repo/eval/results"
+verifier="$repo/eval/verify_reproduction.py"
 harness=1189d75ce6c9d2d5a4dd1dfe5baf4396f5abef9f
 original_labels=b55ff385478af73eb12d84085b9313acc250a8f6
 ami_revision=f3ad242dfde0d61206e98ea85138e17f55190c63
+# Source revision immediately before the compaction recordings were committed.
+compaction_revision=02e487c79945cb20eac6978c33ed8dca6a5fa66b
 passed=0
 skipped=0
 
@@ -61,9 +83,26 @@ Live Larkspur reruns should fall within the published run spread.
 EOF
 }
 
+ensure_commit() {
+  local revision=$1
+  if git -C "$repo" cat-file -e "$revision^{commit}" 2>/dev/null; then
+    return
+  fi
+  local fetch_options=(--no-tags --refmap= --no-write-fetch-head)
+  if [[ $(git -C "$repo" rev-parse --is-shallow-repository) == true ]]; then
+    fetch_options+=(--depth=1)
+  fi
+  printf 'Fetching missing pinned commit %s from origin\n' "$revision"
+  if ! git -C "$repo" fetch "${fetch_options[@]}" origin "$revision" ||
+    ! git -C "$repo" cat-file -e "$revision^{commit}"; then
+    die "Pinned commit $revision is unavailable. Connect to origin or use a clone that already contains it for offline replay."
+  fi
+}
+
 archive() {
   local dest=$1
   shift
+  ensure_commit "$1"
   mkdir -- "$dest"
   git -C "$repo" -c core.autocrlf=false -c core.eol=lf archive "$@" | tar -xf - -C "$dest"
 }
@@ -132,9 +171,11 @@ printf 'Preparing pinned sources and locked dependencies in %s\n' "$out"
 archive "$out/larkspur" "$harness" packages eval/benchmarks/larkspur
 archive "$out/labels" "$original_labels" eval/benchmarks/larkspur
 archive "$out/ami" "$ami_revision" packages eval/benchmarks/ami-es2008
+archive "$out/compaction" "$compaction_revision" packages eval/benchmarks/larkspur
 prepare_package "$out/larkspur/packages/agp_agent"
 prepare_package "$out/ami/packages/agp_agent"
 prepare_package "$out/ami/packages/agp_memory"
+prepare_package "$out/compaction/packages/agp_agent"
 
 start_check 'Larkspur comparison'
 cd -- "$out/larkspur/packages/agp_agent"
@@ -155,6 +196,9 @@ for run in "${runs[@]}"; do
     --only t003,t007,t045,t063 --replay "recorded/final/$run.json.cassette.jsonl.gz" \
     --output "reports/$run.json"
 done
+for run in "${runs[@]}"; do
+  python3 -I "$verifier" compare "reports/$run.json" "recorded/final/$run.json"
+done
 for dir in reports recorded/final; do
   name=${dir##*/}
   compare "$out/larkspur-$name.txt" all \
@@ -170,7 +214,7 @@ scores=$(awk -F ' *[|] *' '
 ' "$out/larkspur-reports.txt")
 expected='0.908 / 0.562 / +0.345 (0.271 to 0.423)'
 [[ $scores == "$expected" ]] || die "Larkspur expected $expected, got $scores."
-pass "Three runs per design, 110 questions each. Agent / single retrieval / paired difference (95% CI) $scores."
+pass "All 660 question rows and the comparison table matched. Agent / single retrieval / paired difference (95% CI) $scores."
 
 start_check 'Larkspur strict replay'
 strict_replay reports/agent-1.strict.json 110 --benchmark "$labels" --split all \
@@ -188,6 +232,7 @@ for system in agent single-retrieval; do
   strict_replay "$run.replayed.json" 22 --benchmark ../../eval/benchmarks/ami-es2008 \
     --split test --system "$system" --now 2026-12-01T09:00:00Z \
     --replay "recorded/$run.json.cassette.jsonl.gz"
+  python3 -I "$verifier" compare "$run.replayed.json" "recorded/$run.json"
 done
 compare "$out/ami-replayed.txt" test agent-1.replayed.json single-1.replayed.json
 diff -u "$out/ami-recorded.txt" "$out/ami-replayed.txt"
@@ -206,14 +251,13 @@ summary = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))["summary"]
 if (summary["questions"], summary["recall@10"]) != (20, 0.55):
     sys.exit(f"AMI retrieval expected 11/20 complete evidence groups at k=10, got {summary}")
 PY
-pass 'Agent 0.932, single retrieval 0.636 (22 questions each). BM25 retrieval found 11/20 complete evidence groups at k=10.'
+pass 'All 44 question rows matched. Agent 0.932, single retrieval 0.636. BM25 retrieval found 11/20 complete evidence groups at k=10.'
 
 start_check 'Larkspur d017 failure and compaction'
 cd -- "$out/larkspur/packages/agp_agent"
 run_to_file "$out/d017-trace.md" run_dart run tool/show_trace.dart \
   --traces recorded/final/agent-1.json.traces.jsonl.gz --id d017
-scores=$(python3 -I - "$out/d017-trace.md" "$results/2026-12-02-compaction" <<'PY'
-import json
+python3 -I - "$out/d017-trace.md" <<'PY'
 import sys
 from pathlib import Path
 
@@ -227,23 +271,22 @@ verdict = next(line for line in sections["Judge"].splitlines() if line.startswit
 if (searches, released, citations, verdict) != (40, True, 0, "incorrect"):
     sys.exit(f"d017 expected 40 searches, a released answer, 0 citations and an incorrect verdict. "
              f"Got {searches} searches, released={released}, {citations} citations and {verdict!r}.")
-
-scores = []
-for run in range(1, 4):
-    path = Path(sys.argv[2]) / f"dev-{run}.json"
-    report = json.loads(path.read_text(encoding="utf-8"))
-    matches = [row["score"] for row in report["questions"] if row["id"] == "d017"]
-    if len(matches) != 1 or not matches[0] > 0:
-        sys.exit(f"{path}: expected one d017 score greater than 0, got {matches}")
-    scores.append(str(matches[0]))
-print(", ".join(scores))
 PY
-)
-pass "40 agp_search calls, 0 released citations, incorrect verdict. Compaction run scores $scores."
+cd -- "$out/compaction/packages/agp_agent"
+ln -s -- "$results/2026-12-02-compaction" recorded
+mkdir reports
+for run in dev-1 dev-2 dev-3; do
+  run_to_file "reports/$run.log" run_dart run tool/eval_answers.dart \
+    --benchmark ../../eval/benchmarks/larkspur --split dev \
+    --replay "recorded/$run.json.cassette.jsonl.gz" --output "reports/$run.json"
+done
+scores=$(python3 -I "$verifier" compaction recorded reports)
+pass "40 agp_search calls, 0 released citations, incorrect verdict. All 111 compaction question rows matched, with d017 scores $scores."
 
 start_check 'Acceptance-threshold table'
 threshold="$results/2026-12-05-acceptance-threshold"
-if [[ -f $threshold/threshold.py ]]; then
+if [[ -f $threshold/README.md || -f $threshold/threshold.py ]]; then
+  [[ -f $threshold/threshold.py ]] || die "Missing $threshold/threshold.py for the published acceptance table."
   run_to_file "$out/threshold-actual.md" python3 -I "$threshold/threshold.py"
   awk '/^\| Set \| Group \| Answers \|/ { table = 1 } table && !/^\|/ { exit } table { print }' \
     "$threshold/README.md" >"$out/threshold-expected.md"
@@ -251,6 +294,6 @@ if [[ -f $threshold/threshold.py ]]; then
   diff -u "$out/threshold-expected.md" "$out/threshold-actual.md"
   pass 'Computed table matches the README.'
 else
-  printf 'SKIP (%ss) %s. threshold.py absent.\n' "$((SECONDS - started))" "$check"
+  printf 'SKIP (%ss) %s. No published acceptance table.\n' "$((SECONDS - started))" "$check"
   skipped=1
 fi
