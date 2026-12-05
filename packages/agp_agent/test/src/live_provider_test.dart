@@ -748,6 +748,24 @@ void main() {
       );
     },
   );
+  test('undecodable tool arguments reach the tool loop as raw text', () async {
+    // The model's mistake, not a transport failure: the assistant answers
+    // invalid_arguments and lets the model call the tool again.
+    final registration = register(
+      MockClient(
+        (r) async => http.Response(
+          jsonEncode(
+            openai([
+              {...call('lookup', {}, 'call-1'), 'arguments': '{"q": "pe'},
+            ]),
+          ),
+          200,
+        ),
+      ),
+    );
+    final response = await registration.generate(ModelRequest(messages: []));
+    expect(response.message!.toolRequests.single.input, '{"q": "pe');
+  });
   test(
     'unverified transport failure retains reservation without retry',
     () async {

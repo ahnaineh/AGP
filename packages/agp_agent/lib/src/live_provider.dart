@@ -426,6 +426,17 @@ class RequestJournal {
   }
 }
 
+/// Malformed argument JSON is the model's mistake, not a transport failure.
+/// Keeping the raw text lets the tool loop answer `invalid_arguments`, so the
+/// model can call the tool again.
+Object? _toolArguments(String raw) {
+  try {
+    return jsonDecode(raw);
+  } on FormatException {
+    return raw;
+  }
+}
+
 /// A provider HTTP error with diagnostics safe for display.
 class ProviderHttpFailure extends AgentFailure {
   const ProviderHttpFailure._(
@@ -1456,7 +1467,7 @@ class LiveModelRegistration {
               toolRequest: ToolRequest(
                 name: item['name'] as String,
                 ref: item['call_id'] as String,
-                input: jsonDecode(item['arguments'] as String),
+                input: _toolArguments(item['arguments'] as String),
               ),
             ),
           );

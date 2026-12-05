@@ -906,6 +906,8 @@ class DesktopController extends ChangeNotifier {
   CancellationController? _cancellation;
   Completer<void>? _active;
   Future<bool> Function(String)? _activeUsesMeeting;
+  // Saved as the reason when something other than Stop cancels the answer.
+  String? _cancelledBecause;
   void Function(String)? _allowLateRetentionCitation;
   bool _closing = false;
   Future<void>? _closeFuture;
@@ -1706,9 +1708,13 @@ class DesktopController extends ChangeNotifier {
     meetingDeletionError = null;
     notifyListeners();
     try {
-      final cancelAnswer =
-          !byRetention || (await _activeUsesMeeting?.call(id) ?? false);
+      final usesMeeting = await _activeUsesMeeting?.call(id) ?? false;
+      final cancelAnswer = !byRetention || usesMeeting;
       if (cancelAnswer) {
+        // The chat then says the meeting was deleted, not a plain cancel.
+        if (usesMeeting && _activeRunId != null) {
+          _cancelledBecause = 'evidence_withdrawn';
+        }
         cancel();
       } else {
         _allowLateRetentionCitation?.call(id);
@@ -2467,6 +2473,7 @@ class DesktopController extends ChangeNotifier {
     _active = Completer<void>();
     error = null;
     final cancellation = _cancellation = CancellationController();
+    _cancelledBecause = null;
     bool isCancelled() => _closing || cancellation.token.isCancelled;
     notifyListeners();
     final attemptId = newId();
@@ -2851,7 +2858,7 @@ class DesktopController extends ChangeNotifier {
           _writer,
           id,
           RunStatus.cancelled,
-          reason: 'cancelled',
+          reason: _cancelledBecause ?? 'cancelled',
         );
       } else if (released != null) {
         await memory.publishWithCitations(
@@ -3019,7 +3026,9 @@ class DesktopController extends ChangeNotifier {
           _writer,
           id,
           cancelled ? RunStatus.cancelled : RunStatus.failed,
-          reason: cancelled ? 'cancelled' : failure ?? 'host_execution_failed',
+          reason: cancelled
+              ? _cancelledBecause ?? 'cancelled'
+              : failure ?? 'host_execution_failed',
         );
       }
     } finally {
@@ -3032,6 +3041,7 @@ class DesktopController extends ChangeNotifier {
         _cancelWrite = null;
         _activeRunId = null;
         _activeUsesMeeting = null;
+        _cancelledBecause = null;
         _allowLateRetentionCitation = null;
         _cancellation = null;
         try {

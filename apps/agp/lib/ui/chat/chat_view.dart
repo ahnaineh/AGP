@@ -1534,6 +1534,8 @@ class _TurnTerminalNotice extends StatelessWidget {
     final isFailed = turn.status == RunStatus.failed;
     final message = switch (turn.status) {
       RunStatus.failed => turn.failureDescription,
+      RunStatus.cancelled when turn.reason == 'evidence_withdrawn' =>
+        turn.failureDescription,
       RunStatus.cancelled => 'Answer cancelled.',
       _ => 'The answer was interrupted.',
     };

@@ -8,6 +8,61 @@ import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('Chat Completions keeps undecodable tool arguments as text', () async {
+    final directory = Directory.systemTemp.createTempSync('agp-text-args-');
+    final journal = RequestJournal.create('${directory.path}/journal');
+    final ai = Genkit(isDevEnv: false, promptDir: null);
+    final client = MockClient(
+      (_) async => http.Response(
+        jsonEncode({
+          'model': 'local:fixture',
+          'choices': [
+            {
+              'finish_reason': 'tool_calls',
+              'message': {
+                'role': 'assistant',
+                'content': null,
+                'tool_calls': [
+                  {
+                    'type': 'function',
+                    'id': 'call-1',
+                    'function': {'name': 'lookup', 'arguments': '{"name": '},
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        200,
+      ),
+    );
+    addTearDown(() async {
+      client.close();
+      journal.close();
+      await ai.shutdown();
+      directory.deleteSync(recursive: true);
+    });
+    final registration = LiveModelRegistration(
+      ai: ai,
+      provider: LiveProvider.local,
+      credential: ProviderCredential(LiveProvider.local, ''),
+      journal: journal,
+      modelName: 'local:fixture',
+      client: client,
+    );
+    final response = await registration.generate(
+      ModelRequest(
+        messages: [
+          Message(
+            role: Role.user,
+            content: [TextPart(text: 'Find Pear.')],
+          ),
+        ],
+      ),
+    );
+    expect(response.message!.toolRequests.single.input, '{"name": ');
+  });
+
   for (final provider in [LiveProvider.anthropic, LiveProvider.local]) {
     test(
       '${provider.name} sends tool results back to its own endpoint',
