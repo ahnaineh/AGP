@@ -6,6 +6,7 @@ import 'package:agp/desktop_notes.dart';
 import 'package:agp/ui/duo/duo_loader.dart';
 import 'package:agp/ui/duo/duo_mark.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
+import 'package:agp/ui/preferences/ui_preferences_store.dart';
 import 'package:agp/ui/recording/audio_popover.dart';
 import 'package:agp/ui/recording/floating_recording_pill.dart';
 import 'package:agp/ui/motion/destination_fade.dart';
@@ -1026,7 +1027,7 @@ void main() {
                           ),
                         ],
                       ),
-                      floatingOverlay: FloatingRecordingPill(
+                      bottomBar: FloatingRecordingPill(
                         capture: supportedHost,
                         controller: controller,
                         elapsedOverride: const Duration(
@@ -1066,6 +1067,131 @@ void main() {
         }
       },
     );
+  });
+
+  testWidgets('last scroll item stays fully above the docked bar', (
+    tester,
+  ) async {
+    final controller = (await tester.runAsync(openController))!;
+    addTearDown(controller.dispose);
+    await tester.runAsync(controller.startManual);
+    await tester.runAsync(controller.pause);
+
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    var tappedLast = false;
+    await tester.pumpWidget(
+      wrapThemed(
+        AgpShellLayout(
+          sidebar: const SizedBox.shrink(),
+          bottomBar: FloatingRecordingPill(controller: controller),
+          child: ListView(
+            controller: scroll,
+            padding: EdgeInsets.zero,
+            children: [
+              const SizedBox(height: 1000),
+              Center(
+                child: TextButton(
+                  onPressed: () => tappedLast = true,
+                  child: const Text('Last item'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        disableAnimations: true,
+      ),
+    );
+    final last = find.widgetWithText(TextButton, 'Last item');
+    await tester.scrollUntilVisible(
+      last,
+      250,
+      scrollable: find.byType(Scrollable),
+    );
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pump();
+    final bar = find.byType(FloatingRecordingPill);
+    expect(
+      tester.getBottomLeft(last).dy,
+      lessThanOrEqualTo(tester.getTopLeft(bar).dy),
+    );
+    expect(last.hitTestable(), findsOneWidget);
+    await tester.tap(last);
+    expect(tappedLast, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('native companion defaults to pinned and restores the toggle', (
+    tester,
+  ) async {
+    const channel = MethodChannel('org.agp.notebook/desktop_capture');
+    const codec = StandardMethodCodec();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final pinUpdates = <bool>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'update') {
+        pinUpdates.add(
+          (call.arguments as Map<Object?, Object?>)['companionPinned']! as bool,
+        );
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final (preferences, host) = (await tester.runAsync(() async {
+      final preferences = await UiPreferencesStore.open(tempDir);
+      final host = await DesktopCaptureHost.open(
+        tempDir,
+        uiPreferences: preferences,
+      );
+      await host.controls.connectLinux();
+      return (preferences, host);
+    }))!;
+    expect(pinUpdates, [true]);
+
+    Future<void> setPinned(bool pinned) async {
+      await messenger.handlePlatformMessage(
+        channel.name,
+        codec.encodeMethodCall(MethodCall('setCompanionPinned', pinned)),
+        (ByteData? reply) {
+          expect(reply, isNotNull);
+          expect(codec.decodeEnvelope(reply!), isNull);
+        },
+      );
+      await preferences.flush();
+    }
+
+    await tester.runAsync(() => setPinned(false));
+    expect(pinUpdates, [true, false]);
+    expect(preferences.preferences.companionPinned, isFalse);
+    await tester.runAsync(host.close);
+    preferences.dispose();
+
+    await tester.runAsync(() async {
+      final reopened = await UiPreferencesStore.open(tempDir);
+      expect(reopened.preferences.companionPinned, isFalse);
+      final nextHost = await DesktopCaptureHost.open(
+        tempDir,
+        uiPreferences: reopened,
+      );
+      try {
+        await nextHost.controls.connectLinux();
+        expect(pinUpdates.last, isFalse);
+        await messenger.handlePlatformMessage(
+          channel.name,
+          codec.encodeMethodCall(const MethodCall('setCompanionPinned', true)),
+          (_) {},
+        );
+        await reopened.flush();
+        expect(pinUpdates.last, isTrue);
+      } finally {
+        await nextHost.close();
+        reopened.dispose();
+      }
+      final saved = await UiPreferencesStore.open(tempDir);
+      expect(saved.preferences.companionPinned, isTrue);
+      saved.dispose();
+    });
   });
 
   test('formatRecordingDuration formats MM:SS and H:MM:SS cleanly', () {

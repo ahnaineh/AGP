@@ -1,12 +1,19 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:agp/desktop_capture_host.dart';
+import 'package:agp/desktop_capture.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_heads_up.dart';
 import 'package:agp/desktop_meeting_picker.dart' show meetingDisplayTitle;
-import 'package:agp/desktop_speech_run.dart';
+import 'package:agp/desktop_speech_profiles.dart';
+import 'package:agp/desktop_speech_provider.dart';
+import 'package:agp/main.dart';
+import 'package:agp/desktop_live_caption.dart';
+import 'package:agp/ui/recording/floating_recording_pill.dart';
+import 'package:agp/ui/shell/agp_sidebar.dart';
 import 'package:agp/ui/duo/duo_mark.dart';
 import 'package:agp/ui/meetings/meeting_detail_workspace.dart';
 import 'package:agp/ui/meetings/meeting_import_sheet.dart';
@@ -27,6 +34,62 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'support/heads_up_fixture.dart';
+
+final class _ValidatedSpeechCloud extends SpeechCloud {
+  @override
+  Future<void> validate(SpeechProfile profile, String key) async {}
+}
+
+final class _RecordingCaptureBackend implements CaptureBackend {
+  static const microphone = CaptureTarget(
+    serverCookie: 1,
+    nodeSerial: 1,
+    kind: CaptureTargetKind.microphone,
+    label: 'Built-in microphone',
+    channels: 1,
+  );
+
+  @override
+  Future<CaptureDiscovery> discover() async =>
+      const CaptureDiscovery(true, [microphone], []);
+
+  @override
+  Future<CaptureRecording> startRolling({
+    required MediaLibrary library,
+    required CaptureTarget target,
+    required String sessionId,
+    required String trackId,
+    required PcmFormat format,
+    required int segmentFrames,
+    String epochId = 'initial',
+    int startFrame = 0,
+    CapturePcmTap? onPcm,
+  }) async => _RecordingTrack();
+}
+
+final class _RecordingTrack implements CaptureRecording {
+  final _end = Completer<CaptureResult>();
+
+  @override
+  int get capturedFrames => 0;
+
+  @override
+  Future<CaptureResult> get completed => _end.future;
+
+  @override
+  Future<CaptureResult> stop() {
+    if (!_end.isCompleted) {
+      _end.complete(
+        const CaptureResult(
+          CaptureEnd.stopped,
+          savedFrames: 0,
+          savedSegments: 0,
+        ),
+      );
+    }
+    return completed;
+  }
+}
 
 final class _StubCaptureBackend implements CaptureBackend {
   @override
@@ -113,9 +176,14 @@ Future<void> _loadFonts(WidgetTester tester) => tester.runAsync(() async {
   }
 });
 
-/// Writes a PNG of [key] when AGP_MEETING_SCREENS names a directory.
-Future<void> _capture(WidgetTester tester, GlobalKey key, String name) async {
-  final dir = Platform.environment['AGP_MEETING_SCREENS'];
+/// Writes a PNG of [key] when the screenshot variable names a directory.
+Future<void> _capture(
+  WidgetTester tester,
+  GlobalKey key,
+  String name, {
+  String variable = 'AGP_MEETING_SCREENS',
+}) async {
+  final dir = Platform.environment[variable];
   if (dir == null) return;
   await tester.runAsync(() async {
     final boundary =
@@ -171,6 +239,154 @@ void main() {
     if (dir.existsSync()) {
       await dir.delete(recursive: true);
     }
+  });
+
+  testWidgets('paused recording in Meetings', (tester) async {
+    await _setSize(tester, const Size(1440, 900));
+    final screens = Platform.environment['AGP_RECORDING_SCREENS'];
+    if (screens != null) await _loadFonts(tester);
+    final (host, profiles) = (await tester.runAsync(() async {
+      final profiles = DesktopSpeechProfiles(
+        dir,
+        cloud: _ValidatedSpeechCloud(),
+      );
+      await profiles.validateAndSave(
+        profiles.profile(SpeechProvider.deepgram),
+        'fixture-dg',
+      );
+      profiles.setDispatch(SpeechDispatch.live);
+      final host = await DesktopCaptureHost.open(
+        dir,
+        capture: _RecordingCaptureBackend(),
+        notes: controller.notes,
+        onLifecycle: controller.captureTimelineChanged,
+        companionWindowSupported: true,
+      );
+      addTearDown(host.close);
+      await host.saveRoutes([_RecordingCaptureBackend.microphone]);
+      return (host, profiles);
+    }))!;
+
+    final screen = GlobalKey();
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: screen,
+          child: AgpApp(
+            controller: controller,
+            capture: host,
+            speech: profiles,
+          ),
+        ),
+      );
+      await host.controls.startManual();
+      expect(host.controls.state, DesktopCaptureState.recording);
+      final id = host.activeMeetingId!;
+      final speech = host.speech!;
+      expect(speech.liveCaptioning, isTrue);
+      final started = controller.notes.captures.single.startedAt;
+      const parts = [
+        ('We can keep', 'Speaker 1', 0, 500),
+        ('the launch on Thursday', 'Speaker 1', 500, 1200),
+        ('if the review is ready.', 'Speaker 1', 1250, 1700),
+        ('I’ll send the review this afternoon.', 'Speaker 2', 1800, 2800),
+      ];
+      speech.liveCaptions.put('microphone', 'initial', [
+        for (final (words, speaker, from, to) in parts)
+          (
+            turn: (
+              meetingId: id,
+              track: 'microphone',
+              epoch: 'initial',
+              connection: 1,
+              speaker: speaker,
+              startMs: from,
+              endMs: to,
+              text: words,
+            ),
+            at: Duration(milliseconds: from),
+            interim: false,
+          ),
+      ]);
+      await controller.selectMeeting(recordingMeeting(id, started));
+      // An existing account would otherwise open on Summary.
+      controller.sourcesMeetingHasAccount = true;
+    });
+    await tester.pump();
+    await tester.tap(find.text('Meetings'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final reader = find.byType(CustomScrollView);
+    expect(
+      find.descendant(of: reader, matching: find.byType(LiveTranscriptPanel)),
+      findsOneWidget,
+    );
+    expect(find.text('Recording'), findsWidgets);
+    await tester.runAsync(host.controls.pause);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(host.controls.state, DesktopCaptureState.paused);
+    final paused = find.text('Paused');
+    expect(paused, findsNWidgets(4));
+    for (final type in [AgpSidebar, MeetingsWorkspace, FloatingRecordingPill]) {
+      expect(
+        find.descendant(of: find.byType(type), matching: paused),
+        type == MeetingsWorkspace ? findsNWidgets(2) : findsOneWidget,
+      );
+    }
+    expect(find.text('Recording'), findsNothing);
+    expect(find.text('Recording paused'), findsOneWidget);
+    expect(find.textContaining('Recording in progress'), findsNothing);
+    expect(find.textContaining('Microphone · Speaker'), findsNothing);
+    await _capture(
+      tester,
+      screen,
+      'paused-meeting',
+      variable: 'AGP_RECORDING_SCREENS',
+    );
+    await _openSummary(tester);
+    expect(find.byType(LiveTranscriptPanel), findsNothing);
+    await tester.tap(find.text('Transcript'));
+    await tester.pump();
+    expect(find.byType(LiveTranscriptPanel), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(host.close);
+  });
+
+  testWidgets('meeting timestamp uses local time with no stored zone label', (
+    tester,
+  ) async {
+    final instant = DateTime.utc(2026, 12, 4, 23, 31);
+    final meeting = Meeting(
+      id: 'local-date',
+      title: 'Local date check',
+      startedAt: instant,
+      timezone: 'UTC',
+    );
+    await _setSize(tester, const Size(1280, 900));
+    await tester.pumpWidget(
+      _themedScaffold(
+        MediaQuery(
+          data: const MediaQueryData(alwaysUse24HourFormat: true),
+          child: MeetingDetailWorkspace(
+            controller: controller,
+            meeting: meeting,
+          ),
+        ),
+      ),
+    );
+    final localizations = MaterialLocalizations.of(
+      tester.element(find.byType(MeetingDetailWorkspace)),
+    );
+    final local = instant.toLocal();
+    final expected =
+        '${localizations.formatMediumDate(local)} · '
+        '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(local), alwaysUse24HourFormat: true)}';
+    if (Platform.isLinux && Platform.environment['TZ'] == 'Asia/Beirut') {
+      expect(expected, 'Sat, Dec 5 · 01:31');
+    }
+    expect(find.text(expected), findsOneWidget);
+    expect(find.textContaining('· UTC'), findsNothing);
   });
 
   Future<void> seedTwoMeetings() async {
@@ -858,6 +1074,9 @@ void main() {
     testWidgets(
       'Meeting account tab gates synthesis offline, discloses charges online, and citation click jumps to transcript',
       (tester) async {
+        if (Platform.environment.containsKey('AGP_RECORDING_SCREENS')) {
+          await _loadFonts(tester);
+        }
         await tester.runAsync(seedTwoMeetings);
         await tester.runAsync(
           () => controller.selectMeeting(
@@ -865,8 +1084,12 @@ void main() {
           ),
         );
         await _setSize(tester, const Size(1280, 900));
+        final screen = GlobalKey();
         await tester.pumpWidget(
-          _themedScaffold(MeetingsWorkspace(controller: controller)),
+          RepaintBoundary(
+            key: screen,
+            child: _themedScaffold(MeetingsWorkspace(controller: controller)),
+          ),
         );
         await tester.pumpAndSettle();
 
@@ -903,6 +1126,10 @@ void main() {
               .onPressed,
           isNull,
         );
+        expect(find.text('Add next part'), findsNothing);
+        await tester.tap(find.text('Details'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
         expect(
           tester
               .widget<TextButton>(
@@ -986,13 +1213,33 @@ void main() {
         });
         await tester.pumpAndSettle();
 
-        // The cost note moved into the info tooltip beside Build summary.
+        expect(find.text('Budget Decision'), findsOneWidget);
+        expect(
+          find.text('Project Aurora Q1 budget was approved.'),
+          findsOneWidget,
+        );
+        expect(find.byType(ActionChip), findsNothing);
+        expect(find.text('Add next part'), findsNothing);
+        expect(find.textContaining('Account revision'), findsNothing);
+        expect(find.text('Recent synthesis jobs'), findsNothing);
+        await _capture(
+          tester,
+          screen,
+          'summary',
+          variable: 'AGP_RECORDING_SCREENS',
+        );
+
+        await tester.tap(find.text('Details'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.textContaining('Account revision'), findsOneWidget);
+        expect(find.text('Recent synthesis jobs'), findsOneWidget);
         expect(
           find.byWidgetPredicate(
             (w) =>
                 w is Tooltip && (w.message ?? '').contains('can incur charges'),
           ),
-          findsOneWidget,
+          findsNWidgets(2),
         );
         expect(
           find.textContaining('Provider charges may apply.'),
@@ -1006,14 +1253,11 @@ void main() {
               .onPressed,
           isNotNull,
         );
-        expect(find.text('Budget Decision'), findsOneWidget);
-        expect(
-          find.text('Project Aurora Q1 budget was approved.'),
-          findsOneWidget,
-        );
-
-        // Click citation -> jumps to Transcript tab & selects that source
-        await tester.tap(find.byType(ActionChip).first);
+        final source = find.byType(ActionChip);
+        expect(source, findsOneWidget);
+        expect(find.textContaining('Source 1 · r1'), findsOneWidget);
+        await tester.ensureVisible(source);
+        await tester.tap(source);
         await _waitFor(
           tester,
           () => find.byType(CustomScrollView).evaluate().isNotEmpty,
@@ -1166,11 +1410,25 @@ void main() {
         await tester.tap(find.text('Notes'));
         await tester.pumpAndSettle();
 
-        await tester.enterText(
-          find.widgetWithText(TextField, 'Add a meeting note'),
-          'Confirm budget sign-off with finance.',
+        final note = find.widgetWithText(TextField, 'Add a meeting note');
+        expect(find.text('0/8000'), findsNothing);
+        await tester.enterText(note, 'a' * 7000);
+        await tester.pump();
+        expect(find.text('7000/8000'), findsNothing);
+        await tester.enterText(note, 'a' * 7001);
+        await tester.pump();
+        expect(find.text('7001/8000'), findsOneWidget);
+        await tester.enterText(note, 'a' * 8001);
+        await tester.pump();
+        expect(find.text('8000/8000'), findsOneWidget);
+        expect(
+          tester.widget<TextField>(note).controller!.text,
+          hasLength(8000),
         );
-        await tester.tap(find.text('Attach selected transcript segment'));
+        await tester.enterText(note, 'Confirm budget sign-off with finance.');
+        await tester.pump();
+        expect(find.textContaining('/8000'), findsNothing);
+        await tester.tap(find.text('Attach the transcript line at 0:04'));
         await tester.tap(find.widgetWithText(FilledButton, 'Save note'));
         await tester.pumpAndSettle();
 
@@ -1757,7 +2015,7 @@ void main() {
     );
 
     testWidgets(
-      'scrolling transcript updates In view timestamp and This section notes filter even when selectedSource stays on turn 0',
+      'scrolling transcript updates the visible timestamp and This section notes filter even when selectedSource stays on turn 0',
       (tester) async {
         final meeting = Meeting(
           id: 'meeting-scroll-sync',
@@ -1824,9 +2082,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(controller.selectedSource?.input.sourceId, sources[0].sourceId);
-        final turn0Time = speechSource(sources[0])!.time;
-        final turn8Time = speechSource(sources[8])!.time;
-        expect(find.text('In view · $turn0Time'), findsOneWidget);
+        expect(find.textContaining('In view ·'), findsNothing);
+        expect(find.text('Transcript at 0:02'), findsOneWidget);
 
         // Enable "This section" notes filter: starts on turn 0.
         await tester.tap(find.text('This section'));
@@ -1862,9 +2119,10 @@ void main() {
         }
 
         // selectedSource remains turn 0 for explicit passage attachment,
-        // while In view & This section follow the scrolled visible turn.
+        // while the timestamp and This section follow the scrolled visible turn.
         expect(controller.selectedSource?.input.sourceId, sources[0].sourceId);
-        expect(find.text('In view · $turn8Time'), findsOneWidget);
+        expect(find.text('Transcript at 8:02'), findsOneWidget);
+        expect(find.text('Attach the transcript line at 0:02'), findsOneWidget);
         expect(find.text('Note pinned to turn eight'), findsOneWidget);
         expect(find.text('Note pinned to opening turn'), findsNothing);
         await tester.pumpWidget(const SizedBox());
@@ -1952,10 +2210,7 @@ void main() {
         final targetRect = tester.getRect(targetFinder);
         expect(targetRect.top, greaterThanOrEqualTo(viewportRect.top - 1));
         expect(targetRect.bottom, lessThanOrEqualTo(viewportRect.bottom + 1));
-        expect(
-          find.text('In view · ${speechSource(targetSource)!.time}'),
-          findsOneWidget,
-        );
+        expect(find.text('Transcript at 21:46'), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
       },
     );

@@ -20,11 +20,8 @@ typedef QuickNoteSaveCallback = FutureOr<void> Function(
   RecordingNoteAnchor? anchor,
 );
 
-/// Sleek in-app floating recording & transcription pill overlaid over the
-/// workspace canvas whenever capture is active, paused, or transcribing.
-///
-/// Completely hidden when idle or when both [capture] and [controller] are
-/// `null` (such as on Windows or in standard UI tests).
+/// In-app controls shown while capture is active, paused, or transcribing.
+/// The workspace docks this bar below its content.
 class FloatingRecordingPill extends StatefulWidget {
   const FloatingRecordingPill({
     super.key,
@@ -325,14 +322,7 @@ class _FloatingRecordingPillState extends State<FloatingRecordingPill> {
         state == DesktopCaptureState.resuming ||
         state == DesktopCaptureState.stopping;
 
-    final statusSuffix = switch (state) {
-      DesktopCaptureState.starting => 'Starting…',
-      DesktopCaptureState.pausing => 'Pausing…',
-      DesktopCaptureState.paused => 'Paused',
-      DesktopCaptureState.resuming => 'Resuming…',
-      DesktopCaptureState.stopping => 'Stopping…',
-      _ => null,
-    };
+    final statusSuffix = isPaused || isTransitioning ? state.label : null;
 
     final supportsPopOut = host != null && host.supportsCompanionWindow;
 

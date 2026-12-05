@@ -153,6 +153,11 @@ String languageName(String code) => switch (code) {
 /// is simply ready.
 enum MeetingRowStatus {
   recording('Recording'),
+  paused('Paused'),
+  starting('Starting…'),
+  pausing('Pausing…'),
+  resuming('Resuming…'),
+  stopping('Stopping…'),
   transcribing('Transcribing'),
   needsRetry('Needs retry'),
   notTranscribed('Not transcribed'),
@@ -167,6 +172,11 @@ enum MeetingRowStatus {
       switch (status) {
         null => MeetingRowStatus.imported,
         'Recording' => MeetingRowStatus.recording,
+        'Paused' => MeetingRowStatus.paused,
+        'Starting…' => MeetingRowStatus.starting,
+        'Pausing…' => MeetingRowStatus.pausing,
+        'Resuming…' => MeetingRowStatus.resuming,
+        'Stopping…' => MeetingRowStatus.stopping,
         'Transcribing' => MeetingRowStatus.transcribing,
         'Recording saved' => MeetingRowStatus.notTranscribed,
         'Transcript ready' || 'Transcript ready with gaps' => null,
@@ -176,6 +186,11 @@ enum MeetingRowStatus {
   /// Foreground and background colours for the chip.
   (Color, Color) colors(AgpThemeTokens tokens) => switch (this) {
     MeetingRowStatus.recording => (tokens.recording, tokens.recordingSoft),
+    MeetingRowStatus.paused => (tokens.warning, tokens.warningSoft),
+    MeetingRowStatus.starting ||
+    MeetingRowStatus.pausing ||
+    MeetingRowStatus.resuming ||
+    MeetingRowStatus.stopping ||
     MeetingRowStatus.transcribing => (tokens.info, tokens.infoSoft),
     MeetingRowStatus.needsRetry => (tokens.warning, tokens.warningSoft),
     MeetingRowStatus.notTranscribed ||

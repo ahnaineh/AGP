@@ -41,37 +41,25 @@ String liveCaptionSpeaker(FinalizedSpeechTurn turn) => [
 /// line per interval.
 const liveCaptionAnnounceInterval = Duration(seconds: 5);
 
-/// Shows the live transcript while a meeting is recorded.
-class LiveTranscriptPanel extends StatefulWidget {
-  const LiveTranscriptPanel({
+/// Keeps opt-in announcements running while the user works in another tab.
+class LiveCaptionAnnouncements extends StatefulWidget {
+  const LiveCaptionAnnouncements({
     super.key,
     required this.captions,
-    this.status,
-    this.announce = false,
-    this.onAnnounceChanged,
+    required this.enabled,
   });
 
   final LiveCaptions captions;
-
-  /// The transcription state, such as connecting or a reconnect gap.
-  final String? status;
-
-  /// Whether new final lines are read aloud by the screen reader. It is off
-  /// by default: on Windows, system-audio capture records the screen
-  /// reader's voice like any other sound on the output device.
-  final bool announce;
-  final ValueChanged<bool>? onAnnounceChanged;
+  final bool enabled;
 
   @override
-  State<LiveTranscriptPanel> createState() => _LiveTranscriptPanelState();
+  State<LiveCaptionAnnouncements> createState() =>
+      _LiveCaptionAnnouncementsState();
 }
 
-class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
-  bool _open = true;
+class _LiveCaptionAnnouncementsState extends State<LiveCaptionAnnouncements> {
   int _heard = 0;
   Timer? _quiet;
-
-  bool get _announcing => widget.announce && _open;
 
   @override
   void initState() {
@@ -80,20 +68,19 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
   }
 
   @override
-  void didUpdateWidget(LiveTranscriptPanel oldWidget) {
+  void didUpdateWidget(LiveCaptionAnnouncements oldWidget) {
     super.didUpdateWidget(oldWidget);
     _announce();
   }
 
   void _announce() {
     final captions = widget.captions;
-    // Lines that arrive while announcements are off are never read later.
-    if (!_announcing) _heard = captions.finalCount;
+    if (!widget.enabled) {
+      _heard = captions.finalCount;
+      return;
+    }
     final line = captions.newestFinal;
-    if (!mounted ||
-        _quiet != null ||
-        line == null ||
-        captions.finalCount == _heard) {
+    if (_quiet != null || line == null || captions.finalCount == _heard) {
       return;
     }
     _heard = captions.finalCount;
@@ -117,22 +104,55 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
   }
 
   @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
+}
+
+/// Shows provider results in the recording meeting's Transcript tab.
+class LiveTranscriptPanel extends StatefulWidget {
+  const LiveTranscriptPanel({
+    super.key,
+    required this.captions,
+    this.status,
+    this.announce = false,
+    this.onAnnounceChanged,
+    this.open = true,
+    this.onOpenChanged,
+  });
+
+  final LiveCaptions captions;
+  final String? status;
+  final bool announce;
+  final ValueChanged<bool>? onAnnounceChanged;
+  final bool open;
+  final ValueChanged<bool>? onOpenChanged;
+
+  @override
+  State<LiveTranscriptPanel> createState() => _LiveTranscriptPanelState();
+}
+
+class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
+  bool _details = false;
+
+  @override
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
-    final lines = widget.captions.lines;
+    final paragraphs = _captionParagraphs(widget.captions.lines);
     return Semantics(
       container: true,
       explicitChildNodes: true,
       child: Material(
         color: tokens.surfaceElevated,
-        shape: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(tokens.radiusMd),
+          side: BorderSide(color: tokens.borderSubtle),
+        ),
         child: Padding(
           padding: EdgeInsets.fromLTRB(
-            tokens.spaceLg,
+            tokens.spaceMd,
             tokens.spaceXs,
-            tokens.spaceSm,
-            tokens.spaceSm,
+            tokens.spaceMd,
+            tokens.spaceMd,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -146,27 +166,26 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
                     color: tokens.accent,
                   ),
                   SizedBox(width: tokens.spaceSm),
-                  Semantics(
-                    header: true,
-                    child: Text(
-                      'Live transcript',
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: tokens.textPrimary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  SizedBox(width: tokens.spaceSm),
                   Expanded(
-                    child: Text(
-                      widget.status ?? 'Results may be revised. The saved transcript is the record.',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: tokens.textSecondary,
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        'Live transcript',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: tokens.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
+                  if (widget.open && paragraphs.isNotEmpty)
+                    TextButton(
+                      onPressed: () => setState(() => _details = !_details),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      child: Text(_details ? 'Hide details' : 'Details'),
+                    ),
                   if (widget.onAnnounceChanged case final changed?)
                     IconButton(
                       isSelected: widget.announce,
@@ -186,29 +205,35 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
                         color: tokens.accent,
                       ),
                     ),
-                  IconButton(
-                    tooltip: _open
-                        ? 'Hide live transcript'
-                        : 'Show live transcript',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => setState(() {
-                      _open = !_open;
-                      _announce();
-                    }),
-                    icon: Icon(
-                      _open
-                          ? Icons.expand_less_rounded
-                          : Icons.expand_more_rounded,
-                      size: 18,
-                      color: tokens.textSecondary,
+                  if (widget.onOpenChanged case final changeOpen?)
+                    IconButton(
+                      tooltip: widget.open
+                          ? 'Hide live transcript'
+                          : 'Show live transcript',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => changeOpen(!widget.open),
+                      icon: Icon(
+                        widget.open
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        size: 18,
+                        color: tokens.textSecondary,
+                      ),
                     ),
-                  ),
                 ],
               ),
-              if (_open)
+              Text(
+                widget.status ??
+                    'Live results may change before the transcript is saved.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.textSecondary,
+                ),
+              ),
+              if (widget.open) ...[
+                SizedBox(height: tokens.spaceSm),
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 148),
-                  child: lines.isEmpty
+                  constraints: const BoxConstraints(maxHeight: 264),
+                  child: paragraphs.isEmpty
                       ? Text(
                           'Waiting for speech…',
                           style: theme.textTheme.bodyMedium?.copyWith(
@@ -216,23 +241,17 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
                           ),
                         )
                       : ListView.builder(
+                          primary: false,
                           reverse: true,
                           shrinkWrap: true,
-                          itemCount: lines.length,
-                          itemBuilder: (context, index) {
-                            final at = lines.length - 1 - index;
-                            final speaker = liveCaptionSpeaker(lines[at].turn);
-                            return _CaptionLine(
-                              lines[at],
-                              speaker: speaker,
-                              showSpeaker:
-                                  at == 0 ||
-                                  liveCaptionSpeaker(lines[at - 1].turn) !=
-                                      speaker,
-                            );
-                          },
+                          itemCount: paragraphs.length,
+                          itemBuilder: (context, index) => _CaptionParagraph(
+                            paragraphs[paragraphs.length - 1 - index],
+                            showDetails: _details,
+                          ),
                         ),
                 ),
+              ],
             ],
           ),
         ),
@@ -241,46 +260,78 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
   }
 }
 
-class _CaptionLine extends StatelessWidget {
-  const _CaptionLine(
-    this.line, {
-    required this.speaker,
-    required this.showSpeaker,
-  });
+/// Group on the capture clock, with the same pause threshold used by the
+/// speech pipeline. A resume or reconnect has a new speaker scope.
+List<List<LiveCaptionLine>> _captionParagraphs(List<LiveCaptionLine> lines) {
+  final paragraphs = <List<LiveCaptionLine>>[];
+  LiveCaptionLine? previous;
+  for (final line in lines) {
+    final turn = line.turn;
+    final last = previous?.turn;
+    if (last == null ||
+        last.meetingId != turn.meetingId ||
+        last.track != turn.track ||
+        last.epoch != turn.epoch ||
+        last.connection != turn.connection ||
+        last.speaker != turn.speaker ||
+        turn.startMs < last.startMs ||
+        turn.startMs - last.endMs > speechTurnPause.inMilliseconds) {
+      paragraphs.add([]);
+    }
+    paragraphs.last.add(line);
+    previous = line;
+  }
+  return paragraphs;
+}
 
-  final LiveCaptionLine line;
-  final String speaker;
-  final bool showSpeaker;
+class _CaptionParagraph extends StatelessWidget {
+  const _CaptionParagraph(this.lines, {required this.showDetails});
+
+  final List<LiveCaptionLine> lines;
+  final bool showDetails;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
-    final text = line.turn.text;
+    final first = lines.first.turn;
+    final speaker = showDetails ? liveCaptionSpeaker(first) : first.speaker;
+    final text = lines.map((line) => line.turn.text).join(' ');
     final direction = captionDirection(text);
     return Semantics(
-      label: '$speaker: $text${line.interim ? ' (not final)' : ''}',
+      label: '$speaker: $text${lines.last.interim ? ' (not final)' : ''}',
       textDirection: direction,
       excludeSemantics: true,
       child: Padding(
-        padding: EdgeInsets.only(top: showSpeaker ? tokens.spaceSm : 2),
+        padding: EdgeInsets.only(bottom: tokens.spaceSm),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (showSpeaker)
-              Text(
-                speaker,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: tokens.textSecondary,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
             Text(
-              text,
+              speaker,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: tokens.textSecondary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Text.rich(
+              TextSpan(
+                children: [
+                  for (final (index, line) in lines.indexed)
+                    TextSpan(
+                      text: "${index == 0 ? '' : ' '}${line.turn.text}",
+                      style: line.interim
+                          ? TextStyle(
+                              color: tokens.textSecondary,
+                              fontStyle: FontStyle.italic,
+                            )
+                          : null,
+                    ),
+                ],
+              ),
               textDirection: direction,
               style: theme.textTheme.bodyMedium?.copyWith(
-                color: line.interim ? tokens.textSecondary : tokens.textPrimary,
-                fontStyle: line.interim ? FontStyle.italic : null,
+                color: tokens.textPrimary,
               ),
             ),
           ],

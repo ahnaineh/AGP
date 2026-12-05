@@ -271,7 +271,7 @@ void main() {
           await tester.ensureVisible(textbox);
           await tester.enterText(textbox, text);
           if (attach) {
-            await tester.tap(find.text('Attach selected transcript segment'));
+            await tester.tap(find.text('Attach selected transcript line'));
           }
           late MeetingNote saved;
           await tester.runAsync(() async {

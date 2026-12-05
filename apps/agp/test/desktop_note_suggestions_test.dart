@@ -156,7 +156,7 @@ void main() {
           find.widgetWithText(TextField, 'Add a meeting note'),
           _raw,
         );
-        await tester.tap(find.text('Attach selected transcript segment'));
+        await tester.tap(find.text('Attach selected transcript line'));
         await tester.tap(find.text('Save note'));
         await tester.pumpAndSettle();
         final original = desktop.notes.list(_meetingId).single;
