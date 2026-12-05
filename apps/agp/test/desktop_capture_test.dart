@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:agp/desktop_capture.dart';
 import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_capture_panel.dart';
+import 'package:agp_capture_linux/agp_capture_linux.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -54,6 +55,43 @@ final class _TestStopwatch extends Stopwatch {
 }
 
 void main() {
+  test('suggested targets match a Teams stream by its raw app id', () {
+    CaptureTarget target(
+      int serial,
+      CaptureTargetKind kind,
+      String label, [
+      String? application,
+    ]) => CaptureTarget(
+      serverCookie: 1,
+      nodeSerial: serial,
+      kind: kind,
+      label: label,
+      channels: 2,
+      application: application,
+    );
+    final mic = target(1, CaptureTargetKind.microphone, 'Mic (default)');
+    final music = target(
+      2,
+      CaptureTargetKind.playbackStream,
+      'Music',
+      'spotify',
+    );
+    final teams = target(
+      3,
+      CaptureTargetKind.playbackStream,
+      'Call audio',
+      'teams-for-linux',
+    );
+    expect(
+      suggestedCaptureTargets([
+        mic,
+        music,
+        teams,
+      ], meetingApplication: 'Microsoft Teams'),
+      [mic, teams],
+    );
+  });
+
   late Directory directory;
   late File preferences;
   late List<DesktopMeetingOffer?> starts;

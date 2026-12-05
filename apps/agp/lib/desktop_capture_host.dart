@@ -37,11 +37,17 @@ List<CaptureTarget> suggestedCaptureTargets(
   final microphones = of(CaptureTargetKind.microphone);
   final playback = of(CaptureTargetKind.playbackStream);
   final app = meetingApplication?.trim().toLowerCase();
-  bool fromApp(CaptureTarget target) =>
-      app != null &&
-      app.isNotEmpty &&
-      ((target.application?.toLowerCase().contains(app) ?? false) ||
-          target.label.toLowerCase().contains(app));
+  // Detection reports a service name ("Microsoft Teams"); a stream carries
+  // the raw app id ("teams-for-linux"), so compare both through the aliases.
+  bool fromApp(CaptureTarget target) {
+    if (app == null || app.isEmpty) return false;
+    return [target.application, target.label].nonNulls.any(
+      (name) =>
+          name.toLowerCase().contains(app) ||
+          meetingServiceForApplication(name)?.toLowerCase() == app,
+    );
+  }
+
   final microphone =
       microphones.where(isDefault).firstOrNull ?? microphones.firstOrNull;
   final others =
