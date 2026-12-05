@@ -4,6 +4,8 @@ Start with the [project README](../README.md) or the [desktop setup guide](../ap
 
 **Testing the app by hand?** Use the [test walkthrough](guide/test-walkthrough.md).
 
+**Grading?** Start with the [rubric self-assessment](course/self-assessment.md), then the [rubric evidence index](rubric-evidence.md) and the [technical report](report.md).
+
 ## Product and architecture
 
 - [Product overview](product/overview.md)
