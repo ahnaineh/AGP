@@ -230,6 +230,70 @@ void main() {
       expect(rig.stops, 1);
     });
 
+    testWidgets('turning auto-stop off in the grace period cancels it', (
+      tester,
+    ) async {
+      final rig = await _rig(tester, autoStart: true);
+      await rig.see(tester, [_zoom], seconds: 6);
+      await rig.see(tester, [], seconds: 7);
+      expect(rig.detection.prompt?.autoStop, isTrue);
+
+      await rig.settings.setStopWhenEnded(false);
+      expect(rig.detection.prompt?.kind, CallPromptKind.ended);
+      expect(rig.detection.prompt?.autoStop, isFalse);
+      await tester.pump(const Duration(seconds: 90));
+      expect(rig.stops, 0);
+      expect(rig.capture.state, DesktopCaptureState.recording);
+
+      // Back on: a fresh grace period starts.
+      await rig.settings.setStopWhenEnded(true);
+      expect(rig.detection.prompt?.autoStop, isTrue);
+      await tester.pump(const Duration(seconds: 61));
+      expect(rig.stops, 1);
+    });
+
+    testWidgets('a second call waits for the visible prompt', (tester) async {
+      const teams = CallApp('teams', 'Microsoft Teams');
+      const slack = CallApp('slack', 'Slack');
+      final rig = await _rig(tester);
+      await rig.see(tester, [_zoom], seconds: 3);
+      await rig.see(tester, [_zoom, teams, slack], seconds: 6);
+      expect(rig.detection.prompt?.app, _zoom);
+
+      rig.detection.notNow();
+      expect(rig.detection.prompt?.app, teams, reason: 'offered after Not now');
+
+      await tester.runAsync(rig.detection.neverForApp);
+      expect(rig.detection.prompt?.app, slack, reason: 'offered after Never');
+
+      // Slack's call ends while its prompt shows; Zoom was declined.
+      await rig.see(tester, [_zoom], seconds: 7);
+      expect(rig.detection.prompt, isNull);
+    });
+
+    testWidgets('a waiting call is offered when the first call ends', (
+      tester,
+    ) async {
+      const teams = CallApp('teams', 'Microsoft Teams');
+      final rig = await _rig(tester);
+      await rig.see(tester, [_zoom], seconds: 6);
+      await rig.see(tester, [_zoom, teams], seconds: 6);
+      expect(rig.detection.prompt?.app, _zoom);
+      await rig.see(tester, [teams], seconds: 7);
+      expect(rig.detection.prompt?.app, teams);
+      expect(rig.detection.prompt?.kind, CallPromptKind.start);
+    });
+
+    testWidgets('Record does not offer the waiting call', (tester) async {
+      const teams = CallApp('teams', 'Microsoft Teams');
+      final rig = await _rig(tester);
+      await rig.see(tester, [_zoom, teams], seconds: 6);
+      await rig.detection.record();
+      await tester.pump();
+      expect(rig.starts, 1);
+      expect(rig.detection.prompt, isNull);
+    });
+
     testWidgets('turning detection off stops watching', (tester) async {
       final rig = await _rig(tester);
       expect(rig.detection.watching, isTrue);
