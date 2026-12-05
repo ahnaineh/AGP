@@ -791,6 +791,9 @@ class AssistantAgent<C> {
         recordDelivery = () => delivery?.call(output);
         messages.add(batch(jsonEncode(output)));
       }
+      final extractTools = _extractTools.difference(
+        activeHostTools.keys.toSet(),
+      );
       final softLimit = (limit * 0.85).floor();
       final finalPrompt = Message(
         role: Role.user,
@@ -802,9 +805,9 @@ class AssistantAgent<C> {
         bool overSoftLimit() => size(withTools: !forced) > softLimit;
         var compactedToFinal = false;
         if (overSoftLimit()) {
-          _compact(messages, shorten: true);
+          _compact(messages, extractTools: extractTools);
           if (overSoftLimit()) {
-            _compact(messages, shorten: true, keepLatest: false);
+            _compact(messages, extractTools: extractTools, keepLatest: false);
           }
           if (overSoftLimit()) _compact(messages);
           if (overSoftLimit()) {
@@ -813,6 +816,7 @@ class AssistantAgent<C> {
               final latest = messages[index];
               final soft = _fitToolBatch(
                 latest,
+                extractTools,
                 softLimit - size(withTools: !forced),
               );
               final omitted = _elidedResultCount(soft);
@@ -822,6 +826,7 @@ class AssistantAgent<C> {
                 // A list prefix may fit when the next call needs no tools.
                 final hard = _fitToolBatch(
                   latest,
+                  extractTools,
                   limit -
                       size(withTools: false) -
                       (forced ? 0 : finalPromptSize),
@@ -1298,11 +1303,20 @@ class AssistantAgent<C> {
   }
 }
 
+const _extractTools = {
+  'agp_search',
+  'agp_read_source',
+  'agp_user_notes',
+  'agp_personal_search',
+  'agp_personal_save',
+  'agp_web_search',
+};
+
 const _compactedExtractCharacters = 300;
 const _compactedDisplayCharacters = 120;
 const _elidedToolResult = {
   'elided':
-      'Earlier result removed to save space. Previously shown citation handles still work. Re-run the tool to see the text.',
+      'Earlier result removed to save space. Its citation handles still work; re-run the tool to see the text.',
 };
 
 /// Shortens tool results while preserving their structure and identifiers,
@@ -1310,7 +1324,7 @@ const _elidedToolResult = {
 void _compact(
   List<Message> messages, {
   bool keepLatest = true,
-  bool shorten = false,
+  Set<String> extractTools = const {},
 }) {
   final indexes = [
     for (final (i, m) in messages.indexed)
@@ -1324,7 +1338,12 @@ void _compact(
       content: [
         for (final p in messages[i].content)
           if (p.toolResponse case final response?)
-            _withToolOutput(response, _compactOutput(response.output, shorten))
+            _withToolOutput(
+              response,
+              extractTools.contains(response.name)
+                  ? _smallerOutput(response.output, _shortened(response.output))
+                  : _elide(response),
+            )
           else
             p,
       ],
@@ -1332,15 +1351,14 @@ void _compact(
   }
 }
 
-final _camelCaseBoundary = RegExp(r'([a-z0-9])([A-Z])');
-// Match built-in and host fields such as meeting_id and nextPageToken.
-final _opaqueToolField = RegExp(
-  r'^next[_-]page$|(?:^|[_-])(?:ids?|identifiers?|uuids?|guids?|cites?|'
-  r'citations?|handles?|tokens?|cursors?|dates?|urls?|links?|at|when|time|start|end)$',
-);
-final _displayToolField = RegExp(
-  r'(?:^|[_-])(?:meetings?|titles?|names?|speakers?)$',
-);
+const _extractTextFields = {
+  'text',
+  'statement',
+  'topic',
+  'excerpt',
+  'correction_reason',
+};
+const _extractDisplayFields = {'meeting', 'title', 'speakers'};
 
 String _clipAtScalar(String text, int cap) {
   if (text.length <= cap) return text;
@@ -1348,13 +1366,20 @@ String _clipAtScalar(String text, int cap) {
   return '${text.substring(0, end)}…';
 }
 
-Object? _compactOutput(Object? output, bool shorten) {
-  if (!shorten && output is Map && output['declined'] == true) return output;
-  final candidate = shorten ? _shortened(output) : _elidedToolResult;
-  return !identical(candidate, output) &&
-          jsonEncode(candidate).length < jsonEncode(output).length
-      ? candidate
-      : output;
+Object? _smallerOutput(Object? original, Object? candidate) =>
+    !identical(candidate, original) &&
+        jsonEncode(candidate).length < jsonEncode(original).length
+    ? candidate
+    : original;
+
+Object? _elide(ToolResponse response) {
+  final output = response.output;
+  if (response.name.startsWith('mcp__')) return _elidedToolResult;
+  if (output is Map && output['declined'] == true) return output;
+  if (!_extractTools.contains(response.name)) {
+    return _elidedToolResult;
+  }
+  return _smallerOutput(output, _elidedToolResult);
 }
 
 int _elidedResultCount(Message batch) => batch.content
@@ -1363,21 +1388,25 @@ int _elidedResultCount(Message batch) => batch.content
 
 // Reserve the response envelopes and action decisions first, then fill the
 // remaining space from the newest result to the oldest in the batch.
-Message _fitToolBatch(Message batch, int room) {
+Message _fitToolBatch(Message batch, Set<String> extractTools, int room) {
   final content = List<Part>.of(batch.content);
   for (final (i, part) in batch.content.indexed) {
     final response = part.toolResponse;
     if (response == null) continue;
-    final elided = _compactOutput(response.output, false);
+    final elided = _elide(response);
     if (identical(elided, response.output)) continue;
     room += jsonEncode(response.output).length - jsonEncode(elided).length;
     content[i] = _withToolOutput(response, elided);
   }
   for (var i = content.length - 1; i >= 0; i--) {
     final response = batch.content[i].toolResponse;
-    if (response == null || identical(content[i], batch.content[i])) continue;
+    if (response == null ||
+        !extractTools.contains(response.name) ||
+        identical(content[i], batch.content[i])) {
+      continue;
+    }
     final placeholderSize = jsonEncode(content[i].toolResponse!.output).length;
-    final output = _fitToolListPrefix(response.output, room + placeholderSize);
+    final output = _fitToolListPrefix(response, room + placeholderSize);
     if (output == null) continue;
     content[i] = _withToolOutput(response, output);
     room -= jsonEncode(output).length - placeholderSize;
@@ -1394,101 +1423,44 @@ ToolResponsePart _withToolOutput(ToolResponse response, Object? output) =>
       ),
     );
 
-// Keep complete list items in order and leave their enclosing metadata intact.
-// This also reaches structured MCP results inside the host's result wrapper.
-Object? _fitToolListPrefix(Object? output, int limit) {
+// Only known result lists can be shortened. In particular, a plugin can
+// use an array as a single cursor or put important metadata anywhere.
+Object? _fitToolListPrefix(ToolResponse response, int limit) {
+  final output = response.output;
   if (jsonEncode(output).length <= limit) return output;
-  if (output is! Map && output is! List) return null;
-
-  (Object, int) prefix(int items) {
-    var left = items, omitted = 0;
-    Object? visit(Object? value) {
-      if (value is Map) {
-        return _withTranscriptResume(value, {
-          for (final entry in value.entries) entry.key: visit(entry.value),
-        });
-      }
-      if (value is List) {
-        final count = left.clamp(0, value.length);
-        left -= count;
-        omitted += value.length - count;
-        return value.take(count).toList();
-      }
-      return value;
-    }
-
-    final kept = visit(output);
-    final result = kept is Map ? kept : {'items': kept};
-    return (
-      {
-        ...result,
-        'truncated': true,
-        'omitted_count':
-            omitted +
-            (result['omitted_count'] is int
-                ? result['omitted_count'] as int
-                : 0),
-      },
-      omitted,
-    );
+  final key = switch (response.name) {
+    'agp_search' => 'passages',
+    'agp_user_notes' => 'notes',
+    'agp_personal_search' => 'entries',
+    'agp_web_search' => 'results',
+    _ => null,
+  };
+  if (key == null ||
+      output is! Map<String, Object?> ||
+      output[key] is! List<Object?>) {
+    return null;
   }
-
-  var low = 1, high = prefix(0).$2 - 1;
-  Object? best;
+  final rows = output[key]! as List<Object?>;
+  var low = 1, high = rows.length - 1;
+  Map<String, Object?>? best;
   while (low <= high) {
-    final mid = (low + high) ~/ 2;
-    final (candidate, _) = prefix(mid);
+    final count = (low + high) ~/ 2;
+    final candidate = {
+      ...output,
+      key: rows.take(count).toList(),
+      'truncated': true,
+      'omitted_count':
+          rows.length - count + ((output['omitted_count'] as int?) ?? 0),
+      if (key == 'notes') 'next_offset': (output['offset']! as int) + count,
+    };
     if (jsonEncode(candidate).length <= limit) {
       best = candidate;
-      low = mid + 1;
+      low = count + 1;
     } else {
-      high = mid - 1;
+      high = count - 1;
     }
   }
   return best;
-}
-
-String _normalizedToolField(String field) => field
-    .replaceAllMapped(_camelCaseBoundary, (m) => '${m[1]}_${m[2]}')
-    .toLowerCase();
-
-final _transcriptCursor = RegExp(r'^(\d+):(\d+)$');
-
-// Duo transcript pages carry their starting position, even on the last page.
-// If compaction drops text or rows, resume from the first undelivered unit.
-Map<Object?, Object?> _withTranscriptResume(
-  Map<Object?, Object?> original,
-  Map<Object?, Object?> kept,
-) {
-  if ((original, kept) case (
-    {
-      'transcript_start_cursor': final String start,
-      'turns': final List<Object?> turns,
-    },
-    {'turns': final List<Object?> visible},
-  )) {
-    final position = _transcriptCursor.firstMatch(start);
-    if (position == null) return kept;
-    final index = int.tryParse(position[1]!);
-    final offset = int.tryParse(position[2]!);
-    if (index == null || offset == null) return kept;
-    for (final (i, turn) in visible.indexed) {
-      if ((turn, turns[i]) case (
-        {'text': final String excerpt},
-        {'text': final String full},
-      ) when excerpt != full && excerpt.endsWith('…')) {
-        final end = (i == 0 ? offset : 0) + excerpt.length - 1;
-        kept['turns'] = visible.take(i + 1).toList();
-        kept['next_cursor'] = '${index + i}:$end';
-        return kept;
-      }
-    }
-    if (visible.length < turns.length) {
-      kept['next_cursor'] =
-          '${index + visible.length}:${visible.isEmpty ? offset : 0}';
-    }
-  }
-  return kept;
 }
 
 Object? _shortened(Object? output) {
@@ -1514,22 +1486,21 @@ Object? _shortened(Object? output) {
   }
 
   Object? shorten(Object? value, [String field = '']) {
-    final key = _normalizedToolField(field);
-    final display = _displayToolField.hasMatch(key);
+    final display = _extractDisplayFields.contains(field);
     switch (value) {
       case final String text:
-        if (_opaqueToolField.hasMatch(key)) return text;
+        if (!display && !_extractTextFields.contains(field)) return text;
         final prefix = _clipAtScalar(
           text,
           display ? _compactedDisplayCharacters : _compactedExtractCharacters,
         );
         changed |= prefix != text;
         return prefix;
-      case final Map<Object?, Object?> map:
-        return _withTranscriptResume(map, {
+      case final Map<String, Object?> map:
+        return {
           for (final entry in map.entries)
-            entry.key: shorten(entry.value, entry.key.toString()),
-        });
+            entry.key: shorten(entry.value, entry.key),
+        };
       case final List<Object?> list:
         if (display && list.every((item) => item is String)) {
           return displayList(list);
@@ -1542,7 +1513,7 @@ Object? _shortened(Object? output) {
 
   final extract = shorten(output);
   if (!changed) return output;
-  return extract is Map<Object?, Object?> && !extract.containsKey('shortened')
+  return extract is Map<String, Object?> && !extract.containsKey('shortened')
       ? {...extract, 'shortened': notice}
       : extract;
 }

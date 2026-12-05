@@ -159,7 +159,7 @@ Future<ExportFootnote> _noteCitation(
     label,
     '${meeting?.title ?? 'Meeting note'}'
     '${meeting == null ? '' : ' · ${exportLocalDate(meeting.startedAt)}'}'
-    ' · User note',
+    ' · ${note.author == 'assistant' ? 'Duo note' : 'User note'}',
     _passageQuote(quote, 0, note.endUtf16),
   );
 }

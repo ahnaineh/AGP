@@ -1522,55 +1522,65 @@ void main() {
     expect(personal.items, hasLength(40));
   });
 
-  test('compaction keeps plugin next steps and opaque cursor tokens', () async {
-    final steps = [
-      for (var i = 0; i < 700; i++)
-        'Step $i. Confirm the chart with the project team.',
-    ];
-    final cursor = 'opaque-cursor-' * 30;
-    final token = 'opaque-page-token-' * 30;
-    Object? delivered;
-    final outcome = await ask(
-      scriptedAgent(
-        ai,
-        (request) {
-          final outputs = toolOutputs(request);
-          if (outputs.isEmpty) return toolCall('read_plan', {});
-          delivered = outputs.single;
-          return answer('Read the plan.');
-        },
-        name: 'm${n++}',
-        maxContextCharacters: 16000,
-        hostTools: [
-          HostTool(
-            name: 'read_plan',
-            description: 'Read the plan.',
-            inputSchema: const {'type': 'object'},
-            call: (_) async => {
-              'result': {
-                'status': 'scheduled',
-                'nextCursor': cursor,
-                'next_page_token': token,
-                'next_steps': steps,
-              },
+  for (final count in [80, 13]) {
+    test(
+      'compacted notes resume after the delivered prefix of $count notes',
+      () async {
+        const offset = 4;
+        // JSON escaping makes the page exceed the serialized context budget.
+        String noteText(int index) => 'Note $index ${'\u0001' * 210}';
+        const args = {'meeting_id': 'm1', 'offset': offset};
+        final pages = <Map<String, Object?>>[];
+        var calls = 0;
+        final outcome = await ask(
+          agent(
+            (request) {
+              final outputs = toolOutputs(request);
+              switch (calls++) {
+                case 0:
+                  return toolCall('agp_user_notes', args, 'first');
+                case 1:
+                  final page = Map<String, Object?>.from(outputs.single as Map);
+                  pages.add(page);
+                  return toolCall('agp_user_notes', {
+                    ...args,
+                    'offset': page['next_offset'],
+                  }, 'following');
+                default:
+                  pages.add(Map<String, Object?>.from(outputs.last as Map));
+                  return answer('Read the notes.');
+              }
             },
+            context: 16000,
+            notes: (meetingId) async => [
+              for (var i = 0; i < count; i++)
+                UserNote(
+                  meetingId: meetingId,
+                  noteId: 'n$i',
+                  revision: 'r1',
+                  text: noteText(i),
+                ),
+            ],
           ),
-        ],
-      ),
+        );
+
+        expect(outcome.failure, isNull);
+        expect(pages, hasLength(2));
+        final first = pages.first;
+        expect(first, containsPair('truncated', true));
+        final visible = first['notes']! as List;
+        expect(visible, isNotEmpty);
+        expect(first['omitted_count'], greaterThan(0));
+        if (count == 13) {
+          expect(first['omitted_count'], count - offset - visible.length);
+        }
+        final next = offset + visible.length;
+        expect(first['next_offset'], next);
+        final following = pages.last['notes']! as List;
+        expect(following.first['text'], noteText(next));
+      },
     );
-    expect(outcome.failure, isNull);
-    final output = delivered as Map;
-    expect(output, containsPair('truncated', true));
-    final plan = output['result'] as Map;
-    expect(plan, containsPair('status', 'scheduled'));
-    expect(plan, containsPair('nextCursor', cursor));
-    expect(plan, containsPair('next_page_token', token));
-    final retained = plan['next_steps'] as List;
-    expect(retained, isNotEmpty);
-    expect(retained, steps.take(retained.length).toList());
-    expect(output['omitted_count'], steps.length - retained.length);
-    expect(outcome.peakContextCharacters, lessThanOrEqualTo(16000));
-  });
+  }
 
   test('a note found with agp_user_notes is revised by its handle', () async {
     final writer = _Notes();

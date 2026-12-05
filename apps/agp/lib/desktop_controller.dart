@@ -3007,6 +3007,7 @@ class DesktopController extends ChangeNotifier {
                       noteId: note.id,
                       revision: note.revision,
                       text: note.text,
+                      author: note.author,
                       offsetMs: note.anchorUnavailable
                           ? null
                           : note.milliseconds,
@@ -3641,6 +3642,7 @@ final class _NotesWriter implements MeetingNotesWriter {
       noteId: note.id,
       revision: note.revision,
       text: note.text,
+      author: note.author,
       offsetMs: note.milliseconds,
     );
     onWritten?.call(written);

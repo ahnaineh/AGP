@@ -212,9 +212,9 @@ class McpToolInfo {
 abstract interface class McpConnection {
   Future<List<McpToolInfo>> listTools();
 
-  /// The tool's JSON or text output. Throws [HostToolException] when the tool
+  /// The tool's text output. Throws [HostToolException] when the tool
   /// reports an error.
-  Future<Object?> callTool(String name, Map<String, dynamic> arguments);
+  Future<String> callTool(String name, Map<String, dynamic> arguments);
   Future<void> close();
 }
 
@@ -586,9 +586,9 @@ class DesktopMcp extends ChangeNotifier {
             'The MCP server "$server" is not connected.',
           );
         }
-        final Object? result;
+        final String text;
         try {
-          result = await connection
+          text = await connection
               .callTool(tool.name, input)
               .timeout(callTimeout);
         } on TimeoutException {
@@ -608,9 +608,7 @@ class DesktopMcp extends ChangeNotifier {
           }, '$waited. Check before trying again.');
         }
         return {
-          'result': result is String && result.length > 6000
-              ? '${result.substring(0, 6000)}…'
-              : result,
+          'result': text.length > 6000 ? '${text.substring(0, 6000)}…' : text,
         };
       },
     );
@@ -708,42 +706,19 @@ class _McpDartConnection implements McpConnection {
   }
 
   @override
-  Future<Object?> callTool(String name, Map<String, dynamic> arguments) async {
+  Future<String> callTool(String name, Map<String, dynamic> arguments) async {
     final result = await _client.callTool(
       mcp.CallToolRequest(name: name, arguments: arguments),
     );
-    final blocks = [
+    final text = [
       for (final c in result.content)
-        c is mcp.TextContent ? c.text : '[${c.runtimeType}]',
-    ];
+        if (c is mcp.TextContent) c.text else '[${c.runtimeType}]',
+    ].join('\n');
     if (result.isError) {
-      final text = blocks.join('\n');
       throw HostToolException(
         'mcp_tool_error',
         text.isEmpty ? 'The tool failed.' : text,
       );
-    }
-    if (result.hasStructuredContent) {
-      final structured = result.structuredContentJson?.toJson();
-      // MCP servers can mirror structured data as JSON text for older
-      // clients. Keep that data once so large pages retain room for turns.
-      final text = blocks
-          .where((block) => !_mirrorsStructuredContent(block, structured))
-          .join('\n');
-      return text.isEmpty
-          ? structured
-          : {'text': text, 'structuredContent': structured};
-    }
-    // Older servers return JSON in a text block. Keep its fields addressable
-    // so transcript extracts can be shortened independently of page cursors.
-    final text = blocks.join('\n');
-    final start = text.trimLeft();
-    if (start.startsWith('{') || start.startsWith('[')) {
-      try {
-        return jsonDecode(text);
-      } on FormatException {
-        // Ordinary text can start with a bracket as well.
-      }
     }
     return text;
   }
@@ -753,28 +728,4 @@ class _McpDartConnection implements McpConnection {
     await _client.close().catchError((Object _) {});
     await _transport.close().catchError((Object _) {});
   }
-}
-
-bool _mirrorsStructuredContent(String text, Object? structured) {
-  final candidate = text.trim();
-  if (!candidate.startsWith('{')) return false;
-  try {
-    return _sameJson(jsonDecode(candidate), structured);
-  } on FormatException {
-    return false;
-  }
-}
-
-bool _sameJson(Object? left, Object? right) {
-  if (left is Map && right is Map) {
-    return left.length == right.length &&
-        left.keys.every(
-          (key) => right.containsKey(key) && _sameJson(left[key], right[key]),
-        );
-  }
-  if (left is List && right is List) {
-    return left.length == right.length &&
-        left.indexed.every((entry) => _sameJson(entry.$2, right[entry.$1]));
-  }
-  return left == right;
 }

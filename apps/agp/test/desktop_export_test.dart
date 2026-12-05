@@ -33,8 +33,8 @@ class _LongMcpReply implements McpConnection {
   ];
 
   @override
-  Future<Object?> callTool(String name, Map<String, dynamic> arguments) async =>
-      {'text': 'Detail ' * 5000};
+  Future<String> callTool(String name, Map<String, dynamic> arguments) async =>
+      'Detail ' * 5000;
 
   @override
   Future<void> close() async {}
@@ -336,7 +336,10 @@ void main() {
               }, 'note');
               return _response(
                 page,
-                more: [call('mcp__fixture__read_detail', {}, 'detail')],
+                more: [
+                  for (var i = 0; i < 4; i++)
+                    call('mcp__fixture__read_detail', {}, 'detail-$i'),
+                ],
               );
             }
             final input = (jsonDecode(request.body) as Map)['input'] as List;
@@ -363,12 +366,19 @@ void main() {
         controller = await open();
         final cite = controller.turns.single.noteCitations.single;
         expect((cite.noteId, cite.revision), (saved.id, saved.revision));
+        expect(cite.author, saved.author);
+        expect(cite.endUtf16, 300);
         final report = await loadChatReport(
           controller,
           controller.turns,
           answerOnly: true,
         );
-        expect(report.blocks.whereType<ExportFootnote>().single.quote, prefix);
+        final footnote = report.blocks.whereType<ExportFootnote>().single;
+        expect(footnote.quote, prefix);
+        expect(
+          footnote.attribution,
+          endsWith(author == 'assistant' ? 'Duo note' : 'User note'),
+        );
         controller.notes.edit(_meeting.id, saved.id, 'A newer note revision.');
         final edited = await loadChatReport(controller, controller.turns);
         expect(edited.blocks.whereType<ExportFootnote>().single.quote, isNull);
@@ -980,7 +990,10 @@ void main() {
               if (showFullFirst) longDelivery = statementIn(request, 'first');
               return _response(
                 search('personal'),
-                more: [call('mcp__fixture__read_detail', {}, 'detail')],
+                more: [
+                  for (var i = 0; i < 4; i++)
+                    call('mcp__fixture__read_detail', {}, 'detail-$i'),
+                ],
               );
             }
             if (turn == firstBatch + 1) {

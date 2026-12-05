@@ -278,6 +278,7 @@ class _Tools {
                 meetingId: note.meetingId,
                 noteId: note.noteId,
                 revision: note.revision,
+                author: note.author,
                 endUtf16: end,
               );
               _shownQuotes[h] = text.substring(0, end);
@@ -983,6 +984,7 @@ class _Tools {
     }
     return {
       'notes': page,
+      'offset': offset,
       if (next < found.length) 'next_offset': next,
       if (found.isEmpty) 'note': 'The user has no notes on this meeting.',
     };
@@ -1038,6 +1040,7 @@ class _Tools {
       meetingId: n.meetingId,
       noteId: n.noteId,
       revision: n.revision,
+      author: n.author,
       endUtf16: endUtf16,
     );
     for (final e in notes.entries) {
