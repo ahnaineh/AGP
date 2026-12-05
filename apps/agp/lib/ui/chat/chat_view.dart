@@ -105,6 +105,9 @@ class ChatView extends StatefulWidget {
   static const ValueKey<String> newQuestionKey = ValueKey<String>(
     'chat-new-question',
   );
+  static const ValueKey<String> savedAnswersKey = ValueKey<String>(
+    'chat-saved-answers',
+  );
 
   @override
   State<ChatView> createState() => ChatViewState();
@@ -699,6 +702,14 @@ class ChatViewState extends State<ChatView> {
     final canStartOver =
         totalTurnCount > 0 || _scopedMeetingId != null || _bookmarksOnly;
 
+    void toggleSaved() {
+      setState(() {
+        _bookmarksOnly = !_bookmarksOnly;
+        _inspector = null;
+      });
+      widget.onEvidenceOpenChanged?.call(false);
+    }
+
     return Material(
       color: tokens.canvas,
       child: Center(
@@ -720,86 +731,128 @@ class ChatViewState extends State<ChatView> {
                       top: tokens.spaceMd,
                       bottom: tokens.spaceSm,
                     ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            _bookmarksOnly ? 'Saved answers' : '',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              color: tokens.textPrimary,
-                            ),
-                          ),
-                        ),
-                        if (!_bookmarksOnly && _readingRunIds != null)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 4),
-                            child: _LatestPillButton(
-                              onPressed: () {
-                                if (_chatScroll.hasClients) {
-                                  _chatScroll.jumpTo(0);
-                                }
-                                setState(() => _readingRunIds = null);
-                              },
-                            ),
-                          ),
-                        if (_inspector case final session? when !desk)
-                          IconButton(
-                            tooltip: 'Transcript evidence',
-                            onPressed: () => showEvidenceDialog(
-                              context,
-                              _visibleEvidence(session.entry)
-                                  .toEvidencePreview(),
-                            ),
-                            icon: Icon(
-                              Icons.source_outlined,
-                              size: 17,
-                              color: tokens.accent,
-                            ),
-                          ),
-                        if (bookmarkCount > 0 || _bookmarksOnly)
-                          Semantics(
-                            selected: _bookmarksOnly,
-                            child: TextButton.icon(
-                              style: TextButton.styleFrom(
-                                foregroundColor: _bookmarksOnly
-                                    ? tokens.accent
-                                    : tokens.textSecondary,
-                                backgroundColor: _bookmarksOnly
-                                    ? tokens.accentSoft
-                                    : null,
+                    // Below about 480 px the Saved and New question
+                    // actions shrink to icon buttons with tooltips, so
+                    // Latest, Sources, Saved and New question fit together.
+                    child: LayoutBuilder(
+                      builder: (context, header) {
+                        final compact = header.maxWidth < 480;
+                        return Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                _bookmarksOnly ? 'Saved answers' : '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  color: tokens.textPrimary,
+                                ),
                               ),
-                              icon: Icon(
-                                _bookmarksOnly
-                                    ? Icons.bookmark_rounded
-                                    : Icons.bookmark_border_rounded,
-                                size: 16,
-                              ),
-                              label: Text('Saved answers ($bookmarkCount)'),
-                              onPressed: () {
-                                setState(() {
-                                  _bookmarksOnly = !_bookmarksOnly;
-                                  _inspector = null;
-                                });
-                                widget.onEvidenceOpenChanged?.call(false);
-                              },
                             ),
-                          ),
-                        if (canStartOver)
-                          Padding(
-                            padding: const EdgeInsets.only(left: 4),
-                            child: TextButton.icon(
-                              key: ChatView.newQuestionKey,
-                              style: TextButton.styleFrom(
-                                foregroundColor: tokens.textSecondary,
+                            if (!_bookmarksOnly && _readingRunIds != null)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 4),
+                                child: _LatestPillButton(
+                                  onPressed: () {
+                                    if (_chatScroll.hasClients) {
+                                      _chatScroll.jumpTo(0);
+                                    }
+                                    setState(() => _readingRunIds = null);
+                                  },
+                                ),
                               ),
-                              icon: const Icon(Icons.add_rounded, size: 16),
-                              label: const Text('New question'),
-                              onPressed: startNewChat,
-                            ),
-                          ),
-                      ],
+                            if (_inspector case final session? when !desk)
+                              IconButton(
+                                tooltip: 'Transcript evidence',
+                                onPressed: () => showEvidenceDialog(
+                                  context,
+                                  _visibleEvidence(session.entry)
+                                      .toEvidencePreview(),
+                                ),
+                                icon: Icon(
+                                  Icons.source_outlined,
+                                  size: 17,
+                                  color: tokens.accent,
+                                ),
+                              ),
+                            if (bookmarkCount > 0 || _bookmarksOnly)
+                              Semantics(
+                                selected: _bookmarksOnly,
+                                child: compact
+                                    ? IconButton(
+                                        key: ChatView.savedAnswersKey,
+                                        tooltip:
+                                            'Saved answers ($bookmarkCount)',
+                                        isSelected: _bookmarksOnly,
+                                        color: tokens.textSecondary,
+                                        selectedIcon: Icon(
+                                          Icons.bookmark_rounded,
+                                          size: 18,
+                                          color: tokens.accent,
+                                        ),
+                                        style: IconButton.styleFrom(
+                                          backgroundColor: _bookmarksOnly
+                                              ? tokens.accentSoft
+                                              : null,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.bookmark_border_rounded,
+                                          size: 18,
+                                        ),
+                                        onPressed: toggleSaved,
+                                      )
+                                    : TextButton.icon(
+                                        key: ChatView.savedAnswersKey,
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: _bookmarksOnly
+                                              ? tokens.accent
+                                              : tokens.textSecondary,
+                                          backgroundColor: _bookmarksOnly
+                                              ? tokens.accentSoft
+                                              : null,
+                                        ),
+                                        icon: Icon(
+                                          _bookmarksOnly
+                                              ? Icons.bookmark_rounded
+                                              : Icons.bookmark_border_rounded,
+                                          size: 16,
+                                        ),
+                                        label: Text(
+                                          'Saved answers ($bookmarkCount)',
+                                        ),
+                                        onPressed: toggleSaved,
+                                      ),
+                              ),
+                            if (canStartOver)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 4),
+                                child: compact
+                                    ? IconButton(
+                                        key: ChatView.newQuestionKey,
+                                        tooltip: 'New question',
+                                        color: tokens.textSecondary,
+                                        icon: const Icon(
+                                          Icons.add_rounded,
+                                          size: 18,
+                                        ),
+                                        onPressed: startNewChat,
+                                      )
+                                    : TextButton.icon(
+                                        key: ChatView.newQuestionKey,
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: tokens.textSecondary,
+                                        ),
+                                        icon: const Icon(
+                                          Icons.add_rounded,
+                                          size: 16,
+                                        ),
+                                        label: const Text('New question'),
+                                        onPressed: startNewChat,
+                                      ),
+                              ),
+                          ],
+                        );
+                      },
                     ),
                   ),
                   Divider(height: 1, color: tokens.borderSubtle),
@@ -2023,6 +2076,8 @@ class _ReplyModelButton extends StatefulWidget {
 class _ReplyModelButtonState extends State<_ReplyModelButton> {
   final _tooltip = GlobalKey<TooltipState>();
 
+  void _showDetails() => _tooltip.currentState?.ensureTooltipVisible();
+
   @override
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
@@ -2058,9 +2113,12 @@ class _ReplyModelButtonState extends State<_ReplyModelButton> {
       child: Semantics(
         button: true,
         label: 'Model details: $model',
+        // The replacement node keeps the button's tap action, so a screen
+        // reader can open the same details.
+        onTap: _showDetails,
         excludeSemantics: true,
         child: IconButton(
-          onPressed: () => _tooltip.currentState?.ensureTooltipVisible(),
+          onPressed: _showDetails,
           icon: const Icon(Icons.info_outline_rounded, size: 18),
           color: tokens.textMuted,
           visualDensity: VisualDensity.compact,
