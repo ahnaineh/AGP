@@ -66,7 +66,7 @@ This page goes through the 13 criteria of the EECE 503P Application path. For ea
 |---|---|:---:|
 | Successes and failures reported, with no failed runs hidden | Every answer of every run is graded. Judge errors and failed requests count as zero. [Report §5](../report.md#5-task-completion) | ✅ |
 | Comparison with the baseline, with uncertainty from repeat runs | 3 runs × 110 questions with bootstrap 95% CIs. The result holds on the held-out test split alone. [Comparison](../../eval/results/2026-12-02-baselines/comparison.md) | ✅ |
-| Independent verification on fresh cases | Real AMI meetings: 0.932 vs 0.636. A second model family on a ChatGPT plan: Terra 0.82 / 0.82 / 0.75 vs 0.50 × 3, and Sol 0.86 vs 0.36. A team member rebuilt all six runs: 660 of 660 grades matched. On the sealed AMI ES2009 set, never seen in development, the agent scored 0.92 / 0.92 / 0.86 vs 0.46 / 0.50 / 0.50 in one final run on `main`. [Sealed ES2009](../../eval/results/2026-12-05-sealed-es2009/README.md) | ✅ |
+| Independent verification on fresh cases | Real AMI meetings: 0.932 vs 0.636. A second model family on a ChatGPT plan: Terra 0.82 / 0.82 / 0.75 vs 0.50 × 3 on AMI and 0.73 / 0.73 / 0.75 vs 0.42–0.45 on Larkspur; Sol 0.86 vs 0.36 on AMI and 0.77 vs 0.27 on Larkspur. A team member rebuilt all six runs: 660 of 660 grades matched. On the sealed AMI ES2009 set, never seen in development, the agent scored 0.92 / 0.92 / 0.86 vs 0.46 / 0.50 / 0.50 in one final run on `main`. [Sealed ES2009](../../eval/results/2026-12-05-sealed-es2009/README.md) | ✅ |
 
 ## 6. Tools, state and interface
 
