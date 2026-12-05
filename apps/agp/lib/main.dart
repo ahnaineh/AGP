@@ -15,6 +15,7 @@ import 'desktop_data_reset.dart';
 import 'desktop_find.dart';
 import 'desktop_heads_up.dart';
 import 'desktop_heads_up_dialog.dart';
+import 'desktop_heads_up_platform.dart';
 import 'desktop_live_caption.dart';
 import 'desktop_meeting_records.dart' show openMeetingRecords;
 import 'desktop_meeting_picker.dart' show meetingDisplayTitle;
@@ -32,6 +33,7 @@ import 'export/export_staging.dart';
 import 'ui/chat/chat_view.dart';
 import 'ui/find/find_palette.dart';
 import 'ui/heads_up/heads_up_popups.dart';
+import 'ui/heads_up/heads_up_settings.dart';
 import 'ui/heads_up/heads_up_style.dart';
 import 'ui/meetings/meeting_import_sheet.dart';
 import 'ui/meetings/meetings_workspace.dart';
@@ -386,6 +388,8 @@ class _DesktopShellState extends State<DesktopShell>
           c.directory,
           connection: () => c.headsUpProvider,
           beginUsage: c.usage.begin,
+          calendar: IntegrationsHeadsUpCalendar(c.integrations),
+          notify: showDesktopNotification,
         );
     for (final id in c.deletedMeetings) {
       try {
@@ -395,6 +399,9 @@ class _DesktopShellState extends State<DesktopShell>
       }
     }
     _headsUp.addListener(_refreshHeadsUpOverlay);
+    // Deadline nudges, reminders and "Before your meeting" run whenever the
+    // app is open, with or without a recording.
+    _headsUp.startReminders();
     c.addListener(_headsUp.providerChanged);
     if (widget.reopenWorkspace != null) {
       _retention = DesktopRetention(
@@ -938,6 +945,8 @@ class _DesktopShellState extends State<DesktopShell>
         meetingId: meetingId,
         onCalendarDraft: widget.onCalendarDraft,
         integrations: c.integrations,
+        agentActions: c.agentActions,
+        onOpenMeeting: (id) => unawaited(_openHeadsUpMeeting(id)),
         focusItemId: focusItemId,
         calendarItemId: calendarItemId,
       );
@@ -946,7 +955,22 @@ class _DesktopShellState extends State<DesktopShell>
     }
   }
 
-  /// Live Heads Up pop-ups for the meeting being recorded.
+  /// Opens the meeting a Heads Up quote came from.
+  Future<void> _openHeadsUpMeeting(String id) async {
+    final known = _libraryMeetings.any(
+      (meeting) => meeting.id == id || recordingIdForMeeting(meeting) == id,
+    );
+    if (!known) await c.refresh();
+    final meeting = _libraryMeetings
+        .where(
+          (meeting) => meeting.id == id || recordingIdForMeeting(meeting) == id,
+        )
+        .firstOrNull;
+    await _openMeetingFromSidebar(meeting?.id ?? id);
+  }
+
+  /// Live Heads Up pop-ups for the meeting being recorded, plus deadline
+  /// nudges, reminders and "Before your meeting" at any time.
   Widget _headsUpPopups(DesktopCaptureHost capture) => HeadsUpPopupStack(
     listenable: Listenable.merge([_headsUp, capture]),
     meeting: () => _exitAttempt == null ? capture.activeMeetingId : null,
@@ -957,6 +981,11 @@ class _DesktopShellState extends State<DesktopShell>
         unawaited(_openHeadsUp(item.meetingId, calendarItemId: item.id)),
     onDismiss: (item) => _changeHeadsUp(() => _headsUp.dismiss(item, true)),
     onHide: (item) => _changeHeadsUp(() => _headsUp.markSeen([item])),
+    reminders: () => _headsUp.reminders,
+    onDone: (item) => _changeHeadsUp(() => _headsUp.markDone(item, true)),
+    onSnooze: (item) => _changeHeadsUp(
+      () => _headsUp.snooze(item, DateTime.now().add(const Duration(hours: 1))),
+    ),
     onReviewAll: () {
       if (capture.activeMeetingId case final meeting?) {
         unawaited(_openHeadsUp(meeting));
@@ -1000,6 +1029,8 @@ class _DesktopShellState extends State<DesktopShell>
       if (current != null) _liveTranscriptOpen = true;
     });
     if (ended != null) {
+      // Deadlines and unanswered questions, once the last turns are in.
+      unawaited(_headsUp.finishMeeting(ended));
       final messenger = ScaffoldMessenger.of(context);
       messenger.showSnackBar(
         SnackBar(
@@ -1354,6 +1385,12 @@ class _DesktopShellState extends State<DesktopShell>
                           profiles: _speech?.profiles,
                           capture: widget.capture,
                           headsUpSetting: _headsUpSetting(),
+                          headsUpReminders: HeadsUpReminderSettings(
+                            detector: _headsUp,
+                            calendarConnected: () =>
+                                IntegrationsHeadsUpCalendar(c.integrations)
+                                    .connected,
+                          ),
                           uiPreferences: widget.uiPreferences,
                           retention: _retention,
                           resetWorkspace: widget.reopenWorkspace == null

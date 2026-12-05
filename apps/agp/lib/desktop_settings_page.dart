@@ -44,6 +44,7 @@ class DesktopSettingsPage extends StatefulWidget {
     required this.profiles,
     required this.capture,
     this.headsUpSetting,
+    this.headsUpReminders,
     this.uiPreferences,
     this.retention,
     this.resetWorkspace,
@@ -55,6 +56,9 @@ class DesktopSettingsPage extends StatefulWidget {
   final DesktopSpeechProfiles? profiles;
   final DesktopCaptureHost? capture;
   final Widget? headsUpSetting;
+
+  /// Deadline nudges, "Before your meeting" and desktop notifications.
+  final Widget? headsUpReminders;
   final UiPreferencesStore? uiPreferences;
   final DesktopRetention? retention;
   final Future<void> Function(DataReset)? resetWorkspace;
@@ -198,6 +202,10 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
               ),
             ],
           ),
+        ],
+        if (widget.headsUpReminders case final reminders?) ...[
+          const SettingsGroupTitle('Heads Up reminders'),
+          reminders,
         ],
         const SettingsGroupTitle('Transcription'),
         if (widget.profiles case final profiles?) ...[

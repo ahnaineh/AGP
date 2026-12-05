@@ -54,6 +54,41 @@ class HeadsUpKindStyle {
           foreground: tokens.textSecondary,
           background: tokens.surfaceSubtle,
         ),
+        HeadsUpKind.pastConflict => HeadsUpKindStyle(
+          label: 'Past conflict',
+          plural: 'Conflicts with earlier meetings',
+          icon: Icons.history_toggle_off,
+          foreground: tokens.danger,
+          background: tokens.dangerSoft,
+        ),
+        HeadsUpKind.clash => HeadsUpKindStyle(
+          label: 'Calendar clash',
+          plural: 'Calendar clashes',
+          icon: Icons.event_busy_outlined,
+          foreground: tokens.warning,
+          background: tokens.warningSoft,
+        ),
+        HeadsUpKind.deadline => HeadsUpKindStyle(
+          label: 'Deadline',
+          plural: 'Deadlines',
+          icon: Icons.alarm,
+          foreground: tokens.recording,
+          background: tokens.recordingSoft,
+        ),
+        HeadsUpKind.question => HeadsUpKindStyle(
+          label: 'Open question',
+          plural: 'Open questions',
+          icon: Icons.help_outline,
+          foreground: tokens.info,
+          background: tokens.infoSoft,
+        ),
+        HeadsUpKind.prep => HeadsUpKindStyle(
+          label: 'Before your meeting',
+          plural: 'Before your meetings',
+          icon: Icons.event_note_outlined,
+          foreground: tokens.accent,
+          background: tokens.accentSoft,
+        ),
       };
 
   final String label;
@@ -65,10 +100,15 @@ class HeadsUpKindStyle {
 
 /// Kinds in the order the list groups them: what needs attention first.
 const headsUpKindOrder = [
+  HeadsUpKind.prep,
+  HeadsUpKind.pastConflict,
+  HeadsUpKind.clash,
+  HeadsUpKind.deadline,
   HeadsUpKind.conflict,
   HeadsUpKind.corrected,
   HeadsUpKind.agreed,
   HeadsUpKind.action,
+  HeadsUpKind.question,
   HeadsUpKind.proposal,
 ];
 
@@ -79,6 +119,11 @@ String headsUpKindName(HeadsUpKind kind) => switch (kind) {
   HeadsUpKind.conflict => 'Conflict',
   HeadsUpKind.corrected => 'Correction',
   HeadsUpKind.proposal => 'Proposal',
+  HeadsUpKind.pastConflict => 'Past conflict',
+  HeadsUpKind.clash => 'Calendar clash',
+  HeadsUpKind.deadline => 'Deadline',
+  HeadsUpKind.question => 'Open question',
+  HeadsUpKind.prep => 'Before your meeting',
 };
 
 /// The plural kind label, e.g. "Decisions".
@@ -88,6 +133,11 @@ String headsUpKindPlural(HeadsUpKind kind) => switch (kind) {
   HeadsUpKind.conflict => 'Conflicts',
   HeadsUpKind.corrected => 'Corrections',
   HeadsUpKind.proposal => 'Proposals',
+  HeadsUpKind.pastConflict => 'Conflicts with earlier meetings',
+  HeadsUpKind.clash => 'Calendar clashes',
+  HeadsUpKind.deadline => 'Deadlines',
+  HeadsUpKind.question => 'Open questions',
+  HeadsUpKind.prep => 'Before your meetings',
 };
 
 /// The structured action line, e.g. "Calendar event · 2026-12-04 17:00 ·
@@ -109,6 +159,41 @@ String? headsUpActionLine(
     else
       'Date and time need review',
   ].join(' · ');
+}
+
+/// The one-line facts of a follow-up item, e.g. "Owner Sam · Due 2026-12-04
+/// · Yours", or null for a detected kind.
+String? headsUpFactLine(HeadsUpItem item) {
+  final facts = headsUpFacts(item);
+  if (facts == null) return null;
+  String when(Object? value) => value is String
+      ? (DateTime.tryParse(value)?.toLocal().toString().substring(0, 16) ??
+            value.replaceFirst('T', ' '))
+      : '';
+  final line = switch (item.history.last.kind) {
+    HeadsUpKind.deadline => [
+      if (facts['owner'] case final String owner) 'Owner $owner',
+      if (facts['due'] case final String due)
+        'Due ${due.replaceFirst('T', ' ')}',
+      if (facts['yours'] == true) 'Yours',
+    ],
+    HeadsUpKind.clash => [
+      'Overlaps “${facts['event_title']}”',
+      '${when(facts['event_start'])}–${when(facts['event_end']).split(' ').last}',
+    ],
+    HeadsUpKind.pastConflict => ['Earlier: ${facts['earlier_title']}'],
+    HeadsUpKind.prep => [
+      '“${facts['event_title']}” at ${when(facts['event_start']).split(' ').last}',
+      if (facts['titles'] case final List<Object?> titles)
+        titles.whereType<String>().take(6).join(' · '),
+    ],
+    HeadsUpKind.question => [
+      if (facts['asked_by'] case final String who) 'Asked by $who',
+      'No answer by the end of the meeting',
+    ],
+    _ => const <String>[],
+  };
+  return line.isEmpty ? null : line.join(' · ');
 }
 
 /// A revision's one-line kind description: the action line for structured
