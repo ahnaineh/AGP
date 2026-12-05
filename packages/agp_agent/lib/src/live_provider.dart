@@ -972,7 +972,7 @@ class LiveModelRegistration {
           return chunk;
         });
         final body = plan && incoming.statusCode == 200
-            ? utf8.encode(jsonEncode(await _readPlanResponse(observed)))
+            ? utf8.encode(jsonEncode(await readChatGptPlanResponse(observed)))
             : await http.ByteStream(observed).toBytes();
         bodyCompleteUs = clock.elapsedMicroseconds;
         return http.Response.bytes(
@@ -1374,10 +1374,7 @@ class LiveModelRegistration {
           'strict': false,
         },
     ];
-    return {
-      'model': modelId,
-      'store': false,
-      if (plan) 'stream': true else 'service_tier': 'default',
+    final fields = {
       if (openAiLowReasoning) 'reasoning': {'effort': 'low'},
       'include': ['reasoning.encrypted_content'],
       'input': input,
@@ -1392,17 +1389,16 @@ class LiveModelRegistration {
         },
       if (!plan) 'max_output_tokens': limits.maxOutputTokens,
       if (r.toolChoice case final choice?) 'tool_choice': choice.value,
-      'tools': plan && functions.isNotEmpty
-          ? [
-              {
-                'type': 'namespace',
-                'name': 'duo',
-                'description': 'Meeting assistant tools',
-                'tools': functions,
-              },
-            ]
-          : functions,
     };
+    return plan
+        ? chatGptResponsesBody(modelId, fields, functions)
+        : {
+            'model': modelId,
+            'store': false,
+            'service_tier': 'default',
+            ...fields,
+            'tools': functions,
+          };
   }
 
   Map<String, dynamic> _geminiBody(ModelRequest r) {
@@ -1476,64 +1472,10 @@ class LiveModelRegistration {
   }
 
   ModelResponse _openaiResponse(Map<String, dynamic> d) {
-    final status = d['status'];
-    final finish = status == 'completed'
-        ? FinishReason.stop
-        : status == 'incomplete' &&
-              (d['incomplete_details'] as Map?)?['reason'] ==
-                  'max_output_tokens'
-        ? FinishReason.length
-        : throw const AgentFailure('provider_status');
-    if (d['error'] != null || !_responseModelMatches(d['model'])) {
-      throw const AgentFailure('provider_status');
-    }
-    final items = (d['output'] as List).cast<Map<String, dynamic>>();
-    final hasAnswer = items.any(
-      (item) =>
-          item['type'] == 'function_call' ||
-          (item['type'] == 'message' && item['phase'] == 'final_answer'),
+    final (finish, parts, items) = parseResponsesOutput(
+      d,
+      _responseModelMatches,
     );
-    final parts = <Part>[];
-    for (final item in items) {
-      switch (item['type']) {
-        case 'reasoning':
-          if (item['encrypted_content'] is! String ||
-              (item['encrypted_content'] as String).isEmpty) {
-            throw const AgentFailure('provider_missing_continuation');
-          }
-        case 'function_call':
-          if (item['status'] != 'completed') {
-            throw const AgentFailure('provider_status');
-          }
-          parts.add(
-            ToolRequestPart(
-              toolRequest: ToolRequest(
-                name: item['name'] as String,
-                ref: item['call_id'] as String,
-                input: _toolArguments(item['arguments'] as String),
-              ),
-            ),
-          );
-        case 'message':
-          if (item['role'] != 'assistant' ||
-              (item['status'] != 'completed' &&
-                  !(finish == FinishReason.length &&
-                      item['status'] == 'incomplete'))) {
-            throw const AgentFailure('provider_status');
-          }
-          // Keep preambles in the provider continuation, outside the
-          // structured answer or tool request that consumers parse.
-          if (hasAnswer && item['phase'] == 'commentary') continue;
-          for (final c in item['content'] as List) {
-            if (c['type'] != 'output_text') {
-              throw const AgentFailure('provider_unsupported_part');
-            }
-            parts.add(TextPart(text: c['text'] as String));
-          }
-        default:
-          throw const AgentFailure('provider_unsupported_part');
-      }
-    }
     return ModelResponse(
       finishReason: finish,
       message: Message(

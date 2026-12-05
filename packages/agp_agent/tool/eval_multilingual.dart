@@ -9,7 +9,10 @@ import 'package:genkit/genkit.dart';
 
 import 'arabic_search.dart';
 import 'cassette.dart';
+import 'chatgpt_login.dart';
+import 'chatgpt_model.dart';
 import 'dev_translations.dart';
+import 'eval_providers.dart';
 import 'judge.dart' show benchmarkContainsCredential;
 import 'openrouter_model.dart';
 import 'query_translation.dart';
@@ -19,7 +22,7 @@ import 'query_translation.dart';
 ///
 /// --query-translation adds conditions that search each question together
 /// with its translations into the archive's languages, made by the app's
-/// query translator with --model on OpenRouter (OPENROUTER_API_KEY). Every
+/// query translator with --model on the selected provider. Every
 /// translation call is recorded in OUTPUT.cassette.jsonl.gz; pass --replay
 /// with that cassette to rerun offline with no key. Each meeting's
 /// story.json `spoken_languages` are its recording's configured languages.
@@ -32,17 +35,28 @@ Future<void> main(List<String> args) async {
       help: 'Path to a cross-lingual dev translation JSON file',
     )
     ..addFlag('query-translation', negatable: false)
-    ..addOption('model', defaultsTo: 'anthropic/claude-haiku-5.5')
+    ..addOption('model')
+    ..addOption(
+      'only',
+      help: 'Translate only these comma-separated question IDs',
+    )
     ..addOption('spend-cap', defaultsTo: '0.5')
     ..addOption(
       'output',
       help: 'Also write the report here; required with --query-translation',
     )
     ..addOption('replay', help: 'Translation cassette to replay offline');
+  addEvalProviderOptions(parser);
   final model = Platform.environment['AGP_E5_TEST_INSTALL'];
   late ArgResults options;
+  late final EvalProviders providers;
   try {
     options = parser.parse(args);
+    providers = EvalProviders(
+      options,
+      environment: Platform.environment,
+      args: args,
+    );
     if (options.rest.length != 1) {
       throw const FormatException('Expected one benchmark directory');
     }
@@ -92,7 +106,11 @@ Future<void> main(List<String> args) async {
         benchmark,
         splits,
         targets: translationTargets(await standard.archiveLanguages()),
-        modelId: options.option('model')!,
+        modelId: options.option('model'),
+        provider: providers.provider,
+        sessionPath: providers.sessionPath,
+        listPrice: providers.listPrice,
+        only: options.option('only')?.split(',').map((s) => s.trim()).toSet(),
         capUsd: double.parse(options.option('spend-cap')!),
         output: options.option('output')!,
         replay: options.option('replay'),
@@ -261,7 +279,15 @@ Future<void> main(List<String> args) async {
   if (options.option('output') case final out?) {
     File(out).writeAsStringSync(report);
   }
+  if (queryTranslation?.details['stop_reason'] case final String stop
+      when options.option('replay') == null) {
+    stderr.writeln(
+      '$stop. Partial results saved to ${options.option('output')}.',
+    );
+    exitCode = 1;
+  }
   if (queryTranslation?.divergences.isNotEmpty ?? false) {
+    stderr.writeln(queryTranslation!.divergences.join('\n'));
     stderr.writeln('Replay diverged; see query_translation.replay.');
     exitCode = 1;
   }
@@ -338,8 +364,12 @@ Future<QueryTranslationRun> translateQuestions(
   Benchmark benchmark,
   Set<String> splits, {
   required List<String> targets,
-  required String modelId,
+  required String? modelId,
   required double capUsd,
+  EvalProvider provider = EvalProvider.openrouter,
+  String? sessionPath,
+  ListPrice? listPrice,
+  Set<String>? only,
   required String output,
   String? replay,
   required Map<String, String> environment,
@@ -349,35 +379,65 @@ Future<QueryTranslationRun> translateQuestions(
   final cassette = replay == null ? null : readCassetteData(File(replay));
   // Before any provider call, so a paid response always has somewhere to go.
   File(output).parent.createSync(recursive: true);
+  final headerMismatch = cassette == null
+      ? const <String>[]
+      : (cassette.header ?? CassetteHeader()).providerProblems(provider);
+  if (headerMismatch.isNotEmpty) {
+    return QueryTranslationRun({}, [], {
+      'provider': provider.flag,
+    }, headerMismatch);
+  }
+  final selectedModel = modelFor(provider, modelId);
   ProviderCredential? credential;
   ChatTransport? live;
-  // With no target nothing is sent, so no key is needed.
+  // With no target nothing is sent, so no key or session is needed.
   if (cassette == null && targets.isNotEmpty) {
-    final key = environment['OPENROUTER_API_KEY'];
-    if (liveTransport == null && (key == null || key.trim().isEmpty)) {
-      throw const FormatException(
-        'Set OPENROUTER_API_KEY, or pass --replay CASSETTE.',
-      );
-    }
-    if (key != null && key.trim().isNotEmpty) {
-      try {
-        credential = ProviderCredential(LiveProvider.openrouter, key);
-      } on AgentFailure {
-        throw const FormatException('Invalid OpenRouter API key.');
+    if (provider == EvalProvider.chatgpt) {
+      if (liveTransport != null) {
+        live = liveTransport;
+      } else {
+        final session = ChatGptSession(
+          sessionPath ?? defaultChatGptSessionPath(environment),
+        );
+        await session.validate();
+        live = chatGptTransport(session.access);
       }
-      if (credential.containsOpenRouterCredential(args) ||
-          benchmarkContainsCredential(benchmark, credential)) {
+    } else {
+      final key = environment['OPENROUTER_API_KEY'];
+      if (liveTransport == null && (key == null || key.trim().isEmpty)) {
         throw const FormatException(
-          'An argument or the benchmark contains the OpenRouter API key.',
+          'Set OPENROUTER_API_KEY, or pass --replay CASSETTE.',
         );
       }
+      if (key != null && key.trim().isNotEmpty) {
+        try {
+          credential = ProviderCredential(LiveProvider.openrouter, key);
+        } on AgentFailure {
+          throw const FormatException('Invalid OpenRouter API key.');
+        }
+        if (credential.containsOpenRouterCredential(args) ||
+            benchmarkContainsCredential(benchmark, credential)) {
+          throw const FormatException(
+            'An argument or the benchmark contains the OpenRouter API key.',
+          );
+        }
+      }
+      live = liveTransport ?? openRouterTransport(credential!);
     }
-    live = liveTransport ?? openRouterTransport(credential!);
   }
   final questions = [
     for (final q in benchmark.questions)
-      if (splits.contains(q.split) && !q.expectAbstain) q,
+      if (splits.contains(q.split) &&
+          !q.expectAbstain &&
+          (only == null || only.contains(q.id)))
+        q,
   ];
+  if (only != null &&
+      (only.isEmpty || !only.every((id) => questions.any((q) => q.id == id)))) {
+    throw const FormatException(
+      '--only must select answerable questions in the requested split.',
+    );
+  }
   final header = cassette?.header;
   final sortedSplits = splits.toList()..sort();
   final questionIds = [for (final q in questions) q.id];
@@ -398,6 +458,9 @@ Future<QueryTranslationRun> translateQuestions(
   final ledger = SpendLedger(
     capUsd: cassette?.header?.capUsd ?? capUsd,
     journalPath: '$output.journal.jsonl',
+    stopOnUnknownCharge: provider.metered,
+    tokenReporting: !provider.metered,
+    listPrice: listPrice ?? header?.listPrice,
   );
   final files = RunFiles(output);
   final wordings = <String, List<String>>{};
@@ -418,23 +481,17 @@ Future<QueryTranslationRun> translateQuestions(
           )
         : QuestionTape.replay(q.id, cassette.exchanges[q.id] ?? const []);
     final ai = Genkit(isDevEnv: false, promptDir: null);
-    final transport = tape.transportFor('translate');
     String? failure;
     try {
-      final model = cassette == null
-          ? defineOpenRouterModel(
-              ai,
-              modelId: modelId,
-              transport: transport,
-              ledger: ledger,
-            )
-          : defineOpenRouterModel(
-              ai,
-              modelId: modelId,
-              transport: transport,
-              ledger: ledger,
-              backoff: (_) => Duration.zero,
-            );
+      final model = defineEvalModel(
+        ai,
+        selectedModel,
+        'translate',
+        provider,
+        tape,
+        ledger,
+        replay: cassette != null,
+      );
       if (targets.isEmpty) throw const AgentFailure('one_language');
       final texts = await evalQueryTranslator(
         ai,
@@ -442,7 +499,7 @@ Future<QueryTranslationRun> translateQuestions(
       ).translate(q.query, targets);
       wordings[q.id] = searchWordings(q.query, texts, targets);
     } on AgentFailure catch (e) {
-      failure = e.code;
+      failure = tape.limits[provider]?.toString() ?? e.code;
       wordings[q.id] = [q.query];
     } finally {
       await ai.shutdown();
@@ -456,7 +513,7 @@ Future<QueryTranslationRun> translateQuestions(
       'id': q.id,
       'status': failure ?? 'ok',
       'wordings': wordings[q.id]!.length,
-      'cost_usd': sumExchangeCosts(tape.exchanges),
+      'cost_usd': sumExchangeCosts(tape.exchanges, metered: provider.metered),
     });
     files.add(tape, {
       'id': q.id,
@@ -465,6 +522,7 @@ Future<QueryTranslationRun> translateQuestions(
       'failure': failure,
       ...tape.trace(),
     });
+    if (cassette == null && ledger.stopReason != null) break;
   }
   files
     ..setHeader(
@@ -473,13 +531,19 @@ Future<QueryTranslationRun> translateQuestions(
         benchmarkHash: benchmark.hash,
         splits: sortedSplits,
         capUsd: ledger.capUsd,
-        questionIds: questionIds,
+        questionIds: [for (final row in rows) row['id']! as String],
+        provider: provider.flag,
+        listPrice: ledger.listPrice,
         stopsOnUnknownCharge: ledger.stopOnUnknownCharge,
       ),
     )
     ..write();
   return QueryTranslationRun(wordings, rows, {
-    'model': modelId,
+    'model': selectedModel,
+    'provider': provider.flag,
+    if (ledger.listPrice case final price?)
+      'list_price_per_mtok': [price.input, price.output],
+    if (ledger.stopReason case final stop?) 'stop_reason': '$stop',
     'targets': targets,
     'spend': ledger.toJson(),
     if (replay != null)

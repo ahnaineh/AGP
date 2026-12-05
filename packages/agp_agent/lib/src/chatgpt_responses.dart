@@ -3,7 +3,9 @@ part of 'live_provider.dart';
 /// ChatGPT plan requests return SSE. A closed socket or a text delta is not
 /// completion. Keep completed items for servers that omit them from the final
 /// envelope. Bound both a single unterminated event and the whole turn.
-Future<Map<String, dynamic>> _readPlanResponse(Stream<List<int>> stream) async {
+Future<Map<String, dynamic>> readChatGptPlanResponse(
+  Stream<List<int>> stream,
+) async {
   const maxBytes = 8 * 1024 * 1024;
   var received = 0;
   final data = <String>[];
@@ -95,3 +97,91 @@ bool _cutOffByOutputLimit(Object? response) => switch (response) {
     true,
   _ => false,
 };
+
+/// The Responses request envelope used for ChatGPT plan access.
+Map<String, dynamic> chatGptResponsesBody(
+  String model,
+  Map<String, dynamic> fields,
+  List<Map<String, dynamic>> functions,
+) => {
+  'model': model,
+  'store': false,
+  'stream': true,
+  ...fields,
+  'tools': functions.isEmpty
+      ? functions
+      : [
+          {
+            'type': 'namespace',
+            'name': 'duo',
+            'description': 'Meeting assistant tools',
+            'tools': functions,
+          },
+        ],
+};
+
+/// Validates terminal Responses output and excludes preambles from the
+/// consumer's answer while retaining all items for stateless continuation.
+(FinishReason, List<Part>, List<Map<String, dynamic>>) parseResponsesOutput(
+  Map<String, dynamic> d,
+  bool Function(Object?) matchesModel,
+) {
+  final status = d['status'];
+  final finish = status == 'completed'
+      ? FinishReason.stop
+      : status == 'incomplete' &&
+            (d['incomplete_details'] as Map?)?['reason'] == 'max_output_tokens'
+      ? FinishReason.length
+      : throw const AgentFailure('provider_status');
+  if (d['error'] != null || !matchesModel(d['model'])) {
+    throw const AgentFailure('provider_status');
+  }
+  final items = (d['output'] as List).cast<Map<String, dynamic>>();
+  final hasAnswer = items.any(
+    (item) =>
+        item['type'] == 'function_call' ||
+        (item['type'] == 'message' && item['phase'] == 'final_answer'),
+  );
+  final parts = <Part>[];
+  for (final item in items) {
+    switch (item['type']) {
+      case 'reasoning':
+        if (item['encrypted_content'] is! String ||
+            (item['encrypted_content'] as String).isEmpty) {
+          throw const AgentFailure('provider_missing_continuation');
+        }
+      case 'function_call':
+        if (item['status'] != 'completed') {
+          throw const AgentFailure('provider_status');
+        }
+        parts.add(
+          ToolRequestPart(
+            toolRequest: ToolRequest(
+              name: item['name'] as String,
+              ref: item['call_id'] as String,
+              input: _toolArguments(item['arguments'] as String),
+            ),
+          ),
+        );
+      case 'message':
+        if (item['role'] != 'assistant' ||
+            (item['status'] != 'completed' &&
+                !(finish == FinishReason.length &&
+                    item['status'] == 'incomplete'))) {
+          throw const AgentFailure('provider_status');
+        }
+        // Keep preambles in the provider continuation, outside the
+        // structured answer or tool request that consumers parse.
+        if (hasAnswer && item['phase'] == 'commentary') continue;
+        for (final c in item['content'] as List) {
+          if (c['type'] != 'output_text') {
+            throw const AgentFailure('provider_unsupported_part');
+          }
+          parts.add(TextPart(text: c['text'] as String));
+        }
+      default:
+        throw const AgentFailure('provider_unsupported_part');
+    }
+  }
+  return (finish, parts, items);
+}

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -5,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
 
 import '../../tool/cassette.dart' show readCassetteData;
+import '../../tool/claude_code_model.dart';
 import '../../tool/compare_runs.dart';
 import '../../tool/eval_answers.dart';
 import '../../tool/judge.dart';
@@ -202,6 +204,268 @@ void main() {
 
   group('eval_answers record, strict replay, and reparse', () {
     test(
+      'a ChatGPT usage limit saves the completed and failed questions',
+      () async {
+        final questions = _defaultQuestions();
+        questions.add({
+          ...questions.last,
+          'id': 't002',
+          'query': 'Do not start this question.',
+        });
+        final bench = _writeBenchmark(dir, questions: questions);
+        final output = '${dir.path}/plan-limited.json';
+        final errors = StringBuffer();
+        var limited = 0;
+        final fallback = _fakeTransport();
+        final flags = [
+          '--benchmark',
+          bench.path,
+          '--split',
+          'all',
+          '--system',
+          'single-retrieval',
+          '--provider',
+          'chatgpt',
+          '--model',
+          'gpt-fixture',
+          '--judge-model',
+          'judge-fixture',
+        ];
+        expect(
+          await runEvalAnswers(
+            [...flags, '--output', output],
+            liveTransport: (body) async {
+              expect(body, isNot(contains('Do not start this question.')));
+              if (body.contains('What is the backup fee?')) {
+                limited++;
+                return (status: 429, body: '{}');
+              }
+              return fallback(body);
+            },
+            environment: const {},
+            outSink: StringBuffer(),
+            errSink: errors,
+          ),
+          1,
+        );
+        expect(limited, 3);
+        expect(
+          '$errors',
+          contains('ChatGPT usage limit reached. Partial results saved'),
+        );
+        final result = jsonDecode(File(output).readAsStringSync()) as Map;
+        final rows = (result['questions'] as List).cast<Map<String, Object?>>();
+        expect(rows.map((row) => row['id']), ['d001', 't001']);
+        expect(rows.map((row) => row['status']), ['answered', 'failed']);
+        expect(rows.first['score'], 1);
+        expect((result['spend'] as Map)['spent_usd'], 0);
+        final cassettePath = '$output.cassette.jsonl.gz';
+        final tape = readCassetteData(File(cassettePath));
+        expect(tape.header!.questionIds, ['d001', 't001']);
+        expect(tape.exchanges['t001']!.map((call) => call.status), [
+          429,
+          429,
+          429,
+        ]);
+        expect(
+          await runEvalAnswers(
+            [
+              ...flags,
+              '--only',
+              'd001,t001',
+              '--replay',
+              cassettePath,
+              '--output',
+              '${dir.path}/limited-replay.json',
+            ],
+            environment: const {},
+            liveTransport: (_) async => fail('The replay contacted a provider'),
+            outSink: StringBuffer(),
+            errSink: errors,
+          ),
+          0,
+          reason: '$errors',
+        );
+      },
+    );
+
+    test(
+      'ChatGPT answers and two Claude judges record and replay offline',
+      () async {
+        final bench = _writeBenchmark(dir, questions: _defaultQuestions());
+        final recorded = '${dir.path}/plan.json';
+        final err = StringBuffer();
+        final releaseJudges = Completer<void>();
+        var judges = 0;
+        final judge = claudeCodeTransport(
+          run: (args, prompt) async {
+            expect(args[args.indexOf('--model') + 1], 'claude-sonnet-5-5');
+            expect(prompt, contains('Transcript passages the answer cited'));
+            if (++judges == 2) releaseJudges.complete();
+            await releaseJudges.future.timeout(const Duration(seconds: 5));
+            return (
+              exitCode: 0,
+              out: jsonEncode({
+                'type': 'result',
+                'subtype': 'success',
+                'is_error': false,
+                'result': jsonEncode({
+                  'propositions': [true],
+                  'forbidden_violated': [false],
+                  'abstained': false,
+                  'verdict': 'correct',
+                  'notes': 'Matches the transcript.',
+                }),
+              }),
+              err: '',
+            );
+          },
+        );
+        final args = [
+          '--benchmark',
+          bench.path,
+          '--split',
+          'all',
+          '--system',
+          'single-retrieval',
+          '--provider',
+          'chatgpt',
+          '--judge-provider',
+          'claude-code',
+          '--model',
+          'gpt-fixture',
+          '--spend-cap',
+          '0',
+        ];
+        expect(
+          await runEvalAnswers(
+            [...args, '--output', recorded, '--list-price-per-mtok', '2,3'],
+            environment: const {},
+            liveTransport: _fakeTransport(),
+            judgeTransport: judge,
+            outSink: StringBuffer(),
+            errSink: err,
+          ),
+          0,
+          reason: '$err',
+        );
+        expect(judges, 2);
+        final cassettePath = '$recorded.cassette.jsonl.gz';
+        final cassette = readCassetteData(File(cassettePath));
+        expect(cassette.header!.provider, 'chatgpt');
+        expect(cassette.header!.judgeProvider, 'claude-code');
+        for (final exchanges in cassette.exchanges.values) {
+          expect(exchanges.map((e) => e.role), ['agent', 'judge']);
+        }
+        final report = jsonDecode(File(recorded).readAsStringSync()) as Map;
+        expect((report['spend'] as Map)['spent_usd'], 0);
+        expect(
+          (report['spend'] as Map)['estimated_list_price_usd'],
+          closeTo(.00014, 1e-12),
+        );
+        expect((report['config'] as Map)['judge_concurrency'], 2);
+
+        Future<int> replay(
+          String output,
+          List<String> flags, {
+          List<String>? runArgs,
+        }) => runEvalAnswers(
+          [
+            ...(runArgs ?? args),
+            '--output',
+            output,
+            '--replay',
+            cassettePath,
+            ...flags,
+          ],
+          environment: const {},
+          liveTransport: (_) async => fail('Replay called a live provider'),
+          judgeTransport: (_) async => fail('Replay called a judge process'),
+          outSink: StringBuffer(),
+          errSink: err,
+        );
+        final replayed = '${dir.path}/strict.json';
+        expect(await replay(replayed, []), 0, reason: '$err');
+        final strict = jsonDecode(File(replayed).readAsStringSync()) as Map;
+        expect((strict['replay'] as Map)['exact_reproduction'], isTrue);
+        expect(
+          await replay('${dir.path}/reparsed.json', ['--reparse']),
+          0,
+          reason: '$err',
+        );
+
+        final wrongProvider = [...args]
+          ..[args.indexOf('chatgpt')] = 'openrouter';
+        expect(
+          await replay('${dir.path}/wrong.json', [], runArgs: wrongProvider),
+          1,
+        );
+        expect(
+          '$err',
+          contains(
+            'ConfigMismatch(provider: recorded chatgpt, got openrouter)',
+          ),
+        );
+        final wrongJudge = [...args]..[args.indexOf('claude-code')] = 'chatgpt';
+        expect(
+          await replay('${dir.path}/wrong-judge.json', [
+            '--reparse',
+          ], runArgs: wrongJudge),
+          1,
+        );
+        expect(
+          '$err',
+          contains(
+            'ConfigMismatch(judge_provider: recorded claude-code, got chatgpt)',
+          ),
+        );
+
+        final rejudgeArgs = [
+          '--benchmark',
+          bench.path,
+          '--report',
+          recorded,
+          '--only',
+          't001',
+          '--provider',
+          'chatgpt',
+          '--judge-provider',
+          'claude-code',
+        ];
+        final regraded = '${dir.path}/regraded.json';
+        expect(
+          await runRejudge(
+            [...rejudgeArgs, '--output', regraded],
+            liveTransport: judge,
+            environment: const {},
+            outSink: StringBuffer(),
+            errSink: err,
+          ),
+          0,
+          reason: '$err',
+        );
+        expect(
+          await runRejudge(
+            [
+              ...rejudgeArgs,
+              '--output',
+              '${dir.path}/regraded-replay.json',
+              '--replay',
+              '$regraded.cassette.jsonl.gz',
+            ],
+            liveTransport: (_) async => fail('Replay called a judge process'),
+            environment: const {},
+            outSink: StringBuffer(),
+            errSink: err,
+          ),
+          0,
+          reason: '$err',
+        );
+        expect(judges, 3);
+      },
+    );
+
+    test(
       'records separated assistant/judge costs and passes strict replay',
       () async {
         final bench = _writeBenchmark(dir, questions: _defaultQuestions());
@@ -241,6 +505,21 @@ void main() {
         expect(summary['judge_cost_usd'], closeTo(0.10, 1e-9));
         expect(summary['assistant_cost_usd_per_correct'], closeTo(0.01, 1e-9));
 
+        // Older cassettes omitted the provider fields.
+        final legacy = File('${dir.path}/legacy.cassette.jsonl.gz');
+        final lines = const LineSplitter().convert(
+          utf8.decode(
+            gzip.decode(File('$origOut.cassette.jsonl.gz').readAsBytesSync()),
+          ),
+        );
+        final header = jsonDecode(lines.first) as Map
+          ..remove('provider')
+          ..remove('judge_provider');
+        legacy.writeAsBytesSync(
+          gzip.encode(
+            utf8.encode([jsonEncode(header), ...lines.skip(1)].join('\n')),
+          ),
+        );
         // Strict replay exits 0 and certifies exact reproduction.
         final replayOut = '${dir.path}/replay.json';
         final replayErr = StringBuffer();
@@ -257,7 +536,7 @@ void main() {
             '--judge-model',
             'test/judge',
             '--replay',
-            '$origOut.cassette.jsonl.gz',
+            legacy.path,
             '--output',
             replayOut,
           ],

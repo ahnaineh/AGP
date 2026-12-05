@@ -55,6 +55,7 @@ import 'package:args/args.dart';
 import 'package:genkit/genkit.dart';
 
 import 'cassette.dart';
+import 'eval_providers.dart';
 import 'judge.dart';
 import 'openrouter_model.dart';
 import 'query_translation.dart';
@@ -64,6 +65,7 @@ Future<void> main(List<String> args) async => exit(await runEvalAnswers(args));
 Future<int> runEvalAnswers(
   List<String> args, {
   ChatTransport? liveTransport,
+  ChatTransport? judgeTransport,
   StringSink? outSink,
   StringSink? errSink,
   Map<String, String>? environment,
@@ -75,8 +77,8 @@ Future<int> runEvalAnswers(
     ..addOption('benchmark', mandatory: true)
     ..addOption('output', mandatory: true)
     ..addOption('split', allowed: ['test', 'dev', 'all'], defaultsTo: 'test')
-    ..addOption('model', defaultsTo: 'anthropic/claude-haiku-5.5')
-    ..addOption('judge-model', defaultsTo: 'anthropic/claude-sonnet-5.5')
+    ..addOption('model')
+    ..addOption('judge-model')
     ..addOption('spend-cap', defaultsTo: '1')
     ..addOption('only')
     ..addOption('e5')
@@ -95,6 +97,7 @@ Future<int> runEvalAnswers(
     ..addOption('replay')
     ..addFlag('reparse', negatable: false)
     ..addFlag('query-translation', negatable: false);
+  addEvalProviderOptions(parser, judge: true);
   final ArgResults o;
   try {
     o = parser.parse(args);
@@ -111,28 +114,62 @@ Future<int> runEvalAnswers(
   final replay = replayPath == null
       ? null
       : _loadReplaySpec(replayPath, errLog);
-  final key = env['OPENROUTER_API_KEY'];
-  if (replay == null &&
-      liveTransport == null &&
-      (key == null || key.trim().isEmpty)) {
-    errLog.writeln('Set OPENROUTER_API_KEY, or pass --replay CASSETTE.');
-    return 78;
+  late final EvalProviders providers;
+  try {
+    providers = EvalProviders(
+      o,
+      environment: env,
+      args: args,
+      judging: true,
+      liveOverride: liveTransport,
+      judgeOverride: judgeTransport,
+    );
+  } on FormatException catch (error) {
+    errLog.writeln(error.message);
+    return 64;
   }
-  ProviderCredential? credential;
-  if (replay == null && key != null && key.trim().isNotEmpty) {
-    try {
-      credential = ProviderCredential(LiveProvider.openrouter, key);
-    } on AgentFailure {
-      errLog.writeln('Invalid OpenRouter API key configuration.');
-      return 78;
+  final provider = providers.provider, judgeProvider = providers.judge;
+  if (replay != null) {
+    final problems = providers.replayProblems(replay.cassette.header);
+    if (problems.isNotEmpty) {
+      errLog.writeln(problems.join('\n'));
+      return 1;
     }
-    if (credential.containsOpenRouterCredential(args)) {
+  }
+  late final String modelId, judgeId;
+  try {
+    modelId = modelFor(provider, o.option('model'));
+    judgeId = modelFor(
+      judgeProvider,
+      o.option('judge-model') ??
+          switch (judgeProvider) {
+            EvalProvider.openrouter => openRouterJudgeModel,
+            EvalProvider.claudeCode => claudeCodeJudgeModel,
+            EvalProvider.chatgpt => provider == judgeProvider ? modelId : null,
+          },
+    );
+  } on FormatException catch (error) {
+    errLog.writeln(error.message);
+    return 64;
+  }
+  if (replay == null) {
+    try {
+      await providers.prepare();
+    } on OpenRouterFailure {
       errLog.writeln('A command argument contains the OpenRouter API key.');
       return 65;
+    } on FormatException catch (error) {
+      errLog.writeln(error.message);
+      return 78;
+    } on FileSystemException {
+      errLog.writeln('Could not read the ChatGPT session.');
+      return 78;
     }
   }
-  final live = replay == null
-      ? (liveTransport ?? openRouterTransport(credential!))
+  final credential = providers.credential;
+  final live = replay == null ? providers.transport(provider) : null;
+  final liveJudge = replay == null
+      ? providers.transport(judgeProvider, grading: true)
       : null;
   final system = o.option('system')!;
   final translating = o.flag('query-translation');
@@ -162,9 +199,12 @@ Future<int> runEvalAnswers(
         ? double.parse(o.option('spend-cap')!)
         : replay.capUsd,
     journalPath: '${out.path}.journal.jsonl',
-    stopOnUnknownCharge: replay?.cassette.header?.stopsOnUnknownCharge ?? true,
+    stopOnUnknownCharge:
+        replay?.cassette.header?.stopsOnUnknownCharge ??
+        (provider.metered || judgeProvider.metered),
+    tokenReporting: providers.tokenReporting,
+    listPrice: providers.listPrice ?? replay?.cassette.header?.listPrice,
   );
-  final modelId = o.option('model')!, judgeId = o.option('judge-model')!;
   final benchmark = await Benchmark.load(Directory(o.option('benchmark')!));
   if (benchmarkContainsCredential(benchmark, credential)) {
     errLog.writeln('The benchmark contains the OpenRouter API key.');
@@ -277,100 +317,101 @@ Future<int> runEvalAnswers(
     );
   }
   final rows = <Map<String, Object?>>[];
-  try {
-    for (final q in selectedQuestions) {
-      final expected = replay?.expectedQuestions[q.id];
-      if (replay != null && expected?.startingSpentUsd != null) {
-        // Restore the recorded spend for the cap only (this question's
-        // charges then add in recorded order); the report's spend stays this
-        // run's own exchanges.
-        ledger.capSpentUsd = expected!.startingSpentUsd!;
+  Future<Future<void Function()> Function()> answerQuestion(
+    BenchmarkQuestion q,
+  ) async {
+    final expected = replay?.expectedQuestions[q.id];
+    if (replay != null && expected?.startingSpentUsd != null) {
+      // Restore the recorded spend for the cap only (this question's
+      // charges then add in recorded order); the report's spend stays this
+      // run's own exchanges.
+      ledger.capSpentUsd = expected!.startingSpentUsd!;
+    }
+    final startingSpentUsd = expected?.startingSpentUsd ?? ledger.capSpentUsd;
+    final watch = Stopwatch()..start();
+    final tape = replay == null
+        ? QuestionTape.record(
+            q.id,
+            live!,
+            credential: credential,
+            judge: liveJudge,
+          )
+        : QuestionTape.replay(
+            q.id,
+            replay.cassette.exchanges[q.id] ?? const [],
+          );
+    ModelRef<dynamic> modelForRole(Genkit ai, String id, String role) =>
+        defineEvalModel(
+          ai,
+          id,
+          role,
+          role == 'judge' ? judgeProvider : provider,
+          tape,
+          ledger,
+          replay: replay != null,
+        );
+    final ai = Genkit(isDevEnv: false, promptDir: null);
+    // A separate instance, so the translation model can share the agent's
+    // model name while its exchanges are tagged "translate".
+    final translationAi = Genkit(isDevEnv: false, promptDir: null);
+    AssistantOutcome? outcome;
+    AnswerRun? run;
+    String? crash;
+    try {
+      final model = modelForRole(ai, modelId, 'agent');
+      run = await AnswerRun.start(store, runId: 'eval-${q.id}');
+      outcome =
+          await AssistantAgent(
+            ai: ai,
+            model: model,
+            clock: () => now,
+            singleRetrieval: system == 'single-retrieval',
+            maxToolResultCharacters: resultChars,
+            capabilities: ModelCapabilities(
+              modelName: model.name,
+              locality: ModelLocality.remote,
+              toolCalling: true,
+              maxContextCharacters: 120000,
+            ),
+            semanticScores: semantic,
+            queryTranslator: translating
+                ? evalQueryTranslator(
+                    translationAi,
+                    modelForRole(translationAi, modelId, 'translate'),
+                  )
+                : null,
+          ).answer(
+            run: run,
+            question: q.query,
+            budget: RequestBudget(
+              maxModelCalls: maxModelCalls,
+              maxToolCalls: maxToolCalls,
+            ),
+            // The E5 encoder runs on this machine.
+            allowedLocalities: {
+              ModelLocality.remote,
+              ModelLocality.sameMachine,
+            },
+          );
+    } catch (e) {
+      crash = '$e';
+    } finally {
+      await ai.shutdown();
+      await translationAi.shutdown();
+    }
+    final answer = outcome?.answer;
+    final cited = <String>[];
+    // Each citation with the passage text the judge sees for it, so a
+    // re-grade can check the evidence it is given.
+    final citedPassages = <Map<String, Object?>>[];
+    for (final ref in answer?.sources ?? const <SourceRef>[]) {
+      final passage = await store.readCitedPassage(ref);
+      if (passage != null) {
+        cited.add(passage.text);
+        citedPassages.add({'citation': ref.toJson(), 'text': passage.text});
       }
-      final startingSpentUsd = expected?.startingSpentUsd ?? ledger.capSpentUsd;
-      final watch = Stopwatch()..start();
-      final tape = replay == null
-          ? QuestionTape.record(q.id, live!, credential: credential)
-          : QuestionTape.replay(
-              q.id,
-              replay.cassette.exchanges[q.id] ?? const [],
-            );
-      final backoff = replay == null ? null : (int _) => Duration.zero;
-      ModelRef<dynamic> openRouter(Genkit ai, String id, String role) =>
-          backoff == null
-          ? defineOpenRouterModel(
-              ai,
-              modelId: id,
-              transport: tape.transportFor(role),
-              ledger: ledger,
-            )
-          : defineOpenRouterModel(
-              ai,
-              modelId: id,
-              transport: tape.transportFor(role),
-              ledger: ledger,
-              backoff: backoff,
-            );
-      final ai = Genkit(isDevEnv: false, promptDir: null);
-      // A separate instance, so the translation model can share the agent's
-      // model name while its exchanges are tagged "translate".
-      final translationAi = Genkit(isDevEnv: false, promptDir: null);
-      AssistantOutcome? outcome;
-      AnswerRun? run;
-      String? crash;
-      try {
-        final model = openRouter(ai, modelId, 'agent');
-        run = await AnswerRun.start(store, runId: 'eval-${q.id}');
-        outcome =
-            await AssistantAgent(
-              ai: ai,
-              model: model,
-              clock: () => now,
-              singleRetrieval: system == 'single-retrieval',
-              maxToolResultCharacters: resultChars,
-              capabilities: ModelCapabilities(
-                modelName: model.name,
-                locality: ModelLocality.remote,
-                toolCalling: true,
-                maxContextCharacters: 120000,
-              ),
-              semanticScores: semantic,
-              queryTranslator: translating
-                  ? evalQueryTranslator(
-                      translationAi,
-                      openRouter(translationAi, modelId, 'translate'),
-                    )
-                  : null,
-            ).answer(
-              run: run,
-              question: q.query,
-              budget: RequestBudget(
-                maxModelCalls: maxModelCalls,
-                maxToolCalls: maxToolCalls,
-              ),
-              // The E5 encoder runs on this machine.
-              allowedLocalities: {
-                ModelLocality.remote,
-                ModelLocality.sameMachine,
-              },
-            );
-      } catch (e) {
-        crash = '$e';
-      } finally {
-        await ai.shutdown();
-        await translationAi.shutdown();
-      }
-      final answer = outcome?.answer;
-      final cited = <String>[];
-      // Each citation with the passage text the judge sees for it, so a
-      // re-grade can check the evidence it is given.
-      final citedPassages = <Map<String, Object?>>[];
-      for (final ref in answer?.sources ?? const <SourceRef>[]) {
-        final passage = await store.readCitedPassage(ref);
-        if (passage != null) {
-          cited.add(passage.text);
-          citedPassages.add({'citation': ref.toJson(), 'text': passage.text});
-        }
-      }
+    }
+    return () async {
       Map<String, Object?>? judgement;
       String? judgeError;
       if (answer != null) {
@@ -378,7 +419,7 @@ Future<int> runEvalAnswers(
         try {
           judgement = await judgeAnswer(
             judge,
-            openRouter(judge, judgeId, 'judge'),
+            modelForRole(judge, judgeId, 'judge'),
             q,
             answer.text,
             cited,
@@ -399,11 +440,23 @@ Future<int> runEvalAnswers(
         (e) => e.role == 'agent' || e.role == 'translate',
       );
       final judgeExchanges = tape.exchanges.where((e) => e.role == 'judge');
-      final assistantCost = sumExchangeCosts(agentExchanges);
-      final judgeCost = sumExchangeCosts(judgeExchanges);
-      final unknownAssistant = unknownCharges(agentExchanges);
-      final unknownJudge = unknownCharges(judgeExchanges);
-      final grading = gradingFor(judgeId);
+      final assistantCost = sumExchangeCosts(
+        agentExchanges,
+        metered: provider.metered,
+      );
+      final judgeCost = sumExchangeCosts(
+        judgeExchanges,
+        metered: judgeProvider.metered,
+      );
+      final unknownAssistant = unknownCharges(
+        agentExchanges,
+        metered: provider.metered,
+      );
+      final unknownJudge = unknownCharges(
+        judgeExchanges,
+        metered: judgeProvider.metered,
+      );
+      final grading = gradingFor(judgeId, provider: judgeProvider.flag);
       final citationsJson = answer?.sources.map((r) => r.toJson()).toList();
       final row = <String, Object?>{
         'id': q.id,
@@ -492,54 +545,74 @@ Future<int> runEvalAnswers(
           }
         }
       }
-      if (rowDivergences.isNotEmpty) {
-        divergences.addAll(rowDivergences);
-        row['replay_divergence'] = rowDivergences.join('; ');
-      }
-      rows.add(row);
-      files
-        ..add(tape, {
-          'id': q.id,
-          'split': q.split,
-          'category': q.category,
-          'query': q.query,
-          'system': system,
-          'outcome': outcome?.toMetadata(),
-          'failure': row['failure'],
-          'run_trace': run?.trace,
-          'answer': answer?.text,
-          'answer_status': row['answer_status'],
-          'citations': row['citations'],
-          'cited_text': cited,
-          'cited_passages': citedPassages,
-          'judgement': judgement,
-          'score': row['score'],
-          'grading': grading,
-          ...tape.trace(),
-        })
-        ..addQuestion(
-          RecordedQuestion(
-            id: q.id,
-            split: q.split,
-            startingSpentUsd: startingSpentUsd,
-            status: row['status'] as String?,
-            failure: row['failure'] as String?,
-            answer: row['answer'] as String?,
-            answerStatus: row['answer_status'] as String?,
-            citations: citationsJson,
-            judgement: judgement,
-            judgeError: judgeError,
-            score: row['score'] as double?,
-            groundedCitations: grounded,
-            grading: grading,
-          ),
+      return () {
+        if (rowDivergences.isNotEmpty) {
+          divergences.addAll(rowDivergences);
+          row['replay_divergence'] = rowDivergences.join('; ');
+        }
+        rows.add(row);
+        files
+          ..add(tape, {
+            'id': q.id,
+            'split': q.split,
+            'category': q.category,
+            'query': q.query,
+            'system': system,
+            'outcome': outcome?.toMetadata(),
+            'failure': row['failure'],
+            'run_trace': run?.trace,
+            'answer': answer?.text,
+            'answer_status': row['answer_status'],
+            'citations': row['citations'],
+            'cited_text': cited,
+            'cited_passages': citedPassages,
+            'judgement': judgement,
+            'score': row['score'],
+            'grading': grading,
+            ...tape.trace(),
+          })
+          ..addQuestion(
+            RecordedQuestion(
+              id: q.id,
+              split: q.split,
+              startingSpentUsd: startingSpentUsd,
+              status: row['status'] as String?,
+              failure: row['failure'] as String?,
+              answer: row['answer'] as String?,
+              answerStatus: row['answer_status'] as String?,
+              citations: citationsJson,
+              judgement: judgement,
+              judgeError: judgeError,
+              score: row['score'] as double?,
+              groundedCitations: grounded,
+              grading: grading,
+            ),
+          );
+        outLog.writeln(
+          '${q.id.padRight(4)} ${(verdict ?? row['status']).toString().padRight(10)}'
+          ' ${ledger.progressLabel}  ${q.query}',
         );
-      outLog.writeln(
-        '${q.id.padRight(4)} ${(verdict ?? row['status']).toString().padRight(10)}'
-        ' ${ledger.spentLabel}  ${q.query}',
-      );
+      };
+    };
+  }
+
+  // Answer one question at a time. Free CLI judges can overlap the next
+  // answer, while paid judges keep the original spend check order.
+  final pending = <Future<void Function()>>[];
+  final concurrency = replay == null ? providers.judgeConcurrency : 1;
+  try {
+    for (final q in selectedQuestions) {
+      if (replay == null && ledger.stopReason != null) break;
+      final finish = await answerQuestion(q);
+      pending.add(finish());
+      if (pending.length >= concurrency) {
+        (await pending.removeAt(0))();
+      }
     }
   } finally {
+    for (final result in pending) {
+      (await result)();
+    }
     // Paid exchanges and metadata are kept even if the run stops early.
     files
       ..setHeader(
@@ -551,6 +624,9 @@ Future<int> runEvalAnswers(
           questionIds: [for (final r in rows) r['id']! as String],
           stopsOnUnknownCharge: ledger.stopOnUnknownCharge,
           singleResultChars: resultChars == 7000 ? null : resultChars,
+          provider: provider.flag,
+          judgeProvider: judgeProvider.flag,
+          listPrice: ledger.listPrice,
         ),
       )
       ..write();
@@ -565,13 +641,19 @@ Future<int> runEvalAnswers(
     // corpus change.
     'corpus_hash': corpusHash(benchmark),
     'system':
-        '${system == 'agent' ? 'assistant-agent' : 'single-retrieval'}/openrouter/$modelId${semantic == null ? '' : '+e5'}${translating ? '+translation' : ''}',
+        '${system == 'agent' ? 'assistant-agent' : 'single-retrieval'}/${provider.flag}/$modelId${semantic == null ? '' : '+e5'}${translating ? '+translation' : ''}',
     'judge_model': judgeId,
-    'grading': gradingFor(judgeId),
+    'grading': gradingFor(judgeId, provider: judgeProvider.flag),
     'config': {
       'system': system,
       'model': modelId,
       'judge_model': judgeId,
+      'provider': provider.flag,
+      'judge_provider': judgeProvider.flag,
+      if (judgeProvider == EvalProvider.claudeCode)
+        'judge_concurrency': concurrency,
+      if (ledger.listPrice case final price?)
+        'list_price_per_mtok': [price.input, price.output],
       'e5': semantic != null,
       'query_translation': translating,
       if (translating) 'translation_targets': targets,
@@ -605,6 +687,7 @@ Future<int> runEvalAnswers(
         c: summarizeRows(rows.where((r) => r['category'] == c).toList()),
     },
     'spend': ledger.toJson(),
+    if (ledger.stopReason case final stop?) 'stop_reason': '$stop',
     'questions': rows,
   };
   out.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(report));
@@ -624,6 +707,10 @@ Future<int> runEvalAnswers(
     errLog.writeln(
       'Replay diverged with ${divergences.length} issue(s); see the report.',
     );
+    return 1;
+  }
+  if (ledger.stopReason case final stop? when replay == null) {
+    errLog.writeln('$stop. Partial results saved to ${out.path}.');
     return 1;
   }
   return 0;

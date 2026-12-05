@@ -120,17 +120,23 @@ class RecordedTransportError implements Exception {
 
 /// Exchanges of one question; wraps a transport to record or replay them.
 class QuestionTape {
-  QuestionTape.record(this.questionId, ChatTransport live, {this._credential})
-    : _live = live,
-      _replay = null;
+  QuestionTape.record(
+    this.questionId,
+    ChatTransport live, {
+    this._credential,
+    this.judge,
+  }) : _live = live,
+       _replay = null;
   QuestionTape.replay(this.questionId, List<Exchange> recorded)
     : _live = null,
+      judge = null,
       _replay = recorded,
       _credential = null;
 
   final ProviderCredential? _credential;
   final String questionId;
-  final ChatTransport? _live;
+  final ChatTransport? _live, judge;
+  final limits = <EvalProvider, EvalUsageLimit>{};
   final List<Exchange>? _replay;
   final exchanges = <Exchange>[];
 
@@ -196,7 +202,7 @@ class QuestionTape {
       throw OpenRouterFailure(credentialInRequest);
     }
     try {
-      final received = await _live!(body);
+      final received = await (role == 'judge' ? judge ?? _live! : _live!)(body);
       final r = _containsKey(received.body)
           ? (status: received.status, body: _redactedBody(received.body))
           : received;
@@ -216,6 +222,10 @@ class QuestionTape {
       fail('timeout', request: body);
       rethrow;
     } catch (e) {
+      if (e is OpenRouterFailure && e.code == credentialInRequest) {
+        fail(credentialInRequest);
+        rethrow;
+      }
       // Network failures are part of the run; record them, and throw what a
       // replay will throw, so both runs fail the request the same way.
       final detail = '${e.runtimeType}: $e';
@@ -336,12 +346,16 @@ double? exchangeCost(Exchange e) =>
 /// Exchanges that got no response (timeout or lost connection): the provider
 /// may have charged for them, at an unknown price, so their known costs are
 /// only the known charges.
-int unknownCharges(Iterable<Exchange> exchanges) => exchanges
-    .where((e) => e.status == null && e.error != credentialInRequest)
-    .length;
+int unknownCharges(Iterable<Exchange> exchanges, {bool metered = true}) =>
+    !metered
+    ? 0
+    : exchanges
+          .where((e) => e.status == null && e.error != credentialInRequest)
+          .length;
 
 /// Total cost of [exchanges]; null if any one's cost is unknown.
-double? sumExchangeCosts(Iterable<Exchange> exchanges) {
+double? sumExchangeCosts(Iterable<Exchange> exchanges, {bool metered = true}) {
+  if (!metered) return 0;
   var total = 0.0;
   for (final e in exchanges) {
     final cost = exchangeCost(e);
@@ -361,7 +375,10 @@ class CassetteHeader {
     this.questionIds,
     this.stopsOnUnknownCharge = false,
     this.singleResultChars,
-  });
+    this.provider = 'openrouter',
+    String? judgeProvider,
+    this.listPrice,
+  }) : judgeProvider = judgeProvider ?? provider;
   factory CassetteHeader.fromJson(Map<String, Object?> j) => CassetteHeader(
     benchmark: j['benchmark'] as String?,
     benchmarkHash: j['benchmark_hash'] as String?,
@@ -370,6 +387,15 @@ class CassetteHeader {
     questionIds: (j['question_ids'] as List?)?.cast<String>(),
     stopsOnUnknownCharge: j['stops_on_unknown_charge'] == true,
     singleResultChars: (j['single_result_chars'] as num?)?.toInt(),
+    provider: j['provider'] as String? ?? 'openrouter',
+    judgeProvider: j['judge_provider'] as String?,
+    listPrice: switch (j['list_price_per_mtok']) {
+      [final num input, final num output] => (
+        input: input.toDouble(),
+        output: output.toDouble(),
+      ),
+      _ => null,
+    },
   );
   final String? benchmark;
   final String? benchmarkHash;
@@ -383,9 +409,25 @@ class CassetteHeader {
 
   /// Single retrieval's raised result cap; null means the default 7,000.
   final int? singleResultChars;
+  final String provider, judgeProvider;
+  final ListPrice? listPrice;
+
+  List<String> providerProblems(
+    EvalProvider requested, [
+    EvalProvider? judge,
+  ]) => [
+    if (provider != requested.flag)
+      'ConfigMismatch(provider: recorded $provider, got ${requested.flag})',
+    if (judge != null && judgeProvider != judge.flag)
+      'ConfigMismatch(judge_provider: recorded $judgeProvider, got ${judge.flag})',
+  ];
 
   Map<String, Object?> toJson() => {
     'type': 'header',
+    'provider': provider,
+    'judge_provider': judgeProvider,
+    if (listPrice case final price?)
+      'list_price_per_mtok': [price.input, price.output],
     if (benchmark != null) 'benchmark': benchmark,
     if (benchmarkHash != null) 'benchmark_hash': benchmarkHash,
     if (splits != null) 'splits': splits,

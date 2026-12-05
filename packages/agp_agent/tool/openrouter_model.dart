@@ -2,9 +2,64 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:agp_agent/agp_agent.dart' show ProviderCredential;
+import 'package:agp_agent/agp_agent.dart'
+    show AgentFailure, ProviderCredential, RecoverableReplyFailure;
 import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
+
+enum EvalProvider {
+  openrouter('openrouter'),
+  chatgpt('chatgpt'),
+  claudeCode('claude-code');
+
+  const EvalProvider(this.flag);
+  final String flag;
+  bool get metered => this == openrouter;
+}
+
+class EvalUsageLimit extends AgentFailure {
+  const EvalUsageLimit(this.provider) : super('eval_usage_limit');
+  final EvalProvider provider;
+
+  @override
+  String toString() => switch (provider) {
+    EvalProvider.chatgpt => 'ChatGPT usage limit reached',
+    EvalProvider.claudeCode => 'Claude Code usage limit reached',
+    EvalProvider.openrouter => 'OpenRouter usage limit reached',
+  };
+}
+
+typedef ListPrice = ({double input, double output});
+
+const responsesOutputKey = 'responses_output';
+
+Map<String, Object?> completionBody(
+  String text, {
+  String finishReason = 'stop',
+  List<Object?> calls = const [],
+  List<Object?>? continuation,
+  num? input,
+  num? output,
+  num? cached,
+}) => {
+  'choices': [
+    {
+      'finish_reason': finishReason,
+      'message': {
+        'role': 'assistant',
+        'content': text,
+        if (calls.isNotEmpty) 'tool_calls': calls,
+        responsesOutputKey: ?continuation,
+      },
+    },
+  ],
+  'usage': {
+    'cost': 0,
+    'prompt_tokens': input,
+    'completion_tokens': output,
+    'prompt_tokens_details': {'cached_tokens': cached},
+  },
+};
 
 /// Shared spend ledger for every OpenRouter model in a process. Requests are
 /// refused once [capUsd] of provider-reported cost has been spent.
@@ -13,9 +68,41 @@ class SpendLedger {
     required this.capUsd,
     this.journalPath,
     this.stopOnUnknownCharge = true,
+    this.listPrice,
+    this.tokenReporting = false,
   });
   final double capUsd;
   final String? journalPath;
+  final ListPrice? listPrice;
+  final bool tokenReporting;
+  EvalUsageLimit? stopReason;
+  final _usage = <EvalProvider, ({int input, int output, int cached})>{};
+
+  void _addUsage(EvalProvider provider, int input, int output, int cached) {
+    promptTokens += input;
+    completionTokens += output;
+    final total = _usage[provider] ?? (input: 0, output: 0, cached: 0);
+    _usage[provider] = (
+      input: total.input + input,
+      output: total.output + output,
+      cached: total.cached + cached,
+    );
+  }
+
+  double? get estimatedListPriceUsd {
+    final price = listPrice;
+    final usage = _usage[EvalProvider.chatgpt];
+    if (price == null || usage == null) return null;
+    return (usage.input * price.input + usage.output * price.output) / 1e6;
+  }
+
+  String get progressLabel {
+    if (!tokenReporting) return spentLabel;
+    final tokens = '$promptTokens in / $completionTokens out tokens';
+    return _usage.containsKey(EvalProvider.openrouter)
+        ? '$tokens, OpenRouter $spentLabel'
+        : tokens;
+  }
 
   /// Whether a charge whose price is unknown (a response without a price, or
   /// a request sent without a response) counts against the cap as
@@ -99,6 +186,16 @@ class SpendLedger {
     'prompt_tokens': promptTokens,
     'completion_tokens': completionTokens,
     'cap_usd': capUsd,
+    if (tokenReporting)
+      'tokens_by_provider': {
+        for (final MapEntry(:key, :value) in _usage.entries)
+          key.flag: {
+            'input_tokens': value.input,
+            'output_tokens': value.output,
+            'cached_tokens': value.cached,
+          },
+      },
+    'estimated_list_price_usd': ?estimatedListPriceUsd,
   };
 }
 
@@ -182,23 +279,29 @@ class OpenRouterFailure implements Exception {
       'OpenRouterFailure($code${detail == null ? '' : ': $detail'})';
 }
 
-/// Genkit model backed by OpenRouter's OpenAI-compatible Chat Completions API.
-/// The key is held in memory only and never logged.
+/// Genkit model backed by a chat-completions-shaped transport. The OpenRouter
+/// request and metering are kept compatible with the original recordings.
 ModelRef<dynamic> defineOpenRouterModel(
   Genkit ai, {
   required String modelId,
   required ChatTransport transport,
   required SpendLedger ledger,
+  EvalProvider provider = EvalProvider.openrouter,
+  Map<EvalProvider, EvalUsageLimit>? questionLimits,
   int maxOutputTokens = 4096,
   int retries = 2,
-  Duration Function(int attempt) backoff = _backoff,
+  Duration Function(int attempt)? backoff,
 }) {
   return ai.defineModel(
-    name: 'openrouter/$modelId',
+    name: '${provider.flag}/$modelId',
     fn: (request, ctx) async {
+      if (questionLimits?[provider] case final stop?) throw stop;
       final body = jsonEncode({
         'model': modelId,
-        'messages': _messages(request.messages),
+        'messages': _messages(
+          request.messages,
+          provider == EvalProvider.chatgpt,
+        ),
         if (request.tools?.isNotEmpty == true)
           'tools': [
             for (final t in request.tools!)
@@ -223,7 +326,7 @@ ModelRef<dynamic> defineOpenRouterModel(
       {
         for (var attempt = 0; ; attempt++) {
           // Checked before every paid attempt, retries included.
-          if (ledger.capSpentMicros >= ledger.capMicros) {
+          if (provider.metered && ledger.capSpentMicros >= ledger.capMicros) {
             throw OpenRouterFailure(
               'spend_cap',
               '${ledger.capSpentUsd} >= ${ledger.capUsd} (each unpriced or '
@@ -231,6 +334,7 @@ ModelRef<dynamic> defineOpenRouterModel(
                   '\$${SpendLedger.unknownChargeUsd})',
             );
           }
+          final watch = Stopwatch()..start();
           ledger.requests++;
           final ({int status, String body}) response;
           try {
@@ -238,26 +342,36 @@ ModelRef<dynamic> defineOpenRouterModel(
           } on OpenRouterFailure catch (e) {
             if (e.code == credentialInRequest) {
               ledger.requests--;
-            } else {
+            } else if (provider.metered) {
               ledger.unknownCharges++;
               ledger._unboundedCharge();
             }
             rethrow;
           } on TimeoutException {
-            ledger.unknownCharges++;
-            ledger
-              .._unboundedCharge()
-              .._record({'event': 'timeout', 'model': modelId});
+            if (provider.metered) {
+              ledger.unknownCharges++;
+              ledger._unboundedCharge();
+            }
+            ledger._record({
+              'event': 'timeout',
+              'model': modelId,
+              if (!provider.metered) 'provider': provider.flag,
+              if (!provider.metered) 'latency_ms': watch.elapsedMilliseconds,
+            });
             if (attempt < retries) continue;
             throw OpenRouterFailure('timeout');
           } on Object {
-            ledger.unknownCharges++;
-            ledger._unboundedCharge();
+            if (provider.metered) {
+              ledger.unknownCharges++;
+              ledger._unboundedCharge();
+            }
             rethrow;
           }
           // Every response is charged before it is read or retried, so the
           // cap check above also counts billed errors.
-          final reportedCost = responseCost(response.status, response.body);
+          final reportedCost = provider.metered
+              ? responseCost(response.status, response.body)
+              : 0.0;
           ledger.charge(reportedCost);
           if (isCredentialRedacted(response.body)) {
             ledger._record({
@@ -272,11 +386,23 @@ ModelRef<dynamic> defineOpenRouterModel(
               'event': 'http_${response.status}',
               'model': modelId,
               'cost_usd': reportedCost,
+              if (!provider.metered) 'provider': provider.flag,
+              if (!provider.metered) 'latency_ms': watch.elapsedMilliseconds,
             });
             if (attempt < retries) {
-              await Future<void>.delayed(backoff(attempt));
+              await Future<void>.delayed((backoff ?? _backoff)(attempt));
               continue;
             }
+          }
+          if (!provider.metered && response.status == 429) {
+            final stop = EvalUsageLimit(provider);
+            questionLimits?[provider] = stop;
+            ledger.stopReason ??= stop;
+            throw stop;
+          }
+          if (provider == EvalProvider.chatgpt &&
+              [401, 403].contains(response.status)) {
+            throw const AgentFailure('chatgpt_authorization');
           }
           if (response.status != 200) {
             throw OpenRouterFailure(
@@ -287,6 +413,10 @@ ModelRef<dynamic> defineOpenRouterModel(
             );
           }
           final data = jsonDecode(response.body) as Map<String, dynamic>;
+          if (provider == EvalProvider.chatgpt &&
+              data['recoverable_reply'] == true) {
+            throw const RecoverableReplyFailure();
+          }
           if (data['error'] != null) {
             ledger._record({
               'event': 'provider_error',
@@ -300,9 +430,11 @@ ModelRef<dynamic> defineOpenRouterModel(
           final prompt = (usage?['prompt_tokens'] as num?)?.toInt() ?? 0;
           final completion =
               (usage?['completion_tokens'] as num?)?.toInt() ?? 0;
-          ledger
-            ..promptTokens += prompt
-            ..completionTokens += completion;
+          final cached =
+              ((usage?['prompt_tokens_details'] as Map?)?['cached_tokens']
+                      as num?)
+                  ?.toInt();
+          ledger._addUsage(provider, prompt, completion, cached ?? 0);
           ledger._record({
             'event': 'ok',
             'model': modelId,
@@ -310,6 +442,9 @@ ModelRef<dynamic> defineOpenRouterModel(
             'completion_tokens': completion,
             'cost_usd': reportedCost,
             'spent_usd': ledger.knownSpentUsd,
+            if (!provider.metered) 'provider': provider.flag,
+            if (!provider.metered) 'cached_tokens': cached,
+            if (!provider.metered) 'latency_ms': watch.elapsedMilliseconds,
           });
           final choice =
               (data['choices'] as List).first as Map<String, dynamic>;
@@ -350,10 +485,19 @@ ModelRef<dynamic> defineOpenRouterModel(
               'length' => FinishReason.length,
               _ => FinishReason.stop,
             },
-            message: Message(role: Role.model, content: parts),
+            message: Message(
+              role: Role.model,
+              content: parts,
+              metadata:
+                  provider == EvalProvider.chatgpt &&
+                      message[responsesOutputKey] is List
+                  ? {responsesOutputKey: message[responsesOutputKey]}
+                  : null,
+            ),
             usage: GenerationUsage(
               inputTokens: prompt,
               outputTokens: completion,
+              cachedContentTokens: cached,
             ),
           );
         }
@@ -364,7 +508,10 @@ ModelRef<dynamic> defineOpenRouterModel(
 
 Duration _backoff(int attempt) => Duration(seconds: 2 << attempt);
 
-List<Map<String, Object?>> _messages(List<Message> messages) {
+List<Map<String, Object?>> _messages(
+  List<Message> messages,
+  bool continuation,
+) {
   final out = <Map<String, Object?>>[];
   for (final m in messages) {
     final text = m.content.where((p) => p.isText).map((p) => p.text).join();
@@ -390,6 +537,9 @@ List<Map<String, Object?>> _messages(List<Message> messages) {
           'role': 'assistant',
           'content': text.isEmpty ? null : text,
           if (calls.isNotEmpty) 'tool_calls': calls,
+          if (m.metadata?[responsesOutputKey] case final List<Object?> items
+              when continuation)
+            responsesOutputKey: items,
         });
       case Role.tool:
         for (final p in m.content) {

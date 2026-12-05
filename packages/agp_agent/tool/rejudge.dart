@@ -28,13 +28,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:agp_agent/agp_agent.dart'
-    show AgentFailure, LiveProvider, ProviderCredential;
 import 'package:agp_memory/agp_memory.dart';
 import 'package:args/args.dart';
 import 'package:genkit/genkit.dart';
 
 import 'cassette.dart';
+import 'eval_providers.dart';
 import 'judge.dart';
 import 'openrouter_model.dart';
 
@@ -57,7 +56,9 @@ Future<int> runRejudge(
     ..addOption('only', mandatory: true)
     ..addOption('spend-cap', defaultsTo: '0.5')
     ..addOption('output', mandatory: true)
-    ..addOption('replay');
+    ..addOption('replay')
+    ..addOption('judge-model');
+  addEvalProviderOptions(parser, judge: true);
   final ArgResults o;
   try {
     o = parser.parse(args);
@@ -67,26 +68,41 @@ Future<int> runRejudge(
   }
   final replayPath = o.option('replay');
   final replay = replayPath == null ? null : readCassetteData(File(replayPath));
-  final key = env['OPENROUTER_API_KEY'];
-  if (replay == null &&
-      liveTransport == null &&
-      (key == null || key.trim().isEmpty)) {
-    errLog.writeln('Set OPENROUTER_API_KEY, or pass --replay CASSETTE.');
-    return 78;
+  late final EvalProviders providers;
+  try {
+    providers = EvalProviders(
+      o,
+      environment: env,
+      args: args,
+      judging: true,
+      liveOverride: liveTransport,
+    );
+  } on FormatException catch (error) {
+    errLog.writeln(error.message);
+    return 64;
   }
-  ProviderCredential? credential;
-  if (replay == null && key != null && key.trim().isNotEmpty) {
-    try {
-      credential = ProviderCredential(LiveProvider.openrouter, key);
-    } on AgentFailure {
-      errLog.writeln('Invalid OpenRouter API key configuration.');
-      return 78;
+  final judgeProvider = providers.judge;
+  if (replay != null) {
+    final problems = providers.replayProblems(replay.header);
+    if (problems.isNotEmpty) {
+      errLog.writeln(problems.join('\n'));
+      return 1;
     }
-    if (credential.containsOpenRouterCredential(args)) {
+  } else {
+    try {
+      await providers.prepare(answers: false);
+    } on OpenRouterFailure {
       errLog.writeln('A command argument contains the OpenRouter API key.');
       return 65;
+    } on FormatException catch (error) {
+      errLog.writeln(error.message);
+      return 78;
+    } on FileSystemException {
+      errLog.writeln('Could not read the ChatGPT session.');
+      return 78;
     }
   }
+  final credential = providers.credential;
   final out = File(o.option('output')!);
   if (out.existsSync()) {
     errLog.writeln('Refusing to overwrite ${out.path}');
@@ -262,17 +278,33 @@ Future<int> runRejudge(
 
   // Before any paid call, so the results always have somewhere to go.
   out.parent.createSync(recursive: true);
-  final judgeId = report['judge_model']! as String;
+  final originalJudge = report['judge_model']! as String;
+  late final String judgeId;
+  try {
+    judgeId = modelFor(
+      judgeProvider,
+      o.option('judge-model') ??
+          (judgeProvider == EvalProvider.claudeCode
+              ? claudeCodeJudgeModel
+              : originalJudge),
+    );
+  } on FormatException catch (error) {
+    errLog.writeln(error.message);
+    return 64;
+  }
   final capUsd = replay != null
       ? (replay.header?.capUsd ?? 1e9)
       : double.parse(o.option('spend-cap')!);
   final ledger = SpendLedger(
     capUsd: capUsd,
     journalPath: '${out.path}.journal.jsonl',
-    stopOnUnknownCharge: replay?.header?.stopsOnUnknownCharge ?? true,
+    stopOnUnknownCharge:
+        replay?.header?.stopsOnUnknownCharge ?? judgeProvider.metered,
+    tokenReporting: !judgeProvider.metered,
+    listPrice: providers.listPrice ?? replay?.header?.listPrice,
   );
   final live = replay == null
-      ? (liveTransport ?? openRouterTransport(credential!))
+      ? providers.transport(judgeProvider, grading: true, answers: false)
       : null;
   final files = RunFiles(out.path);
   final regraded = <String>[];
@@ -281,18 +313,19 @@ Future<int> runRejudge(
   // graded under the report's original rules.
   final reportGrading =
       (report['grading'] as Map?)?.cast<String, Object?>() ??
-      {'judge_model': judgeId, 'rules_version': null};
+      {'judge_model': originalJudge, 'rules_version': null};
   for (final row in rows) {
     row['grading'] ??= reportGrading;
   }
-  for (final row in rows) {
+  final attempted = <String>[];
+  Future<void> grade(Map<String, Object?> row) async {
     final id = row['id']! as String;
-    if (!only.contains(id)) continue;
+    attempted.add(id);
     final q = questions[id]!;
     final answer = row['answer'] as String?;
     if (answer == null) {
       outLog.writeln('$id has no answer (failed run); it stays incorrect.');
-      continue;
+      return;
     }
     final grounded = q.evidence.isNotEmpty
         ? firstSatisfiedRank(cited[id] ?? const [], q.evidence) != null
@@ -332,20 +365,15 @@ Future<int> runRejudge(
       (a) => a is Map && a['id'] == attemptId,
     );
     try {
-      final model = replay == null
-          ? defineOpenRouterModel(
-              ai,
-              modelId: judgeId,
-              transport: tape.transportFor('judge'),
-              ledger: ledger,
-            )
-          : defineOpenRouterModel(
-              ai,
-              modelId: judgeId,
-              transport: tape.transportFor('judge'),
-              ledger: ledger,
-              backoff: (_) => Duration.zero,
-            );
+      final model = defineEvalModel(
+        ai,
+        judgeId,
+        'judge',
+        judgeProvider,
+        tape,
+        ledger,
+        replay: replay != null,
+      );
       final judgement = await judgeAnswer(
         ai,
         model,
@@ -366,7 +394,10 @@ Future<int> runRejudge(
           'previous_grounded_citations': row['grounded_citations'],
           'previous_grading': row['grading'],
           'benchmark_hash': benchmark.hash,
-          'judge_cost_usd': sumExchangeCosts(tape.exchanges),
+          'judge_cost_usd': sumExchangeCosts(
+            tape.exchanges,
+            metered: judgeProvider.metered,
+          ),
         };
       }
       row
@@ -374,11 +405,11 @@ Future<int> runRejudge(
         ..['grounded_citations'] = grounded
         ..['judgement'] = judgement
         ..['score'] = scoreForVerdict(judgement['verdict'] as String?)
-        ..['grading'] = gradingFor(judgeId);
+        ..['grading'] = gradingFor(judgeId, provider: judgeProvider.flag);
       regraded.add(id);
       succeeded = true;
       outLog.writeln(
-        '$id ${before?['verdict']} -> ${judgement['verdict']}  \$${ledger.spentUsd.toStringAsFixed(3)}',
+        '$id ${before?['verdict']} -> ${judgement['verdict']}  ${ledger.progressLabel}',
       );
     } on Object catch (e) {
       // Keep the previous judgement and go on, so judge calls already paid
@@ -389,16 +420,22 @@ Future<int> runRejudge(
     } finally {
       await ai.shutdown();
     }
-    final unknown = unknownCharges(tape.exchanges);
+    final unknown = unknownCharges(
+      tape.exchanges,
+      metered: judgeProvider.metered,
+    );
     row['rejudge_attempts'] = [
       ...attempts,
       if (!alreadyCounted)
         {
           'id': attemptId,
           'benchmark_hash': benchmark.hash,
-          'grading': gradingFor(judgeId),
+          'grading': gradingFor(judgeId, provider: judgeProvider.flag),
           // Charged whether or not the reply passed validation.
-          'judge_cost_usd': sumExchangeCosts(tape.exchanges),
+          'judge_cost_usd': sumExchangeCosts(
+            tape.exchanges,
+            metered: judgeProvider.metered,
+          ),
           if (unknown > 0) 'unknown_charges': unknown,
           'succeeded': succeeded,
           'error': ?error,
@@ -430,6 +467,13 @@ Future<int> runRejudge(
       ],
     };
   }
+
+  final selectedRows = rows.where((r) => only.contains(r['id'])).toList();
+  final concurrency = replay == null ? providers.judgeConcurrency : 1;
+  for (var i = 0; i < selectedRows.length; i += concurrency) {
+    if (replay == null && ledger.stopReason != null) break;
+    await Future.wait(selectedRows.skip(i).take(concurrency).map(grade));
+  }
   // Every row's trace, with its cited passages, so the output can be
   // re-graded again with the same evidence.
   for (final row in rows) {
@@ -450,8 +494,11 @@ Future<int> runRejudge(
         benchmark: benchmark.id,
         benchmarkHash: benchmark.hash,
         capUsd: ledger.capUsd,
-        questionIds: only.toList()..sort(),
+        questionIds: attempted..sort(),
         stopsOnUnknownCharge: ledger.stopOnUnknownCharge,
+        provider: providers.provider.flag,
+        judgeProvider: judgeProvider.flag,
+        listPrice: ledger.listPrice,
       ),
     )
     ..write();
@@ -469,6 +516,16 @@ Future<int> runRejudge(
       'replay_of': ?replayPath,
       if (errors.isNotEmpty) 'errors': errors,
       'judge_spend': ledger.toJson(),
+      'config': {
+        'provider': providers.provider.flag,
+        'judge_provider': judgeProvider.flag,
+        'judge_model': judgeId,
+        if (judgeProvider == EvalProvider.claudeCode)
+          'judge_concurrency': concurrency,
+        if (ledger.listPrice case final price?)
+          'list_price_per_mtok': [price.input, price.output],
+      },
+      if (ledger.stopReason case final stop?) 'stop_reason': '$stop',
       // An earlier re-grade of the input report, kept with its spend.
       'previous': ?previousRejudged,
     }
@@ -479,6 +536,9 @@ Future<int> runRejudge(
     };
   out.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(report));
   outLog.writeln(jsonEncode(report['summary']));
+  if (ledger.stopReason case final stop? when replay == null) {
+    errLog.writeln('$stop. Partial results saved to ${out.path}.');
+  }
   if (errors.isNotEmpty) {
     errLog.writeln(
       'Rejudge failed on ${errors.length} question(s): ${(errors.keys.toList()..sort()).join(', ')}',

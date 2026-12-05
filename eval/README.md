@@ -71,6 +71,37 @@ dart run tool/compare_runs.dart --split test --run agent=a1.json,a2.json,a3.json
 dart run tool/show_trace.dart --traces .../agent-1.json.traces.jsonl.gz --id t012
 ```
 
+### Running without OpenRouter
+
+From `packages/agp_agent`, run `dart run tool/chatgpt_login.dart`. Open the URL
+it prints and grant Duo permission to use your ChatGPT plan. The CLI saves the
+session outside the repository with mode 0600. Run
+`dart run tool/chatgpt_login.dart --list-models` to choose a model slug.
+Use `--session` on the login CLI and `--chatgpt-session` on an evaluator to
+use a different session file. The default is
+`${XDG_CONFIG_HOME:-$HOME/.config}/duo-eval/chatgpt-session.json`.
+The session file requires a filesystem with POSIX permissions.
+
+```sh
+dart run tool/eval_answers.dart --benchmark ../../eval/benchmarks/larkspur \
+  --split test --provider chatgpt --model CHATGPT_MODEL_SLUG \
+  --judge-provider claude-code --output /tmp/duo-plan.json
+```
+
+The judge defaults to the answering provider. Claude Code uses the locally
+authenticated CLI and defaults to `claude-sonnet-5-5`, with up to two concurrent
+judges (`--judge-concurrency`). Use `--judge-model` to select another judge.
+The same provider options work with `rejudge.dart`. Use `--provider chatgpt`
+and `--model` with `--query-translation` in `eval_multilingual.dart`.
+
+Plan runs report input, output, and cached tokens, with zero per-call charges.
+`--list-price-per-mtok in,out` estimates list-price spend using USD rates per
+million input and output tokens, with cached tokens included in the input.
+A usage-limit stop saves the partial report and cassette. Use `--only` with
+a new output path to rerun selected questions. For offline replay or regrading
+from a cassette, pass `--replay` and the recorded provider and model flags.
+Replay needs no session or judge process. Older cassettes use OpenRouter.
+
 ### Cross-lingual query translation
 
 `--query-translation` translates each search query into the archive's known languages with the agent's model (one small call per query) and fuses the results of every wording. A passage's language is known only from the transcription: the language the speech provider reported for most of its words, else its recording's configured languages. A benchmark gives those in `story.json` as each meeting's `spoken_languages`, loaded as the recording's configured languages, as the app stores them (Cedar has them; Larkspur does not). Passages of unknown language add no target, and no language is guessed from the text. Targets are the known languages ranked by passage count, at most three; with fewer than two, no call is made. Translation calls are recorded under the role `translate` and count toward the assistant's cost. The Cedar retrieval runner takes the same flag and records the calls in `OUT.cassette.jsonl.gz`. It uses the system SQLite on Linux and macOS (as the app does), so run `dart pub get` once with network access; after that, replays run offline (checked under `unshare -Urn`):

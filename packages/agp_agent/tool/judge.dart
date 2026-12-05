@@ -13,7 +13,11 @@ import 'package:genkit/genkit.dart';
 const judgeRulesVersion = 2;
 
 /// Who graded a row and under which rules; recorded with every grade.
-Map<String, Object?> gradingFor(String judgeModel) => {
+Map<String, Object?> gradingFor(
+  String judgeModel, {
+  String provider = 'openrouter',
+}) => {
+  if (provider != 'openrouter') 'judge_provider': provider,
   'judge_model': judgeModel,
   'rules_version': judgeRulesVersion,
 };
