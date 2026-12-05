@@ -23,6 +23,8 @@ import 'ui/settings/settings_kit.dart';
 import 'ui/settings/usage_page.dart';
 import 'ui/theme/agp_theme_tokens.dart';
 import 'ui/settings/agent_tools_settings.dart';
+import 'updater/desktop_updater.dart';
+import 'updater/update_widgets.dart';
 
 enum _Section {
   appearance('Appearance', Icons.palette_outlined),
@@ -48,6 +50,7 @@ class DesktopSettingsPage extends StatefulWidget {
     this.retention,
     this.resetWorkspace,
     this.onOpenMemory,
+    this.updater,
     required this.leave,
   });
 
@@ -61,6 +64,9 @@ class DesktopSettingsPage extends StatefulWidget {
 
   /// Opens the Memory page, where personal memory is managed.
   final VoidCallback? onOpenMemory;
+
+  /// Checks GitHub Releases for a newer Duo. Null hides the Updates group.
+  final DesktopUpdater? updater;
   final VoidCallback leave;
 
   static const ValueKey<String> breadcrumbKey = ValueKey<String>(
@@ -246,8 +252,9 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
       children: [
         const SettingsPageHeader(
           title: 'Advanced',
-          subtitle: 'Local search model and workspace location.',
+          subtitle: 'Updates, local search model and workspace location.',
         ),
+        if (widget.updater case final updater?) UpdateSettingsGroup(updater),
         if (c.embeddings.supported) ...[
           const SettingsGroupTitle('Search'),
           SettingsGroup(
