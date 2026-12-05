@@ -44,6 +44,9 @@ class _VocabularySettingsState extends State<VocabularySettings> {
   final _term = TextEditingController();
   final _alias = TextEditingController();
   int? _editing;
+
+  /// The spelling of the term being edited, as it was when editing began.
+  String? _original;
   String? _error;
 
   // "Add from Memory": null while closed, empty list once loaded with none.
@@ -62,6 +65,7 @@ class _VocabularySettingsState extends State<VocabularySettings> {
     final terms = widget.vocabulary.terms;
     setState(() {
       _editing = index;
+      _original = index == _adding ? null : terms[index].term;
       _error = null;
       _term.text = index == _adding ? '' : terms[index].term;
       _alias.text = index == _adding ? '' : terms[index].soundsLike ?? '';
@@ -81,7 +85,7 @@ class _VocabularySettingsState extends State<VocabularySettings> {
         await widget.vocabulary.add(_term.text, soundsLike: _alias.text);
       } else {
         await widget.vocabulary.replace(
-          index,
+          _original!,
           _term.text,
           soundsLike: _alias.text,
         );
@@ -96,9 +100,9 @@ class _VocabularySettingsState extends State<VocabularySettings> {
     }
   }
 
-  Future<void> _remove(int index) async {
+  Future<void> _remove(String term) async {
     try {
-      await widget.vocabulary.remove(index);
+      await widget.vocabulary.remove(term);
       if (mounted && _editing != null) _closeForm();
     } on VocabularyFailure catch (error) {
       if (mounted) setState(() => _error = error.message);
@@ -255,7 +259,7 @@ class _VocabularySettingsState extends State<VocabularySettings> {
             visualDensity: VisualDensity.compact,
             iconSize: 17,
             color: tokens.textSecondary,
-            onPressed: locked ? null : () => _remove(index),
+            onPressed: locked ? null : () => _remove(item.term),
             icon: const Icon(Icons.close),
           ),
         ],
