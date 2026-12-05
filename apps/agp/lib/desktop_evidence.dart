@@ -259,8 +259,9 @@ bool isGeneratedTranscript(SourceInput input) =>
 String transcriptLabel(
   BuildContext context,
   DesktopController controller,
-  SourceInput source,
-) {
+  SourceInput source, {
+  SpeakerNames names = const SpeakerNames.empty(),
+}) {
   final meeting = controller.meetings
       .where((item) => item.id == source.meetingId)
       .firstOrNull;
@@ -268,9 +269,19 @@ String transcriptLabel(
       ? 'Transcript'
       : meetingDisplayTitle(context, meeting);
   final speech = speechSource(source);
-  if (speech != null) return '$title · ${speech.speaker} · ${speech.time}';
-  if (source.startMs != null) {
-    return '$title · ${source.startMs! / 1000}–${source.endMs! / 1000} s';
+  final original = speech?.speaker ?? source.speakerLabel;
+  final time =
+      speech?.time ??
+      (source.startMs == null
+          ? null
+          : '${source.startMs! / 1000}–${source.endMs! / 1000} s');
+  if (time != null) {
+    return [
+      title,
+      if (original != null && original.trim().isNotEmpty)
+        names.forSource(source).label(original),
+      time,
+    ].join(' · ');
   }
   return title;
 }
@@ -332,13 +343,16 @@ class SavedEvidence extends StatelessWidget {
       text = citation.excerpt.text;
       newerRevision = citation.newerRevision;
     }
+    final names = input?.kind == SourceKind.transcript
+        ? await controller.memory.speakerNames(input?.meetingId)
+        : const SpeakerNames.empty();
     if (!context.mounted) return;
     final save = onSaveNote;
     final preview = (
       label: input == null
           ? 'Transcript passage'
-          : transcriptLabel(context, controller, input),
-      text: text,
+          : transcriptLabel(context, controller, input, names: names),
+      text: names.transcript(input, text),
       newerRevision: newerRevision,
       save: save != null && ref.startUtf16 != null && !ref.historical
           ? () => save(ref)
@@ -395,10 +409,21 @@ Future<Object?> showReplySources(
 }) {
   // Only resolve display metadata here. Opening a row rechecks its saved
   // identity and revision through the appropriate evidence viewer.
-  final sources = Future.wait([
-    for (final ref in evidence)
-      controller.memory.readSource(ref.sourceId, revision: ref.revision),
-  ]);
+  final sources = controller.memory
+      .observeRun(() async {
+        final originals = <SourceSnapshot?>[
+          for (final ref in evidence)
+            await controller.memory.readSource(
+              ref.sourceId,
+              revision: ref.revision,
+            ),
+        ];
+        final names = await controller.memory.speakerNamesFor(
+          originals.map((original) => original?.input.meetingId),
+        );
+        return (originals: originals, names: names);
+      })
+      .then((snapshot) => snapshot.value);
   final meetings = {
     for (final meeting in controller.meetings) meeting.id: meeting,
   };
@@ -473,7 +498,13 @@ Future<Object?> showReplySources(
                         ),
                       );
                     }
-                    final originals = snapshot.data;
+                    final originals = snapshot.data?.originals;
+                    final noteLabels = [
+                      for (final citation in notes)
+                        noteEvidenceLabel(
+                          readSavedNote(controller.notes, citation).note,
+                        ),
+                    ];
                     return ListView(
                       shrinkWrap: true,
                       padding: const EdgeInsets.only(bottom: 16),
@@ -508,6 +539,9 @@ Future<Object?> showReplySources(
                                   context,
                                   controller,
                                   input,
+                                  names:
+                                      snapshot.data?.names[input.meetingId] ??
+                                      const SpeakerNames.empty(),
                                 ),
                                 null => 'Transcript passage unavailable',
                               },
@@ -527,7 +561,11 @@ Future<Object?> showReplySources(
                             onTap: () => Navigator.pop(context, ref),
                           ),
                         if (notes.isNotEmpty)
-                          const _SourceSection('User notes'),
+                          _SourceSection(
+                            noteLabels.every((label) => label == 'User note')
+                                ? 'User notes'
+                                : 'Meeting notes',
+                          ),
                         for (final (index, citation) in notes.indexed)
                           ListTile(
                             hoverColor: tokens.surfaceHover,
@@ -549,8 +587,8 @@ Future<Object?> showReplySources(
                             ),
                             title: Text(
                               notes.length == 1 && citationNumber == null
-                                  ? 'User note'
-                                  : 'User note ${citationNumber?.call(citation) ?? index + 1}',
+                                  ? noteLabels[index]
+                                  : '${noteLabels[index]} ${citationNumber?.call(citation) ?? index + 1}',
                               style: theme.textTheme.bodyMedium?.copyWith(
                                 color: tokens.textPrimary,
                                 fontWeight: FontWeight.w600,
@@ -609,20 +647,17 @@ Future<void> showSavedNoteEvidence(
 }) async {
   final saved = readSavedNote(notes, citation);
   final deleted =
-      saved.text == null &&
+      saved.note == null &&
       (await memory?.meetingDeletedByRetention(citation.meetingId) ?? false);
-  final result = deleted
-      ? (text: null, unavailable: deletedByRetention)
-      : saved;
   if (!context.mounted) return;
   return showDialog<void>(
     context: context,
     builder: (context) {
       final tokens = AgpThemeTokens.of(context);
       final theme = Theme.of(context);
-      final unavailable = result.text == null;
+      final unavailable = saved.note == null;
       return AlertDialog(
-        title: const Text('User note citation'),
+        title: Text('${noteEvidenceLabel(saved.note)} citation'),
         content: SizedBox(
           width: 560,
           child: SingleChildScrollView(
@@ -639,7 +674,8 @@ Future<void> showSavedNoteEvidence(
               child: Padding(
                 padding: EdgeInsets.all(tokens.spaceMd),
                 child: SelectableText(
-                  result.text ?? result.unavailable!,
+                  saved.note?.text ??
+                      (deleted ? deletedByRetention : saved.unavailable!),
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: unavailable ? tokens.warning : tokens.textPrimary,
                     height: 1.5,

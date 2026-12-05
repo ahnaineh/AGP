@@ -30,6 +30,7 @@ void main() {
               note: null,
               personalId: null,
               fingerprint: null,
+              endUtf16: null,
             ),
         ],
       );

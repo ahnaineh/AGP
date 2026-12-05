@@ -121,16 +121,17 @@ class TurnUsage {
   Map<String, Object?> toJson() => {'turn': turn, 'reported': reported};
 }
 
-/// A user-written note attached to a meeting, as the host serves it.
+/// A note attached to a meeting, as the host serves it.
 class UserNote {
   const UserNote({
     required this.meetingId,
     required this.noteId,
     required this.revision,
     required this.text,
+    this.author = 'user',
     this.offsetMs,
   });
-  final String meetingId, noteId, revision, text;
+  final String meetingId, noteId, revision, text, author;
 
   /// Time into the meeting the note refers to, when anchored.
   final int? offsetMs;
@@ -160,14 +161,15 @@ abstract interface class MeetingNotesWriter {
 /// An exact span of a source revision (UTF-16 offsets).
 typedef SourceAnchor = ({String sourceId, int revision, int start, int end});
 
-/// Persistent identity of a cited user-authored note revision.
+/// Persistent identity of a cited note revision.
 final class NoteCitation {
   NoteCitation({
     required this.meetingId,
     required this.noteId,
     required this.revision,
+    this.author = 'user',
     this.endUtf16,
-  }) : author = 'user';
+  });
 
   factory NoteCitation.fromJson(Map<String, dynamic> json) {
     final meetingId = json['meeting_id'], noteId = json['note_id'];
@@ -176,7 +178,8 @@ final class NoteCitation {
     if (meetingId is! String ||
         noteId is! String ||
         revision is! String ||
-        author != 'user' ||
+        author is! String ||
+        (author != 'user' && author != 'assistant') ||
         (end != null && (end is! int || end < 0))) {
       throw const FormatException('Invalid note citation');
     }
@@ -184,6 +187,7 @@ final class NoteCitation {
       meetingId: meetingId,
       noteId: noteId,
       revision: revision,
+      author: author,
       endUtf16: end as int?,
     );
   }

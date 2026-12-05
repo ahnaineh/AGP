@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:agp/desktop_controller.dart';
+import 'package:agp/desktop_evidence.dart';
 import 'package:agp/ui/chat/citation_quote_preview.dart';
 import 'package:agp/ui/chat/markdown_block_view.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
@@ -41,20 +42,32 @@ void main() {
     }
   }
 
-  Future<SourceRef> seedSpan(WidgetTester tester) async {
-    await tester.runAsync(
-      () => c.importTranscript(
-        meeting: Meeting(
-          id: 'm1',
-          title: 'Launch sync',
-          startedAt: DateTime.utc(2026, 12, 2, 9),
-          timezone: 'UTC',
+  Future<SourceRef> seedSpan(WidgetTester tester, {bool timed = false}) async {
+    await tester.runAsync(() async {
+      final meeting = Meeting(
+        id: 'm1',
+        title: 'Launch sync',
+        startedAt: DateTime.utc(2026, 12, 2, 9),
+        timezone: 'UTC',
+      );
+      await c.memory.ingestMeetingSource(
+        meeting,
+        SourceInput(
+          eventId: 'launch',
+          sourceId: 'launch',
+          revision: 1,
+          kind: SourceKind.transcript,
+          content: _text,
+          recordedAt: meeting.startedAt,
+          ingestedAt: meeting.startedAt,
+          meetingId: meeting.id,
+          finalized: true,
+          startMs: timed ? 1000 : null,
+          endMs: timed ? 2000 : null,
         ),
-        sourceId: 'launch',
-        revision: 1,
-        text: _text,
-      ),
-    );
+      );
+      await c.refresh();
+    });
     return SourceRef(
       sourceId: 'launch',
       revision: 1,
@@ -82,6 +95,80 @@ void main() {
     expect(find.textContaining('Launch sync'), findsOneWidget);
     expect(find.byIcon(Icons.verified_outlined), findsOneWidget);
     expect(find.text('Click to open the full source'), findsOneWidget);
+  });
+
+  testWidgets('renamed speaker appears in the same verified quote', (
+    tester,
+  ) async {
+    final ref = await seedSpan(tester, timed: true);
+    final citation = await tester.runAsync(
+      () => c.memory.readCitedPassage(ref),
+    );
+    await tester.runAsync(
+      () => c.renameSpeaker('m1', importedTranscriptTrack, 'Lina', 'Sara'),
+    );
+    await tester.pumpWidget(
+      wrap(CitationQuotePreview(controller: c, source: ref, number: 1)),
+    );
+    await settle(tester);
+    expect(
+      find.text('Sara (Lina): I will send the contract to legal by Thursday.'),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.verified_outlined), findsOneWidget);
+    final reopened = await tester.runAsync(
+      () => c.memory.readCitedPassage(ref),
+    );
+    expect(reopened?.toJson(), citation?.toJson());
+  });
+
+  testWidgets('answer Sources shows the renamed subtitle speaker', (
+    tester,
+  ) async {
+    final now = DateTime.utc(2026, 12, 2, 9);
+    const id = 'subtitles/m1/000001';
+    await tester.runAsync(() async {
+      await c.memory.ingestMeetingSource(
+        Meeting(id: 'm1', title: 'Subtitles', startedAt: now, timezone: 'UTC'),
+        SourceInput(
+          eventId: 'subtitle-event',
+          sourceId: id,
+          revision: 1,
+          kind: SourceKind.transcript,
+          content: 'The budget has been approved.',
+          meetingId: 'm1',
+          finalized: true,
+          recordedAt: now,
+          ingestedAt: now,
+          startMs: 1000,
+          endMs: 2000,
+          speakerLabel: 'Speaker 2',
+        ),
+      );
+      await c.renameSpeaker('m1', importedTranscriptTrack, 'Speaker 2', 'Sara');
+      await c.refresh();
+    });
+    await tester.pumpWidget(
+      wrap(
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showReplySources(
+              context,
+              controller: c,
+              evidence: [SourceRef(sourceId: id, revision: 1)],
+              notes: const [],
+            ),
+            child: const Text('Sources'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Sources'));
+    await settle(tester);
+    expect(
+      find.text('Subtitles · Sara (Speaker 2) · 1.0–2.0 s'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a passage that cannot be verified shows no text', (

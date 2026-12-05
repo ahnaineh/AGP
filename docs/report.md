@@ -56,6 +56,8 @@ Every answer of every run is graded and reported, including failures: 3 judge er
 
 On fresh real meetings (AMI, 22 questions) the agent scored 0.932 and single retrieval 0.636 (difference +0.295, 95% CI +0.114 to +0.477). 28 of 110 Larkspur questions changed score between agent runs, so every figure is a 3-run mean with a bootstrap interval. Full tables per split and category: [comparison.md](../eval/results/2026-12-02-baselines/comparison.md).
 
+**Second model family.** We repeated the AMI comparison with GPT models through a ChatGPT plan, with `gpt-6.2-astra` as the judge. These are live runs, without temperature control and with BM25-only retrieval. `gpt-6.1-terra` scored 0.82 / 0.82 / 0.75 with the agent and 0.50 in each of 3 runs with single retrieval. `gpt-6.2-sol` scored 0.86 with the agent and 0.36 with single retrieval, one run each. The agent's lead holds across model families, at about +0.3 to +0.5 points. [ChatGPT-plan replication](../eval/results/2026-12-05-chatgpt-plan/README.md)
+
 **Independent check.** Aseel Mousa, who did not write the harness or record the runs, rebuilt all six Larkspur runs on a fresh Windows clone from the saved exchanges: 660 of 660 grades matched, at $0. [Independent rerun](../eval/results/2026-12-03-independent-rerun/README.md)
 
 ## 6. Tools, state and what the user sees

@@ -6,13 +6,13 @@ Interviews by Aseel Mousa, 3–4 December 2026, about 10 minutes each, in person
 
 ## Who we asked
 
-| # | Role | Meetings a week | Language | Times a month they need something from a past meeting |
-|---|---|---|---|---|
-| 1 | Journalist | 10 | Mixed | 30 |
-| 2 | Mechanical engineer | 2 | Mixed | 8 |
-| 3 | Electrical engineer | 2 | Mixed | 8 |
-| 4 | NGO member working with farmers | 2 | Mixed | 8 |
-| 5 | Nutritionist (client consultations) | 25 | Mixed | 100 |
+| # | Interview date (2026) | Role | Meetings a week | Language | Times a month they need something from a past meeting |
+|---|---|---|---|---|---|
+| 1 | December 3 | Journalist | 10 | Mixed | 30 |
+| 2 | December 3 | Mechanical engineer | 2 | Mixed | 8 |
+| 3 | December 3 | Electrical engineer | 2 | Mixed | 8 |
+| 4 | December 3 | NGO member working with farmers | 2 | Mixed | 8 |
+| 5 | December 4 | Nutritionist (client consultations) | 25 | Mixed | 100 |
 
 Median: 2 meetings a week and 8 look-ups a month. The two people with the most meetings, 10 and 25 a week, also look things up most often.
 
@@ -20,7 +20,7 @@ Median: 2 meetings a week and 8 look-ups a month. The two people with the most m
 
 Nobody uses a shared record. Each person relies on their own notes, memory, WhatsApp, a calendar or asking a colleague. Person 3 had a secretary's notes in one meeting and personal notes in the others.
 
-| # | What they looked for | How they searched | Time | Found it? | Sure it was right? |
+| # | What they looked for | How they searched | Participant time estimate | Found it? | Sure it was right? |
 |---|---|---|---|---|---|
 | 1 | The time agreed for another meeting | Memory, then their calendar | 10 min | Yes | Yes |
 | 2 | Whether to build the controller from scratch or modify it | Asked someone | 10 min | Yes | Yes |
@@ -77,3 +77,5 @@ The findings support three choices already in Duo: every answer shows the senten
 - Electrical engineer: "I did not know who exactly was responsible of what."
 - NGO member: "I wouldn't accept inaccurate information, privacy issues, or poor Arabic recognition."
 - Nutritionist: "I had to spend part of the next consultation asking the client the same questions again."
+
+The [follow-up study plan](follow-up-study-plan.md) covers recruitment outside the team's contacts and a five-day diary.

@@ -8,6 +8,7 @@ typedef ReportEvidence = ({
   NoteCitation? note,
   int? personalId,
   String? fingerprint,
+  int? endUtf16,
 });
 
 final class StoredReport {
@@ -35,19 +36,26 @@ final class StoredReport {
             note: null,
             personalId: null,
             fingerprint: null,
+            endUtf16: null,
           ),
           {'note': final Map<String, dynamic> note} => (
             source: null,
             note: NoteCitation.fromJson(note),
             personalId: null,
             fingerprint: null,
+            endUtf16: null,
           ),
-          {'personal': final int id, 'fingerprint': final String fingerprint} =>
+          final Map<Object?, Object?> item &&
+              {
+                'personal': final int id,
+                'fingerprint': final String fingerprint,
+              } =>
             (
               source: null,
               note: null,
               personalId: id,
               fingerprint: fingerprint,
+              endUtf16: item['end_utf16'] as int?,
             ),
           _ => throw const FormatException('Invalid report evidence.'),
         },
@@ -71,6 +79,7 @@ final class StoredReport {
           if (ref.personal case final personal?) ...{
             'personal': personal.id,
             'fingerprint': personalFingerprint(personal),
+            'end_utf16': ?personal.endUtf16,
           },
         },
     ],

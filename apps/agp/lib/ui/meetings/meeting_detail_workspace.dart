@@ -5,8 +5,10 @@ import 'dart:math' as math;
 import 'package:agp_agent/agp_agent.dart' show SummarySection, SummaryTemplate;
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import '../../desktop_capture.dart';
@@ -30,6 +32,7 @@ import '../../desktop_speech_run.dart';
 import '../../export/desktop_export.dart';
 import '../../export/export_wav.dart';
 import '../../iana_time_zones.dart';
+import '../../transcript_limits.dart';
 import '../export/export_file.dart';
 import '../export/export_menu.dart';
 import '../preferences/ui_preferences.dart';
@@ -45,6 +48,8 @@ import '../duo/duo_mark.dart';
 import '../heads_up/heads_up_card.dart';
 import '../heads_up/heads_up_follow_up.dart';
 import '../heads_up/heads_up_style.dart';
+
+part 'transcript_editors.dart';
 
 /// A view inside [MeetingDetailWorkspace].
 ///
@@ -137,6 +142,10 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
 
   /// The transcript's maximum reading width.
   static const double _readingWidth = 860;
+
+  _TranscriptDraft? _transcriptDraft;
+  bool _confirmingTranscriptSwitch = false;
+  SpeakerNames get _speakerNames => c.selectedSpeakerNames(widget.meeting.id);
 
   late MeetingDetailTab _activeTab = _mainTab(widget.initialTab);
 
@@ -265,6 +274,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     _highlightedSourceId = widget.highlightedSourceId;
     _highlightedRevision = widget.highlightedRevision;
     _lastSynthesisRevision = c.backgroundSynthesisRevision;
+    c.transcriptNavigationGuard = _confirmDiscardTranscript;
     c.addListener(_onControllerChanged);
     c.noteSuggestions.addListener(_onSuggestionsChanged);
     widget.uiPreferences?.addListener(_onPreferencesChanged);
@@ -341,10 +351,12 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       widget.uiPreferences?.addListener(_onPreferencesChanged);
     }
     if (oldWidget.controller != widget.controller) {
+      _removeTranscriptNavigationGuard(oldWidget.controller);
       oldWidget.controller.removeListener(_onControllerChanged);
       oldWidget.controller.noteSuggestions.removeListener(
         _onSuggestionsChanged,
       );
+      c.transcriptNavigationGuard = _confirmDiscardTranscript;
       widget.controller.addListener(_onControllerChanged);
       widget.controller.noteSuggestions.addListener(_onSuggestionsChanged);
       _lastSynthesisRevision = widget.controller.backgroundSynthesisRevision;
@@ -353,6 +365,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       _scrollJumpGeneration++;
       _scrollJumpActive = false;
       _turnKeys.clear();
+      _transcriptDraft = null;
       _visibleTurnIndex = 0;
       _recordedAudioFor = null;
       _recordedAudio = null;
@@ -396,6 +409,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   void dispose() {
     _scrollJumpGeneration++;
     _scrollJumpActive = false;
+    _removeTranscriptNavigationGuard(c);
     c.removeListener(_onControllerChanged);
     c.noteSuggestions.removeListener(_onSuggestionsChanged);
     widget.uiPreferences?.removeListener(_onPreferencesChanged);
@@ -856,19 +870,111 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   // Transcript edit / delete actions
   // ---------------------------------------------------------------------------
 
+  bool _canEditTranscript(SourceInput source) =>
+      source.finalized && !_isActiveRecording && !c.transcriptMutationBusy;
+
+  Future<void> _renameSpeaker(
+    SourceInput source,
+    String original,
+    String? name,
+  ) => c.renameSpeaker(
+    widget.meeting.id,
+    transcriptTrack(source.sourceId, source.meetingId).$1,
+    original,
+    name,
+  );
+
+  void _removeTranscriptNavigationGuard(DesktopController controller) {
+    if (controller.transcriptNavigationGuard == _confirmDiscardTranscript) {
+      controller.transcriptNavigationGuard = null;
+    }
+  }
+
+  Future<bool> _confirmDiscardTranscript() async {
+    final draft = _transcriptDraft;
+    if (_confirmingTranscriptSwitch || draft?.saving == true) return false;
+    if (draft?.dirty != true) return true;
+
+    _confirmingTranscriptSwitch = true;
+    try {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Discard transcript changes?'),
+          content: const Text('You have unsaved changes to the transcript.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Keep editing'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Discard changes'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || discard != true || !identical(draft, _transcriptDraft)) {
+        return false;
+      }
+      setState(() => _transcriptDraft = null);
+      return true;
+    } finally {
+      _confirmingTranscriptSwitch = false;
+    }
+  }
+
   Future<void> _editTranscript(SourceInput source) async {
-    final result = await showMeetingEditDialog(context, source);
-    if (result == null || !mounted) return;
-    await _act(
-      () =>
-          c.changeTranscript(source, text: result.text, reason: result.reason),
-    );
+    if (!_canEditTranscript(source) ||
+        _transcriptDraft?.source.sourceId == source.sourceId ||
+        !await _confirmDiscardTranscript() ||
+        !mounted ||
+        !_canEditTranscript(source)) {
+      return;
+    }
+    setState(() => _transcriptDraft = _TranscriptDraft(source));
+  }
+
+  Future<void> _saveTranscript(_TranscriptDraft draft) async {
+    if (!draft.canSave || !_canEditTranscript(draft.source)) return;
+    setState(() {
+      draft.saving = true;
+      draft.error = null;
+    });
+    try {
+      await c.changeTranscript(
+        draft.source,
+        text: draft.text,
+        reason: draft.reason.trim().isEmpty
+            ? 'Edited in transcript'
+            : draft.reason.trim(),
+      );
+      if (mounted && identical(_transcriptDraft, draft)) {
+        setState(() => _transcriptDraft = null);
+      }
+    } catch (error) {
+      if (!mounted || !identical(_transcriptDraft, draft)) return;
+      setState(() {
+        draft.saving = false;
+        draft.error = switch (error) {
+          ArgumentError(:final message) => message.toString(),
+          MemoryException(code: 'version_conflict') =>
+            'This transcript changed. Reopen the current revision.',
+          _ => 'Could not save the transcript. Try again.',
+        };
+      });
+    }
   }
 
   Future<void> _deleteTranscript(SourceInput source) async {
     final confirmed = await showDeleteTranscriptDialog(context);
     if (confirmed != true || !mounted) return;
-    await _act(() => c.changeTranscript(source));
+    await _act(() async {
+      await c.changeTranscript(source);
+      if (mounted && _transcriptDraft?.source.sourceId == source.sourceId) {
+        setState(() => _transcriptDraft = null);
+      }
+    });
   }
 
   Future<void> _handleDeleteMeeting() async {
@@ -2180,6 +2286,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         ? LiveTranscriptPanel(
             key: ValueKey(_recordingId),
             captions: speech!.liveCaptions,
+            speakerNames: _speakerNames,
             status: widget.capture?.controls.state == DesktopCaptureState.paused
                 ? speech.pausedCaptionStatus
                 : speech.status,
@@ -2294,6 +2401,12 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                     final source = row.input;
                     final active = isSelected(row);
                     final highlighted = _isHighlighted(source);
+                    final editable = _canEditTranscript(source);
+                    final draft =
+                        _transcriptDraft?.source.sourceId == source.sourceId
+                        ? _transcriptDraft
+                        : null;
+                    final meetingId = widget.meeting.id;
                     final linkedNotes = notes
                         .where((n) => _noteLinkedToTurn(n, source))
                         .toList();
@@ -2306,7 +2419,24 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                         meetingTimezone: widget.meeting.timezone,
                         active: active,
                         highlighted: highlighted,
-                        busy: c.busy,
+                        busy: c.transcriptMutationBusy || draft?.saving == true,
+                        speakerNames: _speakerNames,
+                        suggestNames: (prefix) =>
+                            c.memory.speakerNameSuggestions(meetingId, prefix),
+                        onRename: c.transcriptMutationBusy
+                            ? null
+                            : (label, name) =>
+                                  _renameSpeaker(source, label, name),
+                        editor: draft == null
+                            ? null
+                            : _InlineTranscriptEditor(
+                                key: ObjectKey(draft),
+                                draft: draft,
+                                editable: editable,
+                                onSave: () => _saveTranscript(draft),
+                                onCancel: () =>
+                                    setState(() => _transcriptDraft = null),
+                              ),
                         linkedNoteCount: linkedNotes.length,
                         onSelect: () => _act(() async {
                           await c.inspectCitation(
@@ -2323,7 +2453,9 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                             });
                           }
                         }),
-                        onEdit: () => _editTranscript(source),
+                        onEdit: editable && draft?.saving != true
+                            ? () => _editTranscript(source)
+                            : null,
                         onDelete: () => _deleteTranscript(source),
                         onTapNotes: linkedNotes.isEmpty
                             ? null
@@ -2350,6 +2482,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     ({SourceInput pinned, SourceInput latest}) historical,
   ) {
     final (:pinned, :latest) = historical;
+    final speaker = pinned.speakerLabel;
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
     final highlighted =
@@ -2376,8 +2509,16 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
               style: theme.textTheme.titleSmall,
             ),
             SizedBox(height: tokens.spaceSm),
+            if (_speakerNames.forSource(pinned).nameFor(speaker) != null)
+              Text(
+                _speakerNames.forSource(pinned).label(speaker!),
+                style: theme.textTheme.labelLarge,
+              ),
             SelectionArea(
-              child: Text(pinned.content, style: theme.textTheme.bodyLarge),
+              child: Text(
+                _speakerNames.transcript(pinned, pinned.content),
+                style: theme.textTheme.bodyLarge,
+              ),
             ),
             SizedBox(height: tokens.spaceSm),
             TextButton(
@@ -2750,7 +2891,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
               Text(
                 snapshot.health == EvidenceHealth.sourceRemoved
                     ? 'The account was removed because its source was deleted.'
-                    : 'This account is stale because its transcript changed.',
+                    : 'This account needs a rebuild to reflect the latest transcript and speaker names.',
                 style: theme.textTheme.titleSmall?.copyWith(
                   color: tokens.warning,
                 ),
@@ -3483,6 +3624,8 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                   agentActions: c.agentActions,
                 );
                 return HeadsUpItemCard(
+                  speakerNames: detector.evidenceSpeakerNames,
+                  meetingNames: _speakerNames,
                   key: ValueKey(item.id),
                   item: item,
                   state: followUp.state,
@@ -3722,6 +3865,10 @@ class _TranscriptTurnCard extends StatefulWidget {
     required this.onSelect,
     required this.onEdit,
     required this.onDelete,
+    required this.speakerNames,
+    required this.suggestNames,
+    this.onRename,
+    this.editor,
     this.onTapNotes,
   });
 
@@ -3732,8 +3879,12 @@ class _TranscriptTurnCard extends StatefulWidget {
   final bool busy;
   final int linkedNoteCount;
   final VoidCallback onSelect;
-  final VoidCallback onEdit;
+  final VoidCallback? onEdit;
   final VoidCallback onDelete;
+  final SpeakerNames speakerNames;
+  final Future<List<String>> Function(String) suggestNames;
+  final Future<void> Function(String, String?)? onRename;
+  final Widget? editor;
   final VoidCallback? onTapNotes;
 
   @override
@@ -3742,6 +3893,8 @@ class _TranscriptTurnCard extends StatefulWidget {
 
 class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
   bool _hovered = false;
+
+  SpeakerLabels get _labels => widget.speakerNames.forSource(widget.source);
 
   Color _speakerTint(AgpThemeTokens tokens, String speaker) {
     final palette = <Color>[
@@ -3778,25 +3931,15 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
                   : (speaker: null, text: line);
               final direction = paragraphDirection(turn.text);
               if (turn.speaker case final speaker?) {
-                return Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        // Isolate the name so "Rana:" stays intact on
-                        // right-to-left lines.
-                        text: direction == TextDirection.rtl
-                            ? '\u2066$speaker:\u2069 '
-                            : '$speaker: ',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: _speakerTint(tokens, speaker),
-                        ),
-                      ),
-                      TextSpan(text: turn.text),
-                    ],
+                return _speaker(
+                  speaker,
+                  _labels.label(speaker),
+                  style,
+                  line: (
+                    text: turn.text,
+                    direction: direction,
+                    tint: _speakerTint(tokens, speaker),
                   ),
-                  textDirection: direction,
-                  style: style,
                 );
               }
               return Text(line, textDirection: direction, style: style);
@@ -3804,6 +3947,25 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
           ),
     ];
   }
+
+  Widget _speaker(
+    String original,
+    String label,
+    TextStyle? style, {
+    ({String text, TextDirection direction, Color tint})? line,
+  }) => _SpeakerNameAnchor(
+    label: label,
+    original: original,
+    name: _labels.nameFor(original),
+    suggestions: widget.suggestNames,
+    onRename:
+        widget.onRename == null ||
+            (line != null && !hasInlineSpeakerLabels(widget.source))
+        ? null
+        : (name) => widget.onRename!(original, name),
+    style: style,
+    line: line,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -3877,15 +4039,33 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
                           runSpacing: 2,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Text(
-                              speakerLabel,
-                              style: theme.textTheme.labelLarge?.copyWith(
-                                color: speech == null
-                                    ? tokens.textSecondary
-                                    : _speakerTint(tokens, speakerLabel),
-                                fontWeight: FontWeight.w700,
+                            if (source.speakerLabel case final original?
+                                when original.trim().isNotEmpty)
+                              _speaker(
+                                original,
+                                _labels.label(original),
+                                theme.textTheme.labelLarge?.copyWith(
+                                  color: speech == null
+                                      ? tokens.textSecondary
+                                      : _speakerTint(tokens, original),
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              )
+                            else
+                              Text(
+                                speakerLabel,
+                                style: theme.textTheme.labelLarge?.copyWith(
+                                  color: tokens.textSecondary,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
-                            ),
+                            if (source.revision > 1 && source.reason != null)
+                              Text(
+                                'Edited',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: tokens.textMuted,
+                                ),
+                              ),
                             Text(timeLabel, style: mono),
                             if (speech != null)
                               Text(
@@ -3928,13 +4108,13 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
                       color: tokens.textMuted,
                     ),
                     onSelected: (value) {
-                      if (value == 'edit') widget.onEdit();
+                      if (value == 'edit') widget.onEdit?.call();
                       if (value == 'delete') widget.onDelete();
                     },
                     itemBuilder: (_) => [
                       PopupMenuItem(
                         value: 'edit',
-                        enabled: !widget.busy,
+                        enabled: widget.onEdit != null,
                         child: const Row(
                           children: [
                             Icon(Icons.edit_outlined, size: 17),
@@ -3967,16 +4147,23 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
               ),
               Padding(
                 padding: const EdgeInsetsDirectional.only(end: 8),
-                child: SelectionArea(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: _paragraphs(
-                      theme,
-                      tokens,
-                      parseSpeakers: speech == null,
+                child:
+                    widget.editor ??
+                    GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onDoubleTap: widget.onEdit,
+                      child: SelectionArea(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: _paragraphs(
+                            theme,
+                            tokens,
+                            parseSpeakers:
+                                speech == null && source.speakerLabel == null,
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
               ),
               if (widget.active)
                 Theme(

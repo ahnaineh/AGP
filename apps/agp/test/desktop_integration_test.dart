@@ -259,15 +259,13 @@ void main() {
       'We will meet on Tuesday.',
     );
     await tester.enterText(
-      find.widgetWithText(TextField, 'Correction reason'),
+      find.widgetWithText(TextField, 'Reason (optional)'),
       'Correct the day.',
     );
     await tester.pump();
     expect(
       tester
-          .widget<FilledButton>(
-            find.widgetWithText(FilledButton, 'Save revision'),
-          )
+          .widget<FilledButton>(find.widgetWithText(FilledButton, 'Save'))
           .onPressed,
       isNotNull,
     );
@@ -284,7 +282,7 @@ void main() {
     }
 
     await commit(
-      find.text('Save revision'),
+      find.text('Save'),
       () => c.selectedSource?.input.revision == 2,
     );
     expect(c.selectedSource!.input.startMs, source.startMs);

@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'desktop_controller.dart';
 import 'desktop_heads_up.dart';
-import 'desktop_media_import.dart' show importedTrackId;
 import 'desktop_mcp_server.dart';
 import 'export/desktop_export.dart' show loadChatReport;
 import 'export/export_content.dart' show headsUpKindLabel;
@@ -142,7 +141,7 @@ class DesktopMeetingTools implements McpMeetingData {
               'timestamp': _clock(ms),
               'seconds': ms / 1000,
             },
-            'text': p.text,
+            'text': p.displayText,
           },
     ];
     return {
@@ -160,8 +159,9 @@ class DesktopMeetingTools implements McpMeetingData {
     int? toMs,
     String? cursor,
     int maxChars = 20000,
-  }) async {
+  }) async => (await _memory.observeRun(() async {
     final meeting = await _meeting(meetingId);
+    final names = await _memory.speakerNames(meeting.id);
     final inputs = <SourceInput>[];
     for (var offset = 0; ; offset += 100) {
       final page = await _memory.listSources(
@@ -178,8 +178,13 @@ class DesktopMeetingTools implements McpMeetingData {
     inputs.sort(compareTranscriptSources);
     final parts = <({SourceInput input, String text, int? startMs})>[];
     for (final input in inputs) {
+      String displayText(String text) => names.transcript(input, text);
       if (fromMs == null && toMs == null) {
-        parts.add((input: input, text: input.content, startMs: input.startMs));
+        parts.add((
+          input: input,
+          text: displayText(input.content),
+          startMs: input.startMs,
+        ));
         continue;
       }
       // The same time-window reader the assistant uses.
@@ -192,7 +197,7 @@ class DesktopMeetingTools implements McpMeetingData {
       if (window != null) {
         parts.add((
           input: input,
-          text: window.text,
+          text: displayText(window.text),
           startMs: window.offsetStartMs ?? input.startMs,
         ));
       }
@@ -213,12 +218,13 @@ class DesktopMeetingTools implements McpMeetingData {
     }
     final page = <Map<String, Object?>>[];
     var budget = maxChars;
+    var clippedLastTurn = false;
     while (index < parts.length && budget > 0) {
       final part = parts[index];
       var end = min(part.text.length, start + budget);
       if (end < part.text.length) {
         // Break at a space when one is near, and never inside a pair.
-        final space = part.text.lastIndexOf(' ', end);
+        final space = part.text.lastIndexOf(' ', end - 1);
         if (space > start + budget ~/ 2) end = space + 1;
         final unit = part.text.codeUnitAt(end - 1);
         if (unit >= 0xd800 && unit <= 0xdbff) end--;
@@ -226,7 +232,9 @@ class DesktopMeetingTools implements McpMeetingData {
       if (end <= start) break;
       final speaker = part.input.speakerLabel?.trim();
       page.add({
-        'speaker': speaker == null || speaker.isEmpty ? null : speaker,
+        'speaker': speaker == null || speaker.isEmpty
+            ? null
+            : names.forSource(part.input).label(speaker),
         if (part.startMs case final ms? when start == 0) ...{
           'timestamp': _clock(ms),
           'seconds': ms / 1000,
@@ -239,21 +247,24 @@ class DesktopMeetingTools implements McpMeetingData {
         index++;
         start = 0;
       } else {
+        clippedLastTurn = true;
         start = end;
         break;
       }
     }
+    final omitted = parts.length - index - (clippedLastTurn ? 1 : 0);
     return {
       'meeting_id': meeting.id,
       'title': meeting.title,
       'turns': page,
       if (index < parts.length) 'next_cursor': '$index:$start',
+      if (omitted > 0) 'omitted_count': omitted,
       if (parts.isEmpty)
         'note': fromMs == null && toMs == null
             ? 'This meeting has no transcript yet.'
             : 'Nothing was said in that time range.',
     };
-  }
+  })).value;
 
   @override
   Future<Map<String, Object?>> summary(String meetingId) async {
@@ -294,6 +305,15 @@ class DesktopMeetingTools implements McpMeetingData {
       controller,
       read?.call(meetingId) ?? const <HeadsUpItem>[],
     );
+    final names = {
+      for (final id in {
+        for (final item in items) ...{
+          item.meetingId,
+          for (final e in item.history.last.evidence) e.turn.meetingId,
+        },
+      })
+        id: await _memory.speakerNames(id),
+    };
     return {
       'meeting_id': meeting.id,
       'title': meeting.title,
@@ -308,11 +328,25 @@ class DesktopMeetingTools implements McpMeetingData {
             'label': headsUpKindLabel(item.history.last.kind),
             'title': headsUpTitle(item),
             if (item.history.last.action case (:final name, :final args?))
-              'action': {'name': name, 'details': args},
+              'action': {
+                'name': name,
+                'details': args['asked_by'] is String
+                    ? {
+                        ...args,
+                        'asked_by': headsUpAskedBy(
+                          item,
+                          args['asked_by']! as String,
+                          names,
+                        ),
+                      }
+                    : args,
+              },
             'quotes': [
               for (final e in item.history.last.evidence)
                 {
-                  'speaker': e.turn.speaker,
+                  'speaker': names[e.turn.meetingId]!
+                      .forTrack(e.turn.track)
+                      .label(e.turn.speaker),
                   'timestamp': _clock(e.turn.startMs),
                   'text': e.quote,
                 },
@@ -405,7 +439,8 @@ Future<List<HeadsUpItem>> eligibleHeadsUpItems(
     final speaker = _speaker(turn.speaker);
     return active.any(
       (source) =>
-          transcriptTrack(source, meeting) == (turn.track, turn.epoch) &&
+          transcriptTrack(source.sourceId, meeting) ==
+              (turn.track, turn.epoch) &&
           _speaker(source.speakerLabel) == speaker &&
           (source.startMs ?? -1) < turn.endMs + slackMs &&
           (source.endMs ?? -1) > turn.startMs - slackMs &&
@@ -428,22 +463,6 @@ Future<List<HeadsUpItem>> eligibleHeadsUpItems(
     if (ok) kept.add(item);
   }
   return kept;
-}
-
-/// The recording track and epoch a transcript source of [meetingId] belongs
-/// to, as Heads Up names them. Live and batch speech saves
-/// `asr/<meeting>/<track>/<epoch>/…`. Imported subtitles
-/// (`subtitles/<meeting>/…`) and any other imported transcript are the
-/// imported track, which Heads Up reads as [importedTrackId] in the initial
-/// epoch.
-@visibleForTesting
-(String, String) transcriptTrack(SourceInput source, String meetingId) {
-  final asr = 'asr/$meetingId/';
-  if (source.sourceId.startsWith(asr)) {
-    final parts = source.sourceId.substring(asr.length).split('/');
-    if (parts.length >= 2) return (parts[0], parts[1]);
-  }
-  return (importedTrackId, 'initial');
 }
 
 /// A speaker label as Heads Up and the archive both write it; a missing

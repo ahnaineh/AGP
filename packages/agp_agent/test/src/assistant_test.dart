@@ -1,7 +1,9 @@
 import 'dart:convert';
 
 import 'package:agp_agent/agp_agent.dart';
+import 'package:agp_agent/src/prompts.dart' show finalTurnNotice;
 import 'package:agp_memory/agp_memory.dart';
+import 'package:crypto/crypto.dart';
 import 'package:drift/native.dart';
 import 'package:genkit/genkit.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -136,6 +138,7 @@ void main() {
     UserNotesReader? notes,
     MeetingNotesWriter? writer,
     SemanticScores? semantic,
+    bool enableReports = false,
   }) => scriptedAgent(
     ai,
     fn,
@@ -147,6 +150,7 @@ void main() {
     userNotes: notes,
     notesWriter: writer,
     semanticScores: semantic,
+    enableReports: enableReports,
   );
 
   Future<AssistantOutcome> ask(
@@ -276,6 +280,132 @@ void main() {
     expect(system, contains('2026-11-30'));
     expect(system, contains('"id":"m1","date":"2026-10-05","title":"Kickoff"'));
   });
+
+  test('unrenamed transcript sends byte-identical prompts and tools', () async {
+    final packets = <Object?>[];
+    final outcome = await ask(
+      agent((request) {
+        packets.add(request.toJson());
+        final outputs = toolOutputs(request);
+        return switch (outputs.length) {
+          0 => toolCall('agp_list_meetings', {}),
+          1 => toolCall('agp_search', {'query': 'delivery fee'}),
+          2 => toolCall('agp_read_source', {'source_id': 'src-m1'}),
+          _ => answer(
+            'Two dollars.',
+            citations: [(outputs.last as Map)['cite'] as String],
+          ),
+        };
+      }),
+    );
+    expect(outcome.failure, isNull);
+    expect(packets, hasLength(4));
+    // Captured from origin/main a814c3b with this scripted conversation.
+    final bytes = utf8.encode(jsonEncode(packets));
+    expect(
+      sha256.convert(bytes).toString(),
+      '8089ce2720beb6255b6e11cb2ecaea5aaa69cee6a8ea02b04660d513a1a5e98f',
+    );
+  });
+
+  test(
+    'renamed speakers round-trip through tools and report quotes keep strict evidence',
+    () async {
+      // The byte-for-byte test above keeps the original plain-text fixture.
+      // This revision is a timed transcript with inline speaker metadata.
+      final original = (await store.readSource('src-m1'))!.input;
+      await store.ingest(
+        SourceInput(
+          eventId: 'timed-revision',
+          sourceId: original.sourceId,
+          revision: 2,
+          kind: original.kind,
+          content: original.content,
+          recordedAt: original.recordedAt,
+          ingestedAt: original.ingestedAt,
+          meetingId: original.meetingId,
+          finalized: true,
+          startMs: 0,
+          endMs: 160000,
+          reason: 'Restore source timing.',
+        ),
+      );
+      final baseline = (await store.searchChunks(
+        ChunkSearchRequest(query: 'delivery fee', speakers: {'Rania'}),
+      )).passages.first;
+      await store.setSpeakerName(
+        'm1',
+        importedTranscriptTrack,
+        'Rania',
+        'Sara',
+      );
+      final outcome = await ask(
+        agent((request) {
+          final outputs = toolOutputs(request);
+          if (outputs.isEmpty) return toolCall('agp_list_meetings', {});
+          if (outputs.length == 1) {
+            final meeting =
+                ((outputs.single as Map)['meetings'] as List).single as Map;
+            final speaker = (meeting['speakers'] as List).firstWhere(
+              (s) => s == 'Sara (Rania)',
+            );
+            return toolCall('agp_search', {
+              'query': 'what did Sara say about the delivery fee?',
+              'speakers': [speaker],
+            });
+          }
+          if (outputs.length == 2) {
+            final passage =
+                ((outputs.last as Map)['passages'] as List).first as Map;
+            expect(passage['speakers'], contains('Sara (Rania)'));
+            return toolCall('agp_read_source', {'source_id': 'src-m1'});
+          }
+          final read = outputs[2] as Map;
+          expect(read['text'], contains('Sara (Rania):'));
+          final cite = read['cite'] as String;
+          if (outputs.length == 3) {
+            final quote = (read['text'] as String).split('\n').first;
+            return toolCall('create_report', {
+              'title': 'Delivery report',
+              'sections': [
+                {
+                  'heading': 'Transcript',
+                  'blocks': [
+                    {'type': 'quote', 'source': cite, 'text': quote},
+                    {
+                      'type': 'quote',
+                      'source': cite,
+                      'text': quote.replaceFirst('Sara', 'Maya'),
+                    },
+                    {
+                      'type': 'quote',
+                      'source': cite,
+                      'text': quote.replaceFirst('kickoff', 'wrap-up'),
+                    },
+                  ],
+                },
+              ],
+            });
+          }
+          return answer('Two dollars.', citations: [cite]);
+        }, enableReports: true),
+      );
+      expect(outcome.failure, isNull);
+      final report = outcome.answer!.reports.single;
+      expect(
+        report.draft.sections.single.blocks.whereType<ReportQuote>().map(
+          (quote) => quote.source,
+        ),
+        ['[1]', '(unverified)', '(unverified)'],
+      );
+      expect(report.evidence.single.transcript?.sourceId, 'src-m1');
+      expect((await store.readCitedPassage(baseline.ref))?.text, baseline.text);
+      expect(
+        (await store.readCitedPassage(outcome.answer!.sources.single))?.text,
+        startsWith('[00:00:04] Rania:'),
+      );
+    },
+  );
 
   Map<String, Object?> hostResults(ModelRequest r) {
     final text = r.messages.last.text;
@@ -647,18 +777,21 @@ void main() {
   });
 
   test('compaction before first dispatch cannot authorize a passage', () async {
-    await store.ingest(
-      SourceInput(
-        eventId: 'long',
-        sourceId: 'long',
-        revision: 1,
-        kind: SourceKind.userMessage,
-        content: 'Shuttle schedule. ' * 140,
-        recordedAt: DateTime.utc(2031),
-        ingestedAt: DateTime.utc(2031),
-        finalized: true,
-      ),
-    );
+    const parallelSearches = 16;
+    for (var i = 0; i < parallelSearches; i++) {
+      await store.ingest(
+        SourceInput(
+          eventId: 'long-$i',
+          sourceId: 'long-$i',
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: 'Shuttle$i schedule. ${'Route information. ' * 130}',
+          recordedAt: DateTime.utc(2031),
+          ingestedAt: DateTime.utc(2031),
+          finalized: true,
+        ),
+      );
+    }
     var calls = 0;
     List<Object?> outputs = [];
     final model = agent((r) {
@@ -668,12 +801,12 @@ void main() {
           message: Message(
             role: Role.model,
             content: [
-              for (var i = 0; i < 6; i++)
+              for (var i = 0; i < parallelSearches; i++)
                 ToolRequestPart(
                   toolRequest: ToolRequest(
                     name: 'agp_search',
                     ref: 'search$i',
-                    input: {'query': 'shuttle'},
+                    input: {'query': 'shuttle$i', 'exact': true, 'limit': 1},
                   ),
                 ),
             ],
@@ -685,11 +818,113 @@ void main() {
     }, context: 13500);
     final outcome = await ask(model, maxModelCalls: 2);
     expect(calls, 2);
-    expect(outputs, hasLength(6));
-    expect(outputs, everyElement(contains('elided')));
+    expect(outputs, hasLength(parallelSearches));
+    expect(outputs.first, contains('elided'));
+    expect(firstCite(outputs.last), 'S16');
     expect(outcome.failure, isNull);
     expect(outcome.answer!.sources, isEmpty);
   });
+
+  for (final showFullFirst in [false, true]) {
+    test(
+      showFullFirst
+          ? 'a later shortened delivery preserves the earlier full span'
+          : 'a shortened first delivery only verifies the visible prefix',
+      () async {
+        const prefixQuote = 'Shuttle schedule starts on Monday.';
+        const suffixQuote = 'The final departure is cancelled.';
+        final prefix = '$prefixQuote ${'x' * (298 - prefixQuote.length)}';
+        final original = '$prefix📌 ${'regular service ' * 45}$suffixQuote';
+        await store.ingest(
+          SourceInput(
+            eventId: 'shuttle',
+            sourceId: 'shuttle',
+            revision: 1,
+            kind: SourceKind.userMessage,
+            content: original,
+            recordedAt: DateTime.utc(2031),
+            ingestedAt: DateTime.utc(2031),
+            finalized: true,
+          ),
+        );
+        const search = {'query': 'shuttle', 'limit': 1};
+        var calls = 0;
+        final outcome = await ask(
+          scriptedAgent(
+            ai,
+            (request) {
+              calls++;
+              final outputs = toolOutputs(request);
+              if (showFullFirst && calls == 1) {
+                return toolCall('agp_search', search, 'first');
+              }
+              if (calls == (showFullFirst ? 2 : 1)) {
+                if (showFullFirst) {
+                  expect(
+                    (outputs.single as Map)['passages'].single['text'],
+                    original,
+                  );
+                }
+                return ModelResponse(
+                  finishReason: FinishReason.stop,
+                  message: Message(
+                    role: Role.model,
+                    content: [
+                      for (var i = 0; i < 6; i++)
+                        ToolRequestPart(
+                          toolRequest: ToolRequest(
+                            name: 'agp_search',
+                            ref: 'search$i',
+                            input: search,
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              }
+              if (calls == (showFullFirst ? 3 : 2)) {
+                for (final output in outputs.skip(showFullFirst ? 1 : 0)) {
+                  final passage = ((output as Map)['passages'] as List).single;
+                  expect(passage['cite'], 'S1');
+                  expect(passage['text'], '$prefix…');
+                }
+                return toolCall('create_report', {
+                  'title': 'Shuttle schedule',
+                  'sections': [
+                    {
+                      'heading': 'Service',
+                      'blocks': [
+                        for (final quote in [prefixQuote, suffixQuote])
+                          {'type': 'quote', 'text': quote, 'source': 'S1'},
+                      ],
+                    },
+                  ],
+                }, 'report');
+              }
+              return answer('Shuttle schedule [S1].', citations: ['S1']);
+            },
+            name: 'm${n++}',
+            enableReports: true,
+            maxContextCharacters: 15000,
+          ),
+        );
+
+        expect(outcome.failure, isNull);
+        final released = outcome.answer!;
+        final expectedEnd = showFullFirst ? original.length : prefix.length;
+        expect(released.sources.single.startUtf16, 0);
+        expect(released.sources.single.endUtf16, expectedEnd);
+        final report = released.reports.single;
+        expect(report.sources.single.endUtf16, expectedEnd);
+        expect(
+          report.draft.sections.single.blocks.whereType<ReportQuote>().map(
+            (quote) => quote.source,
+          ),
+          ['[1]', showFullFirst ? '[1]' : '(unverified)'],
+        );
+      },
+    );
+  }
 
   test('deleting a cited source mid-answer withholds the answer', () async {
     var deleted = false;
@@ -709,6 +944,55 @@ void main() {
     expect(outcome.answer, isNull);
     // The deleted text is never sent to the model again.
     expect(outcome.modelCalls, 2);
+  });
+
+  test('a source deleted by a later tool in the batch is never sent', () async {
+    final delivered = <Object?>[];
+    var deleted = false;
+    final outcome = await ask(
+      scriptedAgent(
+        ai,
+        (request) {
+          delivered.addAll(toolOutputs(request));
+          if (delivered.isNotEmpty) return answer('Two dollars.');
+          return ModelResponse(
+            finishReason: FinishReason.stop,
+            message: Message(
+              role: Role.model,
+              content: [
+                ...toolCall('agp_search', {
+                  'query': 'delivery fee',
+                }, 'search').message!.content,
+                ...toolCall('another_read', {}, 'read').message!.content,
+              ],
+            ),
+          );
+        },
+        hostTools: [
+          HostTool(
+            name: 'another_read',
+            description: 'Read the accompanying document.',
+            inputSchema: const {'type': 'object'},
+            call: (_) async {
+              await store.deleteSource(
+                'src-m1',
+                operationId: 'withdraw-before-send',
+              );
+              deleted = true;
+              return {'read': true};
+            },
+          ),
+        ],
+      ),
+    );
+    expect(deleted, isTrue);
+    expect(
+      outcome.toolCalls,
+      3,
+    ); // Meeting metadata and the two requested tools.
+    expect(outcome.modelCalls, 1);
+    expect(delivered, isEmpty);
+    expect(outcome.failure, 'evidence_withdrawn');
   });
 
   test('excluding a searched source stops the next model dispatch', () async {
@@ -1036,6 +1320,98 @@ void main() {
     expect(outcome.answer!.notes.single.toJson()['author'], 'user');
   });
 
+  for (final showFullFirst in [false, true]) {
+    test(
+      showFullFirst
+          ? 'a later shortened note keeps the longer delivered span'
+          : 'a shortened first note delivery cites only the visible prefix',
+      () async {
+        final prefix = '📌 ${'Budget notes. ' * 21}xxx';
+        expect(prefix.length, 300);
+        final original =
+            '${prefix}The remaining notes are below. ${'detail ' * 30}';
+        const args = {'meeting_id': 'm1'};
+        final firstBatch = showFullFirst ? 2 : 1;
+        var calls = 0;
+        Object? initialNote, compactedNote;
+        Object? noteFrom(Object? output) => switch (output) {
+          {'notes': [final note]} => note,
+          _ => null,
+        };
+        final outcome = await ask(
+          scriptedAgent(
+            ai,
+            (request) {
+              final outputs = toolOutputs(request);
+              calls++;
+              if (showFullFirst && calls == 1) {
+                return toolCall('agp_user_notes', args, 'initial');
+              }
+              if (calls == firstBatch) {
+                if (showFullFirst) initialNote = noteFrom(outputs.single);
+                return ModelResponse(
+                  finishReason: FinishReason.stop,
+                  message: Message(
+                    role: Role.model,
+                    content: [
+                      ToolRequestPart(
+                        toolRequest: ToolRequest(
+                          name: 'agp_user_notes',
+                          ref: 'notes',
+                          input: args,
+                        ),
+                      ),
+                      ToolRequestPart(
+                        toolRequest: ToolRequest(
+                          name: 'read_detail',
+                          ref: 'detail',
+                          input: const {},
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              compactedNote = noteFrom(outputs[showFullFirst ? 1 : 0]);
+              return answer('Budget notes [N1].', citations: ['N1']);
+            },
+            name: 'm${n++}',
+            maxContextCharacters: 16000,
+            userNotes: (_) async => [
+              UserNote(
+                meetingId: 'm1',
+                noteId: 'note-1',
+                revision: 'r1',
+                text: original,
+              ),
+            ],
+            hostTools: [
+              HostTool(
+                name: 'read_detail',
+                description: 'Read the accompanying document.',
+                inputSchema: const {'type': 'object'},
+                call: (_) async => {'text': 'detail ' * 3000},
+              ),
+            ],
+          ),
+        );
+        expect(outcome.failure, isNull);
+        if (showFullFirst) expect(initialNote, containsPair('text', original));
+        expect(compactedNote, containsPair('cite', 'N1'));
+        expect(compactedNote, containsPair('text', '$prefix…'));
+        final citation = outcome.answer!.notes.single;
+        expect(
+          (citation.meetingId, citation.noteId, citation.revision),
+          ('m1', 'note-1', 'r1'),
+        );
+        expect(
+          citation.endUtf16,
+          showFullFirst ? original.length : prefix.length,
+        );
+      },
+    );
+  }
+
   test(
     'a correction is recorded as a note anchored to the cited span',
     () async {
@@ -1180,7 +1556,292 @@ void main() {
     expect(writer.expected, ['r1', 'r1']);
   });
 
-  test('an elided result cannot authorize a guessed memory id', () async {
+  test('compaction shortens old results but keeps their handles', () async {
+    final long = [
+      for (var i = 0; i < 40; i++)
+        '[00:${(i + 10).toString().padLeft(2, '0')}:00] Rania: The delivery fee '
+            'discussion, part $i: ${'we compared couriers and zones again ' * 12}',
+    ].join('\n');
+    await store.ingestMeetingSource(
+      Meeting(
+        id: 'm2',
+        title: 'Courier review',
+        startedAt: DateTime.utc(2026, 10, 12),
+        timezone: 'UTC',
+      ),
+      SourceInput(
+        eventId: 'e2',
+        sourceId: 'src-m2',
+        revision: 1,
+        kind: SourceKind.transcript,
+        content: long,
+        recordedAt: DateTime.utc(2026, 10, 12),
+        ingestedAt: DateTime.utc(2026, 10, 12),
+        finalized: true,
+        meetingId: 'm2',
+      ),
+    );
+    Object? original;
+    Object? first;
+    final outcome = await ask(
+      agent((r) {
+        final outputs = toolOutputs(r);
+        if (outputs.length == 1) original = outputs.first;
+        if (outputs.length < 6) {
+          return toolCall('agp_search', {
+            'query': 'delivery fee',
+            'meeting_ids': ['m2'],
+            'limit': 15,
+          });
+        }
+        first = outputs.first;
+        return answer('Two dollars flat.', citations: [firstCite(first)]);
+      }, context: 20000),
+      maxModelCalls: 8,
+    );
+    expect(outcome.failure, isNull);
+    final shortened = first! as Map;
+    expect(shortened, contains('shortened'));
+    final passages = shortened['passages'] as List;
+    final originals = (original! as Map)['passages'] as List;
+    expect(passages, hasLength(originals.length));
+    final passage = passages.first as Map;
+    final full = originals.first as Map;
+    expect(passage, {
+      ...full,
+      'text': '${(full['text'] as String).substring(0, 300)}…',
+    });
+    expect(passage['cite'], startsWith('S'));
+    expect(passage['meeting_id'], 'm2');
+    expect(passage['speakers'], ['Rania']);
+    expect(outcome.answer!.sources.single.sourceId, passage['source_id']);
+    expect(outcome.peakContextCharacters, lessThanOrEqualTo(20000));
+  });
+
+  const pluginRead = 'mcp__fixture__read';
+  final pluginReply = {'result': 'p' * 6000};
+  final plugin = HostTool(
+    name: pluginRead,
+    description: 'Read a plugin record.',
+    inputSchema: const {'type': 'object'},
+    call: (_) async => pluginReply,
+  );
+  final notePages = [
+    for (var i = 0; i < 60; i++)
+      UserNote(
+        meetingId: 'm1',
+        noteId: 'n$i',
+        revision: 'r1',
+        text: 'Note $i about the delivery fee. ${'Schedule details. ' * 20}',
+      ),
+  ];
+
+  const floor = {
+    'elided':
+        'Earlier result removed to save space. Its citation handles still work; re-run the tool to see the text.',
+  };
+
+  test('three older note pages leave room for the newest MCP reply', () async {
+    var pages = 0;
+    late List<Object?> delivered;
+    final outcome = await ask(
+      scriptedAgent(
+        ai,
+        (request) {
+          final outputs = toolOutputs(request);
+          if (pages < 3) {
+            final offset = outputs.isEmpty
+                ? 0
+                : (outputs.last! as Map)['next_offset']! as int;
+            return toolCall('agp_user_notes', {
+              'meeting_id': 'm1',
+              'offset': offset,
+            }, 'page-${pages++}');
+          }
+          if (outputs.length == 3) return toolCall(pluginRead, {}, 'plugin');
+          delivered = outputs;
+          return answer('Read the plugin record.');
+        },
+        name: 'm${n++}',
+        maxContextCharacters: 32000,
+        userNotes: (_) async => notePages,
+        hostTools: [plugin],
+      ),
+      history: [ChatTurn.user('h' * 9000)],
+    );
+    expect(outcome.failure, isNull);
+    expect(delivered, hasLength(4));
+    expect(delivered.last, pluginReply);
+    expect(delivered.first, floor);
+  });
+
+  test(
+    'the newest batch retains at least the evidence main would send',
+    () async {
+      const notes = ('agp_user_notes', {'meeting_id': 'm1', 'offset': 59});
+      const search = ('agp_search', {'query': 'delivery fee', 'limit': 1});
+      const transcript = ('agp_read_source', {'source_id': 'src-m1'});
+      const pluginCall = (pluginRead, <String, Object?>{});
+      const oldNotes = ('agp_user_notes', {'meeting_id': 'm1'});
+
+      int wireSize(List<Message> messages) => jsonEncode(
+        messages.map((message) => message.toJson()).toList(),
+      ).length;
+
+      // Earlier pages can change how many handles had been allocated.
+      Object? withoutCites(Object? value) => switch (value) {
+        final Map<Object?, Object?> map => {
+          for (final MapEntry(:key, :value) in map.entries)
+            if (key != 'cite') key: withoutCites(value),
+        },
+        final List<Object?> list => list.map(withoutCites).toList(),
+        _ => value,
+      };
+
+      var keptOnMain = 0, elidedOnMain = 0;
+      for (final (older, latest) in const [
+        ([oldNotes, search, transcript], [pluginCall]),
+        ([oldNotes, pluginCall, search], [notes, pluginCall]),
+        ([oldNotes, transcript, pluginCall], [search, pluginCall]),
+        ([oldNotes, pluginCall, search], [transcript, pluginCall]),
+        ([oldNotes, search, transcript], [pluginCall, pluginCall, pluginCall]),
+      ]) {
+        final batches = [
+          for (final call in older) [call],
+          latest,
+        ];
+        Future<({int peak, List<Message> messages})> replay(int limit) async {
+          var step = 0;
+          late List<Message> messages;
+          final outcome = await ask(
+            scriptedAgent(
+              ai,
+              (request) {
+                if (step == batches.length) {
+                  messages = request.messages;
+                  return answer('Read the evidence.');
+                }
+                final calls = batches[step++];
+                return ModelResponse(
+                  finishReason: FinishReason.stop,
+                  message: Message(
+                    role: Role.model,
+                    content: [
+                      for (final (i, (name, args)) in calls.indexed)
+                        ...toolCall(name, args, '$step-$i').message!.content,
+                    ],
+                  ),
+                );
+              },
+              name: 'm${n++}',
+              maxContextCharacters: limit,
+              userNotes: (_) async => notePages,
+              hostTools: [plugin],
+            ),
+            history: [ChatTurn.user('h' * 9000)],
+          );
+          expect(outcome.failure, isNull);
+          expect(outcome.peakContextCharacters, lessThanOrEqualTo(limit));
+          return (peak: outcome.peakContextCharacters, messages: messages);
+        }
+
+        // The latest built-in call reads one note, hit or short transcript.
+        // It returns the same evidence at both limits before compaction.
+        final raw = await replay(80000);
+        final rawBatch = raw.messages.last;
+        final toolSize = raw.peak - wireSize(raw.messages);
+        for (final context in [32000, 38000]) {
+          final actual = await replay(context);
+          final newestIndex = actual.messages.lastIndexWhere(
+            (message) => message.role == Role.tool,
+          );
+          final delivered = actual.messages[newestIndex];
+          final mainWithLatest = [
+            for (final (index, message) in actual.messages.indexed)
+              if (index == newestIndex)
+                rawBatch
+              else if (message.role == Role.tool)
+                Message(
+                  role: Role.tool,
+                  content: [
+                    for (final part in message.content)
+                      ToolResponsePart(
+                        toolResponse: ToolResponse(
+                          name: part.toolResponse!.name,
+                          ref: part.toolResponse!.ref,
+                          output: floor,
+                        ),
+                      ),
+                  ],
+                )
+              else if (message.text != finalTurnNotice)
+                message,
+          ];
+          // Main sends the full newest batch if it fits with earlier placeholders.
+          // Otherwise it sends no evidence from that batch.
+          if (wireSize(mainWithLatest) + toolSize <= context * 0.85) {
+            keptOnMain++;
+            expect(
+              [
+                for (final part in delivered.content)
+                  withoutCites(part.toolResponse!.output),
+              ],
+              [
+                for (final part in rawBatch.content)
+                  withoutCites(part.toolResponse!.output),
+              ],
+              reason: '$latest after $older at $context characters',
+            );
+          } else {
+            elidedOnMain++;
+          }
+        }
+      }
+      expect(keptOnMain, greaterThan(0));
+      expect(elidedOnMain, greaterThan(0));
+    },
+  );
+
+  test('meeting notes give the model each note’s stored author', () async {
+    late List<Object?> rows;
+    final outcome = await ask(
+      agent(
+        (request) {
+          final outputs = toolOutputs(request);
+          if (outputs.isEmpty) {
+            final prompt = request.messages.first.text;
+            expect(prompt, contains('author "user" is the user\'s own words'));
+            expect(prompt, contains('author "assistant" is a note Duo saved'));
+            return toolCall('agp_user_notes', {'meeting_id': 'm1'});
+          }
+          rows = (outputs.single! as Map)['notes'] as List<Object?>;
+          return answer('The notes cover timing and budget.');
+        },
+        notes: (_) async => const [
+          UserNote(
+            meetingId: 'm1',
+            noteId: 'user-note',
+            revision: 'r1',
+            text: 'Confirm the budget.',
+          ),
+          UserNote(
+            meetingId: 'm1',
+            noteId: 'duo-note',
+            revision: 'r1',
+            text: 'Follow up next week.',
+            author: 'assistant',
+          ),
+        ],
+      ),
+    );
+    expect(outcome.failure, isNull);
+    expect(rows, [
+      {'cite': 'N1', 'author': 'user', 'text': 'Confirm the budget.'},
+      {'cite': 'N2', 'author': 'assistant', 'text': 'Follow up next week.'},
+    ]);
+  });
+
+  test('a truncated result cannot authorize a guessed memory id', () async {
     final personal = _Personal();
     for (var i = 0; i < 40; i++) {
       await personal.save(statement: 'Travel choice $i. ${'x' * 450}');
@@ -1195,7 +1856,7 @@ void main() {
           }
           if (outputs.length == 1) {
             observed.add(outputs.single);
-            return toolCall('agp_personal_forget', {'id': 1});
+            return toolCall('agp_personal_forget', {'id': 40});
           }
           observed.add(outputs.last);
           return answer('No change.');
@@ -1205,10 +1866,74 @@ void main() {
       ),
     );
     expect(outcome.failure, isNull);
-    expect(observed.first, contains('elided'));
+    final page = observed.first! as Map;
+    expect(page, containsPair('truncated', true));
+    final entries = page['entries'] as List;
+    expect(entries, isNotEmpty);
+    expect(entries.map((entry) => entry['id']), isNot(contains(40)));
     expect(observed.last, containsPair('error', 'invalid_arguments'));
     expect(personal.items, hasLength(40));
   });
+
+  for (final count in [80, 13]) {
+    test(
+      'compacted notes resume after the delivered prefix of $count notes',
+      () async {
+        const offset = 4;
+        // JSON escaping makes the page exceed the serialized context budget.
+        String noteText(int index) => 'Note $index ${'\u0001' * 210}';
+        const args = {'meeting_id': 'm1', 'offset': offset};
+        final pages = <Map<String, Object?>>[];
+        var calls = 0;
+        final outcome = await ask(
+          agent(
+            (request) {
+              final outputs = toolOutputs(request);
+              switch (calls++) {
+                case 0:
+                  return toolCall('agp_user_notes', args, 'first');
+                case 1:
+                  final page = Map<String, Object?>.from(outputs.single as Map);
+                  pages.add(page);
+                  return toolCall('agp_user_notes', {
+                    ...args,
+                    'offset': page['next_offset'],
+                  }, 'following');
+                default:
+                  pages.add(Map<String, Object?>.from(outputs.last as Map));
+                  return answer('Read the notes.');
+              }
+            },
+            context: 16000,
+            notes: (meetingId) async => [
+              for (var i = 0; i < count; i++)
+                UserNote(
+                  meetingId: meetingId,
+                  noteId: 'n$i',
+                  revision: 'r1',
+                  text: noteText(i),
+                ),
+            ],
+          ),
+        );
+
+        expect(outcome.failure, isNull);
+        expect(pages, hasLength(2));
+        final first = pages.first;
+        expect(first, containsPair('truncated', true));
+        final visible = first['notes']! as List;
+        expect(visible, isNotEmpty);
+        expect(first['omitted_count'], greaterThan(0));
+        if (count == 13) {
+          expect(first['omitted_count'], count - offset - visible.length);
+        }
+        final next = offset + visible.length;
+        expect(first['next_offset'], next);
+        final following = pages.last['notes']! as List;
+        expect(following.first['text'], noteText(next));
+      },
+    );
+  }
 
   test('a note found with agp_user_notes is revised by its handle', () async {
     final writer = _Notes();

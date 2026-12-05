@@ -23,6 +23,7 @@ class PersonalMemoryItem {
     required this.recordedAt,
     this.topic,
     this.current = true,
+    this.endUtf16,
   });
   final int id;
   final String statement;
@@ -31,6 +32,10 @@ class PersonalMemoryItem {
 
   /// False when a later entry replaced this one.
   final bool current;
+
+  /// End of the delivered prefix when cited. The statement stays whole so
+  /// the host can verify the identity of the saved entry.
+  final int? endUtf16;
 }
 
 /// Host-owned personal memory. The model decides when to use it.
@@ -689,12 +694,12 @@ class AssistantAgent<C> {
             tools++;
             await run.checkpoint(requireCurrent: true);
             final value = await toolbox.dispatch(name, args);
+            toolbox.takeDelivery()?.call(value);
             await run.checkpoint(requireCurrent: true);
             check();
-            toolbox.finishBatch(shown: true);
             return value;
           } on _ToolError catch (error) {
-            toolbox.finishBatch(shown: false);
+            toolbox.takeDelivery();
             return {'error': error.code, 'message': error.message};
           } finally {
             next.complete();
@@ -750,7 +755,7 @@ class AssistantAgent<C> {
       }
 
       final initialLength = messages.length;
-      Message? pendingBatch;
+      void Function()? recordDelivery;
       var forced = false, wantFinal = false;
       if (singleRetrieval) {
         // Plain text, not tool messages, so models without tool support can
@@ -782,39 +787,87 @@ class AssistantAgent<C> {
           'query': question.trim(),
           'limit': 15,
         });
-        pendingBatch = batch(jsonEncode(output));
-        messages.add(pendingBatch);
+        final delivery = toolbox.takeDelivery();
+        recordDelivery = () => delivery?.call(output);
+        messages.add(batch(jsonEncode(output)));
       }
+      final extractTools = _extractTools.difference(
+        activeHostTools.keys.toSet(),
+      );
+      final softLimit = (limit * 0.85).floor();
+      final finalPrompt = Message(
+        role: Role.user,
+        content: [TextPart(text: finalTurnNotice)],
+      );
+      final finalPromptSize = jsonEncode(finalPrompt.toJson()).length + 1;
       while (true) {
         check();
-        if (size(withTools: !forced) > limit * 0.85) _compact(messages);
-        if (size(withTools: !forced) > limit * 0.85) {
-          _compact(messages, keepLatest: false);
+        bool overSoftLimit() => size(withTools: !forced) > softLimit;
+        var compactedToFinal = false;
+        if (overSoftLimit()) {
+          final batches = [
+            for (final (index, message) in messages.indexed)
+              if (message.role == Role.tool) index,
+          ];
+          final earlier = batches.take(
+            batches.isEmpty ? 0 : batches.length - 1,
+          );
+          for (final index in earlier) {
+            messages[index] = _extractToolBatch(messages[index], extractTools);
+          }
+          // Retained extracts can use only the room left after reserving the
+          // newest results. Fall back to main's placeholders oldest first.
+          for (final index in earlier) {
+            if (!overSoftLimit()) break;
+            messages[index] = _replaceToolOutputs(
+              messages[index],
+              (_) => _elidedToolResult,
+            );
+          }
+          if (batches.isNotEmpty && overSoftLimit()) {
+            final index = batches.last;
+            messages[index] = _extractToolBatch(messages[index], extractTools);
+            if (overSoftLimit()) {
+              final latest = messages[index];
+              final soft = _fitToolBatch(
+                latest,
+                extractTools,
+                softLimit - size(withTools: !forced),
+              );
+              final omitted = _elidedResultCount(soft);
+              if (omitted == 0) {
+                messages[index] = soft;
+              } else {
+                // A list prefix may fit when the next call needs no tools.
+                final hard = _fitToolBatch(
+                  latest,
+                  extractTools,
+                  limit -
+                      size(withTools: false) -
+                      (forced ? 0 : finalPromptSize),
+                );
+                compactedToFinal = _elidedResultCount(hard) < omitted;
+                messages[index] = compactedToFinal ? hard : soft;
+              }
+            }
+          }
         }
         final finalTurn =
             wantFinal ||
+            compactedToFinal ||
             budget.remainingModelCalls <= 1 ||
             budget.remainingToolCalls <= 2 ||
-            size(withTools: !forced) > limit * 0.85;
+            overSoftLimit();
         if (finalTurn && !forced) {
           forced = true;
-          messages.add(
-            Message(
-              role: Role.user,
-              content: [TextPart(text: finalTurnNotice)],
-            ),
-          );
+          messages.add(finalPrompt);
         }
         final current = size(withTools: !forced);
         if (current > peak) peak = current;
         if (current > limit) throw const AgentFailure('context_budget');
 
-        if (pendingBatch != null) {
-          toolbox.finishBatch(
-            shown: messages.any((m) => identical(m, pendingBatch)),
-          );
-          pendingBatch = null;
-        }
+        recordDelivery?.call();
+        recordDelivery = null;
         await run.checkpoint(requireCurrent: true);
         check();
         budget.reserveModel();
@@ -951,6 +1004,7 @@ class AssistantAgent<C> {
         );
         final forgottenBefore = toolbox.forgotten.length;
         final results = <Part>[];
+        final deliveries = <int, void Function(Object?)>{};
         for (final request in requests) {
           check();
           Object? output;
@@ -1004,6 +1058,9 @@ class AssistantAgent<C> {
               'message': 'Arguments do not match the tool schema.',
             };
           }
+          if (toolbox.takeDelivery() case final delivery?) {
+            deliveries[results.length] = delivery;
+          }
           results.add(
             ToolResponsePart(
               toolResponse: ToolResponse(
@@ -1018,7 +1075,6 @@ class AssistantAgent<C> {
           // Tool arguments, model text and opaque provider continuations may
           // echo a forgotten statement. Start the next call from the question.
           messages.removeRange(initialLength, messages.length);
-          toolbox.finishBatch(shown: false);
           toolbox.reports.clear();
           messages.add(
             Message(
@@ -1032,8 +1088,15 @@ class AssistantAgent<C> {
             ),
           );
         } else {
-          pendingBatch = Message(role: Role.tool, content: results);
-          messages.add(pendingBatch);
+          final batchIndex = messages.length;
+          messages.add(Message(role: Role.tool, content: results));
+          recordDelivery = () {
+            final sent = messages[batchIndex].content;
+            for (final entry in deliveries.entries) {
+              final output = sent[entry.key].toolResponse!.output;
+              if (!identical(output, _elidedToolResult)) entry.value(output);
+            }
+          };
         }
         if (errors > maxRecoverableErrors) wantFinal = true;
       }
@@ -1129,7 +1192,7 @@ class AssistantAgent<C> {
           _checkReport(draft, date, tools, _checkedRefs(report)),
       ],
       notes: [for (final h in ordered) ?tools.shownNotes[h]],
-      personal: [for (final h in ordered) ?tools.personal[h]],
+      personal: [for (final h in ordered) ?tools.shownPersonal(h)],
       web: [for (final h in ordered) ?tools.web[h]],
       limitations: limitations,
       presentation: _presentation(presentation, tools, handles.toSet()),
@@ -1161,7 +1224,7 @@ class AssistantAgent<C> {
                 .where((candidate) => sameReportPassage(candidate, transcript))
                 .firstOrNull;
       final note = tools.shownNotes[handle];
-      final personal = tools.personal[handle];
+      final personal = tools.shownPersonal(handle);
       if (source == null && note == null && personal == null) return unverified;
       return labels.putIfAbsent(handle, () {
         evidence.add((transcript: source, note: note, personal: personal));
@@ -1182,7 +1245,7 @@ class AssistantAgent<C> {
         });
         return clean.trim().isEmpty ? unverified : clean;
       },
-      (quote) => tools.shownQuote(quote.source)?.contains(quote.value) == true
+      (quote) => tools.shownQuoteContains(quote.source, quote.value)
           ? cite(quote.source)
           : unverified,
     );
@@ -1217,7 +1280,7 @@ class AssistantAgent<C> {
       final quote = row['quote'];
       final value = row['value'];
       final ref = handle is String ? tools.sources[handle] : null;
-      final shown = handle is String ? tools.sourceTexts[handle] : null;
+      final shown = handle is String ? tools.shownQuote(handle) : null;
       if (ref == null ||
           shown == null ||
           !cited.contains(handle) ||
@@ -1255,36 +1318,209 @@ class AssistantAgent<C> {
   }
 }
 
-/// Replace earlier tool results with a short placeholder. Their citation
-/// handles stay valid.
-void _compact(List<Message> messages, {bool keepLatest = true}) {
-  final indexes = [
-    for (final (i, m) in messages.indexed)
-      if (m.role == Role.tool) i,
-  ];
-  // No tool results yet (a long prompt or history): nothing to compact.
-  final count = keepLatest ? indexes.length - 1 : indexes.length;
-  for (final i in indexes.take(count < 0 ? 0 : count)) {
-    messages[i] = Message(
-      role: Role.tool,
-      content: [
-        for (final p in messages[i].content)
-          if (p.isToolResponse)
-            ToolResponsePart(
-              toolResponse: ToolResponse(
-                name: p.toolResponse!.name,
-                ref: p.toolResponse!.ref,
-                output: const {
-                  'elided':
-                      'Earlier result removed to save space. Its citation handles still work; re-run the tool to see the text.',
-                },
-              ),
-            )
-          else
-            p,
-      ],
-    );
+const _extractTools = {
+  'agp_search',
+  'agp_read_source',
+  'agp_user_notes',
+  'agp_personal_search',
+  'agp_personal_save',
+  'agp_web_search',
+};
+
+const _compactedExtractCharacters = 300;
+const _compactedDisplayCharacters = 120;
+const _elidedToolResult = {
+  'elided':
+      'Earlier result removed to save space. Its citation handles still work; re-run the tool to see the text.',
+};
+
+Message _extractToolBatch(Message batch, Set<String> extractTools) =>
+    _replaceToolOutputs(batch, (response) {
+      final output = response.output;
+      return extractTools.contains(response.name)
+          ? _smallerOutput(output, _shortened(output))
+          : _elide(response);
+    });
+
+Message _replaceToolOutputs(
+  Message batch,
+  Object? Function(ToolResponse) outputFor,
+) => Message(
+  role: Role.tool,
+  content: [
+    for (final part in batch.content)
+      if (part.toolResponse case final response?)
+        _withToolOutput(response, outputFor(response))
+      else
+        part,
+  ],
+);
+
+const _extractTextFields = {
+  'text',
+  'statement',
+  'topic',
+  'excerpt',
+  'correction_reason',
+};
+const _extractDisplayFields = {'meeting', 'title', 'speakers'};
+
+String _clipAtScalar(String text, int cap) {
+  if (text.length <= cap) return text;
+  final end = isScalarBoundary(text, cap) ? cap : cap - 1;
+  return '${text.substring(0, end)}…';
+}
+
+Object? _smallerOutput(Object? original, Object? candidate) =>
+    !identical(candidate, original) &&
+        jsonEncode(candidate).length < jsonEncode(original).length
+    ? candidate
+    : original;
+
+Object? _elide(ToolResponse response) {
+  final output = response.output;
+  if (response.name.startsWith('mcp__')) return _elidedToolResult;
+  if (output is Map && output['declined'] == true) return output;
+  if (!_extractTools.contains(response.name)) {
+    return _elidedToolResult;
   }
+  return _smallerOutput(output, _elidedToolResult);
+}
+
+int _elidedResultCount(Message batch) => batch.content
+    .where((part) => identical(part.toolResponse?.output, _elidedToolResult))
+    .length;
+
+// Reserve the response envelopes and action decisions first, then fill the
+// remaining space from the newest result to the oldest in the batch.
+Message _fitToolBatch(Message batch, Set<String> extractTools, int room) {
+  final content = List<Part>.of(batch.content);
+  for (final (i, part) in batch.content.indexed) {
+    final response = part.toolResponse;
+    if (response == null) continue;
+    final elided = _elide(response);
+    if (identical(elided, response.output)) continue;
+    room += jsonEncode(response.output).length - jsonEncode(elided).length;
+    content[i] = _withToolOutput(response, elided);
+  }
+  for (var i = content.length - 1; i >= 0; i--) {
+    final response = batch.content[i].toolResponse;
+    if (response == null ||
+        !extractTools.contains(response.name) ||
+        identical(content[i], batch.content[i])) {
+      continue;
+    }
+    final placeholderSize = jsonEncode(content[i].toolResponse!.output).length;
+    final output = _fitToolListPrefix(response, room + placeholderSize);
+    if (output == null) continue;
+    content[i] = _withToolOutput(response, output);
+    room -= jsonEncode(output).length - placeholderSize;
+  }
+  return Message(role: Role.tool, content: content);
+}
+
+ToolResponsePart _withToolOutput(ToolResponse response, Object? output) =>
+    ToolResponsePart(
+      toolResponse: ToolResponse(
+        name: response.name,
+        ref: response.ref,
+        output: output,
+      ),
+    );
+
+// Only known result lists can be shortened. In particular, a plugin can
+// use an array as a single cursor or put important metadata anywhere.
+Object? _fitToolListPrefix(ToolResponse response, int limit) {
+  final output = response.output;
+  if (jsonEncode(output).length <= limit) return output;
+  final key = switch (response.name) {
+    'agp_search' => 'passages',
+    'agp_user_notes' => 'notes',
+    'agp_personal_search' => 'entries',
+    'agp_web_search' => 'results',
+    _ => null,
+  };
+  if (key == null ||
+      output is! Map<String, Object?> ||
+      output[key] is! List<Object?>) {
+    return null;
+  }
+  final rows = output[key]! as List<Object?>;
+  var low = 1, high = rows.length - 1;
+  Map<String, Object?>? best;
+  while (low <= high) {
+    final count = (low + high) ~/ 2;
+    final candidate = {
+      ...output,
+      key: rows.take(count).toList(),
+      'truncated': true,
+      'omitted_count':
+          rows.length - count + ((output['omitted_count'] as int?) ?? 0),
+      if (key == 'notes') 'next_offset': (output['offset']! as int) + count,
+    };
+    if (jsonEncode(candidate).length <= limit) {
+      best = candidate;
+      low = count + 1;
+    } else {
+      high = count - 1;
+    }
+  }
+  return best;
+}
+
+Object? _shortened(Object? output) {
+  const notice =
+      'Long text was shortened to save space. Read the source again for the full text.';
+  if (output is Map && output['shortened'] == notice) return output;
+
+  var changed = false;
+  List<String> displayList(List<Object?> values) {
+    final result = <String>[];
+    var room = _compactedDisplayCharacters;
+    for (final value in values.cast<String>()) {
+      if (room <= 0) {
+        changed = true;
+        break;
+      }
+      final text = _clipAtScalar(value, room - 1);
+      result.add(text);
+      room -= text.length + 1;
+      changed |= text != value;
+    }
+    return result;
+  }
+
+  Object? shorten(Object? value, [String field = '']) {
+    final display = _extractDisplayFields.contains(field);
+    switch (value) {
+      case final String text:
+        if (!display && !_extractTextFields.contains(field)) return text;
+        final prefix = _clipAtScalar(
+          text,
+          display ? _compactedDisplayCharacters : _compactedExtractCharacters,
+        );
+        changed |= prefix != text;
+        return prefix;
+      case final Map<String, Object?> map:
+        return {
+          for (final entry in map.entries)
+            entry.key: shorten(entry.value, entry.key),
+        };
+      case final List<Object?> list:
+        if (display && list.every((item) => item is String)) {
+          return displayList(list);
+        }
+        return [for (final item in list) shorten(item, field)];
+      default:
+        return value;
+    }
+  }
+
+  final extract = shorten(output);
+  if (!changed) return output;
+  return extract is Map<String, Object?> && !extract.containsKey('shortened')
+      ? {...extract, 'shortened': notice}
+      : extract;
 }
 
 class ParsedAnswer {

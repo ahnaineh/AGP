@@ -31,6 +31,7 @@ Future<ExportDocument> loadGeneratedReport(
           _personalCitation(controller, (
             id: ref.personalId!,
             fingerprint: ref.fingerprint,
+            endUtf16: ref.endUtf16,
           ), label),
         );
       }
@@ -84,9 +85,16 @@ Future<ExportDocument> loadTranscript(
       );
       if (page.length < 100) break;
     }
-    return transcript;
+    return (
+      transcript: transcript,
+      names: await memory.speakerNames(meeting.id),
+    );
   });
-  return transcriptReport(meeting, snapshot.value);
+  return transcriptReport(
+    meeting,
+    snapshot.value.transcript,
+    names: snapshot.value.names,
+  );
 }
 
 Future<ExportDocument> loadChatReport(
@@ -150,16 +158,16 @@ Future<ExportFootnote> _noteCitation(
   final visible =
       meeting != null ||
       await controller.memory.meetingDeletedByRetention(note.meetingId);
-  final quote = visible ? readSavedNote(controller.notes, note).text : null;
-  if (quote == null) {
+  final saved = visible ? readSavedNote(controller.notes, note).note : null;
+  if (saved == null) {
     return ExportFootnote(label, 'Cited note unavailable.', null);
   }
   return ExportFootnote(
     label,
     '${meeting?.title ?? 'Meeting note'}'
     '${meeting == null ? '' : ' · ${exportLocalDate(meeting.startedAt)}'}'
-    ' · User note',
-    _passageQuote(quote, 0, note.endUtf16),
+    ' · ${noteEvidenceLabel(saved)}',
+    _passageQuote(saved.text, 0, note.endUtf16),
   );
 }
 
@@ -187,7 +195,14 @@ Future<ExportFootnote> _transcriptCitation(
 
   final source = exact.input;
   final meeting = meetings[source.meetingId];
-  final speaker = source.speakerLabel?.trim();
+  final names = source.kind == SourceKind.transcript
+      ? await memory.speakerNames(source.meetingId)
+      : const SpeakerNames.empty();
+  final original = source.speakerLabel?.trim();
+  final speaker = original == null
+      ? null
+      : names.forSource(source).label(original);
+  final quote = _passageQuote(source.content, ref.startUtf16, ref.endUtf16);
   final historical = ref.historical || head.input.revision != ref.revision;
   return ExportFootnote(
     label,
@@ -195,7 +210,7 @@ Future<ExportFootnote> _transcriptCitation(
     '${exportLocalDate(meeting?.startedAt ?? source.recordedAt)} · '
     '${speaker == null || speaker.isEmpty ? 'Unknown speaker' : speaker}'
     '${historical ? ' · Historical revision ${ref.revision}' : ''}',
-    _passageQuote(source.content, ref.startUtf16, ref.endUtf16),
+    quote == null ? null : names.transcript(source, quote),
   );
 }
 
@@ -211,7 +226,7 @@ ExportFootnote _personalCitation(
   return ExportFootnote(
     label,
     'Personal memory · ${exportLocalDate(entry.recordedAt)} · User',
-    _passageQuote(entry.statement, 0, entry.statement.length),
+    _passageQuote(entry.statement, 0, ref.endUtf16 ?? entry.statement.length),
   );
 }
 

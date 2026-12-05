@@ -18,10 +18,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:mcp_dart/mcp_dart.dart' as mcp;
 import 'package:path/path.dart' as p;
 
 import 'desktop_integration_test.dart'
-    show message, offlineProvider, openAiResponse;
+    show call, message, offlineProvider, openAiResponse;
 import 'desktop_provider_profiles_test.dart' show ControlledKeyring;
 
 /// The slot rule of windows/runner/provider_keyring.cpp (ValidSlot) and
@@ -103,6 +104,99 @@ void main() {
       await dir.delete(recursive: true);
     });
 
+    test('transcript and keyword search show current names only for visible meetings', () async {
+      final started = DateTime.utc(2026, 11, 6);
+      const id = 'mcp-renamed';
+      await c.memory.ingestMeetingSource(
+        Meeting(
+          id: id,
+          title: 'Budget sync',
+          startedAt: started,
+          timezone: 'UTC',
+        ),
+        SourceInput(
+          eventId: 'mcp-name-source',
+          sourceId: 'mcp-name-source',
+          revision: 1,
+          kind: SourceKind.transcript,
+          content: 'We reviewed the procurement budget.',
+          meetingId: id,
+          finalized: true,
+          speakerLabel: 'Speaker 2',
+          recordedAt: started,
+          ingestedAt: started,
+        ),
+      );
+      await c.renameSpeaker(id, importedTranscriptTrack, 'Speaker 2', 'Sara');
+      expect((await c.meetingTools.transcript(id))['turns'], [
+        {
+          'speaker': 'Sara (Speaker 2)',
+          'text': 'We reviewed the procurement budget.',
+        },
+      ]);
+      final renamed = await c.meetingTools.search('Sara', meetingId: id);
+      expect(
+        (renamed['passages'] as List).single['speaker'],
+        'Sara (Speaker 2)',
+      );
+      await c.renameSpeaker(id, importedTranscriptTrack, 'Speaker 2', null);
+      expect(
+        (await c.meetingTools.search('Sara', meetingId: id))['passages'],
+        isEmpty,
+      );
+      await c.renameSpeaker(id, importedTranscriptTrack, 'Speaker 2', 'Sara');
+      await c.memory.excludeSource('mcp-name-source', operationId: 'excluded');
+      expect((await c.meetingTools.search('Sara'))['passages'], isEmpty);
+      expect(
+        (await c.meetingTools.listMeetings(query: 'Sara'))['meetings'],
+        isEmpty,
+      );
+      await expectLater(
+        c.meetingTools.transcript(id),
+        throwsA(isA<McpToolFailure>()),
+      );
+    });
+
+    test(
+      'meeting catalog search finds a renamed one-off imported speaker',
+      () async {
+        final started = DateTime.utc(2026, 11, 6);
+        final meeting = Meeting(
+          id: 'one-off-import',
+          title: 'Imported budget sync',
+          startedAt: started,
+          timezone: 'UTC',
+        );
+        await c.memory.ingestMeetingSource(
+          meeting,
+          SourceInput(
+            eventId: 'one-off',
+            sourceId: 'one-off',
+            revision: 1,
+            kind: SourceKind.transcript,
+            content: 'Rania: The procurement budget was approved.',
+            meetingId: meeting.id,
+            finalized: true,
+            recordedAt: started,
+            ingestedAt: started,
+            startMs: 1000,
+            endMs: 2000,
+          ),
+        );
+        final before = await c.memory.meetingSummaries(meetingId: meeting.id);
+        expect(before.single.speakers, isEmpty);
+        await c.renameSpeaker(
+          meeting.id,
+          importedTranscriptTrack,
+          'Rania',
+          'Sara',
+        );
+        final result = await c.meetingTools.listMeetings(query: 'Sara');
+        final listed = (result['meetings'] as List).single as Map;
+        expect(listed['speakers'], ['Sara (Rania)']);
+      },
+    );
+
     test('is off by default and listens only after it is turned on', () async {
       expect(c.mcpServer.enabled, isFalse);
       expect(c.mcpServer.status, McpServerStatus.off);
@@ -134,6 +228,141 @@ void main() {
       final client = await _client(c.mcpServer, token);
       await client.close();
     });
+
+    for (final clipsFirstTurn in [true, false]) {
+      test(
+        clipsFirstTurn
+            ? 'a clipped transcript turn counts the omitted turns and resumes its text'
+            : 'a transcript page resumes at the first omitted turn',
+        () async {
+          const meetingId = 'paged';
+          final startedAt = DateTime.utc(2026, 11, 3);
+          await c.memory.putMeeting(
+            Meeting(
+              id: meetingId,
+              title: 'Paged transcript',
+              startedAt: startedAt,
+              timezone: 'UTC',
+            ),
+          );
+          final prefix = 'word ' * 60;
+          const remaining = 'The rest of the first turn.';
+          final later = [for (var i = 1; i <= 10; i++) 'Turn $i.'];
+          final turns = ['$prefix$remaining', ...later];
+          for (final (i, turn) in turns.indexed) {
+            await c.memory.ingest(
+              SourceInput(
+                eventId: 'paged-event-$i',
+                sourceId: 'paged-turn-$i',
+                revision: 1,
+                kind: SourceKind.transcript,
+                content: turn,
+                recordedAt: startedAt.add(Duration(seconds: i)),
+                ingestedAt: startedAt,
+                meetingId: meetingId,
+                finalized: true,
+                startMs: i * 1000,
+                endMs: (i + 1) * 1000,
+              ),
+            );
+          }
+          await c.refresh();
+          await c.mcpServer.setEnabled(true);
+          final client = await _client(c.mcpServer, await c.mcpServer.token());
+          addTearDown(client.close);
+
+          final first = jsonDecode(
+            await client.callTool('get_transcript', {
+              'meeting_id': meetingId,
+              'max_chars': clipsFirstTurn ? prefix.length : turns.first.length,
+            }),
+          ) as Map<String, dynamic>;
+          expect(
+            (first['turns'] as List).single['text'],
+            clipsFirstTurn ? prefix : turns.first,
+          );
+          expect(first['omitted_count'], 10);
+          expect(first['next_cursor'], clipsFirstTurn ? '0:300' : '1:0');
+
+          final follow = jsonDecode(
+            await client.callTool('get_transcript', {
+              'meeting_id': meetingId,
+              'cursor': first['next_cursor'],
+            }),
+          ) as Map<String, dynamic>;
+          expect((follow['turns'] as List).map((turn) => turn['text']), [
+            if (clipsFirstTurn) remaining,
+            ...later,
+          ]);
+          expect(follow, isNot(contains('next_cursor')));
+          expect(follow, isNot(contains('omitted_count')));
+        },
+      );
+    }
+
+    test(
+      'a structured MCP reply with 100 CJK rows fits the provider input budget',
+      () async {
+        final payload = {'rows': List.filled(100, '界' * 190)};
+        final mirror = const JsonEncoder.withIndent('  ').convert(payload);
+        final server = mcp.StreamableMcpServer(
+          host: '127.0.0.1',
+          port: 0,
+          path: '/mcp',
+          serverFactory: (_) =>
+              mcp.McpServer(
+                const mcp.Implementation(name: 'review', version: '1'),
+              )..registerTool(
+                'read_detail',
+                description: 'Read detail.',
+                inputSchema: mcp.JsonSchema.object(),
+                annotations: const mcp.ToolAnnotations(readOnlyHint: true),
+                callback: (_, _) async => mcp.CallToolResult(
+                  content: [mcp.TextContent(text: mirror)],
+                  structuredContent: payload,
+                ),
+              ),
+        );
+        await server.start();
+        addTearDown(server.stop);
+        await c.mcp.addFromJson(
+          jsonEncode({
+            'mcpServers': {
+              'review': {'url': 'http://127.0.0.1:${server.boundPort}/mcp'},
+            },
+          }),
+        );
+        await c.mcp.reconnect('review');
+        expect(c.mcp.servers.single.status, McpStatus.connected);
+
+        c.configure(offlineProvider());
+        var requests = 0;
+        Object? delivered;
+        await c.ask(
+          'Read the plugin details.',
+          client: MockClient((request) async {
+            if (requests++ == 0) {
+              return openAiResponse(
+                call('mcp__review__read_detail', {}, 'detail'),
+              );
+            }
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            final input = body['input'] as List;
+            final reply = input.singleWhere(
+              (item) => item['type'] == 'function_call_output',
+            );
+            delivered = jsonDecode(reply['output'] as String);
+            return openAiResponse(
+              message('{"answer":"Finished.","citations":[]}'),
+            );
+          }),
+        );
+        final turn = c.turns.single;
+        expect(turn.status.name, 'succeeded', reason: turn.reason);
+        expect(requests, 2);
+        expect(delivered, {'result': '${mirror.substring(0, 6000)}…'});
+      },
+    );
 
     test('every tool answers through the MCP client', () async {
       await c.mcpServer.setEnabled(true);

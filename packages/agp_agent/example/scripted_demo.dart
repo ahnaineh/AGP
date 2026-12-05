@@ -72,6 +72,7 @@ AssistantAgent<dynamic> scriptedAgent(
   void Function(AgentAction action, Object? error)? onActionFinished,
   bool asksBeforeActions = true,
   WebSearchAccess? webSearch,
+  bool enableReports = false,
 }) {
   final model = ai.defineModel(
     name: name,
@@ -93,6 +94,7 @@ AssistantAgent<dynamic> scriptedAgent(
     onActionFinished: onActionFinished,
     asksBeforeActions: asksBeforeActions,
     webSearch: webSearch,
+    enableReports: enableReports,
     semanticLocality: ModelLocality.synthetic,
     capabilities: ModelCapabilities(
       modelName: model.name,

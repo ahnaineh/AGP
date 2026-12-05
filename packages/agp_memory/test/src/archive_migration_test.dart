@@ -130,6 +130,52 @@ void main() {
     });
   }
 
+  test('format 5 adds names without rebuilding the existing indexes', () async {
+    final initial = sqlite3.open(file.path);
+    try {
+      initial.execute(
+        File('test/fixtures/migration_format4.sql').readAsStringSync(),
+      );
+    } finally {
+      initial.close();
+    }
+    final original = MemoryStore.open(file);
+    final sequence = await original.sequence;
+    await original.close();
+    final raw = sqlite3.open(file.path);
+    try {
+      raw.execute("""
+        DROP TABLE meeting_speaker_names;
+        ALTER TABLE retrieval_chunks DROP COLUMN speaker_names;
+        UPDATE derived_indexes SET version='5' WHERE name='format';
+        PRAGMA user_version = 5;
+      """);
+    } finally {
+      raw.close();
+    }
+
+    final migrated = MemoryStore.open(file);
+    try {
+      expect(await migrated.sequence, sequence);
+      final before = (await migrated.searchChunks(
+        ChunkSearchRequest(query: 'observatory'),
+      )).passages.single;
+      await migrated.setSpeakerName(
+        'migration-meeting',
+        importedTranscriptTrack,
+        'Maya',
+        'Sara',
+      );
+      final after = (await migrated.searchChunks(
+        ChunkSearchRequest(query: 'Sara'),
+      )).passages.single;
+      expect(after.ref.toJson(), before.ref.toJson());
+      expect(after.speakers, ['Sara (Maya)']);
+    } finally {
+      await migrated.close();
+    }
+  });
+
   test(
     'read-only opening leaves an older notebook available for migration',
     () async {

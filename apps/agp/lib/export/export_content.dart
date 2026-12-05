@@ -65,13 +65,17 @@ Iterable<ExportBlock> _meetingNotes(ExportMeeting data) sync* {
   }
 }
 
-ExportDocument transcriptReport(Meeting meeting, Iterable<SourceInput> inputs) {
+ExportDocument transcriptReport(
+  Meeting meeting,
+  Iterable<SourceInput> inputs, {
+  SpeakerNames names = const SpeakerNames.empty(),
+}) {
   final transcript = [...inputs]..sort(compareTranscriptSources);
   return ExportDocument(meeting.title, [
     for (final turn in transcript)
       ExportParagraph(
-        '${_speaker(turn)} · ${_timestamp(turn)} · '
-        '${exportText(turn.content).replaceAll(RegExp(r'\s*\n\s*'), ' ')}',
+        '${names.forSource(turn).label(_speaker(turn))} · ${_timestamp(turn)} · '
+        '${exportText(names.transcript(turn, turn.content)).replaceAll(RegExp(r'\s*\n\s*'), ' ')}',
       ),
   ]);
 }
