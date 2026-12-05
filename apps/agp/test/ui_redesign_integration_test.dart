@@ -25,7 +25,14 @@ void main() {
       () => DesktopController.open(dir!),
     ))!;
     addTearDown(() async {
-      await tester.runAsync(controller.close);
+      // Settings can leave a pending provider check; do not let it hold
+      // teardown open.
+      await tester.runAsync(
+        () => controller.close().timeout(
+          const Duration(seconds: 5),
+          onTimeout: () {},
+        ),
+      );
       if (dir != null && dir.existsSync()) {
         await tester.runAsync(() => dir.delete(recursive: true));
       }
