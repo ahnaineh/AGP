@@ -60,7 +60,7 @@ Iterable<ExportBlock> _meetingNotes(ExportMeeting data) sync* {
   } else {
     yield ExportList([
       for (final item in items)
-        '${_kindLabel(item.history.last.kind)}: ${headsUpTitle(item)}',
+        '${headsUpKindLabel(item.history.last.kind)}: ${headsUpTitle(item)}',
     ]);
   }
 }
@@ -261,7 +261,8 @@ String _timestamp(SourceInput turn) {
   return speech == null ? range : '${speech.route} · $range';
 }
 
-String _kindLabel(HeadsUpKind kind) => switch (kind) {
+/// How exports and other apps name a Heads Up type.
+String headsUpKindLabel(HeadsUpKind kind) => switch (kind) {
   HeadsUpKind.proposal => 'Proposal',
   HeadsUpKind.agreed => 'Decision',
   HeadsUpKind.corrected => 'Correction',

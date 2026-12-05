@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:agp/desktop_controller.dart';
+import 'package:agp/desktop_heads_up.dart';
 import 'package:agp/desktop_mcp.dart';
 import 'package:agp/desktop_mcp_server.dart';
 import 'package:agp/desktop_provider_profiles.dart';
@@ -193,13 +194,80 @@ void main() {
       );
       expect(summary['available'], isFalse);
 
-      c.meetingTools.headsUpItems = (_) => const [];
+      // Every Heads Up type reaches other apps, with its label and action.
+      c.meetingTools.headsUpItems = (meeting) => [
+        for (final kind in HeadsUpKind.values)
+          (
+            id: 'item-${kind.name}',
+            meetingId: meeting,
+            editedTitle: null,
+            dismissed: false,
+            history: [
+              (
+                kind: kind,
+                title: 'About ${kind.name}',
+                evidence: [
+                  (
+                    turn: (
+                      meetingId: meeting,
+                      track: 'mic',
+                      epoch: 'initial',
+                      connection: 1,
+                      speaker: 'Jon',
+                      startMs: 61000,
+                      endMs: 64000,
+                      text: 'I will book the telescope room by Tuesday.',
+                    ),
+                    quote: 'book the telescope room by Tuesday',
+                  ),
+                ],
+                action: kind == HeadsUpKind.deadline
+                    ? (
+                        name: 'deadline',
+                        args: <String, Object?>{
+                          'owner': 'Jon',
+                          'due': '2026-11-03',
+                        },
+                      )
+                    : null,
+              ),
+            ],
+          ),
+      ];
       final headsUp = _json(
         await client.callTool('get_heads_up', {
           'meeting_id': 'synthetic-planning',
         }),
       );
-      expect(headsUp['items'], isEmpty);
+      final items = (headsUp['items'] as List).cast<Map<String, dynamic>>();
+      expect(items.map((i) => i['kind']), [
+        'proposal',
+        'agreed',
+        'corrected',
+        'conflict',
+        'action',
+        'past_conflict',
+        'clash',
+        'deadline',
+        'question',
+        'prep',
+      ]);
+      expect(
+        items.map((i) => i['label']),
+        containsAll([
+          'Conflict with an earlier meeting',
+          'Calendar clash',
+          'Deadline',
+          'Open question',
+          'Before your meeting',
+        ]),
+      );
+      final deadline = items.singleWhere((i) => i['kind'] == 'deadline');
+      expect(deadline['action'], {
+        'name': 'deadline',
+        'details': {'owner': 'Jon', 'due': '2026-11-03'},
+      });
+      expect(deadline['quotes'].single['timestamp'], '00:01:01');
 
       // Each call is in the access log, newest first, with the client name.
       expect(c.mcpServer.log.first.tool, 'get_heads_up');

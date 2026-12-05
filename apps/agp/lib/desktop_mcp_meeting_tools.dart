@@ -8,6 +8,7 @@ import 'desktop_controller.dart';
 import 'desktop_heads_up.dart';
 import 'desktop_mcp_server.dart';
 import 'export/desktop_export.dart' show loadChatReport;
+import 'export/export_content.dart' show headsUpKindLabel;
 import 'export/export_markdown.dart' show renderMarkdown;
 
 /// The MCP server's tools, answered from the open workspace with the same
@@ -297,14 +298,15 @@ class DesktopMeetingTools implements McpMeetingData {
       'items': [
         for (final item in items)
           {
-            'kind': switch (item.history.last.kind) {
-              HeadsUpKind.proposal => 'proposal',
-              HeadsUpKind.agreed => 'decision',
-              HeadsUpKind.corrected => 'correction',
-              HeadsUpKind.conflict => 'conflict',
-              HeadsUpKind.action => 'action',
-            },
+            // Every Heads Up type, including ones added later.
+            'kind': item.history.last.kind.name.replaceAllMapped(
+              RegExp('[A-Z]'),
+              (m) => '_${m[0]!.toLowerCase()}',
+            ),
+            'label': headsUpKindLabel(item.history.last.kind),
             'title': headsUpTitle(item),
+            if (item.history.last.action case (:final name, :final args?))
+              'action': {'name': name, 'details': args},
             'quotes': [
               for (final e in item.history.last.evidence)
                 {
