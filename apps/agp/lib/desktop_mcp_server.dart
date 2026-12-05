@@ -397,7 +397,7 @@ class DesktopMcpServer extends ChangeNotifier {
 
   mcp.McpServer _session(String sessionId) {
     final server = mcp.McpServer(
-      const mcp.Implementation(name: 'Duo', version: '0.1.0'),
+      const mcp.Implementation(name: 'Duo', version: '0.1.1'),
       options: const mcp.McpServerOptions(
         instructions:
             'Duo is the user\'s meeting companion. These tools read their '

@@ -665,7 +665,7 @@ Future<McpConnection> connectMcpServer(
     );
   }
   final client = mcp.McpClient(
-    const mcp.Implementation(name: 'Duo', version: '0.1.0'),
+    const mcp.Implementation(name: 'Duo', version: '0.1.1'),
   );
   try {
     await client.connect(transport);
