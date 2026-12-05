@@ -1,3 +1,6 @@
+import 'desktop_agent_actions.dart';
+import 'ui/heads_up/heads_up_follow_up.dart';
+
 import 'package:flutter/material.dart';
 
 import 'desktop_heads_up.dart';
@@ -21,6 +24,8 @@ Future<void> showHeadsUp(
   DesktopIntegrations? integrations,
   String? focusItemId,
   String? calendarItemId,
+  DesktopAgentActions? agentActions,
+  ValueChanged<String>? onOpenMeeting,
 }) => showDialog<void>(
   context: context,
   builder: (_) => _HeadsUpReview(
@@ -30,6 +35,8 @@ Future<void> showHeadsUp(
     integrations: integrations,
     focusItemId: focusItemId ?? calendarItemId,
     calendarItemId: calendarItemId,
+    agentActions: agentActions,
+    onOpenMeeting: onOpenMeeting,
   ),
 );
 
@@ -41,8 +48,12 @@ class _HeadsUpReview extends StatefulWidget {
     this.integrations,
     this.focusItemId,
     this.calendarItemId,
+    this.agentActions,
+    this.onOpenMeeting,
   });
 
+  final DesktopAgentActions? agentActions;
+  final ValueChanged<String>? onOpenMeeting;
   final DesktopHeadsUp detector;
   final String? meetingId;
   final CalendarDraftHandoff? onCalendarDraft;
@@ -261,10 +272,31 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                   context: context,
                   items: listed,
                   grouping: _grouping,
+                  resting: detector.isResting,
                   card: (item) {
                     final draft = drafts[item.id]!;
                     final focused = item.id == widget.focusItemId;
+                    final followUp = headsUpFollowUpActions(
+                      context,
+                      detector: detector,
+                      item: item,
+                      integrations: widget.integrations,
+                      agentActions: widget.agentActions,
+                    );
                     return HeadsUpItemCard(
+                      state: followUp.state,
+                      onToggleDone: followUp.onToggleDone,
+                      onSnooze: followUp.onSnooze,
+                      onRemind: followUp.onRemind,
+                      onSlackDraft: followUp.onSlackDraft,
+                      onOpenMeeting: (id, _) {
+                        if (widget.onOpenMeeting case final open?) {
+                          Navigator.of(context).pop();
+                          open(id);
+                        } else if (widget.meetingId == null) {
+                          setState(() => _selected = id);
+                        }
+                      },
                       key: focused ? _focusKey : ValueKey(item.id),
                       item: item,
                       status: statusOf(item),

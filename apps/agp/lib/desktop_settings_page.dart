@@ -53,6 +53,7 @@ class DesktopSettingsPage extends StatefulWidget {
     required this.capture,
     this.headsUpSetting,
     this.callDetectionSetting,
+    this.headsUpReminders,
     this.uiPreferences,
     this.screenPrivacy,
     this.retention,
@@ -69,6 +70,9 @@ class DesktopSettingsPage extends StatefulWidget {
 
   /// The Call detection group, shown under Recording controls.
   final Widget? callDetectionSetting;
+
+  /// Deadline nudges, "Before your meeting" and desktop notifications.
+  final Widget? headsUpReminders;
   final UiPreferencesStore? uiPreferences;
 
   /// Hides Duo from screen sharing. Without one, the page makes its own.
@@ -233,6 +237,10 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
               ),
             ],
           ),
+        ],
+        if (widget.headsUpReminders case final reminders?) ...[
+          const SettingsGroupTitle('Heads Up reminders'),
+          reminders,
         ],
         const SettingsGroupTitle('Transcription'),
         if (widget.profiles case final profiles?) ...[
