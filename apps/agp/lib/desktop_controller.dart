@@ -397,6 +397,7 @@ class DesktopController extends ChangeNotifier {
 
   /// The "Web search" setting and its service key.
   final DesktopWebSearch webSearch;
+
   /// Summary templates, the default, and which one each meeting used.
   late final summaryTemplates = DesktopSummaryTemplates(directory);
   UiPreferencesStore? _uiPreferences;
