@@ -51,6 +51,19 @@ The NGO member (person 4) needed to know whether a farmer had already named buye
 | Good Arabic recognition | 4 |
 | Tasks and details recorded with who does what | 2 |
 
+## What published studies say
+
+Our five interviews are a small, local sample, so we checked them against larger published studies. The pattern is the same: people meet a lot, they need details from past meetings regularly, and finding information takes too long.
+
+| Source | Who was studied | Finding | How it compares with our interviews |
+|---|---|---|---|
+| Banerjee, Rosé and Rudnicky, INTERACT 2005 ([DOI](https://doi.org/10.1007/11555261_52)) | Busy professors at Carnegie Mellon University | They needed to recall details of past meetings about twice a month. Topic labels made it easier to find information in recorded meetings. | Our median was 8 look-ups a month. Our people meet more often, and their numbers are their own estimates. |
+| Microsoft Work Trend Index 2023 ([report](https://www.microsoft.com/en-us/worklab/work-trend-index/will-ai-fix-work)) | 31,000 workers in 31 markets | 62% said they spend too much time searching for information during the workday. "Not easily finding the information I need" was one of the top obstacles to productivity, next to inefficient and too many meetings. | 3 of our 5 could not find all they needed, or were not sure it was right. |
+| Perlow, Hadley and Eun, *Stop the Meeting Madness*, Harvard Business Review, July 2017 | About 200 senior executives | Executives spend nearly 23 hours a week in meetings, up from under 10 in the 1960s. | Our two heaviest users meet 10 and 25 times a week and also look things up most often. |
+| Bahous, Nabhani and Bacha, *Language Awareness*, 2014 | Lebanese university classrooms | Code-switching between Arabic, English and French is common practice. | All five of our interviewees meet in mixed Arabic and English. |
+
+What this adds: the need is not limited to our contacts. Recalling past decisions is a regular task wherever people meet often, and search time is a widely reported cost. What it does not show: none of these studies measures Arabic-English meetings at work, so our multilingual evidence still rests on our own interviews.
+
 ## What this means for Duo
 
 The findings support three choices already in Duo: every answer shows the sentence it came from, so a user can check it instead of trusting memory; meetings are recorded and searched in Arabic and English; and the archive stays on the user's device. They also point at the limit that matters most to these users: Duo must say when it cannot find something rather than guess, because a wrong answer costs more than no answer.
