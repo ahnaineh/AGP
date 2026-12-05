@@ -30,6 +30,7 @@ import 'desktop_speech_dialog.dart' show showSpeechBatch;
 import 'desktop_speech_profiles.dart';
 import 'desktop_speech_provider.dart' show SpeechCloud;
 import 'desktop_speech_run.dart';
+import 'desktop_transcription_vocabulary.dart' show TranscriptionVocabulary;
 import 'export/export_staging.dart';
 import 'ui/chat/chat_view.dart';
 import 'ui/find/find_palette.dart';
@@ -100,6 +101,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
       requireUnlinkedWorkspaceStores(workspaceDir, const [
         'transcription-profiles-v1.json',
         DesktopSpeechProfiles.dispatchFileName,
+        TranscriptionVocabulary.fileName,
       ]);
       await speech.load();
     } catch (_) {
