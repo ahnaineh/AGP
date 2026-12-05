@@ -2053,16 +2053,46 @@ class DesktopController extends ChangeNotifier {
     }
   });
 
+  Future<void> _saveImport(
+    Future<void> Function() save, {
+    required bool waitForWorkspace,
+  }) async {
+    const timeout = Duration(seconds: 15);
+    final waiting = Stopwatch();
+    while (true) {
+      var blocked = false;
+      await withFinalizedSourceBatch(() async {
+        blocked = _answering || deletingMeeting;
+        if (!blocked) await save();
+      });
+      if (!blocked) return;
+      if (!waitForWorkspace) break;
+      waiting.start();
+      final remaining = timeout - waiting.elapsed;
+      if (remaining <= Duration.zero) break;
+      // Wait outside the source batch. Only retry when the busy check blocked
+      // the save before it could write anything.
+      try {
+        await Future.wait([
+          ?_meetingDeletion?.future,
+          ?_active?.future,
+          for (final answer in _otherAppAnswers) answer.done.future,
+        ]).timeout(remaining);
+      } on TimeoutException {
+        break;
+      }
+    }
+    throw StateError('Wait for current workspace work to finish.');
+  }
+
   Future<void> importTranscript({
     required Meeting meeting,
     required String sourceId,
     required int revision,
     required String text,
     String? reason,
-  }) => withFinalizedSourceBatch(() async {
-    if (_answering || deletingMeeting) {
-      throw StateError('Wait for current workspace work to finish.');
-    }
+    bool waitForWorkspace = false,
+  }) => _saveImport(waitForWorkspace: waitForWorkspace, () async {
     if (!transcriptFits(text)) throw ArgumentError(transcriptAdmissionMessage);
     final head = await memory.readSource(sourceId);
     if (head != null && head.input.meetingId != meeting.id) {
@@ -2109,10 +2139,8 @@ class DesktopController extends ChangeNotifier {
   Future<void> importSubtitles({
     required Meeting meeting,
     required List<SubtitleTurn> turns,
-  }) => withFinalizedSourceBatch(() async {
-    if (_answering || deletingMeeting) {
-      throw StateError('Wait for current workspace work to finish.');
-    }
+    bool waitForWorkspace = false,
+  }) => _saveImport(waitForWorkspace: waitForWorkspace, () async {
     if (turns.isEmpty) throw ArgumentError('The subtitle file has no text.');
     if (await memory.hasMeetingId(meeting.id)) {
       throw ArgumentError('This meeting already exists.');
@@ -2155,10 +2183,7 @@ class DesktopController extends ChangeNotifier {
         ),
       );
     }
-    await memory.ingestMeetingSource(meeting, inputs.first);
-    for (final input in inputs.skip(1)) {
-      await memory.ingest(input);
-    }
+    await memory.ingestMeetingSources(meeting, inputs);
     await _recordTranscriptActivity(
       inputs.first,
       MeetingActivityKind.transcriptImported,

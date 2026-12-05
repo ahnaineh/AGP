@@ -306,13 +306,11 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
       context,
       c,
       onImported: switch (widget.headsUp) {
-        final headsUp? => (id) => unawaited(
-          reviewImportedMeeting(
-            headsUp,
-            c.memory,
-            id,
-            recording: capture?.activeMeetingId != null,
-          ),
+        final headsUp? => (id) => reviewImportedMeeting(
+          headsUp,
+          c.memory,
+          id,
+          recording: capture?.activeMeetingId != null,
         ),
         null => null,
       },

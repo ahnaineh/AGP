@@ -969,13 +969,11 @@ class _DesktopShellState extends State<DesktopShell>
     final imported = await showMeetingImportDialog(
       context,
       c,
-      onImported: (id) => unawaited(
-        reviewImportedMeeting(
-          _headsUp,
-          c.memory,
-          id,
-          recording: capture?.activeMeetingId != null,
-        ),
+      onImported: (id) => reviewImportedMeeting(
+        _headsUp,
+        c.memory,
+        id,
+        recording: capture?.activeMeetingId != null,
       ),
       headsUpRoute: () => headsUpReviewRoute(_headsUp),
       media: capture == null || speech == null
