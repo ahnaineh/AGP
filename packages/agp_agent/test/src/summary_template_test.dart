@@ -200,6 +200,113 @@ void main() {
     },
   );
 
+  test(
+    'a second template rebuild keeps a half-done multi-window pass',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('summary-template-');
+      final store = MemoryStore.open(File('${dir.path}/memory.sqlite'));
+      addTearDown(() async {
+        await store.close();
+        await dir.delete(recursive: true);
+      });
+      final date = DateTime.utc(2026);
+      await store.putMeeting(
+        Meeting(id: 'm', title: 'Review', startedAt: date, timezone: 'UTC'),
+      );
+      await store.ingest(
+        SourceInput(
+          eventId: 'transcript:1',
+          sourceId: 'transcript',
+          revision: 1,
+          kind: SourceKind.transcript,
+          content: 'Ana: The login page shipped. Search is next.',
+          recordedAt: date,
+          ingestedAt: date,
+          finalized: true,
+          meetingId: 'm',
+        ),
+      );
+      final executor = MeetingSynthesisExecutor(
+        maxContextCharacters: 32000,
+        template: SummaryTemplate.builtIns.firstWhere(
+          (t) => t.id == 'project-review',
+        ),
+        reusePrevious: false,
+        generate: (request, {cancel}) async {
+          final payload =
+              jsonDecode(request.messages.last.text) as Map<String, dynamic>;
+          if (payload['sources'] is List && payload['spans'] == null) {
+            return _response({
+              'blocks': [
+                {
+                  'id': 'summary',
+                  'heading': 'Summary',
+                  'body': 'The login page shipped.',
+                  'sources': [1],
+                },
+              ],
+            });
+          }
+          final spans = (payload['spans'] as List).cast<Map<String, dynamic>>();
+          final number = spans.first['number'] as int;
+          if (payload['window'] != null) {
+            return _response({
+              'notes': [
+                {'span': number, 'summary': 'Login shipped; search next.'},
+              ],
+            });
+          }
+          return _response({
+            'blocks': [
+              {
+                'id': 'progress',
+                'heading': 'Progress',
+                'body': 'The login page shipped and search is next.',
+                'spans': [number],
+              },
+            ],
+          });
+        },
+      );
+      // A General summary already exists.
+      expect(
+        (await SynthesisWorker(
+          store,
+          executor.call,
+        ).runOne(meetingId: 'm')).status,
+        'committed',
+      );
+
+      Future<SynthesisOutcome> nextPart() =>
+          SynthesisWorker(
+            store,
+            (_) async => fail('Dispatch must stay windowed'),
+          ).runOne(
+            meetingId: 'm',
+            longSynthesis: LongSynthesis(
+              executorId:
+                  '${MeetingSynthesisExecutor.windowCheckpointVersion}:t',
+              maxRequests: 1,
+              executeWindow: executor.executeWindow,
+              reconcile: executor.reconcileWindows,
+            ),
+          );
+
+      // "Add next part" with a new template: one window, then a checkpoint.
+      expect(await store.requestAccountRebuild('m'), isTrue);
+      expect((await nextPart()).status, 'in_progress');
+      // The template is only remembered after a commit, so the next click
+      // asks for a rebuild again. That must not orphan the checkpoint.
+      expect(await store.requestAccountRebuild('m'), isTrue);
+      final finished = await nextPart();
+      expect(finished.status, 'committed', reason: finished.reason);
+      final page = (await store.readPage(
+        SynthesisWorker.accountId('m'),
+      ))!.page!;
+      expect(page.blocks.single.heading, 'Progress');
+    },
+  );
+
   test('a templated block without citations is still rejected', () async {
     final executor = MeetingSynthesisExecutor(
       maxContextCharacters: 32000,

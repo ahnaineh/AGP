@@ -65,12 +65,16 @@ class NoteTemplateButton extends StatelessWidget {
     super.key,
     required this.templates,
     required this.onSelected,
+    this.compact = false,
   });
 
   static const buttonKey = ValueKey<String>('note-from-template');
 
   final DesktopSummaryTemplates templates;
   final ValueChanged<SummaryTemplate>? onSelected;
+
+  /// Shows only the icon, for narrow panels. The tooltip keeps the name.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -101,12 +105,14 @@ class NoteTemplateButton extends StatelessWidget {
                   size: 16,
                   color: tokens.accent,
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  'From template',
-                  style: Theme.of(context).textTheme.labelLarge
-                      ?.copyWith(color: tokens.accent),
-                ),
+                if (!compact) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    'From template',
+                    style: Theme.of(context).textTheme.labelLarge
+                        ?.copyWith(color: tokens.accent),
+                  ),
+                ],
               ],
             ),
           ),

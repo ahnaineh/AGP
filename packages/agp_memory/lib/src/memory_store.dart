@@ -627,9 +627,17 @@ class MemoryStore {
     ]);
     if (heads.isEmpty) return false;
     final revision = heads.single.read<int>('revision');
+    // A saved multi-window checkpoint belongs to its job, and claims skip
+    // other jobs for the meeting while it exists. Keep that job so the next
+    // step resumes it, rather than orphaning the checkpoint.
+    final checkpoint = await _rows(
+      'SELECT 1 FROM synthesis_progress WHERE meeting_id=?',
+      [meetingId],
+    );
+    if (checkpoint.isNotEmpty) return true;
     final waiting = await _rows(
       "SELECT 1 FROM outbox_jobs WHERE kind='repair_page' AND target_id=? "
-      "AND target_revision=? AND status='pending' AND attempts=0",
+      "AND target_revision=? AND status='pending'",
       [id, revision],
     );
     if (waiting.isNotEmpty) return true;

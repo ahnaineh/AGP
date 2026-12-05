@@ -1,11 +1,15 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:agp/desktop_controller.dart';
+import 'package:agp/desktop_notes.dart' show maxMeetingNoteLength;
 import 'package:agp/desktop_summary_templates.dart';
+import 'package:agp/main.dart';
 import 'package:agp/ui/meetings/summary_template_picker.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
 import 'package:agp/ui/settings/summary_templates_settings.dart';
 import 'package:agp_agent/agp_agent.dart' show SummarySection, SummaryTemplate;
+import 'package:agp_memory/agp_memory.dart' show Meeting;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -178,6 +182,63 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(forNote?.noteScaffold, 'Done:\n\nDoing:\n\nBlockers:\n');
+    });
+
+    testWidgets('From template never trims a long draft', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1400, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      late DesktopController desktop;
+      await tester.runAsync(() async {
+        desktop = await DesktopController.open(_temp);
+        await desktop.importTranscript(
+          meeting: Meeting(
+            id: 'm',
+            title: 'Weekly stand-up',
+            startedAt: DateTime.utc(2026, 12, 1),
+            timezone: 'UTC',
+          ),
+          sourceId: 'segment',
+          revision: 1,
+          text: 'Ana finished the login page.',
+        );
+      });
+      addTearDown(() => tester.runAsync(desktop.close));
+      await tester.pumpWidget(AgpApp(controller: desktop));
+      await tester.tap(find.text('Meetings'));
+      await tester.pumpAndSettle();
+      if (find.text('Add a meeting note').evaluate().isEmpty) {
+        await tester.tap(find.byKey(const ValueKey('meeting-panel-toggle')));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('Notes'));
+      await tester.pumpAndSettle();
+      final field = find.widgetWithText(TextField, 'Add a meeting note');
+
+      Future<void> applyStandUp() async {
+        await tester.tap(find.byKey(NoteTemplateButton.buttonKey));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Stand-up').last);
+        await tester.pumpAndSettle();
+      }
+
+      // Room left: headings go on top and the draft is kept below them.
+      await tester.enterText(field, 'Already typed.');
+      await applyStandUp();
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        'Done:\n\nDoing:\n\nBlockers:\n\nAlready typed.',
+      );
+
+      // No room: the draft stays exactly as typed and an error explains why.
+      final draft = 'x' * (maxMeetingNoteLength - 10);
+      await tester.enterText(field, draft);
+      await applyStandUp();
+      expect(tester.widget<TextField>(field).controller!.text, draft);
+      expect(
+        find.textContaining('No room for the “Stand-up” headings'),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('disabled picker while a summary builds', (tester) async {

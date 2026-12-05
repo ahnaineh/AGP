@@ -1159,10 +1159,16 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   void _startNoteFromTemplate(SummaryTemplate template) {
     final scaffold = template.noteScaffold;
     if (scaffold.isEmpty) return;
-    final typed = _noteEditor.text.trim();
-    var text = typed.isEmpty ? scaffold : '$scaffold\n$typed';
+    final typed = _noteEditor.text;
+    final text = typed.trim().isEmpty ? scaffold : '$scaffold\n$typed';
     if (text.length > maxMeetingNoteLength) {
-      text = text.substring(0, maxMeetingNoteLength);
+      // Never trim the draft to make room: leave it exactly as typed.
+      setState(
+        () => _noteError =
+            'No room for the “${template.name}” headings. Notes can be up to '
+            '$maxMeetingNoteLength characters.',
+      );
+      return;
     }
     final firstLineEnd = text.indexOf('\n');
     setState(() {
@@ -3238,27 +3244,34 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                         setState(() => _attachPassage = value ?? false),
                   ),
                 SizedBox(height: tokens.spaceXs),
-                Wrap(
-                  alignment: WrapAlignment.end,
-                  spacing: tokens.spaceSm,
-                  children: [
-                    if (_editingNoteId == null)
-                      NoteTemplateButton(
-                        templates: c.summaryTemplates,
-                        onSelected: _startNoteFromTemplate,
+                // One row, so the composer keeps its height in the narrow
+                // panel: the template button shrinks to its icon instead of
+                // wrapping onto a second line.
+                LayoutBuilder(
+                  builder: (context, constraints) => Row(
+                    children: [
+                      if (_editingNoteId == null)
+                        NoteTemplateButton(
+                          templates: c.summaryTemplates,
+                          onSelected: _startNoteFromTemplate,
+                          compact: constraints.maxWidth < 320,
+                        ),
+                      const Spacer(),
+                      if (_editingNoteId != null) ...[
+                        TextButton(
+                          onPressed: () => setState(_resetNoteDraft),
+                          child: const Text('Cancel edit'),
+                        ),
+                        SizedBox(width: tokens.spaceSm),
+                      ],
+                      FilledButton(
+                        onPressed: _saveNote,
+                        child: Text(
+                          _editingNoteId == null ? 'Save note' : 'Save edit',
+                        ),
                       ),
-                    if (_editingNoteId != null)
-                      TextButton(
-                        onPressed: () => setState(_resetNoteDraft),
-                        child: const Text('Cancel edit'),
-                      ),
-                    FilledButton(
-                      onPressed: _saveNote,
-                      child: Text(
-                        _editingNoteId == null ? 'Save note' : 'Save edit',
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),
