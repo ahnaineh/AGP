@@ -209,6 +209,7 @@ class SavedTurn {
   String encodedAnswer = '';
   RunStatus status = RunStatus.queued;
   String reason = '';
+  String? _providerRefusalMessage;
   bool bookmarked = false;
   List<StoredReport> reports = const [];
   Map<String, dynamic>? get answer {
@@ -244,7 +245,12 @@ class SavedTurn {
   String get failureDescription => switch (reason) {
     'provider_http' || 'provider_protocol_or_transport' => 'The provider request failed. Check network, model ID and account availability.',
     'provider_credential_in_content' => 'The answer was blocked because a message contained the provider credential.',
-    'provider_auth' => 'The provider rejected the key or its permissions. Reconnect with an authorized key.',
+    'provider_auth' =>
+      'The provider rejected the API key. Check it in Settings → AI models.',
+    'provider_forbidden' => [
+      "The provider refused this request for this key or model. Check the model's access and your account's limits or guardrails in Settings → AI models.",
+      ?_providerRefusalMessage,
+    ].join(' '),
     'chatgpt_authorization' =>
       'Reconnect ChatGPT and allow Duo to use your plan.',
     'chatgpt_limit' => 'Your ChatGPT plan or app limit was reached. Check ChatGPT Settings → Usage.',
@@ -769,13 +775,21 @@ class DesktopController extends ChangeNotifier {
         }
       });
 
-  void _connectionUpdated(String id) {
+  void _connectionUpdated(String id, {bool keepDirectChat = false}) {
     _resolvedRoutes.removeWhere((route, _) => route.connectionId == id);
     final route = providerRoute(ProviderRole.chat);
     if (route?.connectionId == id) {
       _setConnection(_resolveRoute(route!), profileId: id);
     } else if (_connectedProfileId == id) {
-      _setConnection(null);
+      final previous = configuration;
+      final direct = keepDirectChat && previous != null
+          ? _resolveRoute((
+              connectionId: id,
+              model: previous.modelId,
+              upstream: previous.upstream,
+            ))
+          : null;
+      _setConnection(direct, profileId: direct == null ? null : id);
     }
     if (providerRoute(ProviderRole.memory)?.connectionId == id) {
       _resetMemoryConsent();
@@ -836,6 +850,8 @@ class DesktopController extends ChangeNotifier {
   /// account (summary), read together with its sources.
   bool sourcesMeetingHasAccount = false;
   List<SavedTurn> turns = [];
+  // Provider messages may echo request text. Keep them in this session only.
+  final _providerRefusalMessages = <String, String>{};
   List<Object> timeline = [];
   DesktopNotes? _notes;
   DesktopNotes get notes => _notes!;
@@ -906,6 +922,9 @@ class DesktopController extends ChangeNotifier {
   CancellationController? _cancellation;
   Completer<void>? _active;
   Future<bool> Function(String)? _activeUsesMeeting;
+  // Why the active answer was cancelled. The first cause wins, so a deletion
+  // or retention expiry after Stop still reads "Answer cancelled".
+  Future<String>? _cancelCause;
   void Function(String)? _allowLateRetentionCitation;
   bool _closing = false;
   Future<void>? _closeFuture;
@@ -1179,10 +1198,14 @@ class DesktopController extends ChangeNotifier {
         case RunChanged(:final runId, :final status, :final reason):
           byRun[runId]?.status = status;
           byRun[runId]?.reason = reason;
+          byRun[runId]?._providerRefusalMessage = reason == 'provider_forbidden'
+              ? _providerRefusalMessages[runId]
+              : null;
         case TurnBookmarkChanged(:final runId, :final bookmarked):
           byRun[runId]?.bookmarked = bookmarked;
         case TurnDeleted(:final runId):
           items.remove(byRun.remove(runId));
+          _providerRefusalMessages.remove(runId);
         default:
           break;
       }
@@ -1271,7 +1294,11 @@ class DesktopController extends ChangeNotifier {
     String? baseUrl,
   }) => _changeProviderProfile(() async {
     final compatible = provider == LiveProvider.openaiCompatible;
-    var credential = !authorizeForSession
+    final replacesConnectedKey =
+        id != null &&
+        _connectionCredentials[id]?.provider == provider &&
+        keyChange == ProfileKeyChange.remember;
+    var credential = !authorizeForSession && !replacesConnectedKey
         ? null
         : compatible
         ? compatibleCredential(
@@ -1330,7 +1357,9 @@ class DesktopController extends ChangeNotifier {
     } else if (id != null) {
       _connectionCredentials.remove(id);
     }
-    if (id != null || credential != null) _connectionUpdated(saved.id);
+    if (id != null || credential != null) {
+      _connectionUpdated(saved.id, keepDirectChat: replacesConnectedKey);
+    }
     if (credential != null &&
         notice == null &&
         (keyChange == ProfileKeyChange.remember ||
@@ -1706,12 +1735,25 @@ class DesktopController extends ChangeNotifier {
     meetingDeletionError = null;
     notifyListeners();
     try {
-      final cancelAnswer =
-          !byRetention || (await _activeUsesMeeting?.call(id) ?? false);
-      if (cancelAnswer) {
-        cancel();
+      final usesMeeting = _activeUsesMeeting;
+      final bool cancelAnswer;
+      if (!byRetention) {
+        // Cancel before any lookup. The lookup reads the archive, so it waits
+        // for an answer publication that holds the archive transaction. The
+        // cancellation makes that publication roll back instead of commit.
+        cancelAnswer = true;
+        final cause = Completer<String>();
+        _cancelFor(cause.future);
+        cause.complete(_deletionCause(usesMeeting, id));
+        // Decided before the meeting is gone, while the lookup still sees it.
+        await cause.future;
       } else {
-        _allowLateRetentionCitation?.call(id);
+        cancelAnswer = await usesMeeting?.call(id) ?? false;
+        if (cancelAnswer) {
+          _cancelFor(Future.value('evidence_withdrawn'));
+        } else {
+          _allowLateRetentionCitation?.call(id);
+        }
       }
       // This is the publication fence. Late transcription, synthesis, and
       // answer publication cannot put the retired archive evidence back.
@@ -2467,6 +2509,7 @@ class DesktopController extends ChangeNotifier {
     _active = Completer<void>();
     error = null;
     final cancellation = _cancellation = CancellationController();
+    _cancelCause = null;
     bool isCancelled() => _closing || cancellation.token.isCancelled;
     notifyListeners();
     final attemptId = newId();
@@ -2506,6 +2549,7 @@ class DesktopController extends ChangeNotifier {
         }
       }
       started = true;
+      _providerRefusalMessages.remove(id);
       _activeRunId = id;
       if (isCancelled()) cancel();
       await refresh();
@@ -2622,6 +2666,11 @@ class DesktopController extends ChangeNotifier {
       final compactionProvider = hasCompactionOverride
           ? providerForRole(ProviderRole.compaction)
           : null;
+      final compactionUsesChatRoute =
+          !hasCompactionOverride ||
+          (identical(compactionProvider?.credential, config.credential) &&
+              compactionProvider?.modelId == config.modelId &&
+              compactionProvider?.upstream == config.upstream);
       final compactionRegistration = retryRunId != null
           ? null
           : !hasCompactionOverride
@@ -2685,8 +2734,17 @@ class DesktopController extends ChangeNotifier {
                               cancel: cancellation.token,
                             );
                       } on AgentFailure catch (error) {
+                        // A 403 can be specific to the summarization request.
+                        if (compactionUsesChatRoute &&
+                            error.isProviderAuthorizationFailure &&
+                            error.code != 'provider_forbidden') {
+                          rethrow;
+                        }
                         // A failed summary falls back to plain history.
-                        if (error.code.startsWith('provider_')) return null;
+                        if (error.isProviderAuthorizationFailure ||
+                            error.code.startsWith('provider_')) {
+                          return null;
+                        }
                         rethrow;
                       } finally {
                         checkCompactionDispatch = null;
@@ -2851,7 +2909,7 @@ class DesktopController extends ChangeNotifier {
           _writer,
           id,
           RunStatus.cancelled,
-          reason: 'cancelled',
+          reason: await _cancelReason(),
         );
       } else if (released != null) {
         await memory.publishWithCitations(
@@ -2994,6 +3052,10 @@ class DesktopController extends ChangeNotifier {
           RunStatus.failed,
           reason: outcome.failure ?? 'execution_failed',
         );
+        if (outcome.providerRefusalMessage case final message?
+            when !fromOtherApp) {
+          _providerRefusalMessages[id] = message;
+        }
       }
     } catch (e) {
       // Never expose provider bodies, headers, credentials or raw exceptions.
@@ -3019,7 +3081,9 @@ class DesktopController extends ChangeNotifier {
           _writer,
           id,
           cancelled ? RunStatus.cancelled : RunStatus.failed,
-          reason: cancelled ? 'cancelled' : failure ?? 'host_execution_failed',
+          reason: cancelled
+              ? await _cancelReason()
+              : failure ?? 'host_execution_failed',
         );
       }
     } finally {
@@ -3032,6 +3096,7 @@ class DesktopController extends ChangeNotifier {
         _cancelWrite = null;
         _activeRunId = null;
         _activeUsesMeeting = null;
+        _cancelCause = null;
         _allowLateRetentionCitation = null;
         _cancellation = null;
         try {
@@ -3182,7 +3247,15 @@ class DesktopController extends ChangeNotifier {
 
   bool get canStopAnswer => busy && _cancellation != null;
 
-  void cancel() {
+  /// Stops the active answer. The chat says "Answer cancelled".
+  void cancel() => _cancelFor(null);
+
+  /// Cancels the active answer. [cause] is the saved reason, unless something
+  /// already cancelled this answer: the first cause is kept.
+  void _cancelFor(Future<String>? cause) {
+    if (_cancellation != null) {
+      _cancelCause ??= cause ?? Future.value('cancelled');
+    }
     _cancellation?.cancel();
     final id = _activeRunId;
     if (id != null) agentActions.cancelRun(id);
@@ -3191,6 +3264,27 @@ class DesktopController extends ChangeNotifier {
       // holds the transaction, its SQLite commit filter sees the token first.
       final write = _cancelWrite = chat.cancel(_writer, id);
       unawaited(write.catchError((Object _) {}));
+    }
+  }
+
+  /// The saved reason for the active answer's cancellation.
+  Future<String> _cancelReason() async {
+    final cause = _cancelCause;
+    return cause == null ? 'cancelled' : await cause;
+  }
+
+  /// Why a manual deletion cancelled the answer: the chat says the meeting
+  /// was deleted only if the answer relied on it.
+  static Future<String> _deletionCause(
+    Future<bool> Function(String)? usesMeeting,
+    String meeting,
+  ) async {
+    try {
+      return await usesMeeting?.call(meeting) == true
+          ? 'evidence_withdrawn'
+          : 'cancelled';
+    } catch (_) {
+      return 'cancelled';
     }
   }
 

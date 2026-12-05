@@ -1454,6 +1454,8 @@ class ChatViewState extends State<ChatView> {
               minimumSize: const Size(0, 32),
             ),
           ),
+        if (answer?['status'] == 'partial')
+          _PartialAnswerChip(hasSources: sourceCount > 0),
         if (preferences.isNotEmpty)
           TextButton.icon(
             onPressed: () => widget.onAct(
@@ -1480,6 +1482,44 @@ class ChatViewState extends State<ChatView> {
             onFinished: () => _freshAnswerIds.remove(turn.runId),
           ),
       ],
+    );
+  }
+}
+
+class _PartialAnswerChip extends StatelessWidget {
+  const _PartialAnswerChip({required this.hasSources});
+
+  final bool hasSources;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final explanation = hasSources
+        ? 'Duo could not confirm every part of this question. '
+              'Open the sources before relying on it.'
+        : 'Duo could not confirm every part of this question, and this answer '
+              'has no sources. Ask again or check the meeting yourself.';
+    return Semantics(
+      label: explanation,
+      container: true,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: explanation,
+        child: Chip(
+          avatar: Icon(
+            Icons.info_outline_rounded,
+            size: 14,
+            color: tokens.warning,
+          ),
+          label: const Text('Partial answer'),
+          labelStyle: Theme.of(context).textTheme.labelSmall
+              ?.copyWith(color: tokens.warning),
+          backgroundColor: tokens.warningSoft,
+          side: BorderSide.none,
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+      ),
     );
   }
 }
@@ -1534,6 +1574,8 @@ class _TurnTerminalNotice extends StatelessWidget {
     final isFailed = turn.status == RunStatus.failed;
     final message = switch (turn.status) {
       RunStatus.failed => turn.failureDescription,
+      RunStatus.cancelled when turn.reason == 'evidence_withdrawn' =>
+        turn.failureDescription,
       RunStatus.cancelled => 'Answer cancelled.',
       _ => 'The answer was interrupted.',
     };

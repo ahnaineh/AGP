@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:agp/desktop_controller.dart';
+import 'package:agp/desktop_provider_profiles.dart';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
@@ -65,6 +66,161 @@ http.Response _response(LiveProvider provider, String text, {int input = 8}) =>
     );
 
 void main() {
+  test(
+    'a rejected chat key during compaction stops before answering',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'agp-compaction-auth-',
+      );
+      final desktop = await DesktopController.open(directory);
+      addTearDown(() async {
+        await desktop.close();
+        await directory.delete(recursive: true);
+      });
+      desktop.configure(
+        SessionProvider(LiveProvider.openai, _model, 'mock-only'),
+      );
+      var reject = false;
+      final rejectedCompactions = <bool>[];
+      final client = MockClient((request) async {
+        final compaction = request.body.contains(
+          'Write a short continuation note',
+        );
+        if (reject) {
+          rejectedCompactions.add(compaction);
+          return http.Response('{}', 401);
+        }
+        expect(compaction, isFalse);
+        return _response(
+          LiveProvider.openai,
+          '{"answer":"Recorded.","citations":[]}',
+        );
+      });
+      addTearDown(client.close);
+      // The next question exceeds the 16-turn history window.
+      for (var i = 0; i < 17; i++) {
+        await desktop.ask('Project discussion $i', client: client);
+        expect(desktop.turns.last.status, RunStatus.succeeded);
+      }
+      reject = true;
+      await desktop.ask('Follow up on the discussion.', client: client);
+      expect(rejectedCompactions, [true]);
+      expect(desktop.turns.last.status, RunStatus.failed);
+      expect(desktop.turns.last.reason, 'provider_auth');
+      expect(desktop.turns.last.answer, isNull);
+    },
+  );
+
+  for (final (summaryModel, summaryUpstream, status) in [
+    ('fixture/summary', 'chat-upstream', 403),
+    ('fixture/chat', 'summary-upstream', 403),
+    ('fixture/chat', 'chat-upstream', 403),
+    ('fixture/chat', 'summary-upstream', 401),
+  ]) {
+    test(
+      'compaction HTTP $status on $summaryModel via $summaryUpstream leaves chat usable',
+      () async {
+        final directory = await Directory.systemTemp.createTemp(
+          'agp-compaction-route-',
+        );
+        final desktop = await DesktopController.open(directory);
+        addTearDown(() async {
+          await desktop.close();
+          await directory.delete(recursive: true);
+        });
+        const provider = LiveProvider.openrouter;
+        const chatModel = 'fixture/chat';
+        const chatUpstream = 'chat-upstream';
+        const key = 'synthetic-shared-route-key';
+        await desktop.saveProviderProfile(
+          name: 'Shared OpenRouter',
+          provider: provider,
+          model: chatModel,
+          keyChange: ProfileKeyChange.keep,
+          key: key,
+          authorizeForSession: true,
+        );
+        final id = desktop.providerProfiles.single.id;
+        await desktop.assignProviderRole(ProviderRole.chat, (
+          connectionId: id,
+          model: chatModel,
+          upstream: chatUpstream,
+        ));
+        await desktop.assignProviderRole(ProviderRole.compaction, (
+          connectionId: id,
+          model: summaryModel,
+          upstream: summaryUpstream,
+        ));
+        expect(
+          desktop.providerForRole(ProviderRole.compaction)?.credential,
+          same(desktop.configuration?.credential),
+        );
+
+        final calls = <bool>[];
+        var followUp = false;
+        final client = MockClient((request) async {
+          expect(request.headers['authorization'], 'Bearer $key');
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final routing = body['provider'] as Map<String, dynamic>;
+          final compacting = request.body.contains(
+            'Write a short continuation note',
+          );
+          expect(body['model'], compacting ? summaryModel : chatModel);
+          expect(routing['only'], [
+            compacting ? summaryUpstream : chatUpstream,
+          ]);
+          if (followUp) calls.add(compacting);
+          if (compacting) {
+            return http.Response(
+              '{"error":{"message":"Summary refused"}}',
+              status,
+            );
+          }
+          if (followUp) {
+            expect(request.body, contains('Project discussion 16'));
+            expect(
+              request.body,
+              isNot(contains('Summary of our earlier conversation')),
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'model': chatModel,
+              'choices': [
+                {
+                  'finish_reason': 'stop',
+                  'message': {
+                    'role': 'assistant',
+                    'content': '{"answer":"Recorded.","citations":[]}',
+                  },
+                },
+              ],
+            }),
+            200,
+          );
+        });
+        addTearDown(client.close);
+        for (var i = 0; i < 17; i++) {
+          await desktop.ask('Project discussion $i', client: client);
+          expect(
+            desktop.turns.last.status,
+            RunStatus.succeeded,
+            reason: desktop.turns.last.reason,
+          );
+        }
+        followUp = true;
+        await desktop.ask('Follow up on the discussion.', client: client);
+        expect(calls, [true, false]);
+        expect(
+          desktop.turns.last.status,
+          RunStatus.succeeded,
+          reason: desktop.turns.last.reason,
+        );
+        expect(desktop.turns.last.answer?['text'], 'Recorded.');
+      },
+    );
+  }
+
   test(
     'long-lived desktop chat bounds requests and continues on a reopened provider',
     () async {

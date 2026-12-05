@@ -18,6 +18,7 @@ export 'src/assistant.dart'
         HostToolException,
         ParsedAnswer,
         parseFinalAnswer,
+        readablePartialAnswer,
         PersonalMemoryItem,
         PersonalMemoryStore,
         SemanticScores,

@@ -6,6 +6,7 @@ import 'package:genkit/genkit.dart';
 import 'package:schemantic/schemantic.dart';
 
 import 'core.dart';
+import 'live_provider.dart' show ProviderHttpFailure;
 import 'presentation.dart';
 import 'prompts.dart';
 import 'query_translation.dart';
@@ -308,6 +309,7 @@ class AssistantOutcome {
   AssistantOutcome({
     this.answer,
     this.failure,
+    this.providerRefusalMessage,
     required List<TurnUsage> usage,
     required this.modelCalls,
     required this.toolCalls,
@@ -334,6 +336,7 @@ class AssistantOutcome {
   /// Web searches that ran (approved or allowed).
   final int webSearches;
   final String? failure;
+  final String? providerRefusalMessage;
   final List<TurnUsage> usage;
   final int modelCalls, toolCalls, encodingCalls, recoveredErrors;
 
@@ -429,7 +432,7 @@ class AssistantAgent<C> {
 
   /// Translates each search query into the languages of the archive, so a
   /// question finds meetings held in another language. Null searches the
-  /// query as written. A failed translation searches it as written too.
+  /// query as written. A recoverable translation failure uses that query too.
   final QueryTranslator? queryTranslator;
   final UserNotesReader? userNotes;
   final void Function(List<UserNote> notes)? onUserNotesShown;
@@ -545,24 +548,28 @@ class AssistantAgent<C> {
         jsonEncode(messages.map((m) => m.toJson()).toList()).length +
         (withTools ? toolSize : 0);
 
-    AssistantOutcome outcome({AssistantAnswer? answer, String? failure}) =>
-        AssistantOutcome(
-          answer: answer,
-          usedPrivateEvidence: toolbox.usedPrivateEvidence,
-          usedWeb: toolbox.usedWeb,
-          webSearches: toolbox.webSearches,
-          failure: failure,
-          usage: usage,
-          modelCalls: models,
-          toolCalls: tools,
-          encodingCalls: toolbox.encodings,
-          translationCalls: toolbox.translations,
-          recoveredErrors: errors,
-          peakContextCharacters: peak,
-          saved: toolbox.saved,
-          forgotten: toolbox.forgotten,
-          notesWritten: toolbox.notesWritten,
-        );
+    AssistantOutcome outcome({
+      AssistantAnswer? answer,
+      String? failure,
+      String? providerRefusalMessage,
+    }) => AssistantOutcome(
+      answer: answer,
+      usedPrivateEvidence: toolbox.usedPrivateEvidence,
+      usedWeb: toolbox.usedWeb,
+      webSearches: toolbox.webSearches,
+      failure: failure,
+      providerRefusalMessage: providerRefusalMessage,
+      usage: usage,
+      modelCalls: models,
+      toolCalls: tools,
+      encodingCalls: toolbox.encodings,
+      translationCalls: toolbox.translations,
+      recoveredErrors: errors,
+      peakContextCharacters: peak,
+      saved: toolbox.saved,
+      forgotten: toolbox.forgotten,
+      notesWritten: toolbox.notesWritten,
+    );
 
     try {
       check();
@@ -844,6 +851,19 @@ class AssistantAgent<C> {
         usage.add(TurnUsage(models, response.usage));
         // Genkit reports a failed model call on the response, not by throwing.
         switch (response.cause) {
+          case RecoverableReplyFailure()
+              when (!forced ||
+                      (singleRetrieval && budget.remainingModelCalls > 0)) &&
+                  errors < maxRecoverableErrors:
+            // Like a malformed answer: the model is asked to reply again.
+            errors++;
+            messages.add(
+              Message(
+                role: Role.user,
+                content: [TextPart(text: unusableReplyNotice)],
+              ),
+            );
+            continue;
           case final AgentFailure failure:
             throw failure;
           case final Object _:
@@ -881,13 +901,15 @@ class AssistantAgent<C> {
               );
               continue;
             }
-            if (text.trim().isEmpty) {
+            // A cut-off JSON reply keeps only the readable part of its answer.
+            final readable = readablePartialAnswer(text);
+            if (readable == null) {
               throw const AgentFailure('model_protocol');
             }
             return outcome(
               answer: await _release(
                 run,
-                text.trim(),
+                readable,
                 AnswerStatus.partial,
                 const [],
                 toolbox,
@@ -922,7 +944,10 @@ class AssistantAgent<C> {
             answer: await _release(
               run,
               parsed.answer,
-              parsed.status,
+              // A claim whose citation was stripped is no longer supported.
+              unknown.isNotEmpty && parsed.status == AnswerStatus.answered
+                  ? AnswerStatus.partial
+                  : parsed.status,
               parsed.citations.where((h) => !unknown.contains(h)).toList(),
               toolbox,
               presentation: parsed.presentation,
@@ -1043,18 +1068,23 @@ class AssistantAgent<C> {
     } catch (error) {
       if (usage.length < models) usage.add(TurnUsage(models, null));
       run.cancel();
+      final failure = deadline != null && !DateTime.now().isBefore(deadline)
+          ? 'deadline'
+          : controller.token.isCancelled
+          ? 'cancelled'
+          : error is AgentFailure
+          ? error.code
+          : error is MemoryException
+          ? error.code
+          : error is CancelledException
+          ? 'cancelled'
+          : 'execution_failed';
       return outcome(
-        failure: deadline != null && !DateTime.now().isBefore(deadline)
-            ? 'deadline'
-            : controller.token.isCancelled
-            ? 'cancelled'
-            : error is AgentFailure
-            ? error.code
-            : error is MemoryException
-            ? error.code
-            : error is CancelledException
-            ? 'cancelled'
-            : 'execution_failed',
+        failure: failure,
+        providerRefusalMessage:
+            failure == 'provider_forbidden' && error is ProviderHttpFailure
+            ? error.refusalMessage
+            : null,
       );
     } finally {
       timer?.cancel();
@@ -1510,6 +1540,112 @@ ParsedAnswer? parseFinalAnswer(String raw) {
   }
   return ParsedAnswer(answer, status, citations, decoded['presentation']);
 }
+
+/// The readable text of a reply that could not be parsed, or null if it has
+/// none. Plain text is kept as it is. A JSON object, even one cut off
+/// mid-string, gives the decoded prefix of its top-level `answer` string, or
+/// of its `text` alias.
+String? readablePartialAnswer(String raw) {
+  var body = raw.trim();
+  final fence = RegExp(r'^```[A-Za-z]*\s*').firstMatch(body);
+  if (fence != null) body = body.substring(fence.end);
+  if (!body.startsWith('{')) {
+    return raw.trim().isEmpty ? null : raw.trim();
+  }
+  final fields = _topLevelStrings(body);
+  final answer = (fields['answer'] ?? fields['text'])?.trim();
+  return answer == null || answer.isEmpty ? null : answer;
+}
+
+/// Top-level string fields of a JSON object that may be cut off. A string
+/// cut off mid-way gives its decoded prefix. Scanning stops at the cut.
+Map<String, String> _topLevelStrings(String json) {
+  final fields = <String, String>{};
+  var i = 1; // After the opening brace.
+  var depth = 1;
+  String? key;
+  var expectKey = true;
+
+  // Decodes the string starting after the quote at [i]. Returns the text and
+  // the index after the closing quote, or the input length if it was cut.
+  (String, int) readString(int start) {
+    final out = StringBuffer();
+    var j = start;
+    while (j < json.length) {
+      final ch = json[j];
+      if (ch == '"') return (out.toString(), j + 1);
+      if (ch != r'\') {
+        out.write(ch);
+        j++;
+        continue;
+      }
+      if (j + 1 >= json.length) break;
+      final esc = json[j + 1];
+      switch (esc) {
+        case 'n':
+          out.write('\n');
+        case 't':
+          out.write('\t');
+        case 'r':
+          out.write('\r');
+        case 'b':
+          out.write('\b');
+        case 'f':
+          out.write('\f');
+        case 'u':
+          if (j + 6 > json.length) return (out.toString(), json.length);
+          final code = int.tryParse(json.substring(j + 2, j + 6), radix: 16);
+          if (code == null) return (out.toString(), json.length);
+          out.writeCharCode(code);
+          j += 6;
+          continue;
+        default:
+          out.write(esc); // `"`, `\` and `/`.
+      }
+      j += 2;
+    }
+    return (out.toString(), json.length);
+  }
+
+  while (i < json.length && depth > 0) {
+    final ch = json[i];
+    if (ch == '"') {
+      final (text, next) = readString(i + 1);
+      if (depth == 1) {
+        if (expectKey) {
+          key = text;
+        } else if (key != null) {
+          fields.putIfAbsent(key, () => text);
+          key = null;
+        }
+      }
+      i = next;
+      continue;
+    }
+    if (ch == '{' || ch == '[') {
+      depth++;
+    } else if (ch == '}' || ch == ']') {
+      depth--;
+    } else if (depth == 1 && ch == ':') {
+      expectKey = false;
+    } else if (depth == 1 && ch == ',') {
+      expectKey = true;
+      key = null;
+    }
+    i++;
+  }
+  // A cut-off surrogate pair leaves a lone high surrogate; drop it.
+  return {
+    for (final MapEntry(:key, :value) in fields.entries)
+      key:
+          value.isNotEmpty &&
+              _isHighSurrogate(value.codeUnitAt(value.length - 1))
+          ? value.substring(0, value.length - 1)
+          : value,
+  };
+}
+
+bool _isHighSurrogate(int unit) => unit >= 0xD800 && unit <= 0xDBFF;
 
 // Model generation and query encoding stop waiting on cancellation.
 Future<T> _withCancellation<T>(

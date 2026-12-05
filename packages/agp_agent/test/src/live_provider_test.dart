@@ -182,6 +182,96 @@ void main() {
     expect(requests, 1);
   });
 
+  for (final status in [401, 403]) {
+    test('OpenRouter HTTP $status fails without retrying', () async {
+      var requests = 0;
+      final message = status == 401
+          ? 'User not found.'
+          : 'Model unavailable to this key.';
+      final client = MockClient((_) async {
+        requests++;
+        return http.Response(
+          '{"error":{"message":"$message","code":$status}}',
+          status,
+        );
+      });
+      addTearDown(client.close);
+      final registration = LiveModelRegistration(
+        ai: ai,
+        provider: LiveProvider.openrouter,
+        credential: ProviderCredential(
+          LiveProvider.openrouter,
+          'fixture-invalid-router-key',
+        ),
+        journal: journal,
+        modelName: 'aion-labs/aion-3.5',
+        upstream: 'fixture',
+        client: client,
+      );
+      await expectLater(
+        registration.generate(structured),
+        throwsA(
+          isA<ProviderHttpFailure>()
+              .having((e) => e.statusCode, 'statusCode', status)
+              .having(
+                (e) => e.code,
+                'code',
+                status == 401 ? 'provider_auth' : 'provider_forbidden',
+              )
+              .having(
+                (e) => e.refusalMessage,
+                'refusalMessage',
+                status == 403 ? message : null,
+              ),
+        ),
+      );
+      expect(requests, 1);
+    });
+  }
+
+  for (final status in [401, 403]) {
+    test(
+      'OpenRouter HTTP $status fails before its error body completes',
+      () async {
+        final body = StreamController<List<int>>();
+        final client = MockClient.streaming((_, _) async {
+          body.add(utf8.encode('{"error":{"message":'));
+          return http.StreamedResponse(body.stream, status);
+        });
+        addTearDown(() {
+          client.close();
+          unawaited(body.close());
+        });
+        final registration = LiveModelRegistration(
+          ai: ai,
+          provider: LiveProvider.openrouter,
+          credential: ProviderCredential(
+            LiveProvider.openrouter,
+            'fixture-invalid-router-key',
+          ),
+          journal: journal,
+          modelName: 'aion-labs/aion-3.5',
+          upstream: 'fixture',
+          client: client,
+          limits: const ProviderLimits(timeout: Duration(milliseconds: 300)),
+        );
+        await expectLater(
+          registration.generate(structured).timeout(const Duration(seconds: 1)),
+          throwsA(
+            isA<ProviderHttpFailure>()
+                .having(
+                  (e) => e.code,
+                  'code',
+                  status == 401 ? 'provider_auth' : 'provider_forbidden',
+                )
+                .having((e) => e.refusalMessage, 'refusalMessage', isNull),
+          ),
+        );
+        expect(registration.attemptedRequests, 1);
+      },
+    );
+  }
+
   test('an OpenRouter 404 with a generation ID keeps its reservation', () async {
     var requests = 0;
     final client = MockClient((_) async {
@@ -619,9 +709,48 @@ void main() {
     },
   );
 
+  for (final (reason, code) in [
+    ('API_KEY_INVALID', 'provider_auth'),
+    ('OTHER_BAD_REQUEST', 'provider_http'),
+  ]) {
+    test('Gemini HTTP 400 with $reason returns $code', () async {
+      final client = MockClient((request) async {
+        expect(request.headers['x-goog-api-key'], 'TEST-SECRET');
+        return http.Response(
+          jsonEncode({
+            'error': {
+              'code': 400,
+              'status': 'INVALID_ARGUMENT',
+              'message': 'Invalid request.',
+              'details': [
+                {'@type': 'type.googleapis.com/google.rpc.LocalizedMessage'},
+                {
+                  '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
+                  'reason': reason,
+                },
+              ],
+            },
+          }),
+          400,
+        );
+      });
+      addTearDown(client.close);
+      final registration = register(client, provider: LiveProvider.gemini);
+      await expectLater(
+        registration.generate(ModelRequest(messages: [])),
+        throwsA(
+          isA<ProviderHttpFailure>()
+              .having((e) => e.statusCode, 'statusCode', 400)
+              .having((e) => e.code, 'code', code),
+        ),
+      );
+      expect(registration.attemptedRequests, 1);
+    });
+  }
+
   for (final entry in {
     401: 'provider_auth',
-    403: 'provider_auth',
+    403: 'provider_forbidden',
     429: 'provider_rate_limit',
     500: 'provider_http',
     302: 'provider_http',
@@ -748,6 +877,124 @@ void main() {
       );
     },
   );
+  test('undecodable tool arguments reach the tool loop as raw text', () async {
+    // The model's mistake, not a transport failure: the assistant answers
+    // invalid_arguments and lets the model call the tool again.
+    final registration = register(
+      MockClient(
+        (r) async => http.Response(
+          jsonEncode(
+            openai([
+              {...call('lookup', {}, 'call-1'), 'arguments': '{"q": "pe'},
+            ]),
+          ),
+          200,
+        ),
+      ),
+    );
+    final response = await registration.generate(ModelRequest(messages: []));
+    expect(response.message!.toolRequests.single.input, '{"q": "pe');
+  });
+  for (final arguments in ['[]', '42', 'null']) {
+    test('tool arguments $arguments reach the tool loop as raw text', () async {
+      // Valid JSON, but not an object: the same invalid_arguments path as
+      // malformed JSON, not provider_unsupported_part.
+      final registration = register(
+        MockClient(
+          (r) async => http.Response(
+            jsonEncode(
+              openai([
+                {...call('lookup', {}, 'call-1'), 'arguments': arguments},
+              ]),
+            ),
+            200,
+          ),
+        ),
+      );
+      final response = await registration.generate(ModelRequest(messages: []));
+      expect(response.message!.toolRequests.single.input, arguments);
+    });
+  }
+  test('Gemini MALFORMED_FUNCTION_CALL can be asked again', () async {
+    final registration = register(
+      MockClient(
+        (r) async => http.Response(
+          jsonEncode({
+            'candidates': [
+              {'finishReason': 'MALFORMED_FUNCTION_CALL'},
+            ],
+          }),
+          200,
+        ),
+      ),
+      provider: LiveProvider.gemini,
+    );
+    await expectLater(
+      registration.generate(ModelRequest(messages: [])),
+      throwsA(
+        isA<RecoverableReplyFailure>().having(
+          (e) => e.code,
+          'code',
+          'model_protocol',
+        ),
+      ),
+    );
+  });
+  group('ChatGPT plan response.incomplete', () {
+    LiveModelRegistration plan(
+      Map<String, Object?> response,
+    ) => LiveModelRegistration(
+      ai: ai,
+      provider: LiveProvider.chatgpt,
+      credential: ProviderCredential.chatGpt(
+        'registration',
+        () async => 'PLAN-ACCESS',
+      ),
+      journal: journal,
+      modelName: 'gpt-6.1-terra',
+      client: MockClient(
+        (r) async => http.Response(
+          'data: ${jsonEncode({'type': 'response.incomplete', 'response': response})}\n\n',
+          200,
+          headers: {'content-type': 'text/event-stream'},
+        ),
+      ),
+    );
+
+    test('cut off by the output limit is a truncated reply', () async {
+      final response = await plan(
+        openai([
+          {...message('{"answer":"Jon'), 'status': 'incomplete'},
+        ], status: 'incomplete'),
+      ).generate(ModelRequest(messages: []));
+      expect(response.finishReason, FinishReason.length);
+      expect(response.message!.text, '{"answer":"Jon');
+    });
+
+    test('incomplete for another reason can be asked again', () async {
+      await expectLater(
+        plan({
+          ...openai([message('partial')], status: 'incomplete'),
+          'incomplete_details': {'reason': 'content_filter'},
+        }).generate(ModelRequest(messages: [])),
+        throwsA(isA<RecoverableReplyFailure>()),
+      );
+    });
+
+    test('a usage limit stays a usage limit', () async {
+      await expectLater(
+        plan({
+          'status': 'incomplete',
+          'error': {'code': 'usage_limit_reached'},
+        }).generate(ModelRequest(messages: [])),
+        throwsA(
+          isA<AgentFailure>()
+              .having((e) => e.code, 'code', 'chatgpt_limit')
+              .having((e) => e, 'type', isNot(isA<RecoverableReplyFailure>())),
+        ),
+      );
+    });
+  });
   test(
     'unverified transport failure retains reservation without retry',
     () async {

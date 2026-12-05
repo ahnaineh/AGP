@@ -725,8 +725,8 @@ class _Tools {
   final _translationFailed = <String>{};
 
   /// The query and its distinct translations, original first. One model call
-  /// per distinct query and set of target languages this turn; on any
-  /// failure, the query alone.
+  /// per distinct query and set of target languages this turn. Recoverable
+  /// failures fall back to the original query.
   Future<List<String>> _translated(String query) async {
     final translator = agent.queryTranslator;
     if (translator == null) return [query];
@@ -769,7 +769,7 @@ class _Tools {
         'wordings': wordings.length,
       });
     } on AgentFailure catch (e) {
-      if (e.code == 'cancelled') rethrow;
+      if (e.code == 'cancelled' || e.isProviderAuthorizationFailure) rethrow;
       _translationFailed.add(query);
       run.note('translate_query', {
         'status': 'error',

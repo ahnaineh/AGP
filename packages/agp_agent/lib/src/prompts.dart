@@ -139,6 +139,11 @@ const finalTurnNotice =
     'Answer with what you have found, using status "partial" if it is incomplete, '
     'and reply with only the JSON object.';
 
+const unusableReplyNotice =
+    'Your last reply could not be read: the tool call was malformed or the '
+    'reply was incomplete. Reply again: call a tool with valid JSON '
+    'arguments, or give only the final JSON object.';
+
 const malformedAnswerNotice =
     'Your reply was not the required JSON object. Reply again with only '
     '{"answer": "...", "status": "answered" | "partial" | "not_found", "citations": ["S1"]}';
