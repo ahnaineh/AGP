@@ -873,7 +873,7 @@ void main() {
         );
         expect(find.textContaining('not available on Windows'), findsNothing);
         expect(find.text('Record'), findsNothing);
-        expect(find.text('Import text'), findsOneWidget);
+        expect(find.text('Import a meeting'), findsOneWidget);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.windows),
     );

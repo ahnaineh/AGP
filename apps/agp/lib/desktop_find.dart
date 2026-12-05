@@ -145,80 +145,95 @@ List<FindItem> findActionItems({
     if (newChat != null)
       FindItem(
         group: FindGroup.actions,
-        title: 'New chat',
-        subtitle: 'Ask Duo a new question',
+        title: 'New question',
+        subtitle: 'Start over in Ask',
         icon: Icons.add_comment_outlined,
-        keywords: const ['ask', 'question', 'compose'],
+        keywords: const ['ask', 'question', 'compose', 'new chat', 'chat'],
         onSelected: newChat,
       ),
     if (startRecording != null)
       FindItem(
         group: FindGroup.actions,
-        title: 'Start recording',
+        title: 'Record',
+        subtitle: 'Record a meeting',
         icon: Icons.fiber_manual_record_outlined,
-        keywords: const ['record', 'capture', 'meeting', 'audio'],
+        keywords: const ['start recording', 'capture', 'meeting', 'audio'],
         enabled: canStartRecording,
         onSelected: startRecording,
       ),
     if (stopRecording != null)
       FindItem(
         group: FindGroup.actions,
-        title: 'Stop recording',
+        title: 'Stop',
+        subtitle: 'Stop the recording',
         icon: Icons.stop_circle_outlined,
-        keywords: const ['record', 'end', 'finish'],
+        keywords: const ['record', 'stop recording', 'end', 'finish'],
         onSelected: stopRecording,
       ),
     if (openChat != null)
       FindItem(
         group: FindGroup.actions,
-        title: 'Go to Ask',
+        title: 'Ask',
         icon: Icons.chat_bubble_outline_rounded,
         shortcut: '${mod}1',
-        keywords: const ['chat', 'conversation'],
+        keywords: const ['go to', 'chat', 'conversation'],
         onSelected: openChat,
       ),
     if (openMeetings != null)
       FindItem(
         group: FindGroup.actions,
-        title: 'Go to Meetings',
+        title: 'Meetings',
         icon: Icons.calendar_today_outlined,
         shortcut: '${mod}2',
-        keywords: const ['library'],
+        keywords: const ['go to', 'library'],
         onSelected: openMeetings,
       ),
     if (openMemory != null)
       FindItem(
         group: FindGroup.actions,
-        title: 'Go to Memory',
+        title: 'Memory',
         icon: Icons.auto_awesome_outlined,
         shortcut: '${mod}3',
-        keywords: const ['personal', 'remember'],
+        keywords: const ['go to', 'personal', 'remember'],
         onSelected: openMemory,
       ),
     if (openSettings != null)
       FindItem(
         group: FindGroup.actions,
-        title: 'Open Settings',
+        title: 'Settings',
         icon: Icons.tune_rounded,
         shortcut: '$mod,',
-        keywords: const ['preferences', 'appearance', 'theme', 'options'],
+        keywords: const [
+          'open settings',
+          'preferences',
+          'appearance',
+          'theme',
+          'options',
+        ],
         onSelected: openSettings,
       ),
     if (openConnections != null)
       FindItem(
         group: FindGroup.actions,
-        title: 'Open Connections',
+        title: 'AI models',
         subtitle: 'Models, keys and transcription',
         icon: Icons.hub_outlined,
-        keywords: const ['api', 'key', 'provider', 'model', 'openrouter'],
+        keywords: const [
+          'connections',
+          'api',
+          'key',
+          'provider',
+          'model',
+          'openrouter',
+        ],
         onSelected: openConnections,
       ),
     if (showBookmarks != null)
       FindItem(
         group: FindGroup.actions,
-        title: 'Show bookmarked answers',
+        title: 'Show saved answers',
         icon: Icons.bookmark_border_rounded,
-        keywords: const ['saved', 'bookmarks'],
+        keywords: const ['saved answers', 'bookmarks', 'bookmarked'],
         onSelected: showBookmarks,
       ),
     if (setThemeMode != null)
@@ -263,18 +278,19 @@ List<FindItem> findActionItems({
     if (meetingRecords != null)
       FindItem(
         group: FindGroup.actions,
-        title: 'Meeting records',
+        title: 'Manage recordings',
         subtitle: 'Organize meetings and their recordings',
         icon: Icons.video_library_outlined,
-        keywords: const ['recordings', 'media', 'organize', 'files'],
+        keywords: const ['meeting records', 'saved media', 'organize', 'files'],
         onSelected: meetingRecords,
       ),
     if (headsUp != null)
       FindItem(
         group: FindGroup.actions,
-        title: 'Meeting heads-up',
+        title: 'Heads Up',
+        subtitle: 'Open items across your meetings',
         icon: Icons.flag_outlined,
-        keywords: const ['follow-ups', 'actions', 'decisions'],
+        keywords: const ['heads-up', 'follow-ups', 'actions', 'decisions'],
         onSelected: headsUp,
       ),
   ];

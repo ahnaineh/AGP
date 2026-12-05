@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:agp/ui/find/find_palette.dart';
 import 'package:agp/ui/shell/agp_sidebar.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/main.dart';
@@ -171,7 +172,7 @@ void main() {
 
         // Chat destination. Import moved out of the sidebar to Meetings.
         await tapNav('Ask');
-        expect(find.text('Import text'), findsNothing);
+        expect(find.text('Import a meeting'), findsNothing);
         expect(find.byType(AlertDialog), findsNothing);
 
         // Meetings destination
@@ -181,7 +182,7 @@ void main() {
           findsOneWidget,
         );
         // The Meetings header now carries Import at every width.
-        expect(find.text('Import text'), findsOneWidget);
+        expect(find.text('Import a meeting'), findsOneWidget);
         expect(find.byType(AlertDialog), findsNothing);
 
         // Memory destination
@@ -257,7 +258,7 @@ void main() {
 
       // The sidebar is Record/Ask or find, the three destinations, recent
       // meetings and Settings: nothing else.
-      expect(inSidebar(find.text('Import text')), findsNothing);
+      expect(inSidebar(find.text('Import a meeting')), findsNothing);
       expect(inSidebar(find.text('Saved answers')), findsNothing);
       expect(inSidebar(find.text('On this device')), findsNothing);
       expect(inSidebar(find.byIcon(Icons.lock_outline_rounded)), findsNothing);
@@ -269,15 +270,24 @@ void main() {
       // Import: the Meetings header and Ctrl+K.
       await tester.tap(inSidebar(find.text('Meetings')));
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(TextButton, 'Import text'), findsOneWidget);
+      expect(
+        find.widgetWithText(TextButton, 'Import a meeting'),
+        findsOneWidget,
+      );
       await ctrlK('import');
-      expect(find.text('Import a meeting'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(FindPalette),
+          matching: find.text('Import a meeting'),
+        ),
+        findsOneWidget,
+      );
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
 
       // Saved answers: Ctrl+K opens the saved view in Ask.
       await ctrlK('bookmarked');
-      await tester.tap(find.text('Show bookmarked answers'));
+      await tester.tap(find.text('Show saved answers'));
       await tester.pumpAndSettle();
       expect(find.text('Saved answers'), findsOneWidget);
 

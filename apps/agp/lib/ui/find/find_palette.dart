@@ -472,7 +472,7 @@ class _FindPaletteState extends State<FindPalette> {
                                 border: InputBorder.none,
                                 enabledBorder: InputBorder.none,
                                 focusedBorder: InputBorder.none,
-                                hintText: 'Search meetings, chats and actions',
+                                hintText: 'Search or ask',
                                 hintStyle: theme.textTheme.bodyLarge?.copyWith(
                                   color: tokens.textMuted,
                                 ),

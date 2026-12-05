@@ -763,7 +763,7 @@ class ChatViewState extends State<ChatView> {
                               ),
                             if (_inspector case final session? when !desk)
                               IconButton(
-                                tooltip: 'Transcript evidence',
+                                tooltip: 'Sources',
                                 onPressed: () => showEvidenceDialog(
                                   context,
                                   _visibleEvidence(session.entry)
@@ -872,7 +872,7 @@ class ChatViewState extends State<ChatView> {
                               ),
                               const SizedBox(height: 10),
                               Text(
-                                'No bookmarked answers',
+                                'No saved answers',
                                 style: theme.textTheme.bodyMedium?.copyWith(
                                   color: tokens.textMuted,
                                 ),
@@ -1807,8 +1807,8 @@ class _EmptyChatWelcome extends StatelessWidget {
                 const SizedBox(height: 8),
                 _FirstRunStep(
                   number: 3,
-                  title: 'Or import a transcript',
-                  subtitle: 'Paste meeting text or open a file.',
+                  title: 'Or import a meeting',
+                  subtitle: 'Paste text, or open a transcript, audio or video.',
                   actionLabel: onImportTranscript == null ? null : 'Import',
                   onAction: busy ? null : onImportTranscript,
                 ),
