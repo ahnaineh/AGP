@@ -6,7 +6,7 @@ import 'package:genkit/genkit.dart';
 import 'package:schemantic/schemantic.dart';
 
 import 'core.dart';
-import 'live_provider.dart' show ProviderHttpFailure;
+import 'live_provider.dart' show ProviderHttpFailure, messageForContextBudget;
 import 'presentation.dart';
 import 'prompts.dart';
 import 'query_translation.dart';
@@ -559,7 +559,7 @@ class AssistantAgent<C> {
     }
 
     int size({bool withTools = true}) =>
-        jsonEncode(messages.map((m) => m.toJson()).toList()).length +
+        jsonEncode(messages.expand(messageForContextBudget).toList()).length +
         (withTools ? toolSize : 0);
 
     AssistantOutcome outcome({
