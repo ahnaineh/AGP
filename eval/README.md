@@ -108,15 +108,17 @@ means the endpoint supplies the default.
 Plan runs report input, output, and cached tokens, with zero per-call charges.
 `--list-price-per-mtok in,out` estimates list price in USD per million input and
 output tokens, with cached tokens included in the input. The spend ledger counts
-calls with unknown token usage under `usage_missing` and flags the affected token
-totals and list-price estimate as lower bounds. Usage reported by an incomplete
-reply counts even when the next attempt succeeds. Replay journals use the
-original exchange durations.
+calls with unknown input or output usage under `usage_missing` and flags the
+affected totals and estimate as lower bounds. When no call reports cached tokens,
+the provider's cached total is `null`. Missing cache counts also flag token
+totals as lower bounds. Reported usage counts for incomplete replies and refusals.
+Replay journals use the original exchange durations.
 
-An authorization failure (ChatGPT HTTP 401/403 or OpenRouter HTTP 401) saves the
-partial results and exits 77. A live subscription usage-limit stop saves the
-partial results and exits 1. Use `--only` with a fresh output path to resume
-selected questions.
+An authorization failure saves the partial results and exits 77. This includes
+ChatGPT HTTP 401/403, rejected ChatGPT refresh grants, OpenRouter HTTP 401, and
+Claude Code sign-in errors. A live subscription usage-limit stop saves the partial
+results and exits 1. Use `--only` with a fresh output path to resume selected
+questions.
 
 For new answer runs, judge failures appear under `judge_error` with a null score.
 They are counted under `judge_errors` and excluded from `mean_score`. The evaluator

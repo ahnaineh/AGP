@@ -5,7 +5,7 @@ part of 'live_provider.dart';
 /// envelope. Bound both a single unterminated event and the whole turn.
 Future<Map<String, dynamic>> readChatGptPlanResponse(
   Stream<List<int>> stream, {
-  void Function(Object? usage)? onIncompleteUsage,
+  void Function(Object? usage)? onTerminalUsage,
 }) async {
   const maxBytes = 8 * 1024 * 1024;
   var received = 0;
@@ -40,12 +40,13 @@ Future<Map<String, dynamic>> readChatGptPlanResponse(
         if (result['status'] != 'completed') {
           throw const AgentFailure('provider_status');
         }
+        onTerminalUsage?.call(result['usage']);
         return withItems(result);
       case 'response.incomplete' when _cutOffByOutputLimit(value['response']):
         // The same reply the API key path gets. The tool loop asks the model
         // to send it again, shorter.
         final result = value['response'] as Map<String, dynamic>;
-        onIncompleteUsage?.call(result['usage']);
+        onTerminalUsage?.call(result['usage']);
         result['output'] ??= <Map<String, dynamic>>[];
         return withItems(result);
       case 'error' || 'response.failed' || 'response.incomplete':
@@ -53,7 +54,7 @@ Future<Map<String, dynamic>> readChatGptPlanResponse(
         final error = response is Map ? response['error'] : value['error'];
         final code = error is Map ? error['code'] : value['code'];
         if (value['type'] == 'response.incomplete' && response is Map) {
-          onIncompleteUsage?.call(response['usage']);
+          onTerminalUsage?.call(response['usage']);
         }
         throw switch (code) {
           'rate_limit_exceeded' ||
@@ -207,22 +208,30 @@ bool _hasResponsesAnswer(List<Map<String, dynamic>> items) => items.any(
       (item['type'] == 'message' && item['phase'] == 'final_answer'),
 );
 
-/// Count the visible text and tool requests through the normal message
-/// representation. Only opaque items missing from those parts add overhead.
-Map<String, dynamic> messageForContextBudget(Message message) {
-  final items = chatGptContinuationItems(message)?.cast<Map<String, dynamic>>();
-  if (items == null) return message.toJson();
-  final json = Map<String, dynamic>.of(message.toJson());
-  final hasAnswer = _hasResponsesAnswer(items);
-  final opaque = [
-    for (final item in items)
-      if (item['type'] == 'reasoning' ||
-          (hasAnswer &&
-              item['type'] == 'message' &&
-              item['phase'] == 'commentary'))
-        item,
-  ];
-  json.remove('metadata');
-  if (opaque.isNotEmpty) json['metadata'] = opaque;
-  return json;
+/// A ChatGPT continuation replaces the message's decoded content on the wire.
+/// Count its original items, including the arguments string as sent.
+List<dynamic> messageForContextBudget(Message message) =>
+    chatGptContinuationItems(message) ?? [message.toJson()];
+
+/// A token endpoint rejection that invalidates a saved ChatGPT refresh grant.
+bool isChatGptRefreshRejection(int status, List<int> body) {
+  if (status != 400 && status != 401 && status != 403) return false;
+  try {
+    final code = switch (jsonDecode(utf8.decode(body))) {
+      {'error': final String code} => code,
+      {'error': {'code': final String code}} => code,
+      {'code': final String code} => code,
+      _ => null,
+    };
+    return const {
+      'invalid_grant',
+      'invalid_refresh_token',
+      'token_expired',
+      'refresh_token_expired',
+      'refresh_token_invalidated',
+      'refresh_token_reused',
+    }.contains(code);
+  } on FormatException {
+    return false;
+  }
 }

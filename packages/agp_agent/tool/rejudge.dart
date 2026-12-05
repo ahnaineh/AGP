@@ -353,7 +353,7 @@ Future<int> runRejudge(
     final q = questions[id]!;
     final answer = row['answer'] as String?;
     if (answer == null) {
-      outLog.writeln('$id has no answer (failed run); it stays incorrect.');
+      outLog.writeln('$id has no answer to regrade.');
       return;
     }
     final grounded = q.evidence.isNotEmpty
@@ -592,9 +592,12 @@ Future<int> runRejudge(
     );
     return legacy ? 1 : judgeErrorExitCode;
   }
-  if (!legacy && rows.any((row) => row.containsKey('judge_error'))) {
+  if (!legacy &&
+      rows.any(
+        (row) => row['score'] == null || row.containsKey('judge_error'),
+      )) {
     errLog.writeln(
-      'Judging incomplete: the report still contains judge errors.',
+      'Judging incomplete: the report still contains ungraded questions.',
     );
     return judgeErrorExitCode;
   }

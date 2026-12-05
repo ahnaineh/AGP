@@ -545,7 +545,7 @@ class AssistantAgent<C> {
     }
 
     int size({bool withTools = true}) =>
-        jsonEncode(messages.map(messageForContextBudget).toList()).length +
+        jsonEncode(messages.expand(messageForContextBudget).toList()).length +
         (withTools ? toolSize : 0);
 
     AssistantOutcome outcome({

@@ -116,6 +116,7 @@ class EvalProviders {
   Future<void> prepare({bool answers = true, bool offline = false}) async {
     final routes = {if (answers) provider, if (judging) judge};
     final key = environment['OPENROUTER_API_KEY'];
+    var invalidKey = false;
     if (key != null && key.trim().isNotEmpty) {
       try {
         credentials.openRouter = ProviderCredential(
@@ -123,11 +124,7 @@ class EvalProviders {
           key,
         );
       } on AgentFailure {
-        if (!offline && routes.contains(EvalProvider.openrouter)) {
-          throw const FormatException(
-            'Invalid OpenRouter API key configuration.',
-          );
-        }
+        invalidKey = true;
       }
     }
     if (credentials.contains(args)) {
@@ -141,10 +138,10 @@ class EvalProviders {
         judge,
     };
     final needsSession = !offline && realRoutes.contains(EvalProvider.chatgpt);
+    // Check the saved credentials even when this run will never use ChatGPT.
     if (sessionPath != null ||
         needsSession ||
-        (routes.contains(EvalProvider.chatgpt) &&
-            !Platform.isWindows &&
+        (!Platform.isWindows &&
             (environment['HOME']?.startsWith('/') == true ||
                 environment['XDG_CONFIG_HOME']?.startsWith('/') == true))) {
       final path = sessionPath ?? defaultChatGptSessionPath(environment);
@@ -158,6 +155,9 @@ class EvalProviders {
     }
     if (credentials.contains(args)) {
       throw OpenRouterFailure(credentialInRequest);
+    }
+    if (invalidKey && !offline && routes.contains(EvalProvider.openrouter)) {
+      throw const FormatException('Invalid OpenRouter API key configuration.');
     }
     if (!offline &&
         realRoutes.contains(EvalProvider.openrouter) &&

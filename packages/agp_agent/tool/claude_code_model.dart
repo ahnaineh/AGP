@@ -78,7 +78,7 @@ ChatTransport claudeCodeTransport({
       final decoded = jsonDecode(result.out);
       if (decoded is Map<String, dynamic>) data = decoded;
     } on FormatException {
-      // Rate limits can also appear as plain stderr.
+      // CLI diagnostics can also appear as plain text.
     }
     final failure =
         result.exitCode != 0 ||
@@ -88,6 +88,14 @@ ChatTransport claudeCodeTransport({
     if (failure) {
       final reason =
           "${data?['result'] ?? result.out}\n${data?['errors']}\n${result.err}";
+      final unauthorized = RegExp(
+        r'\b(?:http|api error:)\s*401\b|\b401 unauthorized\b|'
+        r'authentication[_ ](?:error|required)|not (?:logged in|authenticated)|'
+        r'unauthenticated|login required|auth_required|please (?:log|sign) in|'
+        r'please run /login|(?:invalid|no) api key|invalid authentication',
+        caseSensitive: false,
+      ).hasMatch(reason);
+      if (unauthorized) return (status: 401, body: '{}');
       final limited = RegExp(
         r'\b429\b|rate.limit|usage.limit|hit (your|the) .*limit|too many requests',
         caseSensitive: false,

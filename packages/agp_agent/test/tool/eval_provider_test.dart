@@ -188,40 +188,138 @@ void main() {
   );
 
   test(
-    'equivalent ChatGPT tool history has the same context size as chat completions',
+    'the evaluator budgets the complete Responses continuation once',
     () async {
       final toolCall = Map<String, Object?>.of(_output.last)
         ..['arguments'] = jsonEncode({'query': 'long search query ' * 4000});
-      final chatGptReply = responsesToChat(_responses([toolCall]), _model);
-      final chatReply = jsonDecode(jsonEncode(chatGptReply)) as Map;
-      ((chatReply['choices'] as List).single['message'] as Map).remove(
-        responsesOutputKey,
-      );
+      final items = [..._output.take(2), toolCall];
+      final reply = responsesToChat(_responses(items), _model);
       final ai = Genkit(isDevEnv: false, promptDir: null);
       addTearDown(ai.shutdown);
-      Future<Message> generate(EvalProvider provider, Object body) async {
-        final model = defineOpenRouterModel(
-          ai,
-          modelId: _model,
-          provider: provider,
-          ledger: SpendLedger(capUsd: 1),
-          transport: (_) async => (status: 200, body: jsonEncode(body)),
-        );
-        return (await ai.generate<Object?, dynamic>(
-          model: model,
-          prompt: 'Test',
-          returnToolRequests: true,
-        )).message!;
-      }
-
-      final chatGpt = await generate(EvalProvider.chatgpt, chatGptReply);
-      final openRouter = await generate(EvalProvider.openrouter, chatReply);
-      expect(jsonEncode(chatGpt.toJson()).length, greaterThan(120000));
-      expect(
-        jsonEncode(messageForContextBudget(chatGpt)),
-        jsonEncode(openRouter.toJson()),
+      final model = defineOpenRouterModel(
+        ai,
+        modelId: _model,
+        provider: EvalProvider.chatgpt,
+        ledger: SpendLedger(capUsd: 1),
+        transport: (_) async => (status: 200, body: jsonEncode(reply)),
       );
-      expect(chatGpt.metadata, isNotNull);
+      final message = (await ai.generate<Object?, dynamic>(
+        model: model,
+        prompt: 'Test',
+        returnToolRequests: true,
+      )).message!;
+      expect(jsonEncode(message.toJson()).length, greaterThan(120000));
+      expect(jsonEncode(messageForContextBudget(message)), jsonEncode(items));
+    },
+  );
+
+  for (final cached in <int?>[null, 0]) {
+    test('ChatGPT reports cached usage $cached distinctly', () async {
+      final response =
+          _responses([
+              {
+                'type': 'message',
+                'role': 'assistant',
+                'status': 'completed',
+                'content': [
+                  {'type': 'output_text', 'text': 'Two dollars.'},
+                ],
+              },
+            ])
+            ..['usage'] = {
+              'input_tokens': 120,
+              'output_tokens': 30,
+              if (cached != null)
+                'input_tokens_details': {'cached_tokens': cached},
+            };
+      final client = MockClient(
+        (_) async => http.Response(_sse('response.completed', response), 200),
+      );
+      addTearDown(client.close);
+      final ai = Genkit(isDevEnv: false, promptDir: null);
+      addTearDown(ai.shutdown);
+      final ledger = SpendLedger(
+        capUsd: 1,
+        tokenReporting: true,
+        listPrice: (input: 2, output: 5),
+      );
+      final model = defineOpenRouterModel(
+        ai,
+        modelId: _model,
+        provider: EvalProvider.chatgpt,
+        transport: chatGptTransport(() async => _token, client: client),
+        ledger: ledger,
+      );
+      final reply = await ai.generate<Object?, dynamic>(
+        model: model,
+        prompt: 'Test',
+      );
+      expect(reply.text, 'Two dollars.');
+      final totals = ledger.toJson();
+      expect(totals['tokens_by_provider'], {
+        'chatgpt': {
+          'input_tokens': 120,
+          'output_tokens': 30,
+          'cached_tokens': cached,
+        },
+      });
+      expect(
+        totals['token_totals_are_lower_bounds'],
+        cached == null ? true : null,
+      );
+      expect(totals, isNot(contains('estimated_list_price_is_lower_bound')));
+    });
+  }
+
+  test(
+    'a completed ChatGPT refusal preserves usage in the ledger and tape',
+    () async {
+      final refusal = _responses([
+        {
+          'type': 'message',
+          'role': 'assistant',
+          'status': 'completed',
+          'content': [
+            {'type': 'refusal', 'refusal': 'I cannot answer that.'},
+          ],
+        },
+      ]);
+      final client = MockClient(
+        (_) async => http.Response(_sse('response.completed', refusal), 200),
+      );
+      addTearDown(client.close);
+      final ai = Genkit(isDevEnv: false, promptDir: null);
+      addTearDown(ai.shutdown);
+      final tape = QuestionTape.record(
+        'q1',
+        chatGptTransport(() async => _token, client: client),
+      );
+      final ledger = SpendLedger(capUsd: 1, tokenReporting: true);
+      final model = defineOpenRouterModel(
+        ai,
+        modelId: _model,
+        provider: EvalProvider.chatgpt,
+        transport: tape.transport,
+        ledger: ledger,
+      );
+      final reply = await ai.generate<Object?, dynamic>(
+        model: model,
+        prompt: 'Test',
+      );
+      expect(reply.cause, isNotNull);
+      expect(tape.exchanges.single.status, 422);
+      expect(
+        jsonDecode(tape.exchanges.single.body!)['usage'],
+        completionUsage(120, 30, 40),
+      );
+      expect(ledger.toJson()['tokens_by_provider'], {
+        'chatgpt': {
+          'input_tokens': 120,
+          'output_tokens': 30,
+          'cached_tokens': 40,
+        },
+      });
+      expect(ledger.usageMissing, 0);
     },
   );
 
@@ -433,7 +531,7 @@ void main() {
   );
 
   test(
-    'Claude Code translates rate limits and suppresses raw error output',
+    'Claude Code classifies limits and auth failures without exposing CLI output',
     () async {
       final body = jsonEncode({
         'model': 'claude-sonnet-5-5',
@@ -453,6 +551,19 @@ void main() {
           (await claudeCodeTransport(run: (_, _) async => result)(body)).status,
           429,
         );
+      }
+      for (final result in [
+        (exitCode: 1, out: '', err: 'HTTP 401: please log in'),
+        (
+          exitCode: 0,
+          out: '{"is_error":true,"result":"Not logged in · Please run /login"}',
+          err: '',
+        ),
+      ]) {
+        expect(await claudeCodeTransport(run: (_, _) async => result)(body), (
+          status: 401,
+          body: '{}',
+        ));
       }
       final malformed = await claudeCodeTransport(
         run: (_, _) async =>

@@ -58,9 +58,14 @@ class EvalAuthorizationFailure extends AgentFailure {
   final EvalProvider provider;
 
   @override
-  String toString() => provider == EvalProvider.chatgpt
-      ? 'ChatGPT authorization failed. Sign in again with chatgpt_login.dart'
-      : 'OpenRouter authorization failed. Check OPENROUTER_API_KEY';
+  String toString() => switch (provider) {
+    EvalProvider.chatgpt =>
+      'ChatGPT authorization failed. Sign in again with chatgpt_login.dart',
+    EvalProvider.claudeCode =>
+      'Claude Code authorization failed. Sign in again with claude /login',
+    EvalProvider.openrouter =>
+      'OpenRouter authorization failed. Check OPENROUTER_API_KEY',
+  };
 }
 
 typedef EvalTokenUsage = ({int? input, int? output, int? cached});
@@ -129,21 +134,23 @@ class SpendLedger {
   EvalAuthorizationFailure? authorizationFailure;
   bool get stopped => authorizationFailure != null || stopReason != null;
   final _missingUsage = <EvalProvider, int>{};
+  var _cachedUsageMissing = false;
   int get usageMissing => _missingUsage.values.fold(0, (sum, n) => sum + n);
-  final _usage = <EvalProvider, ({int input, int output, int cached})>{};
+  final _usage = <EvalProvider, ({int input, int output, int? cached})>{};
 
   void _addUsage(EvalProvider provider, EvalTokenUsage usage) {
     final (input: input, output: output, cached: cached) = usage;
     if (input == null || output == null) {
       _missingUsage.update(provider, (n) => n + 1, ifAbsent: () => 1);
     }
+    if (cached == null) _cachedUsageMissing = true;
     promptTokens += input ?? 0;
     completionTokens += output ?? 0;
-    final total = _usage[provider] ?? (input: 0, output: 0, cached: 0);
+    final total = _usage[provider] ?? (input: 0, output: 0, cached: null);
     _usage[provider] = (
       input: total.input + (input ?? 0),
       output: total.output + (output ?? 0),
-      cached: total.cached + (cached ?? 0),
+      cached: cached == null ? total.cached : (total.cached ?? 0) + cached,
     );
   }
 
@@ -243,10 +250,9 @@ class SpendLedger {
     },
     if (unknownCharges > 0) 'unknown_charges': unknownCharges,
     'requests': requests,
-    if (usageMissing > 0) ...{
-      'usage_missing': usageMissing,
+    if (usageMissing > 0) 'usage_missing': usageMissing,
+    if (usageMissing > 0 || (tokenReporting && _cachedUsageMissing))
       'token_totals_are_lower_bounds': true,
-    },
     'prompt_tokens': promptTokens,
     'completion_tokens': completionTokens,
     'cap_usd': capUsd,
@@ -365,7 +371,6 @@ ModelRef<dynamic> defineOpenRouterModel(
   return ai.defineModel(
     name: '${provider.flag}/$modelId',
     fn: (request, ctx) async {
-      if (ledger.authorizationFailure case final stop?) throw stop;
       if (questionLimits?[provider] case final stop?) throw stop;
       final body = jsonEncode({
         'model': modelId,
@@ -401,6 +406,7 @@ ModelRef<dynamic> defineOpenRouterModel(
       });
       {
         for (var attempt = 0; ; attempt++) {
+          if (ledger.authorizationFailure case final stop?) throw stop;
           // Checked before every paid attempt, retries included.
           if (provider.metered && ledger.capSpentMicros >= ledger.capMicros) {
             throw OpenRouterFailure(
@@ -478,9 +484,8 @@ ModelRef<dynamic> defineOpenRouterModel(
             if (prompt == null || completion == null) 'usage_missing': true,
             'latency_ms': latencyMs(),
           };
-          if ((provider == EvalProvider.chatgpt &&
-                  (response.status == 401 || response.status == 403)) ||
-              (provider == EvalProvider.openrouter && response.status == 401)) {
+          if (response.status == 401 ||
+              (provider == EvalProvider.chatgpt && response.status == 403)) {
             ledger._record({
               'event': 'http_${response.status}',
               'model': modelId,

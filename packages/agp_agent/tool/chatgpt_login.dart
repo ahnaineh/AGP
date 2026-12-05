@@ -213,7 +213,13 @@ class ChatGptSession {
           .then(http.Response.fromStream)
           .timeout(const Duration(seconds: 30));
       if (response.statusCode == 429) throw const AgentFailure('chatgpt_limit');
-      if (response.statusCode == 401 || response.statusCode == 403) {
+      if (response.statusCode == 401 ||
+          response.statusCode == 403 ||
+          (form?['grant_type'] == 'refresh_token' &&
+              isChatGptRefreshRejection(
+                response.statusCode,
+                response.bodyBytes,
+              ))) {
         throw const AgentFailure('chatgpt_authorization');
       }
       if (response.statusCode != 200) {

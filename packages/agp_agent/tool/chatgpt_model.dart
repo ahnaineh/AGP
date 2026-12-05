@@ -18,10 +18,10 @@ ChatTransport chatGptTransport(
 }) => (body) async {
   final c = client ?? http.Client();
   String? token;
-  Object? incompleteUsage;
-  String incompleteBody({bool recoverable = false}) => jsonEncode({
+  Object? responseUsage;
+  String failureBody({bool recoverable = false}) => jsonEncode({
     if (recoverable) 'recoverable_reply': true,
-    'usage': ?_responsesUsage(incompleteUsage),
+    'usage': ?_responsesUsage(responseUsage),
   });
   bool sensitive(Object? value) =>
       containsCredential?.call(value) == true ||
@@ -51,7 +51,7 @@ ChatTransport chatGptTransport(
       }
       final data = await readChatGptPlanResponse(
         response.stream,
-        onIncompleteUsage: (usage) => incompleteUsage = usage,
+        onTerminalUsage: (usage) => responseUsage = usage,
       );
       if (sensitive(data) || sensitive(jsonEncode(data))) {
         return (
@@ -71,17 +71,17 @@ ChatTransport chatGptTransport(
       );
     })().timeout(timeout);
   } on RecoverableReplyFailure {
-    return (status: 200, body: incompleteBody(recoverable: true));
+    return (status: 200, body: failureBody(recoverable: true));
   } on AgentFailure catch (error) {
     return switch (error.code) {
-      'chatgpt_limit' => (status: 429, body: incompleteBody()),
-      'chatgpt_authorization' => (status: 403, body: incompleteBody()),
-      _ => (status: 422, body: incompleteBody()),
+      'chatgpt_limit' => (status: 429, body: failureBody()),
+      'chatgpt_authorization' => (status: 403, body: failureBody()),
+      _ => (status: 422, body: failureBody()),
     };
   } on FormatException {
-    return (status: 422, body: '{}');
+    return (status: 422, body: failureBody());
   } on TypeError {
-    return (status: 422, body: '{}');
+    return (status: 422, body: failureBody());
   } on http.ClientException {
     return (status: 503, body: '{}');
   } finally {
@@ -179,10 +179,13 @@ Map<String, Object?>? _responsesUsage(Object? usage) {
   if (usage is! Map) return null;
   final input = usage['input_tokens'];
   final output = usage['output_tokens'];
-  final cached = (usage['input_tokens_details'] as Map?)?['cached_tokens'];
+  final cached = switch (usage['input_tokens_details']) {
+    {'cached_tokens': final num n} => n,
+    _ => null,
+  };
   return completionUsage(
     input is num ? input : null,
     output is num ? output : null,
-    cached is num ? cached : null,
+    cached,
   );
 }
