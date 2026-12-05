@@ -58,7 +58,21 @@ The context-thrash fault is fixed in a follow-up change: compaction shortens old
 
 ## Reproduce
 
-Run all commands from the repository root.
+From the repository root on Linux or macOS, run the offline checks.
+
+```bash
+eval/reproduce.sh
+```
+
+The script rebuilds the six reports in a temporary directory and compares the
+tables with `final/`. It also checks strict replay, AMI ES2008, the `d017`
+failure and compaction results, and the acceptance table when present. See the
+[evaluation README](../../README.md#reproduce-published-results) for
+prerequisites and output options.
+
+### Manual fallback
+
+Run these commands from the repository root.
 
 ```bash
 # Live run (needs OPENROUTER_API_KEY; about $1.00 assistant + $0.94 judge per agent run,

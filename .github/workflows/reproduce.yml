@@ -1,0 +1,31 @@
+name: Offline evaluation replay
+on:
+  push:
+    branches: [main]
+    paths: ['eval/**', 'packages/agp_agent/tool/**', '.github/workflows/reproduce.yml']
+  pull_request:
+    paths: ['eval/**', 'packages/agp_agent/tool/**', '.github/workflows/reproduce.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: '3.13.5'
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.PUB_CACHE }}
+          key: pub-${{ runner.os }}-reproduce-${{ hashFiles('eval/reproduce.sh') }}
+          restore-keys: pub-${{ runner.os }}-
+      - run: eval/reproduce.sh
