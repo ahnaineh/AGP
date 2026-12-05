@@ -144,8 +144,9 @@ class EvalProviders {
     if (sessionPath != null ||
         needsSession ||
         (routes.contains(EvalProvider.chatgpt) &&
-            (environment.containsKey('HOME') ||
-                environment.containsKey('XDG_CONFIG_HOME')))) {
+            !Platform.isWindows &&
+            (environment['HOME']?.startsWith('/') == true ||
+                environment['XDG_CONFIG_HOME']?.startsWith('/') == true))) {
       final path = sessionPath ?? defaultChatGptSessionPath(environment);
       if (needsSession || await File(path).exists()) {
         _session = ChatGptSession(

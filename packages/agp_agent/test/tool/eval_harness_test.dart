@@ -298,6 +298,23 @@ void main() {
               '--output',
               out,
               ...sessionArgs,
+              '--$token',
+            ],
+            environment: {},
+            outSink: logs,
+            errSink: logs,
+            liveTransport: blocked,
+          ),
+          65,
+        );
+        expect(
+          await runEvalAnswers(
+            [
+              '--benchmark',
+              clean.path,
+              '--output',
+              out,
+              ...sessionArgs,
               ...models,
             ],
             environment: {},
@@ -325,6 +342,7 @@ void main() {
         allOf(isNot(contains(access)), isNot(contains(refresh))),
       );
     },
+    skip: Platform.isWindows,
   );
 
   for (final (provider, status) in [
