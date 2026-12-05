@@ -1,0 +1,16 @@
+diff --git a/packages/agp_agent/lib/src/assistant.dart b/packages/agp_agent/lib/src/assistant.dart
+index a29bba2..7c71896 100644
+--- a/packages/agp_agent/lib/src/assistant.dart
++++ b/packages/agp_agent/lib/src/assistant.dart
+@@ -952,9 +952,8 @@ class AssistantAgent<C> {
+               ),
+             );
+           }
+-          final unknown = parsed.citations
+-              .where((h) => !toolbox.shownHandles.contains(h))
+-              .toList();
++          // MUTATION: trust every citation handle the model returns.
++          final unknown = <String>[];
+           if (unknown.isNotEmpty &&
+               (!forced ||
+                   (singleRetrieval && budget.remainingModelCalls > 0)) &&

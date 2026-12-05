@@ -1,0 +1,95 @@
+Running build hooks...Running build hooks...00:00 +0: loading test/src/assistant_test.dart
+00:00 +0: test/src/assistant_test.dart: installed task instructions respect the selected meeting and active recording
+00:00 +1: test/src/assistant_test.dart: searches, reads context and releases an exact span citation
+00:00 +2: test/src/assistant_test.dart: unrenamed transcript sends byte-identical prompts and tools
+00:00 +3: test/src/assistant_test.dart: renamed speakers round-trip through tools and report quotes keep strict evidence
+00:00 +4: test/src/assistant_test.dart: single retrieval answers from one host search without tools
+00:00 +5: test/src/assistant_test.dart: single retrieval with one model call keeps a malformed reply as partial
+00:00 +6: test/src/assistant_test.dart: tool mistakes come back as errors the model can fix
+00:00 +7: test/src/assistant_test.dart: fenced JSON is accepted; malformed replies get another chance
+00:00 +8: test/src/assistant_test.dart: inventing a citation handle triggers feedback, not failure
+00:00 +9: test/src/assistant_test.dart: a stripped invented citation leaves the answer partial
+00:00 +10: test/src/assistant_test.dart: a reply cut off every time is saved as partial: {"answer":"Two dollars \"flat\", per deli
+00:00 +11: test/src/assistant_test.dart: a reply cut off every time is saved as partial: Two dollars flat, I th
+00:00 +12: test/src/assistant_test.dart: a cut-off JSON reply with no readable answer is a protocol error
+00:00 +13: test/src/assistant_test.dart: a malformed function call or incomplete reply is asked again
+00:00 +14: test/src/assistant_test.dart: a reply that is never readable ends as a protocol error
+00:00 +15: test/src/assistant_test.dart: readablePartialAnswer decodes the answer prefix
+00:00 +16: test/src/assistant_test.dart: when the budget runs out the model answers with what it has
+00:00 +17: test/src/assistant_test.dart: a transcript arriving mid-answer is harmless
+00:00 +18: test/src/assistant_test.dart: deleting a source trimmed out of a search result is harmless
+00:00 +19: test/src/assistant_test.dart: a passage trimmed out of a search result cannot be cited
+00:00 +20: test/src/assistant_test.dart: compaction before first dispatch cannot authorize a passage
+00:00 +21: test/src/assistant_test.dart: a shortened first delivery only verifies the visible prefix
+00:00 +22: test/src/assistant_test.dart: a later shortened delivery preserves the earlier full span
+00:00 +23: test/src/assistant_test.dart: deleting a cited source mid-answer withholds the answer
+00:01 +23 -1: test/src/assistant_test.dart: deleting a cited source mid-answer withholds the answer [E]
+  Expected: <2>
+    Actual: <3>
+  package:matcher                     expect
+  test/src/assistant_test.dart 946:5  main.<fn>
+00:01 +23 -1: test/src/assistant_test.dart: a source deleted by a later tool in the batch is never sent
+00:01 +23 -2: test/src/assistant_test.dart: a source deleted by a later tool in the batch is never sent [E]
+  Expected: <1>
+    Actual: <2>
+  package:matcher                     expect
+  test/src/assistant_test.dart 993:5  main.<fn>
+00:01 +23 -2: test/src/assistant_test.dart: excluding a searched source stops the next model dispatch
+00:01 +23 -3: test/src/assistant_test.dart: excluding a searched source stops the next model dispatch [E]
+  Expected: <2>
+    Actual: <3>
+  package:matcher                      expect
+  test/src/assistant_test.dart 1014:5  main.<fn>
+00:01 +23 -3: test/src/assistant_test.dart: a searched source that stops reading back stops the next model dispatch
+00:01 +24 -3: test/src/assistant_test.dart: a correction after reading makes the citation historical
+00:01 +25 -3: test/src/assistant_test.dart: earlier conversation is part of the context
+00:01 +26 -3: test/src/assistant_test.dart: personal memory: the model saves, replaces and cites entries
+00:01 +27 -3: test/src/assistant_test.dart: saving is not offered without consent
+00:01 +28 -3: test/src/assistant_test.dart: with background learning the agent saves only on explicit request
+00:01 +29 -3: test/src/assistant_test.dart: without background learning the prompt says so truthfully
+00:01 +30 -3: test/src/assistant_test.dart: with saving off the prompt forbids claiming a save
+00:01 +31 -3: test/src/assistant_test.dart: a mentioned fact is left to the learner; an explicit request is saved
+00:01 +32 -3: test/src/assistant_test.dart: user notes are readable and citable
+00:01 +33 -3: test/src/assistant_test.dart: a shortened first note delivery cites only the visible prefix
+00:01 +34 -3: test/src/assistant_test.dart: a later shortened note keeps the longer delivered span
+00:01 +35 -3: test/src/assistant_test.dart: a correction is recorded as a note anchored to the cited span
+00:01 +36 -3: test/src/assistant_test.dart: writes can only target handles delivered before the batch
+00:01 +37 -3: test/src/assistant_test.dart: revisions in one batch expect the revision the model saw
+00:01 +38 -3: test/src/assistant_test.dart: compaction shortens old results but keeps their handles
+00:01 +39 -3: test/src/assistant_test.dart: three older note pages leave room for the newest MCP reply
+00:01 +40 -3: test/src/assistant_test.dart: the newest batch retains at least the evidence main would send
+00:01 +41 -3: test/src/assistant_test.dart: meeting notes give the model each note’s stored author
+00:01 +42 -3: test/src/assistant_test.dart: a truncated result cannot authorize a guessed memory id
+00:01 +43 -3: test/src/assistant_test.dart: compacted notes resume after the delivered prefix of 80 notes
+00:01 +44 -3: test/src/assistant_test.dart: compacted notes resume after the delivered prefix of 13 notes
+00:01 +45 -3: test/src/assistant_test.dart: a note found with agp_user_notes is revised by its handle
+00:01 +46 -3: test/src/assistant_test.dart: a tool batch larger than the budget still ends in an answer
+00:01 +47 -3: test/src/assistant_test.dart: an invalid personal save is a recoverable tool error
+00:01 +48 -3: test/src/assistant_test.dart: a long prompt before any tool result still gets an answer
+00:01 +49 -3: test/src/assistant_test.dart: many long notes come back in bounded pages
+00:01 +50 -3: test/src/assistant_test.dart: semantic scores are fused into search when allowed
+00:01 +51 -3: test/src/assistant_test.dart: bursts of parallel searches cannot overflow the context
+00:01 +52 -3: test/src/assistant_test.dart: a provider failure keeps its own error code
+00:01 +53 -3: test/src/assistant_test.dart: a disallowed provider locality is refused before any call
+00:01 +54 -3: test/src/assistant_test.dart: a presentation is kept only when every quote is verbatim
+00:01 +55 -3: test/src/assistant_test.dart: a chart needs plain numbers taken from its quotes
+00:01 +56 -3: test/src/assistant_test.dart: parseFinalAnswer tolerates prose, aliases and object citations
+00:01 +57 -3: test/src/assistant_test.dart: singleRetrieval ignores tool-schema size and sizes passages to remaining context
+00:02 +58 -3: test/src/assistant_test.dart: singleRetrieval repairs a malformed reply without retrieving again
+00:02 +59 -3: test/src/assistant_test.dart: singleRetrieval drops a last passage that does not fit instead of overflowing
+00:02 +60 -3: test/src/assistant_test.dart: singleRetrieval measures JSON-heavy passages as sent, not as raw results
+00:02 +61 -3: test/src/assistant_test.dart: checked sources drop a presentation quoting evidence that is no longer current
+00:02 +62 -3: test/src/agent_actions_test.dart: Ask: a note waits for approval, then is written
+00:02 +63 -3: test/src/agent_actions_test.dart: Ask: a declined note is not written and the agent continues
+00:02 +64 -3: test/src/agent_actions_test.dart: host write tools are gated; reads are not
+00:02 +65 -3: test/src/agent_actions_test.dart: compaction replaces an old MCP reply with the original placeholder
+00:02 +66 -3: test/src/agent_actions_test.dart: compaction preserves a declined built-in action
+00:02 +67 -3: test/src/agent_actions_test.dart: approval guidance appears only when asking with a write tool
+00:02 +68 -3: Some tests failed.
+Failing tests:
+  test/src/assistant_test.dart: a source deleted by a later tool in the batch is never sent
+  test/src/assistant_test.dart: deleting a cited source mid-answer withholds the answer
+  test/src/assistant_test.dart: excluding a searched source stops the next model dispatch
+Consider enabling the flag chain-stack-traces to receive more detailed exceptions.
+For example, 'dart test --chain-stack-traces'.
+exit 1

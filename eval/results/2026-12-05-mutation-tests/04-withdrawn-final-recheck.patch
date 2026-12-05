@@ -1,0 +1,14 @@
+diff --git a/packages/agp_agent/lib/src/assistant.dart b/packages/agp_agent/lib/src/assistant.dart
+index a29bba2..dee5f6f 100644
+--- a/packages/agp_agent/lib/src/assistant.dart
++++ b/packages/agp_agent/lib/src/assistant.dart
+@@ -1171,7 +1171,8 @@ class AssistantAgent<C> {
+         for (final handle in draft.handlesFrom(tools.shownHandles).toSet())
+           ?tools.sources[handle],
+     ]);
+-    if (report.withdrawn.isNotEmpty) {
++    // MUTATION: release the answer even when cited evidence was withdrawn.
++    if (false && report.withdrawn.isNotEmpty) {
+       throw const AgentFailure('evidence_withdrawn');
+     }
+     // Unreadable revisions are left out of the sources, never released.
