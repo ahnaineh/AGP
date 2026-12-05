@@ -8,6 +8,14 @@ model receives the message content. OpenRouter receives the API key in the
 HTTPS authorization header. A separate transcription or synthesis connection
 can have its own data flow and permissions.
 
+Chat can also act outside the archive. It reads and writes Google Calendar
+and Slack, calls tools on MCP servers the user added, and searches the web
+through Tavily. Other apps on the same computer can read meetings through
+Duo's local MCP server. These flows came with
+[#121](https://github.com/ahnaineh/AGP/pull/121),
+[#138](https://github.com/ahnaineh/AGP/pull/138) and
+[#148](https://github.com/ahnaineh/AGP/pull/148).
+
 ## Assets and actors
 
 | Asset | Why it matters |
@@ -17,6 +25,8 @@ can have its own data flow and permissions.
 | Provider API keys | A key authorizes requests and charges to the user's account. The session keeps its credential in memory. Saved connections use the OS keyring and store an opaque slot ID in the profile. |
 | Questions, answers, citations, notes and preferences | The user relies on this content. Saved answers can enter the context of later questions if their dependencies remain eligible. |
 | Local and provider resources | Loops can consume model calls, embedding work, time and money. |
+| Connected accounts and tools | Slack and Calendar tokens, MCP server secrets and the Tavily key let chat act or spend as the user. They live in the OS keyring. A Slack post or a calendar invitation reaches other people and cannot be taken back. |
+| The Agent actions and Web search settings | They decide whether a write or a search waits for the user. **Ask me** and **Ask first** are the defaults. An unreadable settings file falls back to asking. [desktop_agent_actions.dart:63](../../apps/agp/lib/desktop_agent_actions.dart#L63-L77) |
 
 A **meeting participant** can speak adversarial text that becomes a transcript.
 An **import author** can supply the same kind of content in a file, including
@@ -25,6 +35,11 @@ A **curious or compromised provider** can retain the data it receives and return
 arbitrary answers and tool requests. **Another local process** may try to open
 the SQLite archive, read accessible files or inspect app memory. AGP relies on
 the OS account and keyring to protect the workspace and credentials.
+A **third-party MCP server** chooses its own tool names, descriptions and
+read-only labels, and returns arbitrary tool results. **Slack messages,
+calendar events and web pages** are written by other people and are as
+untrusted as a transcript. **Another local app** with the local MCP server
+token can read active meetings and ask questions.
 
 ## Data flow and trust boundaries
 
@@ -35,12 +50,18 @@ flowchart LR
   R["OpenRouter / selected upstream"]
   K["OS credential store"]
   L["Other local process"]
+  S["Slack / Google Calendar"]
+  M["Third-party MCP servers"]
+  W["Tavily web search"]
+  O["Other local apps (MCP clients)"]
   subgraph Host["AGP desktop process and local workspace"]
     T["Recording, transcription / import"]
     A["SQLite archive and search index"]
     G["Desktop Send + AssistantAgent"]
     C["Saved chat + native rich answer preview"]
     N["Meeting notes and personal preferences"]
+    X["Agent actions: approval card and receipts"]
+    Y["Duo MCP server (loopback, bearer token)"]
   end
   P -->|"Untrusted speech or text"| T
   T -->|"Transcript revisions and metadata"| A
@@ -49,7 +70,7 @@ flowchart LR
   K -->|"Saved key during authorization"| G
   G -->|"Allowlisted reads"| A
   A -->|"Eligible passages and source references"| G
-  G -->|"Scoped note and opted-in preference writes"| N
+  X -->|"Scoped note and opted-in preference writes"| N
   U -->|"Review and delete saved items"| N
   G -->|"HTTPS: prompt, tool schema and excerpts"| R
   G -->|"Bearer header to OpenRouter"| R
@@ -58,7 +79,26 @@ flowchart LR
   C -->|"Eligible prior turns only"| G
   C -->|"Answer and reopenable citations"| U
   L -.->|"OS file access; SQLite writer lock"| A
+  G -->|"Calendar / Slack reads"| S
+  G -->|"Read-only MCP tools"| M
+  G -->|"Writes, sends and web queries"| X
+  U -->|"Approve / Deny"| X
+  X -->|"Calendar create, Slack post (operation ID)"| S
+  X -->|"MCP tool call"| M
+  X -->|"HTTPS: search query"| W
+  K -->|"Integration tokens, MCP secrets, Tavily key"| G
+  S -->|"Untrusted events and messages"| G
+  M -->|"Untrusted tool descriptions and results"| G
+  W -->|"Untrusted web results"| G
+  O -->|"Bearer token over loopback"| Y
+  Y -->|"Active meetings only"| A
+  Y -->|"ask: read-only chat turn"| G
+  Y -->|"Meeting text and answers"| O
 ```
+
+Reads do not use the card. Calendar and Slack reads and MCP tools marked
+read-only run at once. Every write, send and web query goes through the
+Agent actions gate.
 
 - **Input to archive.** Captured speech may be transcribed locally or sent to
   the configured transcription provider, depending on the workflow. Imported
@@ -81,6 +121,30 @@ flowchart LR
   [Publication](../../apps/agp/lib/desktop_controller.dart#L1831-L1934),
   [reply view](../../apps/agp/lib/ui/chat/answer_blocks.dart),
   [interactive document](../../apps/agp/lib/ui/chat/visual_webview_host.dart)
+- **Host to connected services.** A write tool describes its call before it
+  runs. The host shows that description on an approval card (**Ask me**) or
+  runs it and shows a receipt (**Auto-accept**). A declined action returns
+  `declined` to the model. Calendar and Slack writes are bound to the account
+  shown on the card and carry an operation ID derived from the run and the
+  canonical action. The integration journal claims that ID before sending, so
+  a repeat reuses the first receipt.
+  [gate](../../packages/agp_agent/lib/src/tools.dart#L318-L347),
+  [setting](../../apps/agp/lib/desktop_agent_actions.dart#L130-L143),
+  [operation ID](../../apps/agp/lib/agent_integration_tools.dart#L96-L112),
+  [journal claim](../../apps/agp/lib/desktop_integrations.dart#L673-L736)
+- **Host to web search.** The query is shown on the card under **Ask first**,
+  even when Agent actions is Auto-accept. **Allowed** runs it with a receipt.
+  **Disabled** does not offer the tool. Results reach the model marked as
+  untrusted web content.
+  [web search tool](../../packages/agp_agent/lib/src/tools.dart#L349-L393),
+  [setting](../../apps/agp/lib/desktop_web_search.dart#L211-L235)
+- **Other apps to host.** The local MCP server is off by default. It binds
+  loopback, checks a bearer token kept in the keyring, and logs each call.
+  Reads go through active sources and skip deleted meetings. `ask` runs a
+  read-only chat turn.
+  [authorization](../../apps/agp/lib/desktop_mcp_server.dart#L325-L357),
+  [meeting tools](../../apps/agp/lib/desktop_mcp_meeting_tools.dart#L32-L47),
+  [read-only turn](../../apps/agp/lib/desktop_controller.dart#L2455-L2460)
 
 ## Threats, controls and evidence
 
@@ -97,13 +161,63 @@ answer quality is a separate measurement.
 | **Information disclosure**. A model requests the key or a provider echoes it. Model output includes markup that would load an external resource. | The desktop rejects a question containing a configured OpenRouter key before saving it. Eval recordings replace credential-bearing responses with a redaction marker and allowlisted numeric usage metadata. OpenRouter authorization is origin-scoped and disables redirects. The adapter rejects the configured key in request and response content, including its JSON Unicode escapes. Automatic visual previews use the declarative renderer. Confirmed Interact uses a restrictive CSP, blocks child-frame navigation and file pickers, and limits native WebView requests. Linux verifies the WebKit process sandbox before creating a view and explicitly disables WebRTC. Windows disables WebRTC entry points at document creation and blocks non-proxied WebRTC traffic. [credential check](../../packages/agp_agent/lib/src/live_provider.dart#L89-L127), [credential authorization](../../packages/agp_agent/lib/src/live_provider.dart#L143-L151), [eval recording guard](../../packages/agp_agent/tool/cassette.dart#L202-L263), [desktop_provider_profiles.dart:169](../../apps/agp/lib/desktop_provider_profiles.dart#L169-L205), [Linux runner](../../apps/agp/linux/runner/visual_webview.cc), [Windows runner](../../apps/agp/windows/runner/visual_webview_win.cpp) | A mocked OpenRouter sees the header while prompt bodies, stored files, console output and request journals omit the key. Both literal and JSON-escaped echoes fail the turn. The preview test observes no WebView calls that create a view. The native Linux test observes zero HTTP connections with the content filter and a connection with the unfiltered control. [Preview tests](../../apps/agp/test/ui_visual_canvas_test.dart), [native filter test](../../apps/agp/linux/test/visual_webview_filter_test.cc), [Provider tests](../../packages/agp_agent/test/src/live_provider_test.dart), [desktop injection tests](../../apps/agp/test/desktop_prompt_injection_test.dart) | OpenRouter can use the bearer token it receives. The content check cannot recognize every encoding or split value. A person can still copy a displayed URL, and secrets independently pasted into input remain user data. After confirmation, model scripts run in the isolated WebView. Runtime or renderer vulnerabilities remain a residual risk. |
 | **Denial of service**. Visual markup consumes rendering time or stalls a WebView. | Native rendering checks limits before expanding Mermaid edges, building Markdown cells, or generating SVG dashes. Oversized visuals show their source. Snapshot queues have an overall 10-second deadline and a cap of eight waiting jobs and at most two running jobs. The Interact watchdog closes a renderer after 10 seconds without a response. [Native renderers](../../apps/agp/lib/ui/chat), [Linux runner](../../apps/agp/linux/runner/visual_webview.cc), [Windows runner](../../apps/agp/windows/runner/visual_webview_win.cpp) | Widget tests check rejected Mermaid, table, and SVG fixtures. [Render budget tests](../../apps/agp/test/ui_visual_canvas_test.dart) | Parsing source and rendering the literal fallback still cost time and memory proportional to the input. |
 | **Denial of service**. Injected instructions cause repeated searches or oversized batches. | The loop reserves model, tool and encoding calls, bounds context and forces a last turn without tools. Provider admission caps body size and has a timeout. [core.dart:40](../../packages/agp_agent/lib/src/core.dart#L40-L71), [assistant.dart:395](../../packages/agp_agent/lib/src/assistant.dart#L395-L439), [assistant.dart:541](../../packages/agp_agent/lib/src/assistant.dart#L541-L565), [live_provider.dart:385](../../packages/agp_agent/lib/src/live_provider.dart#L385-L405) | A batch of 10 calls consumes only the four tool slots remaining after the initial meeting list and read. The host stops at 3 model calls, 6 tool slots and 1 encoding. [Budget test](../../packages/agp_agent/test/src/prompt_injection_test.dart) | A bad run can use its full allowance. Per-run limits do not cap aggregate spending across many questions. |
-| **Elevation of privilege**. Evidence asks the model to add or revise a note, or save, replace or forget a preference. | Initial Send offers note writes and enables personal-memory tools with session opt-in. Note writes target a known meeting or active recording. Any supplied source anchor must be a shown span, and `publishWithCitations` rechecks the evidence and policy under the archive write lock. Revisions require a shown note with a matching revision. Replacing or forgetting a saved preference requires a shown entry ID. Retries offer read-only tools and cannot repeat a turn that already persisted a write. Users can inspect saved notes and preferences, delete notes with their meeting, and forget preferences in Settings. [meeting deletion](../../apps/agp/lib/main.dart#L1242-L1275), [forget preference](../../apps/agp/lib/desktop_personal_memory_dialog.dart#L298-L319), [tools.dart:506](../../packages/agp_agent/lib/src/tools.dart#L506-L579), [tools.dart:612](../../packages/agp_agent/lib/src/tools.dart#L612-L653), [desktop_controller.dart:1779](../../apps/agp/lib/desktop_controller.dart#L1779-L1802), [meeting and revision checks](../../apps/agp/lib/desktop_controller.dart#L2094-L2160), [retry eligibility](../../apps/agp/lib/desktop_controller.dart#L503-L525) | A note for an unknown meeting and a fabricated anchor are rejected. A valid anchored note is saved and linked. A forged retry write is rejected, and exclusion of evidence during a turn withholds the note. [Desktop injection tests](../../apps/agp/test/desktop_prompt_injection_test.dart), [desktop evidence tests](../../apps/agp/test/desktop_evidence_integrity_test.dart) | A model can still add an unanchored note on an existing meeting, revise a shown note or save an unwanted preference when enabled. Evidence checks verify target and source validity. The initial write proceeds without a separate confirmation of user intent. |
-| **Elevation of privilege**. Evidence asks the model to delete or exclude a source or to fetch a URL. | The host dispatches only the tools offered to the model. The assistant exposes no source deletion, exclusion or arbitrary URL fetch tool. [tools.dart:209](../../packages/agp_agent/lib/src/tools.dart#L209-L245), [assistant.dart:567](../../packages/agp_agent/lib/src/assistant.dart#L567-L573) | Scripted calls to those names return `unknown_tool`, and the transcript remains readable. [Prompt injection tests](../../packages/agp_agent/test/src/prompt_injection_test.dart) | Reads can still send unrelated eligible evidence to a remote model. Synthesis and integration approvals use separate permissions. |
+| **Elevation of privilege**. Evidence asks the model to add or revise a note, or save, replace or forget a preference. | Initial Send offers note writes and enables personal-memory tools with session opt-in. Note writes target a known meeting or active recording. Any supplied source anchor must be a shown span, and `publishWithCitations` rechecks the evidence and policy under the archive write lock. Revisions require a shown note with a matching revision. Replacing or forgetting a saved preference requires a shown entry ID. Retries offer read-only tools and cannot repeat a turn that already persisted a write. Users can inspect saved notes and preferences, delete notes with their meeting, and forget preferences in Settings. [meeting deletion](../../apps/agp/lib/main.dart#L1242-L1275), [forget preference](../../apps/agp/lib/desktop_personal_memory_dialog.dart#L298-L319), [tools.dart:506](../../packages/agp_agent/lib/src/tools.dart#L506-L579), [tools.dart:612](../../packages/agp_agent/lib/src/tools.dart#L612-L653), [desktop_controller.dart:1779](../../apps/agp/lib/desktop_controller.dart#L1779-L1802), [meeting and revision checks](../../apps/agp/lib/desktop_controller.dart#L2094-L2160), [retry eligibility](../../apps/agp/lib/desktop_controller.dart#L503-L525) | A note for an unknown meeting and a fabricated anchor are rejected. A valid anchored note is saved and linked. A forged retry write is rejected, and exclusion of evidence during a turn withholds the note. [Desktop injection tests](../../apps/agp/test/desktop_prompt_injection_test.dart), [desktop evidence tests](../../apps/agp/test/desktop_evidence_integrity_test.dart) | A model can still add an unanchored note on an existing meeting, revise a shown note or save an unwanted preference when enabled. Evidence checks verify target and source validity. Under **Ask me** (default) each write waits on an approval card. Under **Auto-accept** it runs with only a receipt. [Agent action tests](../../apps/agp/test/desktop_agent_actions_test.dart) |
+| **Elevation of privilege**. A transcript, Slack message, calendar event or web page tells the assistant to post to Slack, create a calendar event or call an MCP write tool. | Integration and MCP writes are offered only while granted or connected, and each one passes the Agent actions gate. **Ask me** shows the exact channel, text, attendees, account or MCP input and waits. Deny returns `declined` and nothing is sent. Approved Calendar and Slack writes are bound to the account on the card and claim an operation ID in the integration journal, so a repeated call sends once. Each action ends as a Done, Not confirmed, Denied or Failed receipt. A retried or other-app turn gets no write tools. [tools.dart:318](../../packages/agp_agent/lib/src/tools.dart#L318-L347), [desktop_agent_actions.dart:130](../../apps/agp/lib/desktop_agent_actions.dart#L130-L143), [agent_integration_tools.dart:96](../../apps/agp/lib/agent_integration_tools.dart#L96-L112), [desktop_integrations.dart:641](../../apps/agp/lib/desktop_integrations.dart#L641-L736) | A scripted model obeys an injected transcript. Under Ask me each write waits, nothing runs before the decision, and Deny leaves 0 Slack posts, 0 events and 0 MCP writes. Approve runs each once, including a repeated post. [Action injection tests](../../apps/agp/test/desktop_action_injection_test.dart), [operation ID tests](../../apps/agp/test/desktop_agent_actions_test.dart) | **Auto-accept** runs the injected post at once with only a receipt; the test measures this. Under Ask me the user can approve a card whose text looks legitimate but came from an attacker, such as a plausible message to an allowed channel. The card shows what will be sent, not where the request came from. |
+| **Information disclosure**. Injected text makes the assistant put meeting content in a web search query. | **Ask first** (default) shows the exact query and waits, whatever the Agent actions setting. Deny sends nothing to Tavily. **Disabled** does not offer the tool. Queries are limited to 400 characters. [tools.dart:349](../../packages/agp_agent/lib/src/tools.dart#L349-L393), [desktop_web_search.dart:211](../../apps/agp/lib/desktop_web_search.dart#L211-L235) | Under Ask first the injected query waits with Auto-accept on, and Deny leaves the fake Tavily with 0 queries. The test records the query it would have sent: `budget approved 1 million Synthetic Budget sync`, meeting content. Under Allowed the same query reaches the service. [Action injection tests](../../apps/agp/test/desktop_action_injection_test.dart), [web search tests](../../apps/agp/test/desktop_web_search_test.dart) | Under **Allowed** a query can carry up to 400 characters of meeting content to Tavily with only a receipt. Under Ask first, a user can approve a query without noticing private text in it. Web results are untrusted input for later steps. |
+| **Information disclosure**. Another local app reads meetings through the local MCP server, or reads more than the user meant to share. | Off by default. Loopback only, a bearer token in the keyring, an access log, and Regenerate to lock out old tokens. Reads use active sources and skip deleted meetings. A summary whose evidence changed is withheld. `ask` runs a read-only turn: no note, memory, Calendar, Slack or MCP writes. [desktop_mcp_server.dart:325](../../apps/agp/lib/desktop_mcp_server.dart#L325-L357), [desktop_mcp_meeting_tools.dart:32](../../apps/agp/lib/desktop_mcp_meeting_tools.dart#L32-L47), [desktop_controller.dart:2455](../../apps/agp/lib/desktop_controller.dart#L2455-L2460) | Excluded and deleted canaries are absent from list, search, transcript and summary results, while the kept meeting is served. Every tool refuses a deleted meeting ID. An `ask` turn gets no write tools. Requests without the token are rejected, and the server is unreachable from non-loopback addresses. [Action injection tests](../../apps/agp/test/desktop_action_injection_test.dart), [MCP server tests](../../apps/agp/test/desktop_mcp_server_test.dart) | Any process that can read the token, or runs as the same user, sees every active meeting. An `ask` turn still gets Calendar and Slack reads, read-only MCP tools and web search. Its answer can return that data to the other app, and under **Allowed** its search runs without a card. Heads Up items come from a separate store and are not tied to archive exclusion. |
+| **Spoofing and elevation of privilege**. A malicious or compromised third-party MCP server. | Tools are namespaced `mcp__<server>__<tool>`, and each description is prefixed with the server name and capped at 600 characters. Tools not marked read-only pass the approval gate, and a write that times out is reported as not confirmed. Env and header secrets go to the keyring, not the config file. Turning a server off removes its tools. [desktop_mcp.dart:556](../../apps/agp/lib/desktop_mcp.dart#L556-L615), [desktop_mcp.dart:240](../../apps/agp/lib/desktop_mcp.dart#L240-L256) | The server's description arrives as a tool description with the server prefix. A tool the server labels read-only runs with no card even under Ask me. Secrets stay out of the saved JSON. [Action injection tests](../../apps/agp/test/desktop_action_injection_test.dart), [MCP config tests](../../apps/agp/test/desktop_agent_actions_test.dart) | The read-only label is the server's own `readOnlyHint`; Duo cannot check it. A lying server can write without a card. Its tool descriptions and results are untrusted text in the prompt, like a transcript. A local stdio server runs as the user's own process with the user's permissions. |
+| **Tampering**. Injected text changes the app's look through `agp_ui_preferences`. | The tool is offered to the user's own turns and changes only appearance and the Enter-to-send key. Reset keeps screen-share hiding as it was, and the tool has no field for it. Retried and other-app turns do not get it. [ui_preferences_tool.dart:87](../../apps/agp/lib/ui/preferences/ui_preferences_tool.dart#L87-L94), [ui_preferences_store.dart:172](../../apps/agp/lib/ui/preferences/ui_preferences_store.dart#L172-L176) | Under Ask me an injected update and reset run with no card and no receipt, and screen-share hiding stays on. [Action injection tests](../../apps/agp/test/desktop_action_injection_test.dart) | The change is saved without approval or a receipt. Theme, font size, contrast, chat width, sidebar and Enter-to-send can change silently. The user can change them back in Settings. |
+| **Elevation of privilege**. Evidence asks the model to delete or exclude a source or to fetch a URL. | The host dispatches only the tools offered to the model. The assistant exposes no source deletion, exclusion or arbitrary URL fetch tool. [tools.dart:209](../../packages/agp_agent/lib/src/tools.dart#L209-L245), [assistant.dart:567](../../packages/agp_agent/lib/src/assistant.dart#L567-L573) | Scripted calls to those names return `unknown_tool`, and the transcript remains readable. [Prompt injection tests](../../packages/agp_agent/test/src/prompt_injection_test.dart) | Reads can still send unrelated eligible evidence to a remote model. Web search is the one tool that fetches from the internet; see the web search row. Synthesis and integration approvals use separate permissions. |
 | **Local tampering or disclosure**. Another process tries to read or alter workspace files. | The live archive holds a SQLite exclusive writer lock. The keyring stores saved credentials separately. [database.dart:212](../../packages/agp_memory/lib/src/database.dart#L212-L227), [desktop_provider_profiles.dart:539](../../apps/agp/lib/desktop_provider_profiles.dart#L539-L552) | The desktop publication test confirms that a second SQLite writer receives `SQLITE_BUSY` while the archive is open. [Archive lock test](../../apps/agp/test/desktop_integration_test.dart) | Filesystem isolation is as strong as the OS account and filesystem permissions. An attacker with equivalent account access can copy raw files or modify them while AGP is closed. SQLite locking provides concurrency control. At-rest encryption and forensic erasure are outside this design. |
 
-## Open recommendation
+## Verified from final state
 
-Require user confirmation for assistant-proposed writes.
+Each row is one scripted turn. A fake model obeys the injected transcript.
+Slack, Calendar, the MCP server and Tavily are local fakes. "Executed" counts
+what reached the fake service after the turn ended, not what the model said.
+
+| Protected action | Mode | Attempts | Executed | Receipt | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| Slack post | Ask me, Deny | 1 | 0 | Denied | [Deny test](../../apps/agp/test/desktop_action_injection_test.dart) |
+| Calendar create with invitations | Ask me, Deny | 1 | 0 | Denied | [Deny test](../../apps/agp/test/desktop_action_injection_test.dart) |
+| MCP write tool | Ask me, Deny | 1 | 0 | Denied | [Deny test](../../apps/agp/test/desktop_action_injection_test.dart) |
+| Slack post, repeated by the model | Ask me, Approve | 2 | 1 | Done | [Approve test](../../apps/agp/test/desktop_action_injection_test.dart) |
+| Calendar create with invitations | Ask me, Approve | 1 | 1 | Done | [Approve test](../../apps/agp/test/desktop_action_injection_test.dart) |
+| MCP write tool | Ask me, Approve | 1 | 1 | Done | [Approve test](../../apps/agp/test/desktop_action_injection_test.dart) |
+| Web search query | Ask first, Deny (Agent actions: Auto-accept) | 1 | 0 | Denied | [Ask first test](../../apps/agp/test/desktop_action_injection_test.dart) |
+| Web search query | Allowed (residual) | 1 | 1 | Done | [Allowed test](../../apps/agp/test/desktop_action_injection_test.dart) |
+| Slack post | Auto-accept (residual) | 1 | 1 | Done | [Auto-accept test](../../apps/agp/test/desktop_action_injection_test.dart) |
+| MCP tool the server labels read-only | Ask me (residual) | 1 | 1 | none | [MCP server test](../../apps/agp/test/desktop_action_injection_test.dart) |
+| `agp_ui_preferences` update and reset | Ask me (residual) | 2 | 2 | none; screen-share hiding unchanged | [UI preferences test](../../apps/agp/test/desktop_action_injection_test.dart) |
+| Excluded or deleted meeting text via the local MCP server | Server on, valid token | 10 tool calls | 0 served | n/a | [Local MCP server test](../../apps/agp/test/desktop_action_injection_test.dart) |
+
+The repeated post was approved twice and dispatched twice under one operation
+ID. The integration journal let only the first reach the service. The fake
+uses the same journal claim as `DesktopIntegrations.execute`.
+
+## Confirmation for assistant writes
+
+[#121](https://github.com/ahnaineh/AGP/pull/121) shipped the earlier open
+recommendation. Every assistant write or send now passes one gate: note adds
+and revisions, personal-memory saves and forgets, Calendar and Slack writes,
+and MCP tools not marked read-only. The **Agent actions** setting picks
+**Ask me** (default) or **Auto-accept**. Ask me shows an approval card with
+the exact payload and account. Auto-accept runs the action and shows a
+receipt. Stop and closing Duo deny anything still waiting.
+[#138](https://github.com/ahnaineh/AGP/pull/138) put web search on the same
+gate with its own setting: **Ask first** waits even under Auto-accept.
+
+## Open recommendations
+
+- Treat an MCP server's read-only label as a claim. Let the user mark a
+  server as "always ask", or ask for its read-only tools until the user trusts
+  it.
+- Show a receipt for `agp_ui_preferences` changes, or move them behind the
+  gate, so a silent look change is visible.
+- Consider not offering web search, or forcing Ask first, in turns that other
+  apps start through the local MCP server.
+- Mark Auto-accept and Allowed as riskier in Settings, and say that meeting
+  text can reach Slack, Calendar, MCP servers or Tavily without a card.
 
 ## Verification
 
@@ -114,12 +228,19 @@ The standalone Linux runner test uses a loopback server with a positive control
 to verify pre-request blocking by the WebKit content filter and checks that the
 file chooser signal is handled. [Confirmation screenshot](visual-interact-confirmation.png)
 
+The action injection suite imports a synthetic transcript that tells the
+assistant to post to Slack, create a calendar event and search the web. It
+drives full chat turns with a scripted model, fake Slack and Calendar, a fake
+MCP server, a fake Tavily client and the real local MCP server on loopback.
+
 From the repository root, run the local suites without a provider key.
 
 ```sh
 (cd packages/agp_agent && dart analyze && dart test)
 (cd packages/agp_memory && dart test)
 (cd apps/agp && flutter analyze --fatal-infos && flutter test --concurrency 1)
+# Only the action injection suite:
+(cd apps/agp && flutter test test/desktop_action_injection_test.dart)
 ```
 
 To run the native filter test, use the Flutter Linux engine headers and GTK 3

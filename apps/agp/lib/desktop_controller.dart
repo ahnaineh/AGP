@@ -376,7 +376,9 @@ class DesktopController extends ChangeNotifier {
     this._uiPreferences,
     this.mcp,
     this.webSearch,
-  ) {
+    AgentIntegrations? agentIntegrations,
+  ) : _agentIntegrations =
+          agentIntegrations ?? DesktopIntegrationsForAgent(integrations) {
     _providerProfiles.plans.onAuthorizationLost = (id) {
       if (_closing) return;
       _connectionCredentials.remove(id);
@@ -390,6 +392,10 @@ class DesktopController extends ChangeNotifier {
   /// Clears provider history in this workspace.
   void clearUsageHistory() => usage.clear();
   final DesktopIntegrations integrations;
+
+  /// What chat's Calendar and Slack tools use: [integrations], or a test
+  /// fake passed to [open].
+  final AgentIntegrations _agentIntegrations;
 
   /// The MCP servers the user added; their tools are offered in chat.
   final DesktopMcp mcp;
@@ -969,6 +975,7 @@ class DesktopController extends ChangeNotifier {
     McpConnector? mcpConnector,
     ChatGptAccounts? chatGptAccounts,
     http.Client? webSearchClient,
+    @visibleForTesting AgentIntegrations? agentIntegrations,
   }) async {
     final reset = DesktopDataReset(directory);
     await reset.requireRealWorkspace();
@@ -1059,6 +1066,7 @@ class DesktopController extends ChangeNotifier {
         keyring: providerKeyring,
         client: webSearchClient,
       ),
+      agentIntegrations,
     );
     try {
       final step = WorkspaceResources.step;
@@ -2812,10 +2820,7 @@ class DesktopController extends ChangeNotifier {
                 : [
                     if (_uiPreferences case final prefs?)
                       UiPreferencesTool(prefs).toHostTool(),
-                    ...integrationAgentTools(
-                      DesktopIntegrationsForAgent(integrations),
-                      runId: id,
-                    ),
+                    ...integrationAgentTools(_agentIntegrations, runId: id),
                     ...mcp.agentTools(),
                   ],
             // Installed agents get no host tools, so no web search either.
