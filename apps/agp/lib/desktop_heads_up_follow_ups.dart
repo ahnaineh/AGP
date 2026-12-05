@@ -388,7 +388,10 @@ extension _FollowUpChecks on DesktopHeadsUp {
 
   Future<void> _checkPastConflict(HeadsUpItem item) async {
     final latest = item.history.last;
-    if (_closed || item.dismissed || !_decisionKinds.contains(latest.kind)) {
+    if (_closed ||
+        !enabled ||
+        item.dismissed ||
+        !_decisionKinds.contains(latest.kind)) {
       return;
     }
     final route = connection();
@@ -417,6 +420,9 @@ extension _FollowUpChecks on DesktopHeadsUp {
       schema: _pastConflictSchema,
     );
     if (payload == null || _closed) return;
+    // A meeting deleted while the model was answering must not get its
+    // quotes copied back, so both sides are looked up again.
+    if (_item(item.id) == null) return;
     final results = payload['results'];
     if (results is! List) return;
     _transaction(() {
@@ -433,6 +439,7 @@ extension _FollowUpChecks on DesktopHeadsUp {
                 title.trim().isNotEmpty &&
                 title.length <= 140) {
           final earlier = candidates[i];
+          if (_item(earlier.id) == null) continue;
           final mine = latest.evidence.lastWhere(
             (source) => source.turn.meetingId == item.meetingId,
             orElse: () => latest.evidence.last,
@@ -463,6 +470,7 @@ extension _FollowUpChecks on DesktopHeadsUp {
   Future<void> _checkClash(HeadsUpItem item) async {
     final calendar = this.calendar;
     if (_closed ||
+        !enabled ||
         calendar == null ||
         item.dismissed ||
         !const {
@@ -528,7 +536,8 @@ extension _FollowUpChecks on DesktopHeadsUp {
     if (ids.isEmpty) return;
     _enqueueFollowUp(() async {
       for (final id in ids) {
-        if (_closed) return;
+        // Switching Heads Up off stops queued checks before they send.
+        if (_closed || !enabled) return;
         final item = _item(id);
         if (item == null || item.meetingId != meeting) continue;
         await _checkPastConflict(item);

@@ -632,6 +632,73 @@ void main() {
       },
     );
 
+    test(
+      'a meeting deleted during the conflict check leaves no quote',
+      () async {
+        late final DesktopHeadsUp detector;
+        final model =
+            _Model({
+                friday: ('agreed', 'Launch the beta on Friday'),
+                monday: ('agreed', 'Launch the beta on Monday'),
+              })
+              ..pastConflict = (_) {
+                // The earlier meeting goes while the model is answering.
+                detector.deleteMeeting(_earlier);
+                return {
+                  'results': [
+                    {'earlier': 0, 'contradicts': true, 'title': 'Beta day'},
+                  ],
+                };
+              };
+        detector = open(model);
+        await say(detector, _turn(_earlier, friday, 0));
+        await say(detector, _turn(_later, monday, 0));
+        expect(model.requests.last, 'past');
+
+        expect(detector.items(_earlier), isEmpty);
+        expect(detector.items(_later).map((item) => item.history.last.kind), [
+          HeadsUpKind.agreed,
+        ]);
+        final bytes = File('${workspace.path}/heads-up-v1.sqlite')
+            .readAsBytesSync();
+        expect(
+          utf8.decode(bytes, allowMalformed: true),
+          isNot(contains(friday)),
+        );
+      },
+    );
+
+    test('switching Heads Up off stops queued follow-up checks', () async {
+      const price = 'We agreed to price the plan at ten dollars.';
+      const reprice = 'Final call: the plan price is twelve dollars.';
+      late final DesktopHeadsUp detector;
+      final model =
+          _Model({
+              friday: ('agreed', 'Launch the beta on Friday'),
+              monday: ('agreed', 'Launch the beta on Monday'),
+              price: ('agreed', 'Price the plan at ten dollars'),
+              reprice: ('agreed', 'Price the plan at twelve dollars'),
+            })
+            ..pastConflict = (_) {
+              // Turned off while the first of two checks is in flight.
+              detector.setEnabled(false);
+              return {'results': <Object?>[]};
+            };
+      detector = open(model);
+      detector.acceptFinalizedTurns([
+        _turn(_earlier, friday, 0),
+        _turn(_earlier, price, 1),
+      ]);
+      await detector.drain();
+      detector.acceptFinalizedTurns([
+        _turn(_later, monday, 0),
+        _turn(_later, reprice, 1),
+      ]);
+      await detector.drain();
+      // Both new decisions had a candidate; only the first was sent.
+      expect(model.requests, ['detect', 'detect', 'past']);
+    });
+
     test('deleting one source meeting redacts it from a prep card', () async {
       const budget = 'Sam will send the budget numbers.';
       const slides = 'Sam will share the planning slides.';
