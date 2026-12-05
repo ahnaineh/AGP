@@ -96,6 +96,8 @@ Merged since the main comparison on 2 December (`git log` on `main`):
 - **Second model family.** Live runs at `2a0df77` on a ChatGPT plan, BM25 only, no temperature control, `gpt-6.2-astra` judge. On AMI, `gpt-6.1-terra` scored 0.82 / 0.82 / 0.75 with the agent (18 / 18 / 16 correct of 22) vs 0.50 in all 3 single-retrieval runs (11 correct each). `gpt-6.2-sol` scored 0.86 vs 0.36 (19 vs 8 correct), one run each. These conditions differ from the Haiku runs, so compare within each row, not across rows. [ChatGPT-plan replication](../eval/results/2026-12-05-chatgpt-plan/README.md)
 - **Independent check.** Aseel Mousa rebuilt all six Larkspur runs offline on a fresh Windows clone: 660 of 660 grades matched, $0 in new charges. [Independent rerun](../eval/results/2026-12-03-independent-rerun/README.md)
 
+**Sealed fresh cases.** The final, one-time run on the sealed AMI ES2009 set (25 questions, never used in development; live, Terra, 3 runs) gave the agent 0.92 / 0.92 / 0.86 and single retrieval 0.46 / 0.50 / 0.50. [Sealed ES2009](../eval/results/2026-12-05-sealed-es2009/README.md)
+
 ## 6. Tools, state and interface
 
 **Answer.** Every tool has a written contract, and the host validates every call. Malformed replies and stale state were tested in the real desktop chat. The user sees a correct answer or a recoverable error, never a silently wrong one.
