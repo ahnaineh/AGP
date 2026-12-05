@@ -87,6 +87,7 @@ class ChunkPassage {
     required this.chunkCount,
     required this.text,
     required this.speakers,
+    String? displayText,
     required this.kind,
     required this.spokenAt,
     required this.score,
@@ -95,10 +96,10 @@ class ChunkPassage {
     this.meetingTitle,
     this.offsetStartMs,
     this.offsetEndMs,
-  });
+  }) : displayText = displayText ?? text;
   final SourceRef ref;
   final int chunkIndex, chunkCount;
-  final String text;
+  final String text, displayText;
   final List<String> speakers;
   final SourceKind kind;
   final DateTime spokenAt;

@@ -666,6 +666,7 @@ extension HeadsUpWrapUp on DesktopHeadsUp {
         ...item.history.last.evidence.map((e) => e.turn),
     }.toList()..sort((a, b) => a.startMs.compareTo(b.startMs));
     if (turns.isEmpty) return;
+    final names = await speakerNames(meeting);
     final zone = timeZone;
     final index = {for (final (i, turn) in turns.indexed) turn: i};
     final payload = await _askModel(
@@ -679,7 +680,7 @@ extension HeadsUpWrapUp on DesktopHeadsUp {
             {
               'id': i,
               'speaker':
-                  '${turn.track}/${turn.epoch}/${turn.connection} ${turn.speaker}',
+                  '${turn.track}/${turn.epoch}/${turn.connection} ${names.forTrack(turn.track).label(turn.speaker)}',
               'day': localDay(turnWallTime(turn) ?? now(), zone),
               'text': turn.text,
             },

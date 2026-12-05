@@ -6027,6 +6027,491 @@ class ArchiveIdentityCompanion extends UpdateCompanion<ArchiveIdentityData> {
   }
 }
 
+class MeetingSpeakerNames extends Table
+    with TableInfo<MeetingSpeakerNames, MeetingSpeakerNameRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  MeetingSpeakerNames(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _meetingIdMeta = const VerificationMeta(
+    'meetingId',
+  );
+  late final GeneratedColumn<String> meetingId = GeneratedColumn<String>(
+    'meeting_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints:
+        'NOT NULL REFERENCES meeting_records(id)ON DELETE CASCADE',
+  );
+  static const VerificationMeta _trackMeta = const VerificationMeta('track');
+  late final GeneratedColumn<String> track = GeneratedColumn<String>(
+    'track',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _speakerKeyMeta = const VerificationMeta(
+    'speakerKey',
+  );
+  late final GeneratedColumn<String> speakerKey = GeneratedColumn<String>(
+    'speaker_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _displayNameMeta = const VerificationMeta(
+    'displayName',
+  );
+  late final GeneratedColumn<String> displayName = GeneratedColumn<String>(
+    'display_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: '',
+  );
+  static const VerificationMeta _revisionMeta = const VerificationMeta(
+    'revision',
+  );
+  late final GeneratedColumn<int> revision = GeneratedColumn<int>(
+    'revision',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL CHECK (revision > 0)',
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    meetingId,
+    track,
+    speakerKey,
+    displayName,
+    revision,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'meeting_speaker_names';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<MeetingSpeakerNameRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('meeting_id')) {
+      context.handle(
+        _meetingIdMeta,
+        meetingId.isAcceptableOrUnknown(data['meeting_id']!, _meetingIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_meetingIdMeta);
+    }
+    if (data.containsKey('track')) {
+      context.handle(
+        _trackMeta,
+        track.isAcceptableOrUnknown(data['track']!, _trackMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_trackMeta);
+    }
+    if (data.containsKey('speaker_key')) {
+      context.handle(
+        _speakerKeyMeta,
+        speakerKey.isAcceptableOrUnknown(data['speaker_key']!, _speakerKeyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_speakerKeyMeta);
+    }
+    if (data.containsKey('display_name')) {
+      context.handle(
+        _displayNameMeta,
+        displayName.isAcceptableOrUnknown(
+          data['display_name']!,
+          _displayNameMeta,
+        ),
+      );
+    }
+    if (data.containsKey('revision')) {
+      context.handle(
+        _revisionMeta,
+        revision.isAcceptableOrUnknown(data['revision']!, _revisionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_revisionMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {meetingId, track, speakerKey};
+  @override
+  MeetingSpeakerNameRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return MeetingSpeakerNameRow(
+      meetingId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}meeting_id'],
+      )!,
+      track: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}track'],
+      )!,
+      speakerKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}speaker_key'],
+      )!,
+      displayName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}display_name'],
+      ),
+      revision: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}revision'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  MeetingSpeakerNames createAlias(String alias) {
+    return MeetingSpeakerNames(attachedDatabase, alias);
+  }
+
+  @override
+  List<String> get customConstraints => const [
+    'PRIMARY KEY(meeting_id, track, speaker_key)',
+  ];
+  @override
+  bool get dontWriteConstraints => true;
+}
+
+class MeetingSpeakerNameRow extends DataClass
+    implements Insertable<MeetingSpeakerNameRow> {
+  final String meetingId;
+  final String track;
+  final String speakerKey;
+  final String? displayName;
+  final int revision;
+  final int createdAt;
+  final int updatedAt;
+  const MeetingSpeakerNameRow({
+    required this.meetingId,
+    required this.track,
+    required this.speakerKey,
+    this.displayName,
+    required this.revision,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['meeting_id'] = Variable<String>(meetingId);
+    map['track'] = Variable<String>(track);
+    map['speaker_key'] = Variable<String>(speakerKey);
+    if (!nullToAbsent || displayName != null) {
+      map['display_name'] = Variable<String>(displayName);
+    }
+    map['revision'] = Variable<int>(revision);
+    map['created_at'] = Variable<int>(createdAt);
+    map['updated_at'] = Variable<int>(updatedAt);
+    return map;
+  }
+
+  MeetingSpeakerNamesCompanion toCompanion(bool nullToAbsent) {
+    return MeetingSpeakerNamesCompanion(
+      meetingId: Value(meetingId),
+      track: Value(track),
+      speakerKey: Value(speakerKey),
+      displayName: displayName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(displayName),
+      revision: Value(revision),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory MeetingSpeakerNameRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return MeetingSpeakerNameRow(
+      meetingId: serializer.fromJson<String>(json['meeting_id']),
+      track: serializer.fromJson<String>(json['track']),
+      speakerKey: serializer.fromJson<String>(json['speaker_key']),
+      displayName: serializer.fromJson<String?>(json['display_name']),
+      revision: serializer.fromJson<int>(json['revision']),
+      createdAt: serializer.fromJson<int>(json['created_at']),
+      updatedAt: serializer.fromJson<int>(json['updated_at']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'meeting_id': serializer.toJson<String>(meetingId),
+      'track': serializer.toJson<String>(track),
+      'speaker_key': serializer.toJson<String>(speakerKey),
+      'display_name': serializer.toJson<String?>(displayName),
+      'revision': serializer.toJson<int>(revision),
+      'created_at': serializer.toJson<int>(createdAt),
+      'updated_at': serializer.toJson<int>(updatedAt),
+    };
+  }
+
+  MeetingSpeakerNameRow copyWith({
+    String? meetingId,
+    String? track,
+    String? speakerKey,
+    Value<String?> displayName = const Value.absent(),
+    int? revision,
+    int? createdAt,
+    int? updatedAt,
+  }) => MeetingSpeakerNameRow(
+    meetingId: meetingId ?? this.meetingId,
+    track: track ?? this.track,
+    speakerKey: speakerKey ?? this.speakerKey,
+    displayName: displayName.present ? displayName.value : this.displayName,
+    revision: revision ?? this.revision,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  MeetingSpeakerNameRow copyWithCompanion(MeetingSpeakerNamesCompanion data) {
+    return MeetingSpeakerNameRow(
+      meetingId: data.meetingId.present ? data.meetingId.value : this.meetingId,
+      track: data.track.present ? data.track.value : this.track,
+      speakerKey: data.speakerKey.present
+          ? data.speakerKey.value
+          : this.speakerKey,
+      displayName: data.displayName.present
+          ? data.displayName.value
+          : this.displayName,
+      revision: data.revision.present ? data.revision.value : this.revision,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MeetingSpeakerNameRow(')
+          ..write('meetingId: $meetingId, ')
+          ..write('track: $track, ')
+          ..write('speakerKey: $speakerKey, ')
+          ..write('displayName: $displayName, ')
+          ..write('revision: $revision, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    meetingId,
+    track,
+    speakerKey,
+    displayName,
+    revision,
+    createdAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MeetingSpeakerNameRow &&
+          other.meetingId == this.meetingId &&
+          other.track == this.track &&
+          other.speakerKey == this.speakerKey &&
+          other.displayName == this.displayName &&
+          other.revision == this.revision &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class MeetingSpeakerNamesCompanion
+    extends UpdateCompanion<MeetingSpeakerNameRow> {
+  final Value<String> meetingId;
+  final Value<String> track;
+  final Value<String> speakerKey;
+  final Value<String?> displayName;
+  final Value<int> revision;
+  final Value<int> createdAt;
+  final Value<int> updatedAt;
+  final Value<int> rowid;
+  const MeetingSpeakerNamesCompanion({
+    this.meetingId = const Value.absent(),
+    this.track = const Value.absent(),
+    this.speakerKey = const Value.absent(),
+    this.displayName = const Value.absent(),
+    this.revision = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  MeetingSpeakerNamesCompanion.insert({
+    required String meetingId,
+    required String track,
+    required String speakerKey,
+    this.displayName = const Value.absent(),
+    required int revision,
+    required int createdAt,
+    required int updatedAt,
+    this.rowid = const Value.absent(),
+  }) : meetingId = Value(meetingId),
+       track = Value(track),
+       speakerKey = Value(speakerKey),
+       revision = Value(revision),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<MeetingSpeakerNameRow> custom({
+    Expression<String>? meetingId,
+    Expression<String>? track,
+    Expression<String>? speakerKey,
+    Expression<String>? displayName,
+    Expression<int>? revision,
+    Expression<int>? createdAt,
+    Expression<int>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (meetingId != null) 'meeting_id': meetingId,
+      if (track != null) 'track': track,
+      if (speakerKey != null) 'speaker_key': speakerKey,
+      if (displayName != null) 'display_name': displayName,
+      if (revision != null) 'revision': revision,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  MeetingSpeakerNamesCompanion copyWith({
+    Value<String>? meetingId,
+    Value<String>? track,
+    Value<String>? speakerKey,
+    Value<String?>? displayName,
+    Value<int>? revision,
+    Value<int>? createdAt,
+    Value<int>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return MeetingSpeakerNamesCompanion(
+      meetingId: meetingId ?? this.meetingId,
+      track: track ?? this.track,
+      speakerKey: speakerKey ?? this.speakerKey,
+      displayName: displayName ?? this.displayName,
+      revision: revision ?? this.revision,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (meetingId.present) {
+      map['meeting_id'] = Variable<String>(meetingId.value);
+    }
+    if (track.present) {
+      map['track'] = Variable<String>(track.value);
+    }
+    if (speakerKey.present) {
+      map['speaker_key'] = Variable<String>(speakerKey.value);
+    }
+    if (displayName.present) {
+      map['display_name'] = Variable<String>(displayName.value);
+    }
+    if (revision.present) {
+      map['revision'] = Variable<int>(revision.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MeetingSpeakerNamesCompanion(')
+          ..write('meetingId: $meetingId, ')
+          ..write('track: $track, ')
+          ..write('speakerKey: $speakerKey, ')
+          ..write('displayName: $displayName, ')
+          ..write('revision: $revision, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class RetrievalChunks extends Table
     with TableInfo<RetrievalChunks, SourceChunkRow> {
   @override
@@ -6153,6 +6638,17 @@ class RetrievalChunks extends Table
     requiredDuringInsert: false,
     $customConstraints: '',
   );
+  static const VerificationMeta _speakerNamesMeta = const VerificationMeta(
+    'speakerNames',
+  );
+  late final GeneratedColumn<String> speakerNames = GeneratedColumn<String>(
+    'speaker_names',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: '',
+  );
   @override
   List<GeneratedColumn> get $columns => [
     sourceId,
@@ -6166,6 +6662,7 @@ class RetrievalChunks extends Table
     speakers,
     body,
     languages,
+    speakerNames,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -6265,6 +6762,15 @@ class RetrievalChunks extends Table
         languages.isAcceptableOrUnknown(data['languages']!, _languagesMeta),
       );
     }
+    if (data.containsKey('speaker_names')) {
+      context.handle(
+        _speakerNamesMeta,
+        speakerNames.isAcceptableOrUnknown(
+          data['speaker_names']!,
+          _speakerNamesMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -6318,6 +6824,10 @@ class RetrievalChunks extends Table
         DriftSqlType.string,
         data['${effectivePrefix}languages'],
       ),
+      speakerNames: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}speaker_names'],
+      ),
     );
   }
 
@@ -6349,6 +6859,9 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
   /// Known languages ("|ar|en|"): the provider-reported one, else the
   /// recording's configured ones. Null when unknown.
   final String? languages;
+
+  /// Normalized names present in this current chunk, as a JSON list.
+  final String? speakerNames;
   const SourceChunkRow({
     required this.sourceId,
     required this.revision,
@@ -6361,6 +6874,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
     required this.speakers,
     required this.body,
     this.languages,
+    this.speakerNames,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -6381,6 +6895,9 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
     map['body'] = Variable<String>(body);
     if (!nullToAbsent || languages != null) {
       map['languages'] = Variable<String>(languages);
+    }
+    if (!nullToAbsent || speakerNames != null) {
+      map['speaker_names'] = Variable<String>(speakerNames);
     }
     return map;
   }
@@ -6404,6 +6921,9 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
       languages: languages == null && nullToAbsent
           ? const Value.absent()
           : Value(languages),
+      speakerNames: speakerNames == null && nullToAbsent
+          ? const Value.absent()
+          : Value(speakerNames),
     );
   }
 
@@ -6424,6 +6944,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
       speakers: serializer.fromJson<String>(json['speakers']),
       body: serializer.fromJson<String>(json['body']),
       languages: serializer.fromJson<String?>(json['languages']),
+      speakerNames: serializer.fromJson<String?>(json['speaker_names']),
     );
   }
   @override
@@ -6441,6 +6962,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
       'speakers': serializer.toJson<String>(speakers),
       'body': serializer.toJson<String>(body),
       'languages': serializer.toJson<String?>(languages),
+      'speaker_names': serializer.toJson<String?>(speakerNames),
     };
   }
 
@@ -6456,6 +6978,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
     String? speakers,
     String? body,
     Value<String?> languages = const Value.absent(),
+    Value<String?> speakerNames = const Value.absent(),
   }) => SourceChunkRow(
     sourceId: sourceId ?? this.sourceId,
     revision: revision ?? this.revision,
@@ -6470,6 +6993,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
     speakers: speakers ?? this.speakers,
     body: body ?? this.body,
     languages: languages.present ? languages.value : this.languages,
+    speakerNames: speakerNames.present ? speakerNames.value : this.speakerNames,
   );
   SourceChunkRow copyWithCompanion(RetrievalChunksCompanion data) {
     return SourceChunkRow(
@@ -6490,6 +7014,9 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
       speakers: data.speakers.present ? data.speakers.value : this.speakers,
       body: data.body.present ? data.body.value : this.body,
       languages: data.languages.present ? data.languages.value : this.languages,
+      speakerNames: data.speakerNames.present
+          ? data.speakerNames.value
+          : this.speakerNames,
     );
   }
 
@@ -6506,7 +7033,8 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
           ..write('openEnd: $openEnd, ')
           ..write('speakers: $speakers, ')
           ..write('body: $body, ')
-          ..write('languages: $languages')
+          ..write('languages: $languages, ')
+          ..write('speakerNames: $speakerNames')
           ..write(')'))
         .toString();
   }
@@ -6524,6 +7052,7 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
     speakers,
     body,
     languages,
+    speakerNames,
   );
   @override
   bool operator ==(Object other) =>
@@ -6539,7 +7068,8 @@ class SourceChunkRow extends DataClass implements Insertable<SourceChunkRow> {
           other.openEnd == this.openEnd &&
           other.speakers == this.speakers &&
           other.body == this.body &&
-          other.languages == this.languages);
+          other.languages == this.languages &&
+          other.speakerNames == this.speakerNames);
 }
 
 class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
@@ -6554,6 +7084,7 @@ class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
   final Value<String> speakers;
   final Value<String> body;
   final Value<String?> languages;
+  final Value<String?> speakerNames;
   final Value<int> rowid;
   const RetrievalChunksCompanion({
     this.sourceId = const Value.absent(),
@@ -6567,6 +7098,7 @@ class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
     this.speakers = const Value.absent(),
     this.body = const Value.absent(),
     this.languages = const Value.absent(),
+    this.speakerNames = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   RetrievalChunksCompanion.insert({
@@ -6581,6 +7113,7 @@ class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
     required String speakers,
     required String body,
     this.languages = const Value.absent(),
+    this.speakerNames = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : sourceId = Value(sourceId),
        revision = Value(revision),
@@ -6601,6 +7134,7 @@ class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
     Expression<String>? speakers,
     Expression<String>? body,
     Expression<String>? languages,
+    Expression<String>? speakerNames,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -6615,6 +7149,7 @@ class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
       if (speakers != null) 'speakers': speakers,
       if (body != null) 'body': body,
       if (languages != null) 'languages': languages,
+      if (speakerNames != null) 'speaker_names': speakerNames,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -6631,6 +7166,7 @@ class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
     Value<String>? speakers,
     Value<String>? body,
     Value<String?>? languages,
+    Value<String?>? speakerNames,
     Value<int>? rowid,
   }) {
     return RetrievalChunksCompanion(
@@ -6645,6 +7181,7 @@ class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
       speakers: speakers ?? this.speakers,
       body: body ?? this.body,
       languages: languages ?? this.languages,
+      speakerNames: speakerNames ?? this.speakerNames,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -6685,6 +7222,9 @@ class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
     if (languages.present) {
       map['languages'] = Variable<String>(languages.value);
     }
+    if (speakerNames.present) {
+      map['speaker_names'] = Variable<String>(speakerNames.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -6705,6 +7245,7 @@ class RetrievalChunksCompanion extends UpdateCompanion<SourceChunkRow> {
           ..write('speakers: $speakers, ')
           ..write('body: $body, ')
           ..write('languages: $languages, ')
+          ..write('speakerNames: $speakerNames, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -8700,6 +9241,9 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
   late final SynthesisStageAdmissions synthesisStageAdmissions =
       SynthesisStageAdmissions(this);
   late final ArchiveIdentity archiveIdentity = ArchiveIdentity(this);
+  late final MeetingSpeakerNames meetingSpeakerNames = MeetingSpeakerNames(
+    this,
+  );
   late final RetrievalChunks retrievalChunks = RetrievalChunks(this);
   late final RetrievalFts retrievalFts = RetrievalFts(this);
   late final DerivedIndexes derivedIndexes = DerivedIndexes(this);
@@ -8736,6 +9280,7 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
     synthesisProgress,
     synthesisStageAdmissions,
     archiveIdentity,
+    meetingSpeakerNames,
     retrievalChunks,
     retrievalFts,
     derivedIndexes,
@@ -8746,6 +9291,13 @@ abstract class _$MemoryDatabase extends GeneratedDatabase {
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'meeting_records',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('meeting_speaker_names', kind: UpdateKind.delete)],
+    ),
     WritePropagation(
       on: TableUpdateQuery.onTableName(
         'embedding_plans',
@@ -8955,6 +9507,27 @@ final class $MeetingRecordsReferences
       manager.$state.copyWith(prefetchedData: cache),
     );
   }
+
+  static MultiTypedResultKey<MeetingSpeakerNames, List<MeetingSpeakerNameRow>>
+  _meetingSpeakerNamesRefsTable(_$MemoryDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.meetingSpeakerNames,
+        aliasName: 'meeting_records__id__meeting_speaker_names__meeting_id',
+      );
+
+  $MeetingSpeakerNamesProcessedTableManager get meetingSpeakerNamesRefs {
+    final manager = $MeetingSpeakerNamesTableManager(
+      $_db,
+      $_db.meetingSpeakerNames,
+    ).filter((f) => f.meetingId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _meetingSpeakerNamesRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
 }
 
 class $MeetingRecordsFilterComposer
@@ -8992,6 +9565,31 @@ class $MeetingRecordsFilterComposer
           }) => $SourceHeadsFilterComposer(
             $db: $db,
             $table: $db.sourceHeads,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> meetingSpeakerNamesRefs(
+    Expression<bool> Function($MeetingSpeakerNamesFilterComposer f) f,
+  ) {
+    final $MeetingSpeakerNamesFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.meetingSpeakerNames,
+      getReferencedColumn: (t) => t.meetingId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $MeetingSpeakerNamesFilterComposer(
+            $db: $db,
+            $table: $db.meetingSpeakerNames,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -9061,6 +9659,31 @@ class $MeetingRecordsAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> meetingSpeakerNamesRefs<T extends Object>(
+    Expression<T> Function($MeetingSpeakerNamesAnnotationComposer a) f,
+  ) {
+    final $MeetingSpeakerNamesAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.meetingSpeakerNames,
+      getReferencedColumn: (t) => t.meetingId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $MeetingSpeakerNamesAnnotationComposer(
+            $db: $db,
+            $table: $db.meetingSpeakerNames,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $MeetingRecordsTableManager
@@ -9076,7 +9699,10 @@ class $MeetingRecordsTableManager
           $MeetingRecordsUpdateCompanionBuilder,
           (MeetingRecord, $MeetingRecordsReferences),
           MeetingRecord,
-          PrefetchHooks Function({bool sourceHeadsRefs})
+          PrefetchHooks Function({
+            bool sourceHeadsRefs,
+            bool meetingSpeakerNamesRefs,
+          })
         > {
   $MeetingRecordsTableManager(_$MemoryDatabase db, MeetingRecords table)
     : super(
@@ -9117,36 +9743,61 @@ class $MeetingRecordsTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({sourceHeadsRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [if (sourceHeadsRefs) db.sourceHeads],
-              addJoins: null,
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (sourceHeadsRefs)
-                    await $_getPrefetchedDataByColumns<
-                      MeetingRecord,
-                      MeetingRecords,
-                      SourceHead,
-                      SourceHeads
-                    >(
-                      currentTable: table,
-                      referencedTable: $MeetingRecordsReferences
-                          ._sourceHeadsRefsTable(db),
-                      managerFromTypedResult: (p0) => $MeetingRecordsReferences(
-                        db,
-                        table,
-                        p0,
-                      ).sourceHeadsRefs,
-                      currentColumn: 'id',
-                      referencedColumn: 'meeting_id',
-                      typedResults: items,
-                    ),
-                ];
+          prefetchHooksCallback:
+              ({sourceHeadsRefs = false, meetingSpeakerNamesRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (sourceHeadsRefs) db.sourceHeads,
+                    if (meetingSpeakerNamesRefs) db.meetingSpeakerNames,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (sourceHeadsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          MeetingRecord,
+                          MeetingRecords,
+                          SourceHead,
+                          SourceHeads
+                        >(
+                          currentTable: table,
+                          referencedTable: $MeetingRecordsReferences
+                              ._sourceHeadsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $MeetingRecordsReferences(
+                                db,
+                                table,
+                                p0,
+                              ).sourceHeadsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'meeting_id',
+                          typedResults: items,
+                        ),
+                      if (meetingSpeakerNamesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          MeetingRecord,
+                          MeetingRecords,
+                          MeetingSpeakerNameRow,
+                          MeetingSpeakerNames
+                        >(
+                          currentTable: table,
+                          referencedTable: $MeetingRecordsReferences
+                              ._meetingSpeakerNamesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $MeetingRecordsReferences(
+                                db,
+                                table,
+                                p0,
+                              ).meetingSpeakerNamesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'meeting_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -9163,7 +9814,10 @@ typedef $MeetingRecordsProcessedTableManager =
       $MeetingRecordsUpdateCompanionBuilder,
       (MeetingRecord, $MeetingRecordsReferences),
       MeetingRecord,
-      PrefetchHooks Function({bool sourceHeadsRefs})
+      PrefetchHooks Function({
+        bool sourceHeadsRefs,
+        bool meetingSpeakerNamesRefs,
+      })
     >;
 typedef $SourceHeadsCreateCompanionBuilder =
     SourceHeadsCompanion Function({
@@ -14853,6 +15507,379 @@ typedef $ArchiveIdentityProcessedTableManager =
       ArchiveIdentityData,
       PrefetchHooks Function()
     >;
+typedef $MeetingSpeakerNamesCreateCompanionBuilder =
+    MeetingSpeakerNamesCompanion Function({
+      required String meetingId,
+      required String track,
+      required String speakerKey,
+      Value<String?> displayName,
+      required int revision,
+      required int createdAt,
+      required int updatedAt,
+      Value<int> rowid,
+    });
+typedef $MeetingSpeakerNamesUpdateCompanionBuilder =
+    MeetingSpeakerNamesCompanion Function({
+      Value<String> meetingId,
+      Value<String> track,
+      Value<String> speakerKey,
+      Value<String?> displayName,
+      Value<int> revision,
+      Value<int> createdAt,
+      Value<int> updatedAt,
+      Value<int> rowid,
+    });
+
+final class $MeetingSpeakerNamesReferences
+    extends
+        BaseReferences<
+          _$MemoryDatabase,
+          MeetingSpeakerNames,
+          MeetingSpeakerNameRow
+        > {
+  $MeetingSpeakerNamesReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static MeetingRecords _meetingIdTable(_$MemoryDatabase db) => db
+      .meetingRecords
+      .createAlias('meeting_speaker_names__meeting_id__meeting_records__id');
+
+  $MeetingRecordsProcessedTableManager get meetingId {
+    final $_column = $_itemColumn<String>('meeting_id')!;
+
+    final manager = $MeetingRecordsTableManager(
+      $_db,
+      $_db.meetingRecords,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_meetingIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $MeetingSpeakerNamesFilterComposer
+    extends Composer<_$MemoryDatabase, MeetingSpeakerNames> {
+  $MeetingSpeakerNamesFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get track => $composableBuilder(
+    column: $table.track,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get speakerKey => $composableBuilder(
+    column: $table.speakerKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get displayName => $composableBuilder(
+    column: $table.displayName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $MeetingRecordsFilterComposer get meetingId {
+    final $MeetingRecordsFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.meetingId,
+      referencedTable: $db.meetingRecords,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $MeetingRecordsFilterComposer(
+            $db: $db,
+            $table: $db.meetingRecords,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $MeetingSpeakerNamesOrderingComposer
+    extends Composer<_$MemoryDatabase, MeetingSpeakerNames> {
+  $MeetingSpeakerNamesOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get track => $composableBuilder(
+    column: $table.track,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get speakerKey => $composableBuilder(
+    column: $table.speakerKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get displayName => $composableBuilder(
+    column: $table.displayName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get revision => $composableBuilder(
+    column: $table.revision,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $MeetingRecordsOrderingComposer get meetingId {
+    final $MeetingRecordsOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.meetingId,
+      referencedTable: $db.meetingRecords,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $MeetingRecordsOrderingComposer(
+            $db: $db,
+            $table: $db.meetingRecords,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $MeetingSpeakerNamesAnnotationComposer
+    extends Composer<_$MemoryDatabase, MeetingSpeakerNames> {
+  $MeetingSpeakerNamesAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get track =>
+      $composableBuilder(column: $table.track, builder: (column) => column);
+
+  GeneratedColumn<String> get speakerKey => $composableBuilder(
+    column: $table.speakerKey,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get displayName => $composableBuilder(
+    column: $table.displayName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get revision =>
+      $composableBuilder(column: $table.revision, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  $MeetingRecordsAnnotationComposer get meetingId {
+    final $MeetingRecordsAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.meetingId,
+      referencedTable: $db.meetingRecords,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $MeetingRecordsAnnotationComposer(
+            $db: $db,
+            $table: $db.meetingRecords,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $MeetingSpeakerNamesTableManager
+    extends
+        RootTableManager<
+          _$MemoryDatabase,
+          MeetingSpeakerNames,
+          MeetingSpeakerNameRow,
+          $MeetingSpeakerNamesFilterComposer,
+          $MeetingSpeakerNamesOrderingComposer,
+          $MeetingSpeakerNamesAnnotationComposer,
+          $MeetingSpeakerNamesCreateCompanionBuilder,
+          $MeetingSpeakerNamesUpdateCompanionBuilder,
+          (MeetingSpeakerNameRow, $MeetingSpeakerNamesReferences),
+          MeetingSpeakerNameRow,
+          PrefetchHooks Function({bool meetingId})
+        > {
+  $MeetingSpeakerNamesTableManager(
+    _$MemoryDatabase db,
+    MeetingSpeakerNames table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $MeetingSpeakerNamesFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $MeetingSpeakerNamesOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $MeetingSpeakerNamesAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> meetingId = const Value.absent(),
+                Value<String> track = const Value.absent(),
+                Value<String> speakerKey = const Value.absent(),
+                Value<String?> displayName = const Value.absent(),
+                Value<int> revision = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MeetingSpeakerNamesCompanion(
+                meetingId: meetingId,
+                track: track,
+                speakerKey: speakerKey,
+                displayName: displayName,
+                revision: revision,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String meetingId,
+                required String track,
+                required String speakerKey,
+                Value<String?> displayName = const Value.absent(),
+                required int revision,
+                required int createdAt,
+                required int updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => MeetingSpeakerNamesCompanion.insert(
+                meetingId: meetingId,
+                track: track,
+                speakerKey: speakerKey,
+                displayName: displayName,
+                revision: revision,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<MeetingSpeakerNames, MeetingSpeakerNameRow>(
+                    table,
+                  ),
+                  $MeetingSpeakerNamesReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({meetingId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (meetingId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.meetingId,
+                                referencedTable: $MeetingSpeakerNamesReferences
+                                    ._meetingIdTable(db),
+                                referencedColumn: $MeetingSpeakerNamesReferences
+                                    ._meetingIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $MeetingSpeakerNamesProcessedTableManager =
+    ProcessedTableManager<
+      _$MemoryDatabase,
+      MeetingSpeakerNames,
+      MeetingSpeakerNameRow,
+      $MeetingSpeakerNamesFilterComposer,
+      $MeetingSpeakerNamesOrderingComposer,
+      $MeetingSpeakerNamesAnnotationComposer,
+      $MeetingSpeakerNamesCreateCompanionBuilder,
+      $MeetingSpeakerNamesUpdateCompanionBuilder,
+      (MeetingSpeakerNameRow, $MeetingSpeakerNamesReferences),
+      MeetingSpeakerNameRow,
+      PrefetchHooks Function({bool meetingId})
+    >;
 typedef $RetrievalChunksCreateCompanionBuilder =
     RetrievalChunksCompanion Function({
       required String sourceId,
@@ -14866,6 +15893,7 @@ typedef $RetrievalChunksCreateCompanionBuilder =
       required String speakers,
       required String body,
       Value<String?> languages,
+      Value<String?> speakerNames,
       Value<int> rowid,
     });
 typedef $RetrievalChunksUpdateCompanionBuilder =
@@ -14881,6 +15909,7 @@ typedef $RetrievalChunksUpdateCompanionBuilder =
       Value<String> speakers,
       Value<String> body,
       Value<String?> languages,
+      Value<String?> speakerNames,
       Value<int> rowid,
     });
 
@@ -14945,6 +15974,11 @@ class $RetrievalChunksFilterComposer
 
   ColumnFilters<String> get languages => $composableBuilder(
     column: $table.languages,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get speakerNames => $composableBuilder(
+    column: $table.speakerNames,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -15012,6 +16046,11 @@ class $RetrievalChunksOrderingComposer
     column: $table.languages,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get speakerNames => $composableBuilder(
+    column: $table.speakerNames,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $RetrievalChunksAnnotationComposer
@@ -15061,6 +16100,11 @@ class $RetrievalChunksAnnotationComposer
 
   GeneratedColumn<String> get languages =>
       $composableBuilder(column: $table.languages, builder: (column) => column);
+
+  GeneratedColumn<String> get speakerNames => $composableBuilder(
+    column: $table.speakerNames,
+    builder: (column) => column,
+  );
 }
 
 class $RetrievalChunksTableManager
@@ -15105,6 +16149,7 @@ class $RetrievalChunksTableManager
                 Value<String> speakers = const Value.absent(),
                 Value<String> body = const Value.absent(),
                 Value<String?> languages = const Value.absent(),
+                Value<String?> speakerNames = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RetrievalChunksCompanion(
                 sourceId: sourceId,
@@ -15118,6 +16163,7 @@ class $RetrievalChunksTableManager
                 speakers: speakers,
                 body: body,
                 languages: languages,
+                speakerNames: speakerNames,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -15133,6 +16179,7 @@ class $RetrievalChunksTableManager
                 required String speakers,
                 required String body,
                 Value<String?> languages = const Value.absent(),
+                Value<String?> speakerNames = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RetrievalChunksCompanion.insert(
                 sourceId: sourceId,
@@ -15146,6 +16193,7 @@ class $RetrievalChunksTableManager
                 speakers: speakers,
                 body: body,
                 languages: languages,
+                speakerNames: speakerNames,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -16507,6 +17555,8 @@ class $MemoryDatabaseManager {
       $SynthesisStageAdmissionsTableManager(_db, _db.synthesisStageAdmissions);
   $ArchiveIdentityTableManager get archiveIdentity =>
       $ArchiveIdentityTableManager(_db, _db.archiveIdentity);
+  $MeetingSpeakerNamesTableManager get meetingSpeakerNames =>
+      $MeetingSpeakerNamesTableManager(_db, _db.meetingSpeakerNames);
   $RetrievalChunksTableManager get retrievalChunks =>
       $RetrievalChunksTableManager(_db, _db.retrievalChunks);
   $RetrievalFtsTableManager get retrievalFts =>

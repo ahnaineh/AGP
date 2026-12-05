@@ -85,9 +85,16 @@ Future<ExportDocument> loadTranscript(
       );
       if (page.length < 100) break;
     }
-    return transcript;
+    return (
+      transcript: transcript,
+      names: await memory.speakerNames(meeting.id),
+    );
   });
-  return transcriptReport(meeting, snapshot.value);
+  return transcriptReport(
+    meeting,
+    snapshot.value.transcript,
+    names: snapshot.value.names,
+  );
 }
 
 Future<ExportDocument> loadChatReport(
@@ -188,7 +195,14 @@ Future<ExportFootnote> _transcriptCitation(
 
   final source = exact.input;
   final meeting = meetings[source.meetingId];
-  final speaker = source.speakerLabel?.trim();
+  final names = source.kind == SourceKind.transcript
+      ? await memory.speakerNames(source.meetingId)
+      : const SpeakerNames.empty();
+  final original = source.speakerLabel?.trim();
+  final speaker = original == null
+      ? null
+      : names.forSource(source).label(original);
+  final quote = _passageQuote(source.content, ref.startUtf16, ref.endUtf16);
   final historical = ref.historical || head.input.revision != ref.revision;
   return ExportFootnote(
     label,
@@ -196,7 +210,7 @@ Future<ExportFootnote> _transcriptCitation(
     '${exportLocalDate(meeting?.startedAt ?? source.recordedAt)} · '
     '${speaker == null || speaker.isEmpty ? 'Unknown speaker' : speaker}'
     '${historical ? ' · Historical revision ${ref.revision}' : ''}',
-    _passageQuote(source.content, ref.startUtf16, ref.endUtf16),
+    quote == null ? null : names.transcript(source, quote),
   );
 }
 

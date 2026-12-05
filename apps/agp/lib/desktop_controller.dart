@@ -1898,9 +1898,27 @@ class DesktopController extends ChangeNotifier {
     if (!_closing) notifyListeners();
   }
 
-  Future<void> selectMeeting(Meeting meeting) async {
-    if (_deletedMeetings.contains(meeting.id)) return;
+  SpeakerNames _selectedSpeakerNames = const SpeakerNames.empty();
+
+  SpeakerNames selectedSpeakerNames(String meetingId) =>
+      sourcesMeetingId == meetingId
+      ? _selectedSpeakerNames
+      : const SpeakerNames.empty();
+
+  Future<bool> Function()? transcriptNavigationGuard;
+
+  Future<bool> confirmTranscriptNavigation() async =>
+      await transcriptNavigationGuard?.call() ?? true;
+
+  Future<bool> selectMeeting(
+    Meeting meeting, {
+    VoidCallback? onSelection,
+  }) async {
+    if (_deletedMeetings.contains(meeting.id)) return false;
     final switching = selectedMeeting?.id != meeting.id;
+    if (switching && !await confirmTranscriptNavigation()) return false;
+    if (_deletedMeetings.contains(meeting.id) || _closing) return false;
+    onSelection?.call();
     selectedMeeting = meeting;
     selectedSource = null;
     sources = [];
@@ -1923,12 +1941,15 @@ class DesktopController extends ChangeNotifier {
     } catch (_) {
       // Only chooses the opening tab; the Summary tab reports read errors.
     }
-    if (selectedMeeting?.id != meeting.id) return;
+    final names = await memory.speakerNames(meeting.id);
+    if (selectedMeeting?.id != meeting.id) return false;
     sources = all;
+    _selectedSpeakerNames = names;
     sourcesMeetingId = meeting.id;
     sourcesMeetingHasAccount = hasAccount;
     selectedSource = sources.firstOrNull;
     notifyListeners();
+    return true;
   }
 
   Future<void> inspectCitation(SourceRef ref) async {
@@ -1984,6 +2005,27 @@ class DesktopController extends ChangeNotifier {
       throw unavailable();
     }
   }
+
+  bool get transcriptMutationBusy => _answering || deletingMeeting;
+
+  Future<void> renameSpeaker(
+    String meetingId,
+    String track,
+    String label,
+    String? name,
+  ) => withFinalizedSourceBatch(() async {
+    if (transcriptMutationBusy) {
+      throw ArgumentError('Wait for current workspace work to finish.');
+    }
+    requireUnlinkedWorkspaceStores(directory, const ['memory.sqlite']);
+    await memory.setSpeakerName(meetingId, track, label, name);
+    _backgroundSynthesisRevision++;
+    if (selectedMeeting?.id == meetingId) {
+      final names = await memory.speakerNames(meetingId);
+      if (selectedMeeting?.id == meetingId) _selectedSpeakerNames = names;
+    }
+    if (!_closing) notifyListeners();
+  });
 
   Future<void> changeTranscript(
     SourceInput source, {
@@ -2057,16 +2099,46 @@ class DesktopController extends ChangeNotifier {
     }
   });
 
+  Future<void> _saveImport(
+    Future<void> Function() save, {
+    required bool waitForWorkspace,
+  }) async {
+    const timeout = Duration(seconds: 15);
+    final waiting = Stopwatch();
+    while (true) {
+      var blocked = false;
+      await withFinalizedSourceBatch(() async {
+        blocked = _answering || deletingMeeting;
+        if (!blocked) await save();
+      });
+      if (!blocked) return;
+      if (!waitForWorkspace) break;
+      waiting.start();
+      final remaining = timeout - waiting.elapsed;
+      if (remaining <= Duration.zero) break;
+      // Wait outside the source batch. Only retry when the busy check blocked
+      // the save before it could write anything.
+      try {
+        await Future.wait([
+          ?_meetingDeletion?.future,
+          ?_active?.future,
+          for (final answer in _otherAppAnswers) answer.done.future,
+        ]).timeout(remaining);
+      } on TimeoutException {
+        break;
+      }
+    }
+    throw StateError('Wait for current workspace work to finish.');
+  }
+
   Future<void> importTranscript({
     required Meeting meeting,
     required String sourceId,
     required int revision,
     required String text,
     String? reason,
-  }) => withFinalizedSourceBatch(() async {
-    if (_answering || deletingMeeting) {
-      throw StateError('Wait for current workspace work to finish.');
-    }
+    bool waitForWorkspace = false,
+  }) => _saveImport(waitForWorkspace: waitForWorkspace, () async {
     if (!transcriptFits(text)) throw ArgumentError(transcriptAdmissionMessage);
     final head = await memory.readSource(sourceId);
     if (head != null && head.input.meetingId != meeting.id) {
@@ -2113,10 +2185,8 @@ class DesktopController extends ChangeNotifier {
   Future<void> importSubtitles({
     required Meeting meeting,
     required List<SubtitleTurn> turns,
-  }) => withFinalizedSourceBatch(() async {
-    if (_answering || deletingMeeting) {
-      throw StateError('Wait for current workspace work to finish.');
-    }
+    bool waitForWorkspace = false,
+  }) => _saveImport(waitForWorkspace: waitForWorkspace, () async {
     if (turns.isEmpty) throw ArgumentError('The subtitle file has no text.');
     if (await memory.hasMeetingId(meeting.id)) {
       throw ArgumentError('This meeting already exists.');
@@ -2159,10 +2229,7 @@ class DesktopController extends ChangeNotifier {
         ),
       );
     }
-    await memory.ingestMeetingSource(meeting, inputs.first);
-    for (final input in inputs.skip(1)) {
-      await memory.ingest(input);
-    }
+    await memory.ingestMeetingSources(meeting, inputs);
     await _recordTranscriptActivity(
       inputs.first,
       MeetingActivityKind.transcriptImported,

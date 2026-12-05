@@ -16,13 +16,11 @@ const _descriptions = {
       'several wordings. Filters: meeting_ids, speakers, kinds, from/before (ISO dates), at_from/at_to ("mm:ss"). '
       'order: relevance (default), newest or oldest; with an empty query, newest/oldest browse by time. '
       'exact: true matches the query as a phrase (names, identifiers).',
-  'agp_list_meetings':
-      'List meetings, newest first, with id, title, start time, speakers and duration. Optional from/before ISO dates.',
+  'agp_list_meetings': 'List meetings, newest first, with id, title, start time, speakers and duration. Optional from/before ISO dates.',
   'agp_read_source':
       'Read a contiguous excerpt of a source with a citation handle: around a chunk (chunk + radius 0..3), '
       'over a time range (at_from/at_to, "mm:ss"), or from the start.',
-  'agp_find_summaries':
-      'Search machine-written meeting summaries. Use them to find where to look; confirm claims in transcripts.',
+  'agp_find_summaries': 'Search machine-written meeting summaries. Use them to find where to look; confirm claims in transcripts.',
   'agp_read_summary': 'Read a machine-written meeting summary page by page_id.',
   'agp_user_notes':
       'Read meeting notes (meeting_id). Each note has an author and a citation handle (N…). '
@@ -33,8 +31,7 @@ const _descriptions = {
   'agp_note_revise':
       'Change the text of one of the user\'s notes: note is its N… handle from agp_user_notes or agp_note_add; '
       'text is the full new text.',
-  'agp_personal_search':
-      'Search what the user has told you about themselves. Each entry has an id and a citation handle (P…).',
+  'agp_personal_search': 'Search what the user has told you about themselves. Each entry has an id and a citation handle (P…).',
   'agp_personal_save':
       'Save one lasting preference or fact the user stated about themselves. statement: short, in the user\'s '
       'words; topic: the project or topic it applies to, if any; replaces: id of an earlier entry it updates.',
@@ -186,6 +183,11 @@ class _Tools {
   final _wordings = <String, List<String>>{};
   final _sourceEvidence = <String, (SourceRef, String)>{};
   final sources = <String, SourceRef>{};
+
+  /// Speaker-renamed renditions of each source handle's text, and the
+  /// parts of them actually delivered to the model.
+  final _displayTexts = <String, Set<String>>{};
+  final _shownDisplayTexts = <String, Set<String>>{};
   final sourceMeetings = <String, String?>{};
   final notes = <String, NoteCitation>{};
   final personal = <String, PersonalMemoryItem>{};
@@ -252,7 +254,19 @@ class _Tools {
         final excerpt = excerpts[h];
         if (_sourceEvidence[h] case (final ref, final original)) {
           if (excerpt == null) continue;
-          final text = _evidencePrefix(excerpt, original);
+          final delivered = _evidencePrefix(excerpt, original);
+          // A renamed speaker changes the delivered wording, not the source:
+          // keep the rendition for quote checks and map it back to the span.
+          final renditions = _displayTexts[h];
+          final String text;
+          if (renditions == null || original.startsWith(delivered)) {
+            text = delivered;
+          } else {
+            _shownDisplayTexts.putIfAbsent(h, () => {}).add(delivered);
+            text = renditions.contains(delivered)
+                ? original
+                : original.substring(0, _commonPrefix(delivered, original));
+          }
           if (text.length > (_shownQuotes[h]?.length ?? 0)) {
             final visible = SourceRef(
               sourceId: ref.sourceId,
@@ -304,13 +318,26 @@ class _Tools {
     };
   }
 
+  static int _commonPrefix(String a, String b) {
+    var i = 0;
+    while (i < a.length && i < b.length && a.codeUnitAt(i) == b.codeUnitAt(i)) {
+      i++;
+    }
+    return i;
+  }
+
   // The clipping marker is tool metadata and lies outside the source span.
   static String _evidencePrefix(String excerpt, String original) =>
       excerpt != original && excerpt.endsWith('…')
       ? excerpt.substring(0, excerpt.length - 1)
       : excerpt;
 
-  String _sourceHandle(SourceRef ref, String text, String? meetingId) {
+  String _sourceHandle(
+    SourceRef ref,
+    String text,
+    String? meetingId, {
+    required String displayText,
+  }) {
     final key = jsonEncode(ref.toJson());
     final handle = _handleOf[key] ??= () {
       final h = 'S${_sourceEvidence.length + 1}';
@@ -318,6 +345,9 @@ class _Tools {
       sourceMeetings[h] = meetingId;
       return h;
     }();
+    if (displayText != text) {
+      _displayTexts.putIfAbsent(handle, () => {}).add(displayText);
+    }
     pendingHandles.add(handle);
     return handle;
   }
@@ -578,6 +608,10 @@ class _Tools {
     );
   }
 
+  bool shownQuoteContains(String handle, String quote) =>
+      _shownQuotes[handle]?.contains(quote) == true ||
+      _shownDisplayTexts[handle]?.any((text) => text.contains(quote)) == true;
+
   String _required(Map<String, dynamic> a, String key) {
     final v = a[key];
     if (v is! String || v.trim().isEmpty) {
@@ -618,8 +652,7 @@ class _Tools {
       Map<(String, int, int), double>? vectorScores;
       if (query.isNotEmpty && !exact && semantic != null) {
         if (!encodingAllowed) {
-          note =
-              'Semantic search is not allowed by policy; results are keyword-only.';
+          note = 'Semantic search is not allowed by policy; results are keyword-only.';
         } else if (budget.tryReserveEncoding()) {
           encodings++;
           try {
@@ -709,7 +742,7 @@ class _Tools {
           'when': p.spokenAt.toUtc().toIso8601String(),
           if (p.offsetStartMs != null) 'at': _offset(p.offsetStartMs!),
           if (p.speakers.isNotEmpty) 'speakers': p.speakers,
-          'text': p.text,
+          'text': p.displayText,
         },
     ];
     final out = <String, Object?>{
@@ -719,8 +752,7 @@ class _Tools {
             'No matches. Try other keywords or synonyms, or remove filters.',
       'semantic_note': ?note,
       if (wordings.length == 1 && _translationFailed.contains(query))
-        'translation_note':
-            'Translating the query failed; only its original wording was searched.',
+        'translation_note': 'Translating the query failed; only its original wording was searched.',
     };
     bool fits() =>
         jsonEncode(out).length <= maxResultCharacters &&
@@ -739,7 +771,7 @@ class _Tools {
     // Queue the retained passages for the next dispatch.
     final kept = result.passages.take(passages.length).toList();
     for (final p in kept) {
-      _sourceHandle(p.ref, p.text, p.meetingId);
+      _sourceHandle(p.ref, p.text, p.meetingId, displayText: p.displayText);
     }
     return out;
   }
@@ -860,8 +892,19 @@ class _Tools {
       );
     }
     final input = window.input;
+    final names = input.kind == SourceKind.transcript
+        ? await run.store.speakerNames(input.meetingId)
+        : const SpeakerNames.empty();
+    final originalSpeaker = input.speakerLabel;
+    final labels = names.forSource(input);
+    final displayText = names.transcript(input, window.text);
     return {
-      'cite': _sourceHandle(window.ref, window.text, input.meetingId),
+      'cite': _sourceHandle(
+        window.ref,
+        window.text,
+        input.meetingId,
+        displayText: displayText,
+      ),
       'source_id': id,
       'revision': window.ref.revision,
       if (input.meetingId != null) 'meeting_id': input.meetingId,
@@ -872,7 +915,9 @@ class _Tools {
       if (window.offsetStartMs != null) 'from': _offset(window.offsetStartMs!),
       if (window.offsetEndMs != null) 'to': _offset(window.offsetEndMs!),
       'truncated': window.truncated,
-      'text': window.text,
+      if (labels.nameFor(originalSpeaker) != null)
+        'speaker': labels.label(originalSpeaker!),
+      'text': displayText,
     };
   }
 

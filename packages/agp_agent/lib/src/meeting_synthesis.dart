@@ -21,6 +21,7 @@ class MeetingSynthesisExecutor {
     this.cancel,
     this.template = SummaryTemplate.general,
     this.reusePrevious = true,
+    this.speakerNames = const SpeakerNames.empty(),
   });
 
   static const promptVersion = 'meeting-account-v1';
@@ -41,6 +42,7 @@ class MeetingSynthesisExecutor {
   /// Whether the current account may be offered as previous blocks. Off when
   /// the account was built with another template, so its layout is not kept.
   final bool reusePrevious;
+  final SpeakerNames speakerNames;
 
   /// The system prompt for one full-meeting pass with [template].
   static String accountInstructions([
@@ -65,12 +67,15 @@ class MeetingSynthesisExecutor {
         'revision': s.revision,
         'recorded_at': s.recordedAt.toUtc().toIso8601String(),
         'kind': s.kind.name,
-        'speaker_label': ?s.speakerLabel,
+        if (s.speakerLabel case final label?)
+          'speaker_label': s.kind == SourceKind.transcript
+              ? speakerNames.forSource(s).label(label)
+              : label,
         if (s.speakerLabel != null) 'attribution': s.attribution,
         'start_ms': ?s.startMs,
         'end_ms': ?s.endMs,
         if (s.revision > 1) 'correction_reason': s.reason,
-        'text': s.content,
+        'text': speakerNames.transcript(s, s.content),
       });
     }
 
@@ -120,7 +125,10 @@ class MeetingSynthesisExecutor {
   Future<List<SynthesisTimelineNote>> executeWindow(
     SynthesisWindow window,
   ) async {
-    final payload = await _generateJson(_windowInstructions, window.toJson());
+    final payload = await _generateJson(
+      _windowInstructions,
+      window.toJson(names: speakerNames),
+    );
     final entries = payload['notes'];
     if (entries is! List ||
         entries.isEmpty ||
@@ -147,8 +155,10 @@ class MeetingSynthesisExecutor {
     final chronological = spans.values.toList()
       ..sort((a, b) => a.number.compareTo(b.number));
     final originals = {
-      'sources': spanSourceMetadata(chronological),
-      'spans': [for (final span in chronological) span.toJson()],
+      'sources': spanSourceMetadata(chronological, names: speakerNames),
+      'spans': [
+        for (final span in chronological) span.toJson(names: speakerNames),
+      ],
     };
     final instructions = reconciliationInstructions(template);
     var request = _request(instructions, {

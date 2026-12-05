@@ -259,8 +259,9 @@ bool isGeneratedTranscript(SourceInput input) =>
 String transcriptLabel(
   BuildContext context,
   DesktopController controller,
-  SourceInput source,
-) {
+  SourceInput source, {
+  SpeakerNames names = const SpeakerNames.empty(),
+}) {
   final meeting = controller.meetings
       .where((item) => item.id == source.meetingId)
       .firstOrNull;
@@ -268,9 +269,19 @@ String transcriptLabel(
       ? 'Transcript'
       : meetingDisplayTitle(context, meeting);
   final speech = speechSource(source);
-  if (speech != null) return '$title · ${speech.speaker} · ${speech.time}';
-  if (source.startMs != null) {
-    return '$title · ${source.startMs! / 1000}–${source.endMs! / 1000} s';
+  final original = speech?.speaker ?? source.speakerLabel;
+  final time =
+      speech?.time ??
+      (source.startMs == null
+          ? null
+          : '${source.startMs! / 1000}–${source.endMs! / 1000} s');
+  if (time != null) {
+    return [
+      title,
+      if (original != null && original.trim().isNotEmpty)
+        names.forSource(source).label(original),
+      time,
+    ].join(' · ');
   }
   return title;
 }
@@ -332,13 +343,16 @@ class SavedEvidence extends StatelessWidget {
       text = citation.excerpt.text;
       newerRevision = citation.newerRevision;
     }
+    final names = input?.kind == SourceKind.transcript
+        ? await controller.memory.speakerNames(input?.meetingId)
+        : const SpeakerNames.empty();
     if (!context.mounted) return;
     final save = onSaveNote;
     final preview = (
       label: input == null
           ? 'Transcript passage'
-          : transcriptLabel(context, controller, input),
-      text: text,
+          : transcriptLabel(context, controller, input, names: names),
+      text: names.transcript(input, text),
       newerRevision: newerRevision,
       save: save != null && ref.startUtf16 != null && !ref.historical
           ? () => save(ref)
@@ -395,10 +409,21 @@ Future<Object?> showReplySources(
 }) {
   // Only resolve display metadata here. Opening a row rechecks its saved
   // identity and revision through the appropriate evidence viewer.
-  final sources = Future.wait([
-    for (final ref in evidence)
-      controller.memory.readSource(ref.sourceId, revision: ref.revision),
-  ]);
+  final sources = controller.memory
+      .observeRun(() async {
+        final originals = <SourceSnapshot?>[
+          for (final ref in evidence)
+            await controller.memory.readSource(
+              ref.sourceId,
+              revision: ref.revision,
+            ),
+        ];
+        final names = await controller.memory.speakerNamesFor(
+          originals.map((original) => original?.input.meetingId),
+        );
+        return (originals: originals, names: names);
+      })
+      .then((snapshot) => snapshot.value);
   final meetings = {
     for (final meeting in controller.meetings) meeting.id: meeting,
   };
@@ -473,7 +498,7 @@ Future<Object?> showReplySources(
                         ),
                       );
                     }
-                    final originals = snapshot.data;
+                    final originals = snapshot.data?.originals;
                     final noteLabels = [
                       for (final citation in notes)
                         noteEvidenceLabel(
@@ -514,6 +539,9 @@ Future<Object?> showReplySources(
                                   context,
                                   controller,
                                   input,
+                                  names:
+                                      snapshot.data?.names[input.meetingId] ??
+                                      const SpeakerNames.empty(),
                                 ),
                                 null => 'Transcript passage unavailable',
                               },

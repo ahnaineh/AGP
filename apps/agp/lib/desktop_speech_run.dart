@@ -236,13 +236,16 @@ class DesktopSpeechRun extends ChangeNotifier {
     if (_jobCancelled) throw const SpeechFailure('Transcription stopped.');
   }
 
-  List<String> get liveText => [
+  List<String> get liveText => liveTextWithNames(const SpeakerNames.empty());
+
+  List<String> liveTextWithNames(SpeakerNames names) => [
     for (final track in _connections.values)
-      if (track.latestFinal != null || track.interim != null)
+      if (track.latestFinal.isNotEmpty || track.interim.isNotEmpty)
         '${speechRouteName(track.route.track)}'
-            '${track._scope > 1 ? ' · Connection ${track._scope}' : ''} · ${track.latestFinal ?? ''}'
-            '${track.latestFinal != null && track.interim != null ? '\n' : ''}'
-            '${track.interim ?? ''}',
+            '${track._scope > 1 ? ' · Connection ${track._scope}' : ''} · '
+            '${track.finalPreview(names.forTrack(track.route.track))}'
+            '${track.latestFinal.isNotEmpty && track.interim.isNotEmpty ? '\n' : ''}'
+            '${track.interimPreview(names.forTrack(track.route.track))}',
   ];
 
   /// Whether this recording is transcribed live.
@@ -1225,7 +1228,8 @@ class _LiveTrack {
   /// Whether the connection is lost now. [gap] stays set for the archive.
   bool get reconnecting => _down && !_stopping;
   bool _down = false;
-  String? interim, latestFinal;
+  List<({String? speaker, String text})> interim = const [];
+  List<({String? speaker, String text})> latestFinal = const [];
   List<SpeechWord> _interimWords = const [];
 
   void add(int frame, Uint8List data) {
@@ -1300,7 +1304,7 @@ class _LiveTrack {
           ];
           final spans = _liveSpeechSpans(clocked).toList();
           if (finalResult) {
-            interim = null;
+            interim = const [];
             // A final can cover less or more audio than the interim before
             // it. Clear the drafts in the span the provider reports, or else
             // up to its last word, and keep the provisional words after it.
@@ -1315,11 +1319,16 @@ class _LiveTrack {
             ];
             _current.addAll(clocked);
             if (spans.isNotEmpty) {
-              latestFinal =
-                  'Final · ${[for (final span in spans) '${_speakerLabel(span.speaker)} — ${span.text}'].join('\n')}';
+              latestFinal = [
+                for (final span in spans)
+                  (speaker: span.speaker, text: span.text),
+              ];
             }
           } else {
-            interim = words.isEmpty ? null : 'Interim · ${_preview(words)}';
+            interim = [
+              for (final word in words.take(36))
+                (speaker: word.speaker, text: word.text),
+            ];
             _interimWords = clocked;
           }
           // Interim words may name a speaker before any final does. Number
@@ -1372,16 +1381,22 @@ class _LiveTrack {
     }
   }
 
-  String _preview(List<SpeechWord> words) {
+  String finalPreview(SpeakerLabels names) {
+    if (latestFinal.isEmpty) return '';
+    return 'Final · ${[for (final span in latestFinal) '${names.label(_speakerLabel(span.speaker))} — ${span.text}'].join('\n')}';
+  }
+
+  String interimPreview(SpeakerLabels names) {
+    if (interim.isEmpty) return '';
     final preview = <String>[];
     String? last;
-    for (final word in words.take(36)) {
+    for (final word in interim) {
       final speaker = _speakerLabel(word.speaker);
-      if (speaker != last) preview.add('$speaker —');
+      if (speaker != last) preview.add('${names.label(speaker)} —');
       last = speaker;
       preview.add(word.text);
     }
-    return preview.join(' ');
+    return 'Interim · ${preview.join(' ')}';
   }
 
   String _speakerLabel(String? speaker) {
@@ -1392,8 +1407,8 @@ class _LiveTrack {
   void _gap() {
     if (_aborted) return;
     gap = _down = true;
-    interim = null;
-    latestFinal = null;
+    interim = const [];
+    latestFinal = const [];
     _interimWords = const [];
     changed(true);
   }
@@ -1535,7 +1550,7 @@ Iterable<_LiveSpeechSpan> _liveSpeechSpans(List<SpeechWord> words) sync* {
     };
     var start = 0, wordIndex = 0;
     while (start < text.length) {
-      final end = _liveTextCut(text, start, pauses);
+      final end = liveSpeechTextCut(text, start, pauses: pauses);
       while (timings[wordIndex].endChar <= start) {
         wordIndex++;
       }
@@ -1562,7 +1577,9 @@ Iterable<_LiveSpeechSpan> _liveSpeechSpans(List<SpeechWord> words) sync* {
   }
 }
 
-int _liveTextCut(String text, int start, Set<int> pauses) {
+/// Finds a sentence, pause, or word boundary within the live turn byte limit.
+/// Falls back to a Unicode scalar boundary for an oversized word.
+int liveSpeechTextCut(String text, int start, {Set<int> pauses = const {}}) {
   var low = start;
   var high = min(text.length, start + maxLiveSpeechTurnBytes);
   while (low < high) {
