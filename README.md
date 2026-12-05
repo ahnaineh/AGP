@@ -57,6 +57,7 @@ The paired difference is **+0.345 points per question (95% interval +0.271 to +0
 | Real recorded meetings (AMI ES2008) | [eval/results/2026-12-02-ami](eval/results/2026-12-02-ami/README.md) |
 | Independent rerun by a team member who did not write the harness: 660/660 rows matched, $0 | [eval/results/2026-12-03-independent-rerun](eval/results/2026-12-03-independent-rerun/README.md) |
 | Failure Matrix: 7 real failures on the Windows build | [eval/results/2026-12-04-failure-matrix](eval/results/2026-12-04-failure-matrix/README.md) |
+| Failure Matrix retest on the final build: wrong-key error and crash recovery fixed, network drop loses no audio | [eval/results/2026-12-05-failure-retest](eval/results/2026-12-05-failure-retest/README.md) |
 | Prompt-injection threat model and tests | [docs/security/threat-model.md](docs/security/threat-model.md), [eval/benchmarks/injection](eval/benchmarks/injection) |
 | User interviews | [docs/product/user-evidence](docs/product/user-evidence/user-evidence.md) |
 | When the user can accept an answer and when to review it (threshold applied to fresh cases) | [eval/results/2026-12-05-acceptance-threshold](eval/results/2026-12-05-acceptance-threshold/README.md) |
@@ -163,9 +164,9 @@ The agent decides when to list meetings, search transcripts, read original text,
 
 ## Known limits
 
-- A wrong API key shows up as a timeout after about 90 seconds instead of a clear key error (Failure Matrix F4).
-- A muted Windows microphone records silence without a warning (F8).
-- After a crash, recovered audio needs a manual Refresh in Meeting records (F2).
+- A muted Windows microphone records silence without a warning (Failure Matrix F8).
+- After a network drop, the live transcript does not reconnect by itself. No audio is lost, and *Retry transcription* on the meeting fills the gap (F5).
+- Duo hides its windows from screen sharing and screen recording by default. To record a demo or take screenshots of Duo, switch this off in **Settings → Privacy & data**.
 - Answer quality depends on the chat model you pick; the published numbers use `anthropic/claude-haiku-5.5` with a `claude-sonnet-5.5` judge.
 - If you used an older build, your data is under the old AppData folder; the app now opens the `Duo` workspace, so copy the old workspace folder across to keep your meetings.
 

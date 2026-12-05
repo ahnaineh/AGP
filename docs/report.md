@@ -91,6 +91,8 @@ We caused seven realistic failures on the Windows release build and recorded exp
 
 **A harder variation.** F2b killed the app twice in a row, during two separate recordings. Both meetings came back listed separately with only their own audio, nothing merged or duplicated, and no capture left running. For the hidden-instruction test (F7), we checked Google Calendar through its API afterwards and confirmed that no event had been created. The findings led to fixes in PRs #131 and #132.
 
+**Regression rerun on the final build.** On 5 December we repeated the partly handled cases on the final `main` build and ran F5 for the first time. A wrong key now gives a clear, recoverable error in under 5 seconds instead of a 90-second timeout (F4), and recovered audio appears without a manual refresh (F2). Turning Wi-Fi off during live transcription lost no audio (9 files, no gaps); the live transcript stopped and did not reconnect by itself, but the meeting was flagged and one *Retry transcription* produced the full transcript (F5). A muted microphone still records silence without a warning (F8). [Failure Matrix retest](../eval/results/2026-12-05-failure-retest/README.md)
+
 ## 10. Security and human control
 
 The [threat model](security/threat-model.md) lists each threat by STRIDE category with the control that addresses it, the source line that implements it, the test that checks it, and the risk that remains. Prompt-injection fixtures in English, Arabic and French use a fictional password and the reserved `example.invalid` domain, so they are safe to run. [Injection benchmark](../eval/benchmarks/injection/README.md) · [prompt_injection_test.dart](../packages/agp_agent/test/src/prompt_injection_test.dart)
@@ -127,5 +129,5 @@ Each result folder records the commit, benchmark and corpus hashes, model, judge
 
 - One assistant model and one LLM judge. The judge's stated verdict disagreed with its own checklist 15 times in 660 grades; the harness scores from the checklist.
 - The fresh real-meeting set is small (22 questions, one run): 0 incorrect of 15 accepted answers is consistent with a true rate of up to about 20%.
-- Failure Matrix F1 (microphone unplugged) needs an external microphone, and F5 (internet drop during live transcription) has not been run yet.
+- Failure Matrix F1 (microphone unplugged) needs an external microphone and has not been run. A muted microphone (F8) still records silence without a warning, and the live transcript does not reconnect by itself after a network drop (F5), although no audio is lost and one retry recovers it.
 - The compaction fix has not been run on the held-out split.
