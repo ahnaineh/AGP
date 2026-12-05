@@ -16,6 +16,7 @@ class PrivacyDataSection extends StatefulWidget {
     required this.retention,
     required this.resetWorkspace,
     this.sharing,
+    this.screenShare,
   });
 
   final DesktopRetention retention;
@@ -23,6 +24,9 @@ class PrivacyDataSection extends StatefulWidget {
 
   /// Rows about data sent to AI providers, shown above Reset.
   final Widget? sharing;
+
+  /// The screen sharing switch, shown below storage.
+  final Widget? screenShare;
 
   @override
   State<PrivacyDataSection> createState() => _PrivacyDataSectionState();
@@ -83,6 +87,7 @@ class _PrivacyDataSectionState extends State<PrivacyDataSection> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _StorageCard(storage: _storage),
+          ?widget.screenShare,
           const SettingsGroupTitle('Retention'),
           SettingsGroup(
             children: [

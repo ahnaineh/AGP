@@ -1,4 +1,5 @@
 """Offline, capture-track-wide diarization and validated word timing."""
+import inspect
 import json
 import io
 import math
@@ -7,6 +8,13 @@ from pathlib import Path
 import sys
 import tempfile
 import wave
+
+
+# Whisper keeps at most 223 prompt tokens (half its 448-token context). The
+# vocabulary takes part of that, leaving room for the previous window's text.
+VOCABULARY_TOKEN_BUDGET = 120
+MAX_VOCABULARY_TERMS = 200
+MAX_VOCABULARY_TERM_LENGTH = 50
 
 
 class InvalidAudio(ValueError):
@@ -150,6 +158,64 @@ def write_result(destination, words):
             temporary.unlink(missing_ok=True)
 
 
+def read_vocabulary(path):
+    """Read the user's custom terms: a JSON list of short strings."""
+    if path is None:
+        return []
+    with open(path, encoding="utf-8") as stream:
+        terms = json.load(stream)
+    if (not isinstance(terms, list) or len(terms) > MAX_VOCABULARY_TERMS
+            or any(not isinstance(term, str) or not term.strip()
+                   or len(term) > MAX_VOCABULARY_TERM_LENGTH for term in terms)):
+        raise ValueError("Invalid vocabulary")
+    return [" ".join(term.split()) for term in terms]
+
+
+def _estimated_tokens(text):
+    # Byte-level BPE needs at most one token per UTF-8 byte; Arabic letters are
+    # two bytes and usually one token each. Two bytes per token is conservative.
+    return max(1, (len(text.encode("utf-8")) + 1) // 2)
+
+
+def vocabulary_hint(terms, count_tokens=None, budget=VOCABULARY_TOKEN_BUDGET):
+    """Join terms in order until the next one would exceed [budget] tokens."""
+    count = count_tokens or _estimated_tokens
+    picked = []
+    for term in terms:
+        candidate = ", ".join(picked + [term])
+        if count(" " + candidate) > budget:
+            break
+        picked.append(term)
+    return ", ".join(picked) or None
+
+
+def _token_counter(model):
+    tokenizer = getattr(model, "hf_tokenizer", None)
+    if tokenizer is None:
+        return None
+    try:
+        tokenizer.encode(" test", add_special_tokens=False)
+    except Exception:
+        return None
+    return lambda text: len(tokenizer.encode(text, add_special_tokens=False).ids)
+
+
+def vocabulary_options(model, terms):
+    """Bias Whisper toward the user's spellings.
+
+    Faster Whisper 1.0.2+ adds `hotwords` to the prompt of every 30 s window.
+    Older versions only accept `initial_prompt`, which conditions the first.
+    """
+    hint = vocabulary_hint(terms, _token_counter(model))
+    if hint is None:
+        return {}
+    try:
+        hotwords = "hotwords" in inspect.signature(model.transcribe).parameters
+    except (TypeError, ValueError):
+        hotwords = False
+    return {"hotwords": hint} if hotwords else {"initial_prompt": hint}
+
+
 def load_models(whisper, diarizer):
     # Provisioning and model access-condition acceptance happen outside AGP.
     check_decoder()
@@ -162,7 +228,8 @@ def load_models(whisper, diarizer):
     return model, pipeline
 
 
-def transcribe(wav, destination, whisper, diarizer, language, loader=None, capture_breaks=()):
+def transcribe(wav, destination, whisper, diarizer, language, loader=None, capture_breaks=(),
+               vocabulary=()):
     pcm, rate, duration = read_pcm(wav)
     validate_capture_breaks(capture_breaks, duration)
     # This is exact digital zero, not an amplitude threshold. Even one nonzero
@@ -183,16 +250,17 @@ def transcribe(wav, destination, whisper, diarizer, language, loader=None, captu
     turns = [(float(start), float(end), str(speaker))
              for (start, end), speaker in diarization]
     segments, _ = model.transcribe(wav, word_timestamps=True, vad_filter=True,
-                                  language=None if language == "auto" else language)
+                                  language=None if language == "auto" else language,
+                                  **vocabulary_options(model, vocabulary))
     write_result(destination, collect_words(segments, turns, duration, capture_breaks))
 
 
 def main(args=None):
     args = sys.argv[1:] if args is None else args
-    if len(args) not in (4, 6, 7):
+    if len(args) not in (4, 6, 7, 8):
         return 2
     mode, whisper_dir, diarizer_dir, language, *files = args
-    if ((mode == "probe" and files) or (mode == "transcribe" and len(files) not in (2, 3))
+    if ((mode == "probe" and files) or (mode == "transcribe" and len(files) not in (2, 3, 4))
             or mode not in ("probe", "transcribe") or language not in ("auto", "en", "ar")):
         return 2
     whisper, diarizer = Path(whisper_dir), Path(diarizer_dir)
@@ -207,10 +275,12 @@ def main(args=None):
             model, _ = load_models(whisper, diarizer)
             return 0 if model.model.is_multilingual else 4
         try:
-            capture_breaks = json.loads(files[2]) if len(files) == 3 else []
-        except json.JSONDecodeError:
+            capture_breaks = json.loads(files[2]) if len(files) >= 3 else []
+            vocabulary = read_vocabulary(files[3] if len(files) == 4 else None)
+        except (OSError, ValueError):
             return 2
-        transcribe(files[0], files[1], whisper, diarizer, language, capture_breaks=capture_breaks)
+        transcribe(files[0], files[1], whisper, diarizer, language, capture_breaks=capture_breaks,
+                   vocabulary=vocabulary)
     except MultilingualRequired:
         return 4
     except IncompatibleDecoder:

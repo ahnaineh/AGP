@@ -7,6 +7,7 @@ enum UsageFeature {
   translation,
   transcription,
   personalMemory,
+  webSearch,
 }
 
 typedef OpenRouterGenerationResult = ({
@@ -52,6 +53,7 @@ class ProviderUsage {
     this.cost,
     this.cacheSavings,
     this.audioSeconds,
+    this.searchCredits,
     this.rateLimits,
     this.unconfirmedCharge = false,
     this.reconciliation,
@@ -63,6 +65,9 @@ class ProviderUsage {
   final int? inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens;
   final int? totalTokens;
   final double? cost, cacheSavings, audioSeconds;
+
+  /// Web search provider credits, priced by the desktop ledger.
+  final double? searchCredits;
   final ProviderRateLimits? rateLimits;
   final bool unconfirmedCharge;
   final Future<ProviderUsage?> Function()? reconciliation;
@@ -123,11 +128,23 @@ class ProviderUsage {
     cost: cost,
     cacheSavings: cacheSavings,
     audioSeconds: audioSeconds,
+    searchCredits: searchCredits,
     rateLimits: rateLimits,
     unconfirmedCharge: unconfirmed,
     reconciliation: lookup,
     generation: generation,
     pendingConnectionId: connectionId,
+  );
+
+  /// A self-hosted server costs nothing per request; any reported tokens stay.
+  ProviderUsage _selfHosted() => ProviderUsage(
+    inputTokens: inputTokens,
+    cacheReadTokens: cacheReadTokens,
+    cacheWriteTokens: cacheWriteTokens,
+    outputTokens: outputTokens,
+    totalTokens: totalTokens,
+    cost: 0,
+    cacheSavings: 0,
   );
 
   static final _generationId = RegExp(r'^gen-[A-Za-z0-9_-]+$');
@@ -163,13 +180,18 @@ class ProviderUsage {
       (inputTokens ?? 0) > 0 ||
       (outputTokens ?? 0) > 0 ||
       (cacheReadTokens ?? 0) > 0 ||
-      (cacheWriteTokens ?? 0) > 0;
+      (cacheWriteTokens ?? 0) > 0 ||
+      (searchCredits ?? 0) > 0;
 
   factory ProviderUsage.fromResponse(
     LiveProvider provider,
     Map<String, dynamic> response, {
     Map<String, String> headers = const {},
   }) {
+    // OpenAI-compatible servers report chat completions usage, when at all.
+    if (provider == LiveProvider.openaiCompatible) {
+      return ProviderUsage.fromResponse(LiveProvider.local, response);
+    }
     final error = response['error'];
     final metadataError = error is Map ? error['metadata'] : null;
     final raw =

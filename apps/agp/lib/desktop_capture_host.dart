@@ -13,6 +13,7 @@ import 'ui/preferences/ui_preferences_store.dart';
 import 'workspace_store_paths.dart' show requireUnlinkedWorkspaceStores;
 import 'desktop_capture.dart';
 import 'desktop_notes.dart';
+import 'desktop_media_import.dart';
 import 'desktop_meeting_records_controller.dart';
 import 'desktop_speech_run.dart';
 import 'desktop_windows_capture.dart';
@@ -618,6 +619,33 @@ final class DesktopCaptureHost extends ChangeNotifier {
       () async => await mediaRoot.exists() ? _openLibrary() : null,
     ),
   );
+
+  /// Saves an imported file's audio in the workspace media library as a
+  /// finished recording, so transcription, retention and reset treat it like
+  /// Duo's own. [decode] streams 16 kHz mono PCM16. Returns the recording ID.
+  Future<String> importAudio(
+    Future<int> Function(Future<void> Function(Uint8List pcm) write) decode,
+  ) => _whileIdle(() async {
+    final startedAt = DateTime.now().toUtc();
+    final id = newImportedRecordingId(startedAt);
+    final library = await _openLibrary();
+    notes?.startCapture(id, startedAt);
+    try {
+      final saved = await saveImportedAudio(library, id, decode);
+      notes?.finishEpoch(id, 'initial', {importedTrackId: saved.frames});
+      notes?.endCapture(
+        id,
+        saved.segments,
+        saved.frames * 1000 ~/ importSampleRate,
+        interrupted: false,
+      );
+      onLifecycle?.call();
+      return id;
+    } catch (_) {
+      notes?.endCapture(id, 0, 0, interrupted: true);
+      rethrow;
+    }
+  });
 
   Future<void> prepareWorkspaceReset(Future<void> Function() stage) =>
       _whileIdle(() async {

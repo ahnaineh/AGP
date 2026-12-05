@@ -264,6 +264,67 @@ class LocalRunnerTests(unittest.TestCase):
             self.assertEqual(runner.main(arguments+['bad-json']), 2)
             transcribe.assert_not_called()
 
+    def test_vocabulary_reaches_whisper_as_hotwords_on_every_window(self):
+        self.audio(b"\x01\x00" + bytes(31998))
+
+        def transcribe(audio, word_timestamps, vad_filter, language,
+                       initial_prompt=None, hotwords=None):
+            return [segment([word()])], None
+
+        model = NS(model=NS(is_multilingual=True), transcribe=Mock(side_effect=transcribe))
+        model.transcribe.__signature__ = __import__("inspect").signature(transcribe)
+        pipeline = Mock(return_value=NS(speaker_diarization=[]))
+        with patch.dict("sys.modules", {"torch": Mock()}):
+            runner.transcribe(self.wav, self.output, None, None, "ar",
+                              loader=lambda *_: (model, pipeline),
+                              vocabulary=["Aseel", "Larkspur", "EECE 503P", "أسيل"])
+        self.assertEqual(model.transcribe.call_args.kwargs["hotwords"],
+                         "Aseel, Larkspur, EECE 503P, أسيل")
+        self.assertNotIn("initial_prompt", model.transcribe.call_args.kwargs)
+
+    def test_older_faster_whisper_gets_vocabulary_as_initial_prompt(self):
+        def transcribe(audio, word_timestamps, vad_filter, language, initial_prompt=None):
+            pass
+
+        model = NS(transcribe=transcribe)
+        self.assertEqual(runner.vocabulary_options(model, ["Larkspur"]),
+                         {"initial_prompt": "Larkspur"})
+        self.assertEqual(runner.vocabulary_options(model, []), {})
+
+    def test_vocabulary_hint_stops_before_the_token_budget(self):
+        terms = [f"Term{index:03d}" for index in range(200)]
+        hint = runner.vocabulary_hint(terms)
+        self.assertLessEqual(runner._estimated_tokens(" " + hint), runner.VOCABULARY_TOKEN_BUDGET)
+        self.assertTrue(hint.startswith("Term000, Term001"))
+        self.assertLess(hint.count(","), 199)
+        # A real tokenizer count is used when the model offers one.
+        self.assertEqual(runner.vocabulary_hint(["a", "b", "c"], count_tokens=len, budget=5), "a, b")
+        tokenizer = Mock()
+        tokenizer.encode.return_value = NS(ids=[1, 2])
+        self.assertEqual(runner._token_counter(NS(hf_tokenizer=tokenizer))(" x"), 2)
+
+    def test_cli_reads_vocabulary_file_and_rejects_invalid_lists(self):
+        whisper, diarizer = self.root/'whisper', self.root/'diarizer'
+        whisper.mkdir(); diarizer.mkdir()
+        for name in ['config.json', 'model.bin', 'tokenizer.json']:
+            (whisper/name).write_text('fixture')
+        (diarizer/'config.yaml').write_text('fixture')
+        vocabulary = self.root/'vocabulary.json'
+        vocabulary.write_text(json.dumps(['Aseel', '  EECE   503P ', 'He said "hi"', 'أسيل']), encoding='utf-8')
+        arguments = ['transcribe', str(whisper), str(diarizer), 'en', str(self.wav), str(self.output), '[]']
+        with patch.object(runner, 'transcribe') as transcribe:
+            self.assertEqual(runner.main(arguments + [str(vocabulary)]), 0)
+            self.assertEqual(transcribe.call_args.kwargs['vocabulary'],
+                             ['Aseel', 'EECE 503P', 'He said "hi"', 'أسيل'])
+            self.assertEqual(runner.main(arguments), 0)
+            self.assertEqual(transcribe.call_args.kwargs['vocabulary'], [])
+            transcribe.reset_mock()
+            for bad in [{'term': 'x'}, ['x' * 51], [''], ['ok'] * 201]:
+                vocabulary.write_text(json.dumps(bad))
+                self.assertEqual(runner.main(arguments + [str(vocabulary)]), 2)
+            self.assertEqual(runner.main(arguments + [str(self.root/'missing.json')]), 2)
+            transcribe.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

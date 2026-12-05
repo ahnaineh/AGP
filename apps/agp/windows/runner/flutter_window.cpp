@@ -5,7 +5,9 @@
 #include "audio_capture.h"
 #include "capture_tray_win.h"
 #include "flutter/generated_plugin_registrant.h"
+#include "media_decode.h"
 #include "provider_keyring.h"
+#include "screen_privacy_win.h"
 #include "visual_webview_win.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -32,9 +34,14 @@ bool FlutterWindow::OnCreate() {
   if (!flutter_controller_->engine() || !flutter_controller_->view()) {
     return false;
   }
+  // Hide the window from screen sharing before it is ever shown. Dart then
+  // applies the saved setting before its first frame.
+  RegisterScreenPrivacy(flutter_controller_->engine()->messenger());
+  ProtectWindowFromCapture(GetHandle());
   RegisterProviderKeyring(flutter_controller_->engine()->messenger());
   RegisterAudioCapture(flutter_controller_->engine()->messenger(), GetHandle());
   RegisterCaptureTray(flutter_controller_->engine()->messenger(), GetHandle());
+  RegisterMediaDecode(flutter_controller_->engine()->messenger(), GetHandle());
   RegisterVisualWebView(flutter_controller_->engine()->messenger(), GetHandle());
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
@@ -55,6 +62,8 @@ void FlutterWindow::OnDestroy() {
   ShutdownVisualWebView();
   ShutdownCaptureTray();
   ShutdownAudioCapture();
+  ShutdownScreenPrivacy();
+  ShutdownMediaDecode();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -90,6 +99,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   switch (message) {
     case kAudioCaptureMessage:
       DrainAudioCapture();
+      return 0;
+    case kMediaDecodeMessage:
+      DrainMediaDecode();
       return 0;
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();

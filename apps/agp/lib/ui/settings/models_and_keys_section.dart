@@ -5,6 +5,7 @@ import '../../desktop_provider_dialog.dart';
 import '../../desktop_provider_profiles.dart';
 import 'agent_tools_settings.dart';
 import 'settings_kit.dart';
+import 'web_search_settings.dart';
 
 /// Settings → AI models: saved connections, then which model does each job.
 class AiModelsSettingsSection extends StatelessWidget {
@@ -66,6 +67,8 @@ class AiModelsSettingsSection extends StatelessWidget {
         key: agentActionsGroupKey,
         children: [AgentActionsSetting(actions: controller.agentActions)],
       ),
+      const SettingsGroupTitle('Web search'),
+      WebSearchSettings(search: controller.webSearch),
     ],
   );
 }

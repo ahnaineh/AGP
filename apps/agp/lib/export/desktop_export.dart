@@ -113,6 +113,7 @@ Future<ExportDocument> loadChatReport(
           ),
           NoteCitation note => _noteCitation(controller, meetings, note, label),
           PersonalEvidence item => _personalCitation(controller, item, label),
+          WebSource web => _webCitation(web, label),
           _ => throw StateError('Unknown citation type.'),
         });
       }
@@ -121,6 +122,18 @@ Future<ExportDocument> loadChatReport(
     return result;
   });
   return chatReport(snapshot.value, answerOnly: answerOnly);
+}
+
+/// A web page the answer cited: its title and full link, marked as coming
+/// from the web rather than the user's meetings.
+ExportFootnote _webCitation(WebSource web, String label) {
+  final title = exportText(web.title).trim();
+  return ExportFootnote(
+    label,
+    'Web page, not meeting evidence · '
+    '${title.isEmpty ? web.domain : title} · ${web.url}',
+    null,
+  );
 }
 
 ExportFootnote _noteCitation(

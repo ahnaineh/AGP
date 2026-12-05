@@ -173,7 +173,9 @@ class AgentActionCard extends StatelessWidget {
                   key: approveKey,
                   onPressed: onApprove,
                   icon: const Icon(Icons.check, size: 16),
-                  label: const Text('Approve'),
+                  label: Text(
+                    action.tool == 'agp_web_search' ? 'Search' : 'Approve',
+                  ),
                 ),
               ],
             ),
@@ -258,5 +260,6 @@ IconData _icon(String tool) => switch (tool) {
   'agp_personal_save' || 'agp_personal_forget' => Icons.person_outline,
   'calendar_create_event' => Icons.calendar_month_outlined,
   'slack_post_message' => Icons.forum_outlined,
+  'agp_web_search' => Icons.travel_explore,
   _ => Icons.extension_outlined,
 };

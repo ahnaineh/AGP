@@ -66,6 +66,7 @@ class UiPreferences {
     this.meetingPanelOpen = true,
     this.meetingPanelWidth = defaultMeetingPanelWidth,
     this.customAccentHex,
+    this.hideFromScreenShare = true,
   });
 
   /// Creates a [UiPreferences] instance while validating and clamping every
@@ -84,6 +85,7 @@ class UiPreferences {
     bool meetingPanelOpen = true,
     double meetingPanelWidth = defaultMeetingPanelWidth,
     String? customAccentHex,
+    bool hideFromScreenShare = true,
   }) => UiPreferences(
     themeMode: themeMode,
     lightThemeId: normalizeThemeId(lightThemeId),
@@ -98,6 +100,7 @@ class UiPreferences {
     meetingPanelOpen: meetingPanelOpen,
     meetingPanelWidth: clampMeetingPanelWidth(meetingPanelWidth),
     customAccentHex: normalizeAccentHex(customAccentHex),
+    hideFromScreenShare: hideFromScreenShare,
   );
 
   /// Safely deserializes a persisted JSON object, falling back to defaults for
@@ -143,6 +146,9 @@ class UiPreferences {
       customAccentHex: map['customAccentHex'] is String
           ? map['customAccentHex'] as String
           : null,
+      hideFromScreenShare: map['hideFromScreenShare'] is bool
+          ? map['hideFromScreenShare'] as bool
+          : defaults.hideFromScreenShare,
     );
   }
 
@@ -183,6 +189,10 @@ class UiPreferences {
 
   /// Optional validated `#RRGGBB` accent override; `null` uses palette accent.
   final String? customAccentHex;
+
+  /// Whether Duo's windows are left out of screen sharing and recording, so
+  /// notes, Heads Up and answers stay private while presenting. On by default.
+  final bool hideFromScreenShare;
 
   static ThemeMode? tryParseThemeMode(Object? raw) {
     if (raw is ThemeMode) return raw;
@@ -282,6 +292,7 @@ class UiPreferences {
     double? meetingPanelWidth,
     String? customAccentHex,
     bool clearCustomAccent = false,
+    bool? hideFromScreenShare,
   }) => UiPreferences.validated(
     themeMode: themeMode ?? this.themeMode,
     lightThemeId: lightThemeId ?? this.lightThemeId,
@@ -298,6 +309,7 @@ class UiPreferences {
     customAccentHex: clearCustomAccent
         ? null
         : (customAccentHex ?? this.customAccentHex),
+    hideFromScreenShare: hideFromScreenShare ?? this.hideFromScreenShare,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -315,6 +327,7 @@ class UiPreferences {
     'meetingPanelOpen': meetingPanelOpen,
     'meetingPanelWidth': meetingPanelWidth,
     'customAccentHex': customAccentHex,
+    'hideFromScreenShare': hideFromScreenShare,
   };
 
   @override
@@ -333,7 +346,8 @@ class UiPreferences {
           companionPinned == other.companionPinned &&
           meetingPanelOpen == other.meetingPanelOpen &&
           meetingPanelWidth == other.meetingPanelWidth &&
-          customAccentHex == other.customAccentHex;
+          customAccentHex == other.customAccentHex &&
+          hideFromScreenShare == other.hideFromScreenShare;
 
   @override
   int get hashCode => Object.hash(
@@ -350,6 +364,7 @@ class UiPreferences {
     meetingPanelOpen,
     meetingPanelWidth,
     customAccentHex,
+    hideFromScreenShare,
   );
 
   @override
@@ -361,5 +376,6 @@ class UiPreferences {
       'sidebarCollapsed: $sidebarCollapsed, sendWithEnter: $sendWithEnter, '
       'companionPinned: $companionPinned, meetingPanelOpen: $meetingPanelOpen, '
       'meetingPanelWidth: $meetingPanelWidth, '
-      'customAccentHex: $customAccentHex)';
+      'customAccentHex: $customAccentHex, '
+      'hideFromScreenShare: $hideFromScreenShare)';
 }

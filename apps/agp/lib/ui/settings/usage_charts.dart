@@ -12,10 +12,13 @@ Color _providerColor(Brightness brightness, LiveProvider provider) {
       AgpPalettes.studioNeutral.tokensFor(brightness).accent,
     LiveProvider.pi ||
     LiveProvider.local => AgpPalettes.paperInk.tokensFor(brightness).accent,
+    LiveProvider.openaiCompatible =>
+      AgpPalettes.forestSage.tokensFor(brightness).accent,
     LiveProvider.deepgram =>
       AgpPalettes.nordicSand.tokensFor(brightness).accent,
     LiveProvider.speechmatics =>
       AgpPalettes.obsidianRose.tokensFor(brightness).accent,
+    LiveProvider.tavily => warm.info,
   };
 }
 

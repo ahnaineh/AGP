@@ -6,6 +6,7 @@ import 'package:agp/desktop_openrouter.dart';
 import 'package:agp/desktop_settings_form.dart';
 import 'package:agp/desktop_settings_page.dart';
 import 'package:agp/desktop_usage.dart';
+import 'package:agp/ui/duo/duo_loader.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
 import 'package:agp/ui/settings/usage_page.dart';
 import 'package:agp_agent/agp_agent.dart';
@@ -354,9 +355,18 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Usage').first);
     await tester.pump();
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 700)),
-    );
+    // The ledger is read with real I/O, and Duo animates until it is done.
+    // A loaded CI runner can take well over a fixed sleep, so wait (bounded)
+    // for the read to finish before settling.
+    final clock = Stopwatch()..start();
+    do {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+    } while (find.byType(DuoLoader).evaluate().isNotEmpty &&
+        clock.elapsed < const Duration(seconds: 30));
+    expect(find.byType(DuoLoader), findsNothing);
     await tester.pumpAndSettle();
     expect(find.text('All providers'), findsOneWidget);
     expect(find.text('No provider activity in this range.'), findsOneWidget);

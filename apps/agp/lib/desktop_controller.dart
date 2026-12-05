@@ -21,6 +21,8 @@ import 'desktop_integrations.dart';
 import 'desktop_note_suggestions.dart';
 import 'desktop_notes.dart';
 import 'desktop_mcp.dart';
+import 'desktop_mcp_meeting_tools.dart';
+import 'desktop_mcp_server.dart';
 import 'desktop_notes_timeline.dart';
 import 'desktop_personal_memory.dart';
 import 'desktop_personal_memory_learner.dart';
@@ -28,9 +30,12 @@ import 'desktop_provider_profiles.dart';
 import 'desktop_chatgpt.dart';
 import 'installed_agents.dart';
 import 'desktop_route_consent.dart';
+import 'desktop_summary_templates.dart';
 import 'desktop_synthesis.dart';
 import 'desktop_usage.dart';
+import 'desktop_web_search.dart';
 import 'export/desktop_report.dart';
+import 'subtitle_import.dart';
 import 'transcript_limits.dart';
 import 'ui/preferences/ui_preferences_store.dart';
 import 'ui/preferences/ui_preferences_tool.dart';
@@ -67,6 +72,17 @@ class SavedTurn {
         in answer?['personalEvidence'] as List<Object?>? ?? const [])
       if (item case {'entry': final int id})
         (id: id, fingerprint: item['fingerprint'] as String?),
+  ];
+
+  /// Web pages the answer cites. Shown as web links, never as meeting
+  /// evidence; only `https` links are kept.
+  List<WebSource> get webSources => [
+    for (final item in answer?['webEvidence'] as List<Object?>? ?? const [])
+      if (item case {'url': final String url} when webSearchLink(url) != null)
+        WebSource(
+          url: webSearchLink(url)!,
+          title: item['title'] is String ? item['title'] as String : '',
+        ),
   ];
 
   /// Caveats the host attached to the answer (corrected sources, cut-offs).
@@ -116,6 +132,7 @@ class SavedTurn {
     final text = saved['text'] as String;
     final notes = noteCitations;
     final personal = personalEvidence;
+    final web = webSources;
     _citationEnvelope = encodedAnswer;
     if (!saved.containsKey('citationOrder') &&
         !saved.containsKey('citationSpans')) {
@@ -124,7 +141,12 @@ class SavedTurn {
         text: text,
         markdown: text,
         token: null,
-        sources: List<Object>.unmodifiable([...refs, ...notes, ...personal]),
+        sources: List<Object>.unmodifiable([
+          ...refs,
+          ...notes,
+          ...personal,
+          ...web,
+        ]),
       );
     }
 
@@ -135,6 +157,7 @@ class SavedTurn {
         'S': refs.iterator,
         'N': notes.iterator,
         'P': personal.iterator,
+        'W': web.iterator,
       };
       for (final handle in order) {
         if (handle is! String || handle.isEmpty) continue;
@@ -352,6 +375,7 @@ class DesktopController extends ChangeNotifier {
     this.integrations,
     this._uiPreferences,
     this.mcp,
+    this.webSearch,
   ) {
     _providerProfiles.plans.onAuthorizationLost = (id) {
       if (_closing) return;
@@ -370,8 +394,25 @@ class DesktopController extends ChangeNotifier {
   /// The MCP servers the user added; their tools are offered in chat.
   final DesktopMcp mcp;
 
+  /// Read-only meeting tools other apps reach through [mcpServer].
+  late final meetingTools = DesktopMeetingTools(this);
+
+  /// Duo as a local MCP server for other apps. Off until the user turns it
+  /// on in Settings → Integrations.
+  late final mcpServer = DesktopMcpServer(
+    directory,
+    data: meetingTools,
+    keyring: mcp.keyring,
+  );
+
   /// The "Agent actions" setting and the actions chat turns asked for.
   late final agentActions = DesktopAgentActions(directory);
+
+  /// The "Web search" setting and its service key.
+  final DesktopWebSearch webSearch;
+
+  /// Summary templates, the default, and which one each meeting used.
+  late final summaryTemplates = DesktopSummaryTemplates(directory);
   UiPreferencesStore? _uiPreferences;
   UiPreferencesStore? get uiPreferences => _uiPreferences;
 
@@ -927,6 +968,7 @@ class DesktopController extends ChangeNotifier {
     UiPreferencesStore? uiPreferences,
     McpConnector? mcpConnector,
     ChatGptAccounts? chatGptAccounts,
+    http.Client? webSearchClient,
   }) async {
     final reset = DesktopDataReset(directory);
     await reset.requireRealWorkspace();
@@ -1012,6 +1054,11 @@ class DesktopController extends ChangeNotifier {
       integrations ?? DesktopIntegrations(directory, keyring: providerKeyring),
       uiPreferences,
       DesktopMcp(directory, keyring: providerKeyring, connector: mcpConnector),
+      DesktopWebSearch(
+        directory,
+        keyring: providerKeyring,
+        client: webSearchClient,
+      ),
     );
     try {
       final step = WorkspaceResources.step;
@@ -1074,6 +1121,9 @@ class DesktopController extends ChangeNotifier {
       unawaited(controller.integrations.restore());
       // Servers the user added start in the background.
       await step('open: mcp servers', controller.mcp.load);
+      // Listens only when the user turned it on; a busy port shows in
+      // Settings instead of blocking startup.
+      await step('open: mcp server', controller.mcpServer.load);
       return controller;
     } catch (_) {
       await controller.close();
@@ -1218,10 +1268,19 @@ class DesktopController extends ChangeNotifier {
     required ProfileKeyChange keyChange,
     required String key,
     bool authorizeForSession = false,
+    String? baseUrl,
   }) => _changeProviderProfile(() async {
-    final credential = authorizeForSession
-        ? ProviderCredential(provider, key)
-        : null;
+    final compatible = provider == LiveProvider.openaiCompatible;
+    var credential = !authorizeForSession
+        ? null
+        : compatible
+        ? compatibleCredential(
+            baseUrl ??
+                (id == null ? null : _providerProfiles.find(id).baseUrl) ??
+                '',
+            key,
+          )
+        : ProviderCredential(provider, key);
     String? notice;
     ({String id, bool retiredKey}) saved;
     try {
@@ -1232,6 +1291,7 @@ class DesktopController extends ChangeNotifier {
         model: model,
         keyChange: keyChange,
         key: key,
+        baseUrl: baseUrl,
       );
     } on ProviderKeyringException catch (error) {
       // Without a usable keyring, keep the connection and its key for this
@@ -1249,8 +1309,13 @@ class DesktopController extends ChangeNotifier {
         model: model,
         keyChange: ProfileKeyChange.keep,
         key: '',
+        baseUrl: baseUrl,
       );
       notice = _keyringFallbackNotice(error.problem);
+    }
+    // A server edited without a new key reconnects with the saved one.
+    if (compatible && credential != null && key.isEmpty) {
+      credential = await _providerProfiles.authorize(saved.id);
     }
     if (credential != null && !_closing) {
       _connectionCredentials[saved.id] = provider == LiveProvider.openrouter
@@ -1269,7 +1334,8 @@ class DesktopController extends ChangeNotifier {
     if (credential != null &&
         notice == null &&
         (keyChange == ProfileKeyChange.remember ||
-            provider == LiveProvider.local)) {
+            provider == LiveProvider.local ||
+            (compatible && keyChange == ProfileKeyChange.keep))) {
       await _providerProfiles.setAutoConnect(saved.id, true);
     }
     if (saved.retiredKey) await _cleanProviderKeyring();
@@ -1670,6 +1736,7 @@ class DesktopController extends ChangeNotifier {
       if (byRetention) _retentionDeletedMeetings.add(id);
       notes.deleteMeeting(id, keepAudio: byRetention, retainNotes: byRetention);
       _noteSuggestions?.removeMeeting(id);
+      unawaited(summaryTemplates.forgetMeeting(id));
       if (selectedMeeting?.id == id) {
         selectedMeeting = null;
         sources = [];
@@ -1912,6 +1979,69 @@ class DesktopController extends ChangeNotifier {
     await selectMeeting(meeting);
   });
 
+  /// Saves subtitle turns as a new meeting, one timed transcript passage per
+  /// turn, with each cue's time kept for citations.
+  Future<void> importSubtitles({
+    required Meeting meeting,
+    required List<SubtitleTurn> turns,
+  }) => withFinalizedSourceBatch(() async {
+    if (busy || deletingMeeting) {
+      throw StateError('Wait for current workspace work to finish.');
+    }
+    if (turns.isEmpty) throw ArgumentError('The subtitle file has no text.');
+    if (await memory.hasMeetingId(meeting.id)) {
+      throw ArgumentError('This meeting already exists.');
+    }
+    final now = DateTime.now().toUtc();
+    final inputs = <SourceInput>[];
+    for (final (index, turn) in turns.indexed) {
+      if (!transcriptFits(turn.text)) {
+        throw ArgumentError(transcriptAdmissionMessage);
+      }
+      // Zero-padded so passages sharing a start time keep file order.
+      final sourceId =
+          'subtitles/${meeting.id}/${(index + 1).toString().padLeft(6, '0')}';
+      inputs.add(
+        SourceInput(
+          eventId: 'ingest/$sourceId',
+          sourceId: sourceId,
+          revision: 1,
+          kind: SourceKind.transcript,
+          content: turn.text,
+          recordedAt: meeting.startedAt.add(
+            Duration(milliseconds: turn.startMs),
+          ),
+          ingestedAt: now,
+          finalized: true,
+          meetingId: meeting.id,
+          speakerLabel: turn.speaker,
+          attribution: turn.speaker == null ? 'unknown' : 'provider_attributed',
+          startMs: turn.startMs,
+          endMs: turn.endMs,
+          wordTimings: [
+            for (final cue in turn.cues)
+              (
+                startChar: cue.startChar,
+                endChar: cue.endChar,
+                startMs: cue.startMs,
+                endMs: cue.endMs,
+              ),
+          ],
+        ),
+      );
+    }
+    await memory.ingestMeetingSource(meeting, inputs.first);
+    for (final input in inputs.skip(1)) {
+      await memory.ingest(input);
+    }
+    await _recordTranscriptActivity(
+      inputs.first,
+      MeetingActivityKind.transcriptImported,
+    );
+    await refresh();
+    await selectMeeting(meeting);
+  });
+
   /// Called after a transcription window has a committed archive receipt.
   /// Replaying a window uses the same source event identity and timestamp.
   Future<void> recordSavedTranscriptWindow(
@@ -1997,10 +2127,15 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
+  /// Builds or updates this meeting's summary. [templateId] picks the
+  /// summary template; by default the meeting keeps the one it last used, or
+  /// the default template. Picking another template queues a fresh pass over
+  /// an existing summary so the next build uses the new layout.
   Future<SynthesisOutcome> synthesizeMeeting(
     String meetingId, {
     http.Client? client,
     bool windowed = false,
+    String? templateId,
   }) async {
     final config = providerForRole(ProviderRole.memory);
     if (_closing ||
@@ -2014,12 +2149,19 @@ class DesktopController extends ChangeNotifier {
     _active = Completer<void>();
     notifyListeners();
     try {
+      final chosen = summaryTemplates.contains(templateId)
+          ? templateId!
+          : summaryTemplates.templateFor(meetingId).id;
+      final previous =
+          summaryTemplates.usedFor(meetingId) ?? SummaryTemplate.generalId;
+      if (chosen != previous) await memory.requestAccountRebuild(meetingId);
       return await _runSynthesis(
         config,
         cancellation.token,
         meetingId: meetingId,
         client: client,
         windowed: windowed,
+        templateId: chosen,
       );
     } finally {
       _cancellation = null;
@@ -2040,9 +2182,21 @@ class DesktopController extends ChangeNotifier {
     http.Client? client,
     bool windowed = false,
     bool background = false,
+    String? templateId,
   }) async {
     await embeddings.quiesce();
-    return runDesktopSynthesis(
+    final used = <String, String>{};
+    SummaryTemplateChoice choose(String id) {
+      final template = id == meetingId && templateId != null
+          ? summaryTemplates.byId(templateId)
+          : summaryTemplates.templateFor(id);
+      final previous =
+          summaryTemplates.usedFor(id) ?? SummaryTemplate.generalId;
+      used[id] = template.id;
+      return (template: template, reusePrevious: previous == template.id);
+    }
+
+    final outcome = await runDesktopSynthesis(
       store: memory,
       meetingId: meetingId,
       provider: config.provider,
@@ -2056,7 +2210,14 @@ class DesktopController extends ChangeNotifier {
       windowed: windowed,
       beginUsage: usage.begin,
       background: background,
+      templateFor: choose,
     );
+    if (outcome.status == 'committed') {
+      for (final MapEntry(:key, :value) in used.entries) {
+        unawaited(summaryTemplates.rememberFor(key, value));
+      }
+    }
+    return outcome;
   }
 
   void setPersonalMemoryEnabled(bool enabled) {
@@ -2263,13 +2424,19 @@ class DesktopController extends ChangeNotifier {
     String? activeRecordingId,
     String? scopedMeetingId,
     bool useExplicitScope = false,
+    bool fromOtherApp = false,
   }) => _ask(
     question,
     client: client,
     activeRecordingId: activeRecordingId,
     scopedMeetingId: scopedMeetingId,
     useExplicitScope: useExplicitScope,
+    fromOtherApp: fromOtherApp,
   );
+
+  /// Submission ids of questions another app asked through the MCP server.
+  /// Kept in the chat journal, so learning skips them after a restart too.
+  static const otherAppSubmissionPrefix = 'mcp-submission-';
 
   Future<void> _ask(
     String question, {
@@ -2278,7 +2445,11 @@ class DesktopController extends ChangeNotifier {
     String? retryRunId,
     String? scopedMeetingId,
     bool useExplicitScope = false,
+    bool fromOtherApp = false,
   }) async {
+    // Another app's question changes nothing and teaches Duo nothing about
+    // the user.
+    final readOnly = fromOtherApp;
     if (question.trim().isEmpty || question.length > 4000) {
       throw ArgumentError('Enter a question of 1–4,000 characters.');
     }
@@ -2316,7 +2487,9 @@ class DesktopController extends ChangeNotifier {
           _writer,
           branchId: branch,
           expectedVersion: (await chat.branchHead(branch)).version,
-          submissionId: 'submission-$id',
+          submissionId: fromOtherApp
+              ? '$otherAppSubmissionPrefix$id'
+              : 'submission-$id',
           runId: id,
           text: question,
         );
@@ -2535,7 +2708,7 @@ class DesktopController extends ChangeNotifier {
       final personal = personalTools = personalMemoryEnabled
           ? PersonalMemoryTools(
               personalMemory,
-              canSave: retryRunId == null,
+              canSave: retryRunId == null && !readOnly,
               sourceRunId: id,
             )
           : null;
@@ -2545,6 +2718,9 @@ class DesktopController extends ChangeNotifier {
             !meetings.any((m) => m.id == activeRecording.id))
           activeRecording,
       ];
+      final webAccess = config.provider.installed
+          ? null
+          : await webSearch.accessFor(ledger: usage);
       final outcome =
           await AssistantAgent(
             ai: ai,
@@ -2642,10 +2818,13 @@ class DesktopController extends ChangeNotifier {
                     ),
                     ...mcp.agentTools(),
                   ],
+            // Installed agents get no host tools, so no web search either.
+            webSearch: config.provider.installed ? null : webAccess,
             approveAction: agentActions.gateFor(id),
             asksBeforeActions: agentActions.mode == AgentActionMode.ask,
             onActionFinished: agentActions.finishedFor(id),
-            readOnly: retryRunId != null || config.provider.installed,
+            readOnly:
+                retryRunId != null || config.provider.installed || readOnly,
             enableReports: true,
           ).answer(
             run: run,
@@ -2708,9 +2887,12 @@ class DesktopController extends ChangeNotifier {
             // Sourced answers rejoin later context through source revalidation.
             // Notes and personal memory cannot be revalidated the same way, and
             // ChatContext checks at most 64 references per answer, so withhold
-            // answers whose dependencies cannot be preserved.
+            // answers whose dependencies cannot be preserved. Web pages cannot
+            // be revalidated either, and keeping their text out of later turns
+            // stops a hostile page from steering follow-ups.
             final automaticContext =
                 !outcome.usedPrivateEvidence &&
+                !outcome.usedWeb &&
                 report.retained.isEmpty &&
                 directRefs.length + inheritedRefs.length <= 64;
             final encoded = jsonEncode({
@@ -2746,6 +2928,8 @@ class DesktopController extends ChangeNotifier {
                       'fingerprint': personalFingerprint(item),
                     },
                 ],
+              if (answer.web.isNotEmpty)
+                'webEvidence': [for (final w in answer.web) w.toJson()],
               if (answer.limitations.isNotEmpty)
                 'limitations': answer.limitations,
               if (outcome.notesWritten.isNotEmpty)
@@ -2863,7 +3047,9 @@ class DesktopController extends ChangeNotifier {
           embeddings.wake();
           if (!_closing) notifyListeners();
         }
-        if (started && !_closing) await _exchangeCompleted(id, client);
+        if (started && !_closing && !fromOtherApp) {
+          await _exchangeCompleted(id, client);
+        }
       }
     }
   }
@@ -2917,6 +3103,11 @@ class DesktopController extends ChangeNotifier {
         if (!_closing) notifyListeners();
       });
 
+  /// The turns background learning would read, for tests.
+  @visibleForTesting
+  Future<List<LearnerTurn>> learnerTurnsForTesting() =>
+      _learnerTurns(branch, 0);
+
   /// Raw stored turns after [after], read from the chat journal rather than
   /// the compacted context, with whether each one is finished.
   Future<List<LearnerTurn>> _learnerTurns(String branchId, int after) async {
@@ -2934,6 +3125,10 @@ class DesktopController extends ChangeNotifier {
       );
       for (final event in page) {
         switch (event.data) {
+          case UserSubmitted(:final submissionId)
+              when submissionId.startsWith(otherAppSubmissionPrefix):
+            // Another app's question is not the user's own words.
+            break;
           case UserSubmitted(:final runId, :final text):
             byRun[runId] = (
               sequence: event.sequence,
@@ -3005,10 +3200,14 @@ class DesktopController extends ChangeNotifier {
     _closing = true;
     cancelChatGptSignIn();
     final step = WorkspaceResources.step;
+    // Other apps stop reaching the workspace before anything else closes.
+    await step('close: mcp server', mcpServer.close);
     integrations.dispose();
+    webSearch.dispose();
     _stopBackgroundSynthesis();
     cancel();
     agentActions.dispose();
+    summaryTemplates.dispose();
     await step('close: note suggestions', () => _noteSuggestions?.close());
     await step('close: personal memory learner', () => _learner?.close());
     final saving = _sourceBatches == 0

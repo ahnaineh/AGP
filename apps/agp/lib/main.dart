@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show AppExitResponse;
+import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
@@ -12,9 +12,11 @@ import 'desktop_capture.dart';
 import 'desktop_capture_host.dart';
 import 'desktop_controller.dart';
 import 'desktop_data_reset.dart';
+import 'desktop_media_import.dart';
 import 'desktop_find.dart';
 import 'desktop_heads_up.dart';
 import 'desktop_heads_up_dialog.dart';
+import 'desktop_heads_up_platform.dart';
 import 'desktop_live_caption.dart';
 import 'desktop_meeting_records.dart' show openMeetingRecords;
 import 'desktop_meeting_picker.dart' show meetingDisplayTitle;
@@ -22,16 +24,23 @@ import 'desktop_note_suggestion_dialog.dart';
 import 'desktop_notes.dart';
 import 'desktop_notes_dialog.dart';
 import 'desktop_retention.dart';
+import 'desktop_screen_privacy.dart';
 import 'desktop_saved_recordings.dart';
+import 'desktop_call_detection.dart';
+import 'desktop_call_detector.dart';
 import 'desktop_settings_page.dart';
 import 'desktop_speech_dialog.dart' show showSpeechBatch;
 import 'desktop_speech_profiles.dart';
 import 'desktop_speech_provider.dart' show SpeechCloud;
 import 'desktop_speech_run.dart';
+import 'desktop_transcription_vocabulary.dart' show TranscriptionVocabulary;
 import 'export/export_staging.dart';
 import 'ui/chat/chat_view.dart';
 import 'ui/find/find_palette.dart';
 import 'ui/heads_up/heads_up_popups.dart';
+import 'ui/recording/call_prompt_card.dart';
+import 'ui/settings/call_detection_settings.dart';
+import 'ui/heads_up/heads_up_settings.dart';
 import 'ui/heads_up/heads_up_style.dart';
 import 'ui/meetings/meeting_import_sheet.dart';
 import 'ui/meetings/meetings_workspace.dart';
@@ -42,15 +51,50 @@ import 'ui/recording/floating_recording_pill.dart';
 import 'ui/settings/settings_overlay.dart';
 import 'ui/motion/destination_fade.dart';
 import 'ui/shell/agp_sidebar.dart';
+import 'updater/desktop_updater.dart';
+import 'updater/update_install.dart' show UpdateHelperCommand;
+import 'updater/update_widgets.dart';
 import 'workspace_store_paths.dart' show requireUnlinkedWorkspaceStores;
 
+/// One updater for the process, kept across workspace resets.
+DesktopUpdater? _desktopUpdater;
+
 Future<void> main() => launchDesktop();
+
+/// Opens the updater. It never stops Duo from starting: if anything fails,
+/// Duo runs without it.
+Future<DesktopUpdater?> _openUpdater(Directory support) async {
+  try {
+    // Update settings sit beside the workspace in app support, outside the
+    // install folder that an update replaces. Downloads go to this user's
+    // private cache folder (LocalAppData on Windows, ~/.cache on Linux),
+    // never a shared temp path.
+    Directory downloads;
+    try {
+      downloads = Directory(
+        p.join((await getApplicationCacheDirectory()).path, 'updates'),
+      );
+    } on Object {
+      downloads = Directory(p.join(support.path, 'updates', 'downloads'));
+    }
+    final updater = DesktopUpdater(
+      settingsDirectory: Directory(p.join(support.path, 'updates')),
+      workDirectory: downloads,
+    );
+    await updater.load();
+    updater.scheduleAutomaticCheck();
+    return updater;
+  } on Object {
+    return null;
+  }
+}
 
 Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     final support = await getApplicationSupportDirectory();
     final workspaceDir = Directory(p.join(support.path, 'workspace-v1'));
+    final updater = _desktopUpdater ??= await _openUpdater(support);
     final controller = await DesktopController.open(workspaceDir);
     late final UiPreferencesStore uiPreferences;
     try {
@@ -62,6 +106,10 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
       await controller.close();
       rethrow;
     }
+    // The runner hid every window before the first frame. Apply the saved
+    // choice now, still before the first frame.
+    final screenPrivacy = ScreenSharePrivacy();
+    await screenPrivacy.follow(uiPreferences);
     await initializeExportCleanup(workspaceDir);
     final DesktopCaptureHost? capture;
     try {
@@ -96,6 +144,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
       requireUnlinkedWorkspaceStores(workspaceDir, const [
         'transcription-profiles-v1.json',
         DesktopSpeechProfiles.dispatchFileName,
+        TranscriptionVocabulary.fileName,
       ]);
       await speech.load();
     } catch (_) {
@@ -110,7 +159,13 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
         capture: capture,
         speech: speech,
         uiPreferences: uiPreferences,
+        screenPrivacy: screenPrivacy,
+        updater: updater,
         reopenWorkspace: () => launchDesktop(speechCloud: speechCloud),
+        watchCalls: switch (CallDetector.probeForPlatform()) {
+          final probe? => CallDetector(probe).watch,
+          null => null,
+        },
       ),
     );
   } catch (error) {
@@ -129,6 +184,18 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
         ),
       );
       return;
+    }
+    final newerNotebook =
+        error is MemoryException && error.code == 'unsupported_archive_format';
+    // A newer notebook needs a newer Duo: offer the update right here.
+    final updater = newerNotebook ? _desktopUpdater : null;
+    if (updater != null) {
+      updater.restart = (helper) async {
+        // No workspace is open, so Duo can close straight away.
+        await updater.launchHelper(helper);
+        await ServicesBinding.instance.exitApplication(AppExitType.required);
+        return true;
+      };
     }
     final message = switch (error) {
       MemoryException(code: 'unsupported_archive_format', :final message) =>
@@ -159,6 +226,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
                       ),
                       const SizedBox(height: 8),
                       SelectableText(message),
+                      if (updater != null) UpdateSettingsGroup(updater),
                     ],
                   ),
                 ),
@@ -223,7 +291,10 @@ class AgpApp extends StatefulWidget {
     this.headsUp,
     this.onCalendarDraft,
     this.uiPreferences,
+    this.screenPrivacy,
     this.reopenWorkspace,
+    this.watchCalls,
+    this.updater,
   });
 
   final DesktopController controller;
@@ -232,7 +303,12 @@ class AgpApp extends StatefulWidget {
   final DesktopHeadsUp? headsUp;
   final CalendarDraftHandoff? onCalendarDraft;
   final UiPreferencesStore? uiPreferences;
+  final ScreenSharePrivacy? screenPrivacy;
   final Future<void> Function()? reopenWorkspace;
+  final DesktopUpdater? updater;
+
+  /// Call apps using the mic, polled. Null where Duo cannot detect calls.
+  final Stream<List<CallApp>> Function()? watchCalls;
 
   @override
   State<AgpApp> createState() => _AgpAppState();
@@ -305,11 +381,14 @@ class _AgpAppState extends State<AgpApp> {
         home: DesktopShell(
           controller: widget.controller,
           uiPreferences: _store,
+          screenPrivacy: widget.screenPrivacy,
           capture: widget.capture,
           speech: widget.speech,
           headsUp: widget.headsUp,
           onCalendarDraft: widget.onCalendarDraft,
           reopenWorkspace: widget.reopenWorkspace,
+          watchCalls: widget.watchCalls,
+          updater: widget.updater,
         ),
       );
     },
@@ -321,20 +400,28 @@ class DesktopShell extends StatefulWidget {
     super.key,
     required this.controller,
     required this.uiPreferences,
+    this.screenPrivacy,
     this.capture,
     this.speech,
     this.headsUp,
     this.onCalendarDraft,
     this.reopenWorkspace,
+    this.watchCalls,
+    this.updater,
   });
 
   final DesktopController controller;
   final UiPreferencesStore uiPreferences;
+
+  /// Hides Duo from screen sharing. Without one, the shell makes its own.
+  final ScreenSharePrivacy? screenPrivacy;
   final DesktopCaptureHost? capture;
   final DesktopSpeechProfiles? speech;
   final DesktopHeadsUp? headsUp;
   final CalendarDraftHandoff? onCalendarDraft;
   final Future<void> Function()? reopenWorkspace;
+  final Stream<List<CallApp>> Function()? watchCalls;
+  final DesktopUpdater? updater;
 
   @override
   State<DesktopShell> createState() => _DesktopShellState();
@@ -366,11 +453,14 @@ class _DesktopShellState extends State<DesktopShell>
   bool _liveTranscriptOpen = true;
   late final DesktopHeadsUp _headsUp;
   DesktopRetention? _retention;
+  CallDetection? _callDetection;
   bool _resetting = false;
   bool _headsUpReviewOpen = false;
   final _seenNoteSuggestions = <String>{};
   Set<NoteLink> _overlaySuggestions = {};
   Map<String, dynamic>? _lastSyncedTrayPalette;
+
+  late ScreenSharePrivacy _screenPrivacy;
 
   DesktopController get c => widget.controller;
 
@@ -379,6 +469,9 @@ class _DesktopShellState extends State<DesktopShell>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.uiPreferences.addListener(_onPreferencesChanged);
+    _screenPrivacy = widget.screenPrivacy ?? ScreenSharePrivacy();
+    unawaited(_screenPrivacy.follow(widget.uiPreferences));
+    widget.updater?.restart = _restartForUpdate;
     c.noteSuggestions.addListener(_onNoteSuggestions);
     _headsUp =
         widget.headsUp ??
@@ -386,6 +479,8 @@ class _DesktopShellState extends State<DesktopShell>
           c.directory,
           connection: () => c.headsUpProvider,
           beginUsage: c.usage.begin,
+          calendar: IntegrationsHeadsUpCalendar(c.integrations),
+          notify: showDesktopNotification,
         );
     for (final id in c.deletedMeetings) {
       try {
@@ -395,6 +490,14 @@ class _DesktopShellState extends State<DesktopShell>
       }
     }
     _headsUp.addListener(_refreshHeadsUpOverlay);
+    // Deadline nudges, reminders and "Before your meeting" run whenever the
+    // app is open, with or without a recording.
+    // After the first frame, so the pop-up stack is mounted first.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _headsUp.startReminders();
+    });
+    // Other apps read Heads Up through Duo's MCP server.
+    c.meetingTools.headsUpItems = _headsUp.items;
     c.addListener(_headsUp.providerChanged);
     if (widget.reopenWorkspace != null) {
       _retention = DesktopRetention(
@@ -453,6 +556,32 @@ class _DesktopShellState extends State<DesktopShell>
   Future<void> _startWorkspace() async {
     await _retention?.start();
     if (mounted) await widget.capture?.connect();
+    if (widget.capture case final capture? when mounted) {
+      await _startCallDetection(capture);
+    }
+  }
+
+  Future<void> _startCallDetection(DesktopCaptureHost capture) async {
+    final settings = await CallDetectionSettings.open(c.directory);
+    if (!mounted || _exitAttempt != null || _resetting) {
+      settings.dispose();
+      return;
+    }
+    setState(() {
+      _callDetection = CallDetection(
+        settings: settings,
+        capture: capture.controls,
+        watch: widget.watchCalls,
+        onNeedsAudioSetup: _askForAudioRoutes,
+      );
+    });
+  }
+
+  void _stopCallDetection() {
+    final detection = _callDetection;
+    _callDetection = null;
+    detection?.dispose();
+    detection?.settings.dispose();
   }
 
   bool _wasTranscribing = false;
@@ -499,6 +628,8 @@ class _DesktopShellState extends State<DesktopShell>
       await controller.integrations.disconnectAll();
     }
     await _headsUp.drain();
+    await _callDetection?.settings.flush();
+    _stopCallDetection();
     await preferences.flush();
     runApp(
       const MaterialApp(
@@ -519,6 +650,21 @@ class _DesktopShellState extends State<DesktopShell>
       oldWidget.uiPreferences.removeListener(_onPreferencesChanged);
       widget.uiPreferences.addListener(_onPreferencesChanged);
       _syncCompanionPalette();
+    }
+    if (oldWidget.screenPrivacy != widget.screenPrivacy) {
+      _disposeScreenPrivacy(oldWidget);
+      _screenPrivacy = widget.screenPrivacy ?? ScreenSharePrivacy();
+    }
+    unawaited(_screenPrivacy.follow(widget.uiPreferences));
+  }
+
+  /// Stops [_screenPrivacy] following the store, and disposes it when the
+  /// shell made it.
+  void _disposeScreenPrivacy(DesktopShell owner) {
+    if (owner.screenPrivacy == null) {
+      _screenPrivacy.dispose();
+    } else {
+      _screenPrivacy.unfollow();
     }
   }
 
@@ -552,6 +698,21 @@ class _DesktopShellState extends State<DesktopShell>
     return true;
   }
 
+  /// Starts the update helper, then closes Duo the normal way so recordings
+  /// and the workspace shut down cleanly. If Duo stays open (the person kept
+  /// a recording going), stops the helper so nothing changes.
+  Future<bool> _restartForUpdate(UpdateHelperCommand helper) async {
+    final updater = widget.updater;
+    if (updater == null || !mounted) return false;
+    final process = await updater.launchHelper(helper);
+    final response = await ServicesBinding.instance.exitApplication(
+      AppExitType.cancelable,
+    );
+    if (response == AppExitResponse.exit) return true;
+    Process.killPid(process.pid);
+    return false;
+  }
+
   @override
   Future<AppExitResponse> didRequestAppExit() =>
       _exitAttempt ??= _prepareExit();
@@ -575,6 +736,7 @@ class _DesktopShellState extends State<DesktopShell>
         _exitAttempt = null;
         return AppExitResponse.cancel;
       }
+      _stopCallDetection();
       await _retention?.stop();
       await _speech?.wait();
       await _headsUp.drain();
@@ -590,6 +752,11 @@ class _DesktopShellState extends State<DesktopShell>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.uiPreferences.removeListener(_onPreferencesChanged);
+    _disposeScreenPrivacy(widget);
+    if (widget.updater case final updater?
+        when updater.restart == _restartForUpdate) {
+      updater.restart = null;
+    }
     c.noteSuggestions.removeListener(_onNoteSuggestions);
     c.removeListener(_headsUp.providerChanged);
     _headsUp.removeListener(_refreshHeadsUpOverlay);
@@ -597,7 +764,11 @@ class _DesktopShellState extends State<DesktopShell>
     if (retention != null) {
       unawaited(retention.stop().whenComplete(retention.dispose));
     }
+    if (c.meetingTools.headsUpItems == _headsUp.items) {
+      c.meetingTools.headsUpItems = null;
+    }
     if (widget.headsUp == null) _headsUp.dispose();
+    _stopCallDetection();
     widget.capture?.removeListener(_captureChanged);
     widget.capture?.controls.removeListener(_captureChanged);
     widget.capture?.controls.onReviewHeadsUp = null;
@@ -685,14 +856,19 @@ class _DesktopShellState extends State<DesktopShell>
     if (controls.canStart) {
       unawaited(act(controls.startManual));
     } else {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Choose which audio to record from the arrow next to Record.',
-          ),
-        ),
-      );
+      _askForAudioRoutes();
     }
+  }
+
+  void _askForAudioRoutes() {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Choose which audio to record from the arrow next to Record.',
+        ),
+      ),
+    );
   }
 
   List<SavedTurn> get _chatTurns {
@@ -790,7 +966,28 @@ class _DesktopShellState extends State<DesktopShell>
   }
 
   Future<void> _import() async {
-    final imported = await showMeetingImportDialog(context, c);
+    final capture = widget.capture;
+    final speech = _speech;
+    final imported = await showMeetingImportDialog(
+      context,
+      c,
+      onImported: (id) => unawaited(
+        reviewImportedMeeting(
+          _headsUp,
+          c.memory,
+          id,
+          recording: capture?.activeMeetingId != null,
+        ),
+      ),
+      headsUpRoute: () => headsUpReviewRoute(_headsUp),
+      media: capture == null || speech == null
+          ? null
+          : MeetingMediaImport(
+              saveAudio: capture.importAudio,
+              speech: speech,
+              onSettings: _openConnections,
+            ),
+    );
     if (imported == true && mounted) {
       setState(() {
         _settingsOpen = false;
@@ -938,6 +1135,8 @@ class _DesktopShellState extends State<DesktopShell>
         meetingId: meetingId,
         onCalendarDraft: widget.onCalendarDraft,
         integrations: c.integrations,
+        agentActions: c.agentActions,
+        onOpenMeeting: (id) => unawaited(_openHeadsUpMeeting(id)),
         focusItemId: focusItemId,
         calendarItemId: calendarItemId,
       );
@@ -946,7 +1145,22 @@ class _DesktopShellState extends State<DesktopShell>
     }
   }
 
-  /// Live Heads Up pop-ups for the meeting being recorded.
+  /// Opens the meeting a Heads Up quote came from.
+  Future<void> _openHeadsUpMeeting(String id) async {
+    final known = _libraryMeetings.any(
+      (meeting) => meeting.id == id || recordingIdForMeeting(meeting) == id,
+    );
+    if (!known) await c.refresh();
+    final meeting = _libraryMeetings
+        .where(
+          (meeting) => meeting.id == id || recordingIdForMeeting(meeting) == id,
+        )
+        .firstOrNull;
+    await _openMeetingFromSidebar(meeting?.id ?? id);
+  }
+
+  /// Live Heads Up pop-ups for the meeting being recorded, plus deadline
+  /// nudges, reminders and "Before your meeting" at any time.
   Widget _headsUpPopups(DesktopCaptureHost capture) => HeadsUpPopupStack(
     listenable: Listenable.merge([_headsUp, capture]),
     meeting: () => _exitAttempt == null ? capture.activeMeetingId : null,
@@ -957,6 +1171,11 @@ class _DesktopShellState extends State<DesktopShell>
         unawaited(_openHeadsUp(item.meetingId, calendarItemId: item.id)),
     onDismiss: (item) => _changeHeadsUp(() => _headsUp.dismiss(item, true)),
     onHide: (item) => _changeHeadsUp(() => _headsUp.markSeen([item])),
+    reminders: _headsUp.takeReminders,
+    onDone: (item) => _changeHeadsUp(() => _headsUp.markDone(item, true)),
+    onSnooze: (item) => _changeHeadsUp(
+      () => _headsUp.snooze(item, DateTime.now().add(const Duration(hours: 1))),
+    ),
     onReviewAll: () {
       if (capture.activeMeetingId case final meeting?) {
         unawaited(_openHeadsUp(meeting));
@@ -1000,6 +1219,15 @@ class _DesktopShellState extends State<DesktopShell>
       if (current != null) _liveTranscriptOpen = true;
     });
     if (ended != null) {
+      // Deadlines and unanswered questions, once the last turns are in.
+      // The capture host starts speech finalization right after this
+      // notification; finishMeeting waits for it before wrapping up.
+      unawaited(
+        _headsUp.finishMeeting(
+          ended,
+          untilTranscribed: () async => _speech?.wait(),
+        ),
+      );
       final messenger = ScaffoldMessenger.of(context);
       messenger.showSnackBar(
         SnackBar(
@@ -1325,6 +1553,16 @@ class _DesktopShellState extends State<DesktopShell>
                                   ],
                                 ),
                               ),
+                              if (widget.updater case final updater?)
+                                Positioned(
+                                  top: 12,
+                                  left: 16,
+                                  right: 16,
+                                  child: Align(
+                                    alignment: Alignment.topCenter,
+                                    child: UpdateBanner(updater),
+                                  ),
+                                ),
                               if (widget.capture case final capture?)
                                 Positioned(
                                   top: 12,
@@ -1333,7 +1571,26 @@ class _DesktopShellState extends State<DesktopShell>
                                   bottom: 12,
                                   child: Align(
                                     alignment: Alignment.topRight,
-                                    child: _headsUpPopups(capture),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: [
+                                        if (_callDetection
+                                            case final detection?)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              bottom: 8,
+                                            ),
+                                            child: CallPromptHost(
+                                              detection: detection,
+                                            ),
+                                          ),
+                                        Flexible(
+                                          child: _headsUpPopups(capture),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                             ],
@@ -1354,13 +1611,27 @@ class _DesktopShellState extends State<DesktopShell>
                           profiles: _speech?.profiles,
                           capture: widget.capture,
                           headsUpSetting: _headsUpSetting(),
+                          callDetectionSetting: switch (_callDetection) {
+                            final detection? => CallDetectionSettingsSection(
+                              detection: detection,
+                            ),
+                            null => null,
+                          },
+                          headsUpReminders: HeadsUpReminderSettings(
+                            detector: _headsUp,
+                            calendarConnected: () =>
+                                IntegrationsHeadsUpCalendar(c.integrations)
+                                    .connected,
+                          ),
                           uiPreferences: widget.uiPreferences,
+                          screenPrivacy: _screenPrivacy,
                           retention: _retention,
                           resetWorkspace: widget.reopenWorkspace == null
                               ? null
                               : _resetWorkspace,
                           onOpenMemory: () =>
                               _selectDestination(AgpDestination.memory),
+                          updater: widget.updater,
                           leave: () => setState(() => _settingsOpen = false),
                         ),
                       ),

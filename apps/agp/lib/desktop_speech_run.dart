@@ -20,6 +20,7 @@ import 'desktop_retention_clock.dart';
 import 'desktop_speech_profiles.dart';
 import 'desktop_speech_provider.dart';
 import 'desktop_speech_scratch.dart';
+import 'desktop_transcription_vocabulary.dart';
 import 'desktop_transcription_identity.dart'
     show TranscriptionFileIdentity, transcriptionDigest;
 
@@ -65,6 +66,7 @@ const _legacyBatchRepairModePrefix = 'batch-repair-';
 /// The name of a capture route, as the user sees it.
 String speechRouteName(String track) => switch (track) {
   'microphone' => 'Microphone',
+  'imported' => 'Imported file',
   'playbackStream' =>
     defaultTargetPlatform == TargetPlatform.windows
         ? 'System audio'
@@ -323,6 +325,7 @@ class DesktopSpeechRun extends ChangeNotifier {
         wavId,
         config!,
         profiles.cloud,
+        vocabulary: () => profiles.vocabulary.terms,
         beginUsage,
         wavId == null ? null : _liveSpeakers.putIfAbsent(track, () => {}),
         (gap) {
@@ -686,6 +689,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     _jobDamaged = false;
     _jobRepair = false;
     _jobNoOp = false;
+    _jobTitle = null;
     final run = Future<void>.microtask(() async {
       try {
         onRecordingState?.call(id, RecordingTranscription.running);
@@ -746,6 +750,7 @@ class DesktopSpeechRun extends ChangeNotifier {
       } finally {
         _job = null;
         _jobRecording = null;
+        _jobTitle = null;
         _notify();
       }
     });
@@ -757,6 +762,21 @@ class DesktopSpeechRun extends ChangeNotifier {
   bool _jobDamaged = false;
   bool _jobRepair = false;
   bool _jobNoOp = false;
+
+  /// The meeting title for an imported file; null keeps the generated one.
+  ///
+  /// Scoped to the job's recording: commits for any other recording (a live
+  /// capture that starts later) never use it, and it is cleared when the job
+  /// ends.
+  ({String recording, String title})? _jobTitle;
+
+  /// The imported title for commits of [recording], or null.
+  @visibleForTesting
+  String? importedTitleFor(String recording) =>
+      _jobTitle?.recording == recording ? _jobTitle?.title : null;
+
+  @visibleForTesting
+  String? get jobRecordingForTest => _jobRecording;
 
   void _recordRetry(
     String id, {
@@ -784,7 +804,9 @@ class DesktopSpeechRun extends ChangeNotifier {
     String? key,
     SessionProvider? approvedRouter,
     bool automatic = false,
+    String? title,
   }) => _startJob(id, () async {
+    _jobTitle = title == null ? null : (recording: id, title: title);
     if (_config?.mode == SpeechDispatch.live) {
       throw const SpeechFailure(
         'Stop the live transcription before starting a batch.',
@@ -949,6 +971,7 @@ class DesktopSpeechRun extends ChangeNotifier {
           continue;
         }
         if (routed) checkRoute();
+        final vocabulary = profiles.vocabulary.terms;
         final words = routed
             ? await transcribeOpenRouter(
                 approvedRouter!,
@@ -957,6 +980,7 @@ class DesktopSpeechRun extends ChangeNotifier {
                 beginUsage: beginUsage,
                 audioSeconds: entry.frames! / rate,
                 beforeDispatch: checkRoute,
+                vocabulary: vocabulary,
               )
             : profile.provider.cloud
             ? await profiles.cloud.batch(
@@ -965,12 +989,14 @@ class DesktopSpeechRun extends ChangeNotifier {
                 wav,
                 beginUsage: beginUsage,
                 sampleRate: route.format.sampleRate,
+                vocabulary: vocabulary,
               )
             : await localSpeech(
                 profiles.workspace,
                 profile,
                 wav: wav,
                 captureBreaks: captureBreaks,
+                vocabulary: vocabulary,
               );
         final offset = spec.startFrame / rate;
         final duration = entry.frames! / rate;
@@ -1088,12 +1114,19 @@ class DesktopSpeechRun extends ChangeNotifier {
     final started = _recordedAt(recordingId ?? id);
     sources.sort((a, b) => a.startMs!.compareTo(b.startMs!));
     String? first;
+    // An imported file keeps its title when it is transcribed again.
+    final title =
+        importedTitleFor(recordingId ?? id) ??
+        switch (await memory.readMeeting(id)) {
+          final stored? when stored.startedAt == started => stored.title,
+          _ => null,
+        };
     await save(() async {
       _checkJob();
       final receipt = await memory.commitCaptureWindow(
         meeting: Meeting(
           id: id,
-          title: 'Recording • ${started.toIso8601String()}',
+          title: title ?? 'Recording • ${started.toIso8601String()}',
           startedAt: started,
           timezone: 'UTC',
           recordingId: recordingId == id ? null : recordingId,
@@ -1149,9 +1182,13 @@ class _LiveTrack {
     this.beginUsage,
     this.sessionSpeakers,
     this.changed,
-    this.spoken,
-  );
+    this.spoken, {
+    this.vocabulary,
+  });
   final String? wavId;
+
+  /// The current vocabulary, read again on every reconnect.
+  final List<VocabularyTerm> Function()? vocabulary;
   final SpeechTrack route;
   final SpeechRun config;
   final SpeechCloud cloud;
@@ -1225,6 +1262,7 @@ class _LiveTrack {
         config.profile,
         config.key!,
         route.format.sampleRate,
+        vocabulary: vocabulary?.call() ?? const [],
         (words, finalResult, until) {
           if (_aborted || _scope != scope || _socket == null) return;
           final rate = route.format.sampleRate;

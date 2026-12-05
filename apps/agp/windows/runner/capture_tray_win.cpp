@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "resource.h"
+#include "screen_privacy_win.h"
 
 namespace {
 
@@ -948,6 +949,9 @@ void CaptureTrayWin::EnsureCompanionCreated() {
   if (companion_hwnd == nullptr) return;
   SetWindowPos(companion_hwnd, companion_pinned ? HWND_TOPMOST : HWND_NOTOPMOST,
                0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+  // The pop-out shows Heads Up and notes, so it is hidden like the main window
+  // whether or not it is pinned on top.
+  ProtectWindowFromCapture(companion_hwnd);
 
   dpi = QueryWindowDpi(companion_hwnd);
   RecreateFonts();

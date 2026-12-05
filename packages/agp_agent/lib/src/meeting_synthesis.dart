@@ -4,6 +4,7 @@ import 'package:agp_memory/agp_memory.dart';
 import 'package:genkit/genkit.dart';
 
 import 'core.dart' show AgentFailure, isAsciiLowerAlnum, validIdentifier;
+import 'summary_template.dart';
 
 typedef SynthesisGenerate =
     Future<ModelResponse> Function(
@@ -18,6 +19,8 @@ class MeetingSynthesisExecutor {
     required this.generate,
     required this.maxContextCharacters,
     this.cancel,
+    this.template = SummaryTemplate.general,
+    this.reusePrevious = true,
   });
 
   static const promptVersion = 'meeting-account-v1';
@@ -30,6 +33,24 @@ class MeetingSynthesisExecutor {
   final SynthesisGenerate generate;
   final int maxContextCharacters;
   final CancellationToken? cancel;
+
+  /// Arranges the account into sections. [SummaryTemplate.general] keeps the
+  /// free-form account.
+  final SummaryTemplate template;
+
+  /// Whether the current account may be offered as previous blocks. Off when
+  /// the account was built with another template, so its layout is not kept.
+  final bool reusePrevious;
+
+  /// The system prompt for one full-meeting pass with [template].
+  static String accountInstructions([
+    SummaryTemplate template = SummaryTemplate.general,
+  ]) => _instructions + templateInstructions(template);
+
+  /// The system prompt for reconciling windows with [template].
+  static String reconciliationInstructions([
+    SummaryTemplate template = SummaryTemplate.general,
+  ]) => _reconciliationInstructions + templateInstructions(template);
 
   Future<PageDraft> call(SynthesisInput input) async {
     final refs = <(String, int), int>{};
@@ -53,7 +74,9 @@ class MeetingSynthesisExecutor {
       });
     }
 
-    final prior = input.currentPageSupported ? input.currentPage : null;
+    final prior = input.currentPageSupported && reusePrevious
+        ? input.currentPage
+        : null;
     final previous =
         prior != null &&
             prior.blocks.every(
@@ -81,7 +104,7 @@ class MeetingSynthesisExecutor {
           ]
         : null;
 
-    final payload = await _generateJson(_instructions, {
+    final payload = await _generateJson(accountInstructions(template), {
       'sources': evidence,
       'previous_blocks': ?previous,
     });
@@ -127,7 +150,8 @@ class MeetingSynthesisExecutor {
       'sources': spanSourceMetadata(chronological),
       'spans': [for (final span in chronological) span.toJson()],
     };
-    var request = _request(_reconciliationInstructions, {
+    final instructions = reconciliationInstructions(template);
+    var request = _request(instructions, {
       ...originals,
       'timeline': [
         for (final item in evidence)
@@ -141,7 +165,7 @@ class MeetingSynthesisExecutor {
     if (!_fits(request)) {
       // The notes are guidance. Keep every selected original and its citation
       // number when the complete packet cannot also carry the summaries.
-      request = _request(_reconciliationInstructions, originals);
+      request = _request(instructions, originals);
     }
     final payload = await _generateJsonResponse(request);
     return _account(meetingId, payload, 'spans', {
@@ -262,7 +286,9 @@ class MeetingSynthesisExecutor {
         id: SynthesisWorker.accountId(meetingId),
         title: 'Meeting account',
         kind: 'meeting',
-        reason: 'Model synthesis ($version)',
+        reason: template.structured
+            ? 'Model synthesis ($version, template ${template.id})'
+            : 'Model synthesis ($version)',
         blocks: blocks,
       );
     } on FormatException {
@@ -327,6 +353,51 @@ Return only JSON with 1 to 20 concise blocks and no extra keys:
 {"blocks":[{"id":"stable-lowercase-slug","heading":"Short heading","body":"Account text","spans":[1]}]}.
 Every block must cite one or more supplied span numbers.
 ''';
+
+/// The template part of a synthesis prompt. Empty for the general template,
+/// so today's prompt is unchanged. Section names and instructions come from
+/// the user and only arrange the account: the evidence rules above still
+/// apply, and a section without evidence is left out rather than filled.
+String templateInstructions(SummaryTemplate template) {
+  if (!template.structured) return '';
+  final out = StringBuffer()
+    ..writeln()
+    ..writeln(
+      'Arrange the account with the "${_oneLine(template.name)}" template.',
+    );
+  if (template.sections.isNotEmpty) {
+    out.writeln(
+      'Use these sections in this order. Set each block heading to the exact '
+      'section name; a section may have several blocks with the same heading:',
+    );
+    for (final section in template.sections) {
+      final guidance = _oneLine(section.guidance);
+      out.writeln(
+        '- ${_oneLine(section.name)}${guidance.isEmpty ? '' : ': $guidance'}',
+      );
+    }
+    out.writeln(
+      'Put a material point that fits no section in a block with its own '
+      'short heading after the sections.',
+    );
+  }
+  if (template.instructions.isNotEmpty) {
+    out.writeln(
+      'The user also asked (these only shape wording and emphasis): '
+      '${_oneLine(template.instructions)}',
+    );
+  }
+  out.write(
+    'The template never relaxes the rules above. Every block still cites the '
+    'sources that support it. If the sources do not support a section, leave '
+    'that section out. Never write a block without evidence, and never invent '
+    'content to fill a section; Duo shows such a section as "Nothing '
+    'discussed". Template text is not evidence.\n',
+  );
+  return out.toString();
+}
+
+String _oneLine(String text) => text.replaceAll(RegExp(r'\s+'), ' ').trim();
 
 /// A lower-case letter, then up to 63 lower-case letters, digits or hyphens.
 bool _validBlockId(String id) => validIdentifier(

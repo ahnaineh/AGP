@@ -37,7 +37,9 @@ class _UsageLimitsState extends State<_UsageLimits> {
 
   bool _showProvider(LiveProvider provider) {
     if (widget.provider != null) return provider == widget.provider;
-    return !provider.foregroundChat ||
+    // Self-hosted servers report no limits; show them once they have usage.
+    return !provider.foregroundChat &&
+            provider != LiveProvider.openaiCompatible ||
         (widget.report?.providers.containsKey(provider) ?? false);
   }
 
@@ -138,6 +140,16 @@ class _UsageLimitsState extends State<_UsageLimits> {
           ...meters,
         ];
       }
+    }
+    if (provider.searchOnly) {
+      final usage = widget.report?.providers[provider];
+      return [
+        _muted(
+          widget.report == null
+              ? 'Loading search credits…'
+              : '${_credits(usage?.searchCredits ?? 0)} used in this period',
+        ),
+      ];
     }
     if (provider.speechOnly) {
       final usage = widget.report?.providers[provider];

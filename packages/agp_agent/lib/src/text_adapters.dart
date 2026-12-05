@@ -22,7 +22,11 @@ extension on LiveModelRegistration {
     Object? error,
     String plainText,
   ) {
-    if (status != 400 && status != 404) {
+    // Self-hosted servers report an unsupported schema in more ways.
+    final server = provider == LiveProvider.openaiCompatible;
+    if (status != 400 &&
+        status != 404 &&
+        !(server && const {422, 500, 501}.contains(status))) {
       return (routeUnavailable: false, rejection: null);
     }
     final message = (switch (error) {
@@ -52,7 +56,7 @@ extension on LiveModelRegistration {
           'unknown_parameter',
         }.contains(error['code']);
     final unsupportedSchema =
-        (status == 400 || provider == LiveProvider.openrouter) &&
+        (status == 400 || provider == LiveProvider.openrouter || server) &&
         !message.contains('invalid schema') &&
         (explicit ||
             (_schemaParameter.hasMatch(message) &&

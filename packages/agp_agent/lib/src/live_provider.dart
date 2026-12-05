@@ -11,6 +11,7 @@ import 'package:http/io_client.dart';
 
 import 'core.dart';
 
+part 'compatible_server.dart';
 part 'provider_usage.dart';
 part 'chatgpt_responses.dart';
 part 'text_adapters.dart';
@@ -45,13 +46,21 @@ enum LiveProvider {
   anthropic,
   openrouter,
   local,
+
+  /// A user-run server that speaks the OpenAI chat completions API, such as
+  /// LM Studio, llama.cpp, vLLM, LocalAI or Jan.
+  openaiCompatible,
   speechmatics,
   deepgram,
   chatgpt,
   codex,
   claudeCode,
   antigravity,
-  pi;
+  pi,
+
+  /// Web search only (Settings → AI models → Web search); never a model
+  /// connection. Its searches are recorded in the usage ledger.
+  tavily;
 
   bool get installed => switch (this) {
     codex || claudeCode || antigravity || pi => true,
@@ -62,6 +71,9 @@ enum LiveProvider {
   bool get keyless => this == local || installed;
 
   bool get speechOnly => this == speechmatics || this == deepgram;
+
+  /// A web search service rather than a model or speech provider.
+  bool get searchOnly => this == tavily;
 }
 
 bool _modelChar(int c) =>
@@ -69,6 +81,9 @@ bool _modelChar(int c) =>
 bool _pinChar(int c) => isAsciiLowerAlnum(c) || c == 0x2D;
 
 bool validProviderModel(LiveProvider provider, String model) {
+  if (provider == LiveProvider.openaiCompatible) {
+    return _validCompatibleModel(model);
+  }
   if (provider == LiveProvider.openrouter) {
     final name = model.endsWith(':free')
         ? model.substring(0, model.length - 5)
@@ -137,6 +152,12 @@ class ProviderCredential {
         (provider.keyless && value.isNotEmpty)) {
       throw const AgentFailure('provider_credential');
     }
+
+    // An OpenAI-compatible server needs its address: use
+    // [ProviderCredential.compatible].
+    if (provider == LiveProvider.openaiCompatible) {
+      throw const AgentFailure('provider_configuration');
+    }
   }
 
   /// The host renews the selected account's session before dispatch.
@@ -149,6 +170,24 @@ class ProviderCredential {
       usageScope = null;
 
   final Future<String> Function()? _planAccess;
+
+  /// A key for one OpenAI-compatible server. The key may be empty, and it is
+  /// only ever sent to [baseUrl].
+  ProviderCredential.compatible(String baseUrl, String key)
+    : provider = LiveProvider.openaiCompatible,
+      _value = key,
+      _planAccess = null,
+      usageScope = null {
+    _compatibleBase = parseCompatibleServerUrl(baseUrl);
+    if (key.codeUnits.any((c) => c <= 0x20 || c == 0x7F)) {
+      throw const AgentFailure('provider_credential');
+    }
+  }
+
+  Uri? _compatibleBase;
+
+  /// The server address of an OpenAI-compatible credential.
+  Uri? get compatibleServer => _compatibleBase;
   final LiveProvider provider;
   final String _value;
   final String? usageScope;
@@ -187,10 +226,18 @@ class ProviderCredential {
   }
 
   /// Binds a local consent record to this credential without storing the key.
-  String backgroundSynthesisProof(String nonce) => Hmac(
-    sha256,
-    utf8.encode(_value),
-  ).convert(utf8.encode('agp-background-synthesis-v1:$nonce')).toString();
+  /// For an OpenAI-compatible server the record is also bound to the server
+  /// address, so a new destination asks for consent again even when the key
+  /// (often empty for a local server) stays the same.
+  String backgroundSynthesisProof(String nonce) =>
+      Hmac(sha256, utf8.encode(_value))
+          .convert(
+            utf8.encode(switch (_compatibleBase) {
+              final server? => 'agp-compatible-consent-v1:$server:$nonce',
+              null => 'agp-background-synthesis-v1:$nonce',
+            }),
+          )
+          .toString();
 
   T withSpeechKey<T>(T Function(String key) use) {
     if (!provider.speechOnly) {
@@ -436,13 +483,15 @@ class LiveModelRegistration {
       LiveProvider.openrouter =>
         'https://openrouter.ai/api/v1/chat/completions',
       LiveProvider.anthropic => 'https://api.anthropic.com/v1/messages',
+      LiveProvider.openaiCompatible => _compatibleEndpoint(credential),
       LiveProvider.local => 'http://127.0.0.1:11434/v1/chat/completions',
       LiveProvider.speechmatics ||
       LiveProvider.deepgram ||
       LiveProvider.codex ||
       LiveProvider.claudeCode ||
       LiveProvider.antigravity ||
-      LiveProvider.pi => throw const AgentFailure('provider_configuration'),
+      LiveProvider.pi ||
+      LiveProvider.tavily => throw const AgentFailure('provider_configuration'),
     });
     if (credential.provider != provider ||
         (endpoint != null && endpoint != _endpoint)) {
@@ -463,13 +512,15 @@ class LiveModelRegistration {
     );
     capabilities = ModelCapabilities(
       modelName: model.name,
-      locality: provider == LiveProvider.local
+      locality: provider == LiveProvider.local || credential._onThisComputer
           ? ModelLocality.sameMachine
           : ModelLocality.remote,
       toolCalling: true,
       maxContextCharacters: 32000,
       transportCancellation: client == null,
+      // Servers without json_schema are caught by the plain-JSON fallback.
       constrainedJson:
+          provider == LiveProvider.openaiCompatible ||
           provider == LiveProvider.openai ||
           provider == LiveProvider.chatgpt ||
           provider == LiveProvider.openrouter,
@@ -606,7 +657,12 @@ class LiveModelRegistration {
     if (schema == null) {
       return _generate(request, cancel: cancel, feature: feature);
     }
-    final route = (provider, modelId, upstream);
+    // Two servers can serve the same model name with different features.
+    final route = (
+      provider,
+      modelId,
+      upstream ?? _credential._compatibleBase?.toString(),
+    );
     Future<ModelResponse> fallback() => _generate(
       ModelRequest(
         messages: [
@@ -674,13 +730,17 @@ class LiveModelRegistration {
         LiveProvider.openai || LiveProvider.chatgpt => _openaiBody(request),
         LiveProvider.gemini => _geminiBody(request),
         LiveProvider.anthropic => _anthropicBody(request),
+        LiveProvider.openaiCompatible => _compatibleBody(request),
         LiveProvider.openrouter || LiveProvider.local => _chatBody(request),
         LiveProvider.speechmatics ||
         LiveProvider.deepgram ||
         LiveProvider.codex ||
         LiveProvider.claudeCode ||
         LiveProvider.antigravity ||
-        LiveProvider.pi => throw const AgentFailure('provider_configuration'),
+        LiveProvider.pi ||
+        LiveProvider.tavily => throw const AgentFailure(
+          'provider_configuration',
+        ),
       };
       _rejectOpenRouterCredential(body);
       bytes = utf8.encode(jsonEncode(body));
@@ -795,7 +855,8 @@ class LiveModelRegistration {
     try {
       final client =
           _client ??
-          (ownedClient = provider == LiveProvider.local
+          (ownedClient =
+              provider == LiveProvider.local || _credential._directRoute
               ? IOClient(HttpClient()..findProxy = (_) => 'DIRECT')
               : http.Client());
       final wire =
@@ -821,6 +882,8 @@ class LiveModelRegistration {
         case LiveProvider.anthropic:
           wire.headers['x-api-key'] = _credential._value;
           wire.headers['anthropic-version'] = '2023-06-01';
+        case LiveProvider.openaiCompatible:
+          _credential._authorizeCompatible(wire);
         case LiveProvider.local:
           break;
         case LiveProvider.speechmatics ||
@@ -828,7 +891,8 @@ class LiveModelRegistration {
             LiveProvider.codex ||
             LiveProvider.claudeCode ||
             LiveProvider.antigravity ||
-            LiveProvider.pi:
+            LiveProvider.pi ||
+            LiveProvider.tavily:
           throw const AgentFailure('provider_configuration');
       }
       if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
@@ -883,7 +947,11 @@ class LiveModelRegistration {
       Map<String, dynamic>? data;
       GenerationUsage? observedUsage;
       try {
-        data = jsonDecode(response.body) as Map<String, dynamic>;
+        data =
+            (provider == LiveProvider.openaiCompatible
+                    ? _compatibleJson(response)
+                    : jsonDecode(response.body))
+                as Map<String, dynamic>;
         // OpenRouter can report an upstream failure on a choice of an HTTP 200.
         errorBody =
             data['error'] != null ||
@@ -978,13 +1046,17 @@ class LiveModelRegistration {
         LiveProvider.openai || LiveProvider.chatgpt => _openaiResponse(decoded),
         LiveProvider.gemini => _geminiResponse(decoded),
         LiveProvider.anthropic => _anthropicResponse(decoded),
+        LiveProvider.openaiCompatible => _compatibleResponse(decoded),
         LiveProvider.openrouter || LiveProvider.local => _chatResponse(decoded),
         LiveProvider.speechmatics ||
         LiveProvider.deepgram ||
         LiveProvider.codex ||
         LiveProvider.claudeCode ||
         LiveProvider.antigravity ||
-        LiveProvider.pi => throw const AgentFailure('provider_configuration'),
+        LiveProvider.pi ||
+        LiveProvider.tavily => throw const AgentFailure(
+          'provider_configuration',
+        ),
       };
       if (result.message != null) {
         _rejectOpenRouterCredential(result.message!.toJson());
@@ -1070,6 +1142,8 @@ class LiveModelRegistration {
           providerUsage = providerUsage.withUnconfirmedCharge();
         }
       }
+      // A server on this computer or a private network sends no bill.
+      if (_credential._selfHosted) providerUsage = providerUsage._selfHosted();
       completeUsage?.call(succeeded, providerUsage);
     }
   }
@@ -1083,6 +1157,7 @@ class LiveModelRegistration {
   // Capture normalized observed usage even if output validation subsequently
   // fails. Never write arbitrary provider keys or values to the journal.
   GenerationUsage? _observedUsage(Map<String, dynamic> d) {
+    if (provider == LiveProvider.openaiCompatible) return _compatibleUsage(d);
     final raw = d[provider == LiveProvider.gemini ? 'usageMetadata' : 'usage'];
     if (raw == null) return null;
     if (raw is! Map) throw const AgentFailure('provider_usage');

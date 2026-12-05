@@ -7,6 +7,7 @@ import '../../desktop_capture.dart';
 import '../../desktop_capture_host.dart';
 import '../../desktop_controller.dart';
 import '../../desktop_heads_up.dart';
+import '../../desktop_media_import.dart';
 import '../../desktop_heads_up_dialog.dart';
 import '../../desktop_meeting_picker.dart';
 import '../../desktop_meeting_records.dart';
@@ -299,7 +300,34 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
       await custom();
       return;
     }
-    final imported = await showMeetingImportDialog(context, c);
+    final capture = widget.capture;
+    final speech = widget.speech;
+    final imported = await showMeetingImportDialog(
+      context,
+      c,
+      onImported: switch (widget.headsUp) {
+        final headsUp? => (id) => unawaited(
+          reviewImportedMeeting(
+            headsUp,
+            c.memory,
+            id,
+            recording: capture?.activeMeetingId != null,
+          ),
+        ),
+        null => null,
+      },
+      headsUpRoute: switch (widget.headsUp) {
+        final headsUp? => () => headsUpReviewRoute(headsUp),
+        null => null,
+      },
+      media: capture == null || speech == null
+          ? null
+          : MeetingMediaImport(
+              saveAudio: capture.importAudio,
+              speech: speech,
+              onSettings: widget.onOpenConnections,
+            ),
+    );
     if (imported == true && mounted) {
       _clearSearch();
     }

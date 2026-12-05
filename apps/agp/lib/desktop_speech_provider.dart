@@ -7,6 +7,7 @@ import 'package:agp_agent/agp_agent.dart';
 import 'package:crypto/crypto.dart' show sha1;
 import 'package:http/http.dart' as http;
 
+import 'desktop_transcription_vocabulary.dart';
 import 'desktop_usage.dart';
 
 enum SpeechProvider {
@@ -159,13 +160,22 @@ class SpeechCloud {
     await _http(http.Request('GET', uri), profile, key);
   }
 
-  Map<String, Object> _smConfig(SpeechProfile profile) => {
+  Map<String, Object> _smConfig(
+    SpeechProfile profile,
+    List<VocabularyTerm> vocabulary,
+  ) => {
     'language': profile.language.code,
     'model': profile.model,
     'diarization': 'speaker',
+    if (vocabulary.isNotEmpty)
+      'additional_vocab': speechmaticsVocabulary(vocabulary),
   };
 
-  Map<String, Object> _dgQuery(SpeechProfile profile, {int? sampleRate}) => {
+  Map<String, Object> _dgQuery(
+    SpeechProfile profile,
+    List<VocabularyTerm> vocabulary, {
+    int? sampleRate,
+  }) => {
     'model': profile.model,
     'language': switch (profile.language) {
       SpeechOption.bilingual || SpeechOption.multilingual => 'multi',
@@ -173,6 +183,10 @@ class SpeechCloud {
     },
     if (profile.language == SpeechOption.bilingual)
       'language_hint': ['ar', 'en'],
+    // Nova-3 takes key terms, repeated once per term. Older models used
+    // `keywords`, which Nova-3 rejects.
+    if (profile.model.startsWith('nova-3') && vocabulary.isNotEmpty)
+      'keyterm': deepgramKeyterms(vocabulary),
     'diarize_model': sampleRate == null ? 'v2' : 'v1',
     'punctuate': 'true',
     'mip_opt_out': 'true',
@@ -191,6 +205,7 @@ class SpeechCloud {
     BeginProviderUsage? beginUsage,
     int? sampleRate,
     void Function()? beforeDispatch,
+    List<VocabularyTerm> vocabulary = const [],
   }) async {
     if (profile.provider != SpeechProvider.speechmatics &&
         profile.provider != SpeechProvider.deepgram) {
@@ -234,7 +249,7 @@ class SpeechCloud {
     try {
       if (profile.provider == SpeechProvider.deepgram) {
         final request = _WavUpload(
-          _dgBatch.replace(queryParameters: _dgQuery(profile)),
+          _dgBatch.replace(queryParameters: _dgQuery(profile, vocabulary)),
           audio,
           size,
         );
@@ -250,12 +265,12 @@ class SpeechCloud {
             (data['results']['channels'] as List).single['alternatives'];
         final words = _deepgramWords(alternatives, requireDiarization: true);
         succeeded = true;
-        return words;
+        return applyVocabulary(words, vocabulary);
       }
       final request = http.MultipartRequest('POST', _smBatch)
         ..fields['config'] = jsonEncode({
           'type': 'transcription',
-          'transcription_config': _smConfig(profile),
+          'transcription_config': _smConfig(profile, vocabulary),
         })
         ..files.add(
           http.MultipartFile('data_file', audio, size, filename: 'audio.wav'),
@@ -307,7 +322,7 @@ class SpeechCloud {
               requireDiarization: true,
             );
             succeeded = true;
-            return words;
+            return applyVocabulary(words, vocabulary);
           case 'running':
           case 'queued':
             await Future<void>.delayed(Duration(seconds: delay));
@@ -420,6 +435,7 @@ class SpeechCloud {
     int sampleRate,
     SpeechUpdate onUpdate, {
     BeginProviderUsage? beginUsage,
+    List<VocabularyTerm> vocabulary = const [],
   }) async {
     if (profile.provider != SpeechProvider.speechmatics &&
         profile.provider != SpeechProvider.deepgram) {
@@ -435,7 +451,11 @@ class SpeechCloud {
       final uri = sm
           ? _smLive
           : _dgLive.replace(
-              queryParameters: _dgQuery(profile, sampleRate: sampleRate),
+              queryParameters: _dgQuery(
+                profile,
+                vocabulary,
+                sampleRate: sampleRate,
+              ),
             );
       complete = beginUsage?.call(
         _liveProvider(profile.provider),
@@ -453,7 +473,13 @@ class SpeechCloud {
         transport,
         sm,
         sampleRate,
-        onUpdate,
+        vocabulary.isEmpty
+            ? onUpdate
+            : (words, finalResult, until) => onUpdate(
+                applyVocabulary(words, vocabulary),
+                finalResult,
+                until,
+              ),
         complete,
       );
       complete = null;
@@ -468,7 +494,7 @@ class SpeechCloud {
                 'sample_rate': sampleRate,
               },
               'transcription_config': {
-                ..._smConfig(profile),
+                ..._smConfig(profile, vocabulary),
                 'enable_partials': true,
               },
             }),

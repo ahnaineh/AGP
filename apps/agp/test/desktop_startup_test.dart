@@ -51,5 +51,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('check disk space'), findsNothing);
+    // The fix is a newer Duo, so the screen offers the update check.
+    expect(find.text('Check for updates'), findsOneWidget);
   });
 }

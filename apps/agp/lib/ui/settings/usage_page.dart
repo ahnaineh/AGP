@@ -27,8 +27,10 @@ const _providerNames = {
   LiveProvider.anthropic: 'Anthropic',
   LiveProvider.gemini: 'Gemini',
   LiveProvider.local: 'Ollama',
+  LiveProvider.openaiCompatible: 'OpenAI-compatible',
   LiveProvider.deepgram: 'Deepgram',
   LiveProvider.speechmatics: 'Speechmatics',
+  LiveProvider.tavily: 'Tavily',
 };
 
 const _featureNames = {
@@ -38,6 +40,7 @@ const _featureNames = {
   UsageFeature.translation: 'Query translation',
   UsageFeature.transcription: 'Transcription',
   UsageFeature.personalMemory: 'Personal memory learning',
+  UsageFeature.webSearch: 'Web search',
 };
 
 typedef UsageKey = ({String label, ProviderCredential credential});
@@ -689,6 +692,8 @@ class _UsagePageState extends State<UsagePage> with WidgetsBindingObserver {
   }) {
     final detail = value.requests == 0
         ? null
+        : value.searchReports > 0 && value.tokenReports == 0
+        ? _credits(value.searchCredits)
         : speech
         ? _audio(value.audioSeconds)
         : _cost && value.tokenReports > 0
@@ -908,11 +913,20 @@ String _tokenTotal(UsageTotals totals) =>
 String _audio(double seconds) =>
     '${(seconds / 60).toStringAsFixed(1)} min audio';
 
+String _credits(double credits) {
+  final shown = credits == credits.roundToDouble()
+      ? _count(credits.round())
+      : credits.toStringAsFixed(1);
+  return '$shown search credit${credits == 1 ? '' : 's'}';
+}
+
 String _usageLabel(LiveProvider? provider, UsageTotals totals) {
   final values = [
     if (totals.tokenReports > 0) '${_tokenTotal(totals)} tokens',
     if (provider?.speechOnly == true || totals.audioSeconds > 0)
       _audio(totals.audioSeconds),
+    if (provider?.searchOnly == true || totals.searchReports > 0)
+      _credits(totals.searchCredits),
   ];
   return values.isEmpty ? _dash : values.join(' · ');
 }

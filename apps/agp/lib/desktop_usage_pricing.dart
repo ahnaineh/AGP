@@ -15,6 +15,11 @@ const _textRates = <(LiveProvider, String), (double, double, double?, double)>{
   (LiveProvider.gemini, 'gemini-2.5-flash-lite'): (0.10, 0.01, null, 0.40),
 };
 
+/// Tavily pay-as-you-go: USD 0.008 per credit (docs.tavily.com, Credits &
+/// Pricing, checked 2026-12-05). Monthly plans cost less per credit, so the
+/// ledger marks it as an estimate.
+const tavilyUsdPerCredit = 0.008;
+
 double? speechUsdPerMinute(
   LiveProvider provider,
   String model, {
@@ -63,6 +68,15 @@ _Cost _calculateCost(
   }
   if (provider == LiveProvider.local) {
     return (total: 0, savings: 0, estimated: false, types: noTypes);
+  }
+  if (provider == LiveProvider.tavily) {
+    final credits = usage.searchCredits;
+    return (
+      total: credits == null ? null : credits * tavilyUsdPerCredit,
+      savings: null,
+      estimated: credits != null,
+      types: noTypes,
+    );
   }
   if (audioSeconds != null && audioSeconds > 0 && audioUsdPerMinute != null) {
     return (

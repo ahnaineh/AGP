@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:agp_agent/agp_agent.dart' show LiveProvider;
 import 'package:flutter/material.dart';
 
@@ -11,18 +13,26 @@ import 'desktop_integration_settings.dart';
 import 'desktop_note_suggestion_dialog.dart';
 import 'desktop_provider_dialog.dart';
 import 'desktop_provider_profiles.dart';
+import 'desktop_screen_privacy.dart';
 import 'desktop_settings_form.dart';
 import 'desktop_speech_dialog.dart';
 import 'desktop_speech_profiles.dart';
+import 'desktop_transcription_vocabulary.dart';
 import 'ui/preferences/ui_preferences_store.dart';
 import 'ui/settings/appearance_settings_section.dart';
+import 'ui/settings/mcp_server_settings.dart';
 import 'ui/settings/embedding_model_panel.dart';
 import 'ui/settings/models_and_keys_section.dart';
 import 'ui/settings/privacy_data_section.dart';
+import 'ui/settings/screen_share_settings.dart';
 import 'ui/settings/settings_kit.dart';
 import 'ui/settings/usage_page.dart';
+import 'ui/settings/vocabulary_settings.dart';
 import 'ui/theme/agp_theme_tokens.dart';
 import 'ui/settings/agent_tools_settings.dart';
+import 'updater/desktop_updater.dart';
+import 'updater/update_widgets.dart';
+import 'ui/settings/summary_templates_settings.dart';
 
 enum _Section {
   appearance('Appearance', Icons.palette_outlined),
@@ -44,10 +54,14 @@ class DesktopSettingsPage extends StatefulWidget {
     required this.profiles,
     required this.capture,
     this.headsUpSetting,
+    this.callDetectionSetting,
+    this.headsUpReminders,
     this.uiPreferences,
+    this.screenPrivacy,
     this.retention,
     this.resetWorkspace,
     this.onOpenMemory,
+    this.updater,
     required this.leave,
   });
 
@@ -55,12 +69,24 @@ class DesktopSettingsPage extends StatefulWidget {
   final DesktopSpeechProfiles? profiles;
   final DesktopCaptureHost? capture;
   final Widget? headsUpSetting;
+
+  /// The Call detection group, shown under Recording controls.
+  final Widget? callDetectionSetting;
+
+  /// Deadline nudges, "Before your meeting" and desktop notifications.
+  final Widget? headsUpReminders;
   final UiPreferencesStore? uiPreferences;
+
+  /// Hides Duo from screen sharing. Without one, the page makes its own.
+  final ScreenSharePrivacy? screenPrivacy;
   final DesktopRetention? retention;
   final Future<void> Function(DataReset)? resetWorkspace;
 
   /// Opens the Memory page, where personal memory is managed.
   final VoidCallback? onOpenMemory;
+
+  /// Checks GitHub Releases for a newer Duo. Null hides the Updates group.
+  final DesktopUpdater? updater;
   final VoidCallback leave;
 
   static const ValueKey<String> breadcrumbKey = ValueKey<String>(
@@ -101,8 +127,18 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
     return _fallbackPreferences ??= UiPreferencesStore.inMemory();
   }
 
+  ScreenSharePrivacy? _fallbackPrivacy;
+
+  ScreenSharePrivacy get _screenPrivacy {
+    if (widget.screenPrivacy case final privacy?) return privacy;
+    final privacy = _fallbackPrivacy ??= ScreenSharePrivacy();
+    unawaited(privacy.follow(_preferencesStore));
+    return privacy;
+  }
+
   @override
   void dispose() {
+    _fallbackPrivacy?.dispose();
     _fallbackPreferences?.dispose();
     super.dispose();
   }
@@ -141,6 +177,10 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
       _Section.recording => _recording(context),
       _Section.privacy => _PrivacyPage(
         controller: c,
+        screenShare: ScreenShareSettings(
+          privacy: _screenPrivacy,
+          store: _preferencesStore,
+        ),
         retention: widget.retention,
         resetWorkspace: widget.resetWorkspace,
         onOpenMemory: widget.onOpenMemory,
@@ -156,6 +196,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
           DesktopIntegrationSettings(c.integrations),
           const SizedBox(height: 16),
           McpServersSection(mcp: c.mcp),
+          McpServerSettings(server: c.mcpServer),
         ],
       ),
       _Section.advanced => _advanced(context),
@@ -171,12 +212,13 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
       children: [
         const SettingsPageHeader(
           title: 'Recording & transcription',
-          subtitle: 'How Duo records meetings and turns speech into text.',
+          subtitle: 'How Duo records, transcribes and summarizes meetings.',
         ),
         if (widget.capture case final host?) ...[
           const SettingsGroupTitle('Recording controls'),
           DesktopCapturePanel(controller: host.controls, host: host),
         ],
+        ?widget.callDetectionSetting,
         if (widget.headsUpSetting case final setting?) ...[
           const SettingsGroupTitle('While you record'),
           SettingsGroup(
@@ -198,6 +240,10 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
               ),
             ],
           ),
+        ],
+        if (widget.headsUpReminders case final reminders?) ...[
+          const SettingsGroupTitle('Heads Up reminders'),
+          reminders,
         ],
         const SettingsGroupTitle('Transcription'),
         if (widget.profiles case final profiles?) ...[
@@ -224,6 +270,10 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
             listenable: profiles,
             builder: (context, _) => SpeechSettingsPanel(profiles),
           ),
+          VocabularySettings(
+            vocabulary: profiles.vocabulary,
+            suggest: () => _vocabularySuggestions(profiles.vocabulary),
+          ),
         ] else
           const SettingsGroup(
             children: [
@@ -233,7 +283,29 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
               ),
             ],
           ),
+        SummaryTemplatesSettings(templates: c.summaryTemplates),
       ],
+    );
+  }
+
+  /// Names and terms from personal memory and meeting titles. Everything
+  /// is read on this computer; nothing is sent anywhere.
+  Future<List<String>> _vocabularySuggestions(
+    TranscriptionVocabulary vocabulary,
+  ) async {
+    final c = widget.controller;
+    final texts = <String>[
+      for (final entry in c.personalMemory.entries())
+        if (entry.current) ...[entry.statement, ?entry.topic],
+    ];
+    for (var offset = 0; offset < 500; offset += 100) {
+      final meetings = await c.memory.listMeetings(offset: offset);
+      texts.addAll(meetings.map((meeting) => meeting.title));
+      if (meetings.length < 100) break;
+    }
+    return suggestVocabulary(
+      texts,
+      existing: vocabulary.terms.map((item) => item.term),
     );
   }
 
@@ -246,8 +318,9 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
       children: [
         const SettingsPageHeader(
           title: 'Advanced',
-          subtitle: 'Local search model and workspace location.',
+          subtitle: 'Updates, local search model and workspace location.',
         ),
+        if (widget.updater case final updater?) UpdateSettingsGroup(updater),
         if (c.embeddings.supported) ...[
           const SettingsGroupTitle('Search'),
           SettingsGroup(
@@ -695,12 +768,14 @@ enum _PrivacyTab { data, usage }
 class _PrivacyPage extends StatefulWidget {
   const _PrivacyPage({
     required this.controller,
+    required this.screenShare,
     required this.retention,
     required this.resetWorkspace,
     required this.onOpenMemory,
   });
 
   final DesktopController controller;
+  final Widget screenShare;
   final DesktopRetention? retention;
   final Future<void> Function(DataReset)? resetWorkspace;
   final VoidCallback? onOpenMemory;
@@ -771,8 +846,12 @@ class _PrivacyPageState extends State<_PrivacyPage> {
                   retention: retention,
                   resetWorkspace: widget.resetWorkspace!,
                   sharing: sharing,
+                  screenShare: widget.screenShare,
                 ),
-                null => sharing,
+                null => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [widget.screenShare, sharing],
+                ),
               },
             ),
           )

@@ -614,6 +614,43 @@ class MemoryStore {
     }
   }
 
+  /// Queues one fresh pass over a meeting's existing account, for example
+  /// when the user picks another summary template. The pass still runs only
+  /// when the user or background synthesis claims it, under the usual lease
+  /// and citation checks. Returns false when the meeting has no account yet:
+  /// its source jobs already cover the first build.
+  Future<bool> requestAccountRebuild(String meetingId) => _write(() async {
+    if (await isMeetingDeleted(meetingId)) return false;
+    final id = 'meeting-account:$meetingId';
+    final heads = await _rows('SELECT revision FROM page_heads WHERE id=?', [
+      id,
+    ]);
+    if (heads.isEmpty) return false;
+    final revision = heads.single.read<int>('revision');
+    // A saved multi-window checkpoint belongs to its job, and claims skip
+    // other jobs for the meeting while it exists. Keep that job so the next
+    // step resumes it, rather than orphaning the checkpoint.
+    final checkpoint = await _rows(
+      'SELECT 1 FROM synthesis_progress WHERE meeting_id=?',
+      [meetingId],
+    );
+    if (checkpoint.isNotEmpty) return true;
+    final waiting = await _rows(
+      "SELECT 1 FROM outbox_jobs WHERE kind='repair_page' AND target_id=? "
+      "AND target_revision=? AND status='pending'",
+      [id, revision],
+    );
+    if (waiting.isNotEmpty) return true;
+    // A pass already leased by background synthesis keeps running.
+    await _sql(
+      "UPDATE outbox_jobs SET status='cancelled',lease_until=NULL "
+      "WHERE target_id=? AND kind='repair_page' AND status='pending'",
+      [id],
+    );
+    await _enqueue('repair_page', id, revision, await _advance());
+    return true;
+  });
+
   Future<void> deleteMeeting(
     String id, {
     bool byRetention = false,
@@ -727,6 +764,16 @@ class MemoryStore {
       await putMeeting(meeting);
       return ingest(input);
     });
+  }
+
+  /// The stored metadata for meeting [id], or null.
+  Future<Meeting?> readMeeting(String id) async {
+    final rows = await _rows(
+      "SELECT payload FROM meeting_records WHERE id = ? AND payload<>'null'",
+      [id],
+    );
+    if (rows.isEmpty) return null;
+    return Meeting.fromJson(_decode(rows.single.read<String>('payload')));
   }
 
   /// Host browser API. Metadata is stored with the canonical evidence, not a
