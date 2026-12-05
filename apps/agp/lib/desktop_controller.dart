@@ -30,6 +30,7 @@ import 'desktop_provider_profiles.dart';
 import 'desktop_chatgpt.dart';
 import 'installed_agents.dart';
 import 'desktop_route_consent.dart';
+import 'desktop_summary_templates.dart';
 import 'desktop_synthesis.dart';
 import 'desktop_usage.dart';
 import 'desktop_web_search.dart';
@@ -409,6 +410,9 @@ class DesktopController extends ChangeNotifier {
 
   /// The "Web search" setting and its service key.
   final DesktopWebSearch webSearch;
+
+  /// Summary templates, the default, and which one each meeting used.
+  late final summaryTemplates = DesktopSummaryTemplates(directory);
   UiPreferencesStore? _uiPreferences;
   UiPreferencesStore? get uiPreferences => _uiPreferences;
 
@@ -1732,6 +1736,7 @@ class DesktopController extends ChangeNotifier {
       if (byRetention) _retentionDeletedMeetings.add(id);
       notes.deleteMeeting(id, keepAudio: byRetention, retainNotes: byRetention);
       _noteSuggestions?.removeMeeting(id);
+      unawaited(summaryTemplates.forgetMeeting(id));
       if (selectedMeeting?.id == id) {
         selectedMeeting = null;
         sources = [];
@@ -2122,10 +2127,15 @@ class DesktopController extends ChangeNotifier {
     }
   }
 
+  /// Builds or updates this meeting's summary. [templateId] picks the
+  /// summary template; by default the meeting keeps the one it last used, or
+  /// the default template. Picking another template queues a fresh pass over
+  /// an existing summary so the next build uses the new layout.
   Future<SynthesisOutcome> synthesizeMeeting(
     String meetingId, {
     http.Client? client,
     bool windowed = false,
+    String? templateId,
   }) async {
     final config = providerForRole(ProviderRole.memory);
     if (_closing ||
@@ -2139,12 +2149,19 @@ class DesktopController extends ChangeNotifier {
     _active = Completer<void>();
     notifyListeners();
     try {
+      final chosen = summaryTemplates.contains(templateId)
+          ? templateId!
+          : summaryTemplates.templateFor(meetingId).id;
+      final previous =
+          summaryTemplates.usedFor(meetingId) ?? SummaryTemplate.generalId;
+      if (chosen != previous) await memory.requestAccountRebuild(meetingId);
       return await _runSynthesis(
         config,
         cancellation.token,
         meetingId: meetingId,
         client: client,
         windowed: windowed,
+        templateId: chosen,
       );
     } finally {
       _cancellation = null;
@@ -2165,9 +2182,21 @@ class DesktopController extends ChangeNotifier {
     http.Client? client,
     bool windowed = false,
     bool background = false,
+    String? templateId,
   }) async {
     await embeddings.quiesce();
-    return runDesktopSynthesis(
+    final used = <String, String>{};
+    SummaryTemplateChoice choose(String id) {
+      final template = id == meetingId && templateId != null
+          ? summaryTemplates.byId(templateId)
+          : summaryTemplates.templateFor(id);
+      final previous =
+          summaryTemplates.usedFor(id) ?? SummaryTemplate.generalId;
+      used[id] = template.id;
+      return (template: template, reusePrevious: previous == template.id);
+    }
+
+    final outcome = await runDesktopSynthesis(
       store: memory,
       meetingId: meetingId,
       provider: config.provider,
@@ -2181,7 +2210,14 @@ class DesktopController extends ChangeNotifier {
       windowed: windowed,
       beginUsage: usage.begin,
       background: background,
+      templateFor: choose,
     );
+    if (outcome.status == 'committed') {
+      for (final MapEntry(:key, :value) in used.entries) {
+        unawaited(summaryTemplates.rememberFor(key, value));
+      }
+    }
+    return outcome;
   }
 
   void setPersonalMemoryEnabled(bool enabled) {
@@ -3171,6 +3207,7 @@ class DesktopController extends ChangeNotifier {
     _stopBackgroundSynthesis();
     cancel();
     agentActions.dispose();
+    summaryTemplates.dispose();
     await step('close: note suggestions', () => _noteSuggestions?.close());
     await step('close: personal memory learner', () => _learner?.close());
     final saving = _sourceBatches == 0

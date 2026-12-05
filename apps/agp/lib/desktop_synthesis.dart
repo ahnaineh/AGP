@@ -3,6 +3,13 @@ import 'package:agp_memory/agp_memory.dart';
 import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
 
+/// The template for one meeting's account, and whether its current account
+/// may be kept as a starting point (false when it used another template).
+typedef SummaryTemplateChoice = ({
+  SummaryTemplate template,
+  bool reusePrevious,
+});
+
 const desktopSynthesisLimits = ProviderLimits(
   maxRequests: 1,
   timeout: Duration(seconds: 60),
@@ -23,6 +30,7 @@ Future<SynthesisOutcome> runDesktopSynthesis({
   BeginProviderUsage? beginUsage,
   bool windowed = false,
   bool background = false,
+  SummaryTemplateChoice Function(String meetingId)? templateFor,
 }) async {
   final ai = Genkit(isDevEnv: false, promptDir: null);
   final cancellation = SynthesisCancellation();
@@ -36,8 +44,10 @@ Future<SynthesisOutcome> runDesktopSynthesis({
   try {
     Future<T> execute<T>(
       String promptVersion,
-      Future<T> Function(MeetingSynthesisExecutor executor) run,
-    ) {
+      Future<T> Function(MeetingSynthesisExecutor executor) run, {
+      String? meetingId,
+    }) {
+      final choice = meetingId == null ? null : templateFor?.call(meetingId);
       final ledger = journal = RequestJournal.create(
         journalPath(promptVersion),
       );
@@ -57,6 +67,8 @@ Future<SynthesisOutcome> runDesktopSynthesis({
         generate: registration.generate,
         maxContextCharacters: registration.capabilities.maxContextCharacters,
         cancel: transport.token,
+        template: choice?.template ?? SummaryTemplate.general,
+        reusePrevious: choice?.reusePrevious ?? true,
       );
       final result = run(executor);
       pending = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
@@ -68,6 +80,7 @@ Future<SynthesisOutcome> runDesktopSynthesis({
       (input) => execute(
         MeetingSynthesisExecutor.promptVersion,
         (executor) => executor(input),
+        meetingId: input.manifest.meetingId,
       ),
       maxInputBytes: 32000,
       executionTimeout: const Duration(seconds: 65),
@@ -90,6 +103,7 @@ Future<SynthesisOutcome> runDesktopSynthesis({
               reconcile: (meeting, evidence) => execute(
                 MeetingSynthesisExecutor.windowPromptVersion,
                 (executor) => executor.reconcileWindows(meeting, evidence),
+                meetingId: meeting,
               ),
             )
           : null,

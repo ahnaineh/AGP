@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' show OpenMode, sqlite3;
 
 import 'desktop_agent_actions.dart';
+import 'desktop_summary_templates.dart';
 import 'desktop_heads_up.dart';
 import 'desktop_mcp.dart';
 import 'desktop_mcp_server.dart';
@@ -574,6 +575,7 @@ final class DesktopDataReset {
             'call-detection-v1.json',
             DesktopAgentActions.fileName,
             DesktopWebSearch.fileName,
+            DesktopSummaryTemplates.fileName,
             ..._settingsConsents,
           }.any((file) => name == file || name == '$file.tmp') ||
           name.startsWith('catalog-') ||
