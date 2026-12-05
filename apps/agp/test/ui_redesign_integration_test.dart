@@ -180,12 +180,20 @@ void main() {
 
         // Meetings destination
         await tapNav('Meetings');
-        expect(
-          find.text('Find exact words across transcripts'),
-          findsOneWidget,
-        );
-        // The Meetings header now carries Import at every width.
-        expect(find.text('Import a meeting'), findsOneWidget);
+        if (size.width < AgpSidebar.desktopBreakpoint) {
+          // Without the expanded sidebar, the page keeps its own list,
+          // transcript search and Import.
+          expect(
+            find.text('Find exact words across transcripts'),
+            findsOneWidget,
+          );
+          expect(find.text('Import a meeting'), findsOneWidget);
+        } else {
+          // The expanded sidebar lists the meetings, with search in its
+          // show (≡) menu and Import in its add (+) menu.
+          expect(find.byKey(SidebarMeetingList.showMenuKey), findsOneWidget);
+          expect(find.byKey(SidebarMeetingList.addMenuKey), findsOneWidget);
+        }
         expect(find.byType(AlertDialog), findsNothing);
 
         // Memory opens as Settings › Memory.
@@ -268,8 +276,8 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      // The sidebar is Record/Ask or find, the three destinations, recent
-      // meetings and Settings: nothing else.
+      // The sidebar is Record/Ask or find, the destinations, the meeting
+      // list and Settings: nothing else.
       expect(inSidebar(find.text('Import a meeting')), findsNothing);
       expect(inSidebar(find.text('Saved answers')), findsNothing);
       expect(inSidebar(find.text('On this device')), findsNothing);
@@ -279,13 +287,12 @@ void main() {
         findsNothing,
       );
 
-      // Import: the Meetings header and Ctrl+K.
-      await tester.tap(inSidebar(find.text('Meetings')));
+      // Import: the sidebar's add (+) menu and Ctrl+K.
+      await tester.tap(find.byKey(SidebarMeetingList.addMenuKey));
       await tester.pumpAndSettle();
-      expect(
-        find.widgetWithText(TextButton, 'Import a meeting'),
-        findsOneWidget,
-      );
+      expect(find.text('Import a meeting…'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
       await ctrlK('import');
       expect(
         find.descendant(

@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-import 'desktop_capture.dart';
 import 'desktop_capture_host.dart';
 import 'desktop_controller.dart';
 import 'desktop_data_reset.dart';
@@ -43,6 +42,7 @@ import 'ui/recording/call_prompt_card.dart';
 import 'ui/settings/call_detection_settings.dart';
 import 'ui/heads_up/heads_up_settings.dart';
 import 'ui/heads_up/heads_up_style.dart';
+import 'ui/meetings/meeting_facts.dart' show MeetingRowStatus;
 import 'ui/meetings/meeting_import_sheet.dart';
 import 'ui/meetings/meetings_workspace.dart';
 import 'ui/preferences/ui_preferences.dart';
@@ -893,86 +893,106 @@ class _DesktopShellState extends State<DesktopShell>
   }
 
   /// Ctrl+K (⌘K on macOS): searches meetings, transcripts, chats and actions.
-  Future<void> _openFind() async {
+  ///
+  /// [scope] narrows it to meeting titles or transcript words, for the
+  /// sidebar's "Find a meeting…" and "Search transcripts…".
+  Future<void> _openFind({_FindScope scope = _FindScope.all}) async {
     if (_exitAttempt != null || _resetting) return;
     final capture = widget.capture;
     final controls = capture?.controls;
     final speech = _speech;
     final recordings = _recordings;
     final meetings = _libraryMeetings;
+    final everything = scope == _FindScope.all;
     await showFindPalette(
       context,
+      hintText: switch (scope) {
+        _FindScope.all => FindPalette.defaultHint,
+        _FindScope.meetings => 'Find a meeting by title',
+        _FindScope.transcripts => 'Search words in transcripts',
+      },
       FindSources(
-        actions: findActionItems(
-          platform: Theme.of(context).platform,
-          newChat: _newChat,
-          openChat: () => _selectDestination(AgpDestination.chat),
-          openMeetings: () => _selectDestination(AgpDestination.meetings),
-          openMemory: () => _selectDestination(AgpDestination.memory),
-          openSettings: _openSettings,
-          openConnections: _openConnections,
-          showBookmarks: _showSavedAnswers,
-          themeMode: widget.uiPreferences.preferences.themeMode,
-          setThemeMode: (mode) =>
-              unawaited(widget.uiPreferences.setThemeMode(mode)),
-          startRecording: controls == null || controls.canStop
-              ? null
-              : _startRecordingFromFind,
-          stopRecording: controls != null && controls.canStop
-              ? () => act(controls.stop)
-              : null,
-          importText: c.busy ? null : _import,
-          meetingRecords: capture == null
-              ? null
-              : () => openMeetingRecords(
-                  context,
-                  workspace: c.directory,
-                  inspectMedia: capture.inspectMedia,
-                ),
-          transcribe: capture == null || speech == null || recordings == null
-              ? null
-              : () => showSpeechBatch(
-                  context,
-                  speech,
-                  recordings,
-                  onSettings: _openConnections,
-                ),
-          canTranscribe: !c.busy && (capture?.canConfigure ?? false),
-          headsUp: () => _openHeadsUp(null),
-        ),
-        meetings: findMeetingItems(
-          context,
-          meetings,
-          onOpen: _openMeetingFromSidebar,
-        ),
-        chats: findChatItems(_chatTurns, onOpen: _openChatTurn),
-        transcripts: (query) async {
-          final (hits, names) = (await c.memory.observeRun(() async {
-            final hits = await c.memory.findSources(query, limit: 24);
-            return (
-              hits,
-              await c.memory.speakerNamesFor(
-                hits.map((hit) => hit.input.meetingId),
+        actions: !everything
+            ? const []
+            : findActionItems(
+                platform: Theme.of(context).platform,
+                newChat: _newChat,
+                openChat: () => _selectDestination(AgpDestination.chat),
+                openMeetings: () => _selectDestination(AgpDestination.meetings),
+                openMemory: () => _selectDestination(AgpDestination.memory),
+                openSettings: _openSettings,
+                openConnections: _openConnections,
+                showBookmarks: _showSavedAnswers,
+                themeMode: widget.uiPreferences.preferences.themeMode,
+                setThemeMode: (mode) =>
+                    unawaited(widget.uiPreferences.setThemeMode(mode)),
+                startRecording: controls == null || controls.canStop
+                    ? null
+                    : _startRecordingFromFind,
+                stopRecording: controls != null && controls.canStop
+                    ? () => act(controls.stop)
+                    : null,
+                importText: c.busy ? null : _import,
+                meetingRecords: capture == null
+                    ? null
+                    : () => openMeetingRecords(
+                        context,
+                        workspace: c.directory,
+                        inspectMedia: capture.inspectMedia,
+                      ),
+                transcribe:
+                    capture == null || speech == null || recordings == null
+                    ? null
+                    : () => showSpeechBatch(
+                        context,
+                        speech,
+                        recordings,
+                        onSettings: _openConnections,
+                      ),
+                canTranscribe: !c.busy && (capture?.canConfigure ?? false),
+                headsUp: () => _openHeadsUp(null),
               ),
-            );
-          })).value;
-          if (!mounted) return const [];
-          return findTranscriptItems(
-            context,
-            hits,
-            _libraryMeetings,
-            query,
-            onOpen: _openMeetingFromChat,
-            speakerNames: names,
-          );
-        },
-        ask: (query) => FindItem(
-          group: FindGroup.ask,
-          title: 'Ask Duo “$query”',
-          subtitle: 'Opens Ask with this question ready to send',
-          icon: Icons.auto_awesome_outlined,
-          onSelected: () => _askInChat(query),
-        ),
+        meetings: scope == _FindScope.transcripts
+            ? const []
+            : findMeetingItems(
+                context,
+                meetings,
+                onOpen: _openMeetingFromSidebar,
+              ),
+        chats: !everything
+            ? const []
+            : findChatItems(_chatTurns, onOpen: _openChatTurn),
+        transcripts: scope == _FindScope.meetings
+            ? null
+            : (query) async {
+                final (hits, names) = (await c.memory.observeRun(() async {
+                  final hits = await c.memory.findSources(query, limit: 24);
+                  return (
+                    hits,
+                    await c.memory.speakerNamesFor(
+                      hits.map((hit) => hit.input.meetingId),
+                    ),
+                  );
+                })).value;
+                if (!mounted) return const [];
+                return findTranscriptItems(
+                  context,
+                  hits,
+                  _libraryMeetings,
+                  query,
+                  onOpen: _openMeetingFromChat,
+                  speakerNames: names,
+                );
+              },
+        ask: !everything
+            ? null
+            : (query) => FindItem(
+                group: FindGroup.ask,
+                title: 'Ask Duo “$query”',
+                subtitle: 'Opens Ask with this question ready to send',
+                icon: Icons.auto_awesome_outlined,
+                onSelected: () => _askInChat(query),
+              ),
       ),
     );
   }
@@ -1315,33 +1335,77 @@ class _DesktopShellState extends State<DesktopShell>
     return meetings.values.toList();
   }
 
-  List<AgpRecentMeetingItem> _sidebarRecentMeetings() {
+  /// Every meeting for the sidebar list, with its recording state.
+  List<SidebarMeetingItem> _sidebarMeetings() {
+    final captures = {
+      for (final capture in c.notes.captures) capture.id: capture,
+    };
+    return [
+      for (final meeting in _libraryMeetings)
+        SidebarMeetingItem(
+          meetingId: meeting.id,
+          title: meeting.title.trim().isEmpty
+              ? 'Untitled meeting'
+              : meetingDisplayTitle(context, meeting).trim(),
+          startedAt: meeting.startedAt,
+          status: MeetingRowStatus.fromRecordingStatus(
+            meetingRecordingStatus(
+              c,
+              meeting,
+              captures,
+              capture: widget.capture,
+              speech: _speech,
+            ),
+          ),
+        ),
+    ];
+  }
+
+  SidebarMeetingActions _sidebarMeetingActions() {
     final capture = widget.capture;
-    final activeId = capture?.activeMeetingId;
-    final transcribingId = _speech?.jobRecording;
-    // Newest first, the same order as the Meetings list.
-    final newest = _libraryMeetings
-      ..sort((a, b) {
-        final date = b.startedAt.compareTo(a.startedAt);
-        return date == 0 ? a.id.compareTo(b.id) : date;
-      });
-    return newest.take(5).map((meeting) {
-      final state = activeId == recordingIdForMeeting(meeting)
-          ? capture?.controls.state
-          : null;
-      final isRecording = state == DesktopCaptureState.recording;
-      final isPaused = state == DesktopCaptureState.paused;
-      final isTranscribing = transcribingId == meeting.id;
-      return AgpRecentMeetingItem(
-        meetingId: meeting.id,
-        title: meeting.title.trim().isEmpty
-            ? 'Untitled meeting'
-            : meetingDisplayTitle(context, meeting).trim(),
-        isRecording: isRecording,
-        isPaused: isPaused,
-        isTranscribing: isTranscribing,
-      );
-    }).toList();
+    final speech = _speech;
+    final recordings = _recordings;
+    final hasExample = _libraryMeetings.any(
+      (meeting) => meeting.id == syntheticMeetingId,
+    );
+    return SidebarMeetingActions(
+      busy: c.busy,
+      importMeeting: () => unawaited(_import()),
+      transcribeRecording:
+          capture == null || speech == null || recordings == null
+          ? null
+          : () => unawaited(
+              showSpeechBatch(
+                context,
+                speech,
+                recordings,
+                onSettings: _openConnections,
+              ),
+            ),
+      canTranscribe: capture?.canConfigure ?? false,
+      tryExample: hasExample ? null : () => unawaited(_tryExample()),
+      findMeeting: () => unawaited(_openFind(scope: _FindScope.meetings)),
+      searchTranscripts: () =>
+          unawaited(_openFind(scope: _FindScope.transcripts)),
+      manageRecordings: capture == null
+          ? null
+          : () => unawaited(
+              openMeetingRecords(
+                context,
+                workspace: c.directory,
+                inspectMedia: capture.inspectMedia,
+              ),
+            ),
+    );
+  }
+
+  /// Adds the example meeting and opens it.
+  Future<void> _tryExample() async {
+    await act(c.seedSynthetic);
+    if (!mounted) return;
+    if (_libraryMeetings.any((meeting) => meeting.id == syntheticMeetingId)) {
+      await _openMeetingFromSidebar(syntheticMeetingId);
+    }
   }
 
   Widget _headsUpSetting() => ListenableBuilder(
@@ -1398,6 +1462,12 @@ class _DesktopShellState extends State<DesktopShell>
                 control: true,
               ): () =>
                   _selectDestination(AgpDestination.memory),
+              // Ctrl+\ shrinks the sidebar to the rail and back.
+              const SingleActivator(
+                LogicalKeyboardKey.backslash,
+                control: true,
+              ): () =>
+                  unawaited(widget.uiPreferences.toggleSidebar()),
               const SingleActivator(LogicalKeyboardKey.comma, control: true):
                   _openSettings,
               const SingleActivator(
@@ -1440,7 +1510,9 @@ class _DesktopShellState extends State<DesktopShell>
                       collapsed: prefs.sidebarCollapsed,
                       onToggleCollapsed: () =>
                           unawaited(widget.uiPreferences.toggleSidebar()),
-                      recentMeetings: _sidebarRecentMeetings(),
+                      meetings: _sidebarMeetings(),
+                      selectedMeetingId: c.selectedMeeting?.id,
+                      meetingActions: _sidebarMeetingActions(),
                       onOpenMeeting: (id) =>
                           unawaited(_openMeetingFromSidebar(id)),
                       onAskOrFind: () => unawaited(_openFind()),
@@ -1538,6 +1610,13 @@ class _DesktopShellState extends State<DesktopShell>
                                         _destination == AgpDestination.meetings)
                                       MeetingsWorkspace(
                                         controller: c,
+                                        // The expanded sidebar lists the
+                                        // meetings; the rail and the compact
+                                        // bar leave the list on this page.
+                                        showList:
+                                            prefs.sidebarCollapsed ||
+                                            MediaQuery.sizeOf(context).width <
+                                                AgpSidebar.desktopBreakpoint,
                                         capture: widget.capture,
                                         speech: _speech,
                                         recordings: _recordings,
@@ -1662,3 +1741,6 @@ class _DesktopShellState extends State<DesktopShell>
     },
   );
 }
+
+/// What a find palette opened from the sidebar searches.
+enum _FindScope { all, meetings, transcripts }

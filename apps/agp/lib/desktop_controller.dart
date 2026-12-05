@@ -371,6 +371,9 @@ String? _askContextFailure(Object error) => switch (error) {
   _ => null,
 };
 
+/// Id of the example meeting that "Try an example meeting" adds.
+const syntheticMeetingId = 'synthetic-planning';
+
 /// Owns all disk/provider activity. The UI never handles database queries or
 /// transport execution. Investigations and synthesis serialize provider work.
 class DesktopController extends ChangeNotifier {
@@ -2278,7 +2281,7 @@ class DesktopController extends ChangeNotifier {
 
   Future<void> seedSynthetic() => importTranscript(
     meeting: Meeting(
-      id: 'synthetic-planning',
+      id: syntheticMeetingId,
       title: 'Synthetic • Observatory planning',
       startedAt: DateTime.utc(2026, 11, 1, 10),
       timezone: 'UTC',

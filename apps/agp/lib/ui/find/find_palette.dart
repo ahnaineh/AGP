@@ -132,6 +132,7 @@ Future<void> showFindPalette(
   BuildContext context,
   FindSources sources, {
   String initialQuery = '',
+  String hintText = FindPalette.defaultHint,
 }) async {
   if (_FindPaletteState._open > 0) return;
   final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
@@ -143,8 +144,11 @@ Future<void> showFindPalette(
     transitionDuration: reduceMotion
         ? Duration.zero
         : const Duration(milliseconds: 140),
-    pageBuilder: (context, _, _) =>
-        FindPalette(sources: sources, initialQuery: initialQuery),
+    pageBuilder: (context, _, _) => FindPalette(
+      sources: sources,
+      initialQuery: initialQuery,
+      hintText: hintText,
+    ),
     transitionBuilder: (context, animation, _, child) {
       if (reduceMotion) return child;
       final curved = CurvedAnimation(
@@ -170,10 +174,22 @@ Future<void> showFindPalette(
 ///
 /// Up and Down move the highlight, Enter opens it and Escape closes.
 class FindPalette extends StatefulWidget {
-  const FindPalette({super.key, required this.sources, this.initialQuery = ''});
+  const FindPalette({
+    super.key,
+    required this.sources,
+    this.initialQuery = '',
+    this.hintText = defaultHint,
+  });
+
+  /// The search box hint for the full palette.
+  static const defaultHint = 'Search or ask';
 
   final FindSources sources;
   final String initialQuery;
+
+  /// Names what this palette searches, for scoped opens such as
+  /// "Search transcripts…".
+  final String hintText;
 
   /// Debounce before transcript search runs.
   static const transcriptDelay = Duration(milliseconds: 180);
@@ -472,7 +488,7 @@ class _FindPaletteState extends State<FindPalette> {
                                 border: InputBorder.none,
                                 enabledBorder: InputBorder.none,
                                 focusedBorder: InputBorder.none,
-                                hintText: 'Search or ask',
+                                hintText: widget.hintText,
                                 hintStyle: theme.textTheme.bodyLarge?.copyWith(
                                   color: tokens.textMuted,
                                 ),

@@ -332,11 +332,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(host.controls.state, DesktopCaptureState.paused);
     final paused = find.text('Paused');
-    expect(paused, findsNWidgets(4));
+    // The expanded sidebar lists the meetings, so the page shows only the
+    // open meeting's header: one "Paused" each in the sidebar, the page and
+    // the pill.
+    expect(paused, findsNWidgets(3));
     for (final type in [AgpSidebar, MeetingsWorkspace, FloatingRecordingPill]) {
       expect(
         find.descendant(of: find.byType(type), matching: paused),
-        type == MeetingsWorkspace ? findsNWidgets(2) : findsOneWidget,
+        findsOneWidget,
       );
     }
     expect(find.text('Recording'), findsNothing);
@@ -1065,8 +1068,9 @@ void main() {
 
         final field = find.widgetWithText(TextField, 'Transcript text');
         final actions = find.byTooltip('Transcript segment actions');
+        // The meeting list lives in the expanded sidebar.
         final switchToAurora = find.descendant(
-          of: find.byType(MeetingsWorkspace),
+          of: find.byType(AgpSidebar),
           matching: find.text('Project Aurora Kickoff'),
         );
         Future<void> openAction(String action) async {
