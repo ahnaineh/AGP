@@ -87,6 +87,9 @@ void main() {
       expect(narrowSurfaceSize.width, closeTo(700, 1));
 
       // Switch palette to Studio Neutral inside Appearance settings -> live shell update.
+      // Settings opens on AI models, so pick Appearance first.
+      await tester.tap(find.text('Appearance').first);
+      await tester.pumpAndSettle();
       final moreThemes = find.text('More themes (7)');
       await tester.ensureVisible(moreThemes);
       await tester.tap(moreThemes);
@@ -174,10 +177,13 @@ void main() {
         expect(find.text('Import text'), findsOneWidget);
         expect(find.byType(AlertDialog), findsNothing);
 
-        // Memory destination
+        // Memory opens as Settings › Memory.
         await tapNav('Memory');
-        expect(find.text('Personal memory'), findsWidgets);
+        expect(find.text('Workspace settings'), findsOneWidget);
+        expect(find.text('Add memory'), findsOneWidget);
         expect(find.byType(AlertDialog), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
 
         // Settings destination (inline overlay/full-canvas, never AlertDialog)
         await tapNav('Settings');
@@ -196,12 +202,18 @@ void main() {
         );
       }
 
-      // Keyboard shortcut Ctrl+3 jumps straight to Memory, Ctrl+1 returns to Chat.
+      // Ctrl+3 jumps straight to Settings › Memory, even when Settings last
+      // showed another page; Ctrl+1 returns to Chat.
+      await tapNav('Settings');
+      await tapNav('Appearance');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
-      expect(find.text('Personal memory'), findsWidgets);
+      expect(find.text('Workspace settings'), findsOneWidget);
+      expect(find.text('Add memory'), findsOneWidget);
 
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.digit1);

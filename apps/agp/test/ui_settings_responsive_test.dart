@@ -296,6 +296,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      // Settings opens on AI models; Appearance is fifth.
+      await tester.tap(find.text('Appearance'));
+      await tester.pumpAndSettle();
 
       // Breadcrumb header shows Settings / Appearance.
       expect(find.byKey(DesktopSettingsPage.breadcrumbKey), findsOneWidget);
@@ -565,7 +568,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Connections and role assignments share one page.
-      await tester.tap(find.text('AI models'));
+      await tester.tap(find.text('AI models').first);
       await tester.pumpAndSettle();
       expect(find.text('Connections'), findsOneWidget);
       expect(find.text('Add connection'), findsOneWidget);
@@ -623,7 +626,7 @@ void main() {
     tester.view.physicalSize = const Size(1360, 860);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
-    var openedMemory = 0;
+    var openedReview = 0;
 
     await tester.pumpWidget(
       buildApp(
@@ -637,7 +640,8 @@ void main() {
             onChanged: null,
             title: Text('Live Heads Up'),
           ),
-          onOpenMemory: () => openedMemory++,
+          headsUpReminders: const Text('Reminder switches'),
+          onOpenHeadsUpReview: () => openedReview++,
           leave: () {},
         ),
       ),
@@ -648,6 +652,24 @@ void main() {
       await tester.tap(find.text(section).first);
       await tester.pumpAndSettle();
     }
+
+    // Settings opens on AI models, and the sections follow what a new user
+    // needs first.
+    expect(find.text('Use for'), findsOneWidget);
+    final tops = [
+      for (final label in const [
+        'AI models',
+        'Recording',
+        'Heads Up',
+        'Memory',
+        'Appearance',
+        'Privacy & data',
+        'Integrations',
+        'Advanced',
+      ])
+        tester.getTopLeft(find.text(label).first).dy,
+    ];
+    expect(tops, orderedEquals([...tops]..sort()));
 
     // Old Chat provider, Memory & notes models and Advanced overrides.
     await open('AI models');
@@ -686,13 +708,27 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 100)),
     );
 
-    // Old Transcription section and the Live Heads Up toggle.
-    await open('Recording & transcription');
-    expect(find.text('Live Heads Up'), findsOneWidget);
+    // Old Transcription section. Live Heads Up moved to its own page.
+    await open('Recording');
+    expect(find.text('Live Heads Up'), findsNothing);
     expect(
       find.text('Transcription requires a recording workspace.'),
       findsOneWidget,
     );
+
+    // Heads Up: the switch, its model, reminders and the review, together.
+    await open('Heads Up');
+    expect(find.text('Live Heads Up'), findsOneWidget);
+    expect(find.text('Heads Up model'), findsOneWidget);
+    expect(find.text('Reminder switches'), findsOneWidget);
+    await tester.tap(find.byKey(DesktopSettingsPage.headsUpReviewKey));
+    await tester.pumpAndSettle();
+    expect(openedReview, 1);
+
+    // Memory moved out of the sidebar into Settings.
+    await open('Memory');
+    expect(find.text('Add memory'), findsOneWidget);
+    expect(find.text('Share personal memory with chat'), findsOneWidget);
 
     // Note wording, background synthesis consent and personal memory moved
     // to Privacy & data; Usage is its second tab.
@@ -702,7 +738,8 @@ void main() {
     expect(find.text('Remember what I tell you'), findsNothing);
     await tester.tap(find.byKey(DesktopSettingsPage.personalMemoryLinkKey));
     await tester.pumpAndSettle();
-    expect(openedMemory, 1);
+    expect(find.text('Add memory'), findsOneWidget);
+    await open('Privacy & data');
     await tester.tap(find.text('Usage'));
     await tester.pump();
     await tester.runAsync(
@@ -722,7 +759,7 @@ void main() {
   });
 
   testWidgets(
-    'viewport sweep 360px to 1280px renders all 6 sections with zero overflows and preserves Advanced contracts',
+    'viewport sweep 360px to 1280px renders all 8 sections with zero overflows and preserves Advanced contracts',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -738,9 +775,11 @@ void main() {
         Size(1280, 900),
       ];
       const sections = <String>[
-        'Appearance',
         'AI models',
-        'Recording & transcription',
+        'Recording',
+        'Heads Up',
+        'Memory',
+        'Appearance',
         'Privacy & data',
         'Integrations',
         'Advanced',

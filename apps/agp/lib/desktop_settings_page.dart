@@ -19,6 +19,7 @@ import 'desktop_speech_dialog.dart';
 import 'desktop_speech_profiles.dart';
 import 'desktop_transcription_vocabulary.dart';
 import 'ui/preferences/ui_preferences_store.dart';
+import 'ui/memory/memory_view.dart';
 import 'ui/settings/appearance_settings_section.dart';
 import 'ui/settings/mcp_server_settings.dart';
 import 'ui/settings/embedding_model_panel.dart';
@@ -34,10 +35,14 @@ import 'updater/desktop_updater.dart';
 import 'updater/update_widgets.dart';
 import 'ui/settings/summary_templates_settings.dart';
 
+/// Settings pages, in the order a new user needs them: a model first, then
+/// recording, then the features built on both.
 enum _Section {
-  appearance('Appearance', Icons.palette_outlined),
   aiModels('AI models', Icons.hub_outlined),
-  recording('Recording & transcription', Icons.mic_none_outlined),
+  recording('Recording', Icons.mic_none_outlined),
+  headsUp('Heads Up', Icons.flag_outlined),
+  memory('Memory', Icons.psychology_outlined),
+  appearance('Appearance', Icons.palette_outlined),
   privacy('Privacy & data', Icons.privacy_tip_outlined),
   integrations('Integrations', Icons.extension_outlined),
   advanced('Advanced', Icons.tune);
@@ -60,7 +65,7 @@ class DesktopSettingsPage extends StatefulWidget {
     this.screenPrivacy,
     this.retention,
     this.resetWorkspace,
-    this.onOpenMemory,
+    this.onOpenHeadsUpReview,
     this.updater,
     required this.leave,
   });
@@ -68,6 +73,8 @@ class DesktopSettingsPage extends StatefulWidget {
   final DesktopController controller;
   final DesktopSpeechProfiles? profiles;
   final DesktopCaptureHost? capture;
+
+  /// The Live Heads Up switch, shown on the Heads Up page.
   final Widget? headsUpSetting;
 
   /// The Call detection group, shown under Recording controls.
@@ -82,8 +89,8 @@ class DesktopSettingsPage extends StatefulWidget {
   final DesktopRetention? retention;
   final Future<void> Function(DataReset)? resetWorkspace;
 
-  /// Opens the Memory page, where personal memory is managed.
-  final VoidCallback? onOpenMemory;
+  /// Opens the review of open Heads Up items across meetings.
+  final VoidCallback? onOpenHeadsUpReview;
 
   /// Checks GitHub Releases for a newer Duo. Null hides the Updates group.
   final DesktopUpdater? updater;
@@ -97,6 +104,10 @@ class DesktopSettingsPage extends StatefulWidget {
     'settings-personal-memory-link',
   );
 
+  static const ValueKey<String> headsUpReviewKey = ValueKey<String>(
+    'settings-heads-up-review',
+  );
+
   @override
   State<DesktopSettingsPage> createState() => DesktopSettingsPageState();
 }
@@ -104,8 +115,8 @@ class DesktopSettingsPage extends StatefulWidget {
 class DesktopSettingsPageState extends State<DesktopSettingsPage> {
   static const double _dockedSidebarBreakpoint = 720.0;
 
-  _Section _selected = _Section.appearance;
-  final Set<_Section> _visited = {_Section.appearance};
+  _Section _selected = _Section.aiModels;
+  final Set<_Section> _visited = {_Section.aiModels};
   final Map<_Section, GlobalKey<NavigatorState>> _stacks = {
     for (final section in _Section.values) section: GlobalKey<NavigatorState>(),
   };
@@ -145,6 +156,9 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
 
   void openConnections() => _select(_Section.aiModels);
 
+  /// Shows Settings › Memory, where personal memory is managed.
+  void openMemory() => _select(_Section.memory);
+
   void _select(_Section section) => setState(() {
     _selected = section;
     _visited.add(section);
@@ -175,6 +189,12 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
       ),
       _Section.aiModels => AiModelsSettingsSection(controller: c),
       _Section.recording => _recording(context),
+      _Section.headsUp => _headsUp(context),
+      _Section.memory => MemoryView(
+        controller: c,
+        embedded: true,
+        onOpenConnections: openConnections,
+      ),
       _Section.privacy => _PrivacyPage(
         controller: c,
         screenShare: ScreenShareSettings(
@@ -183,7 +203,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
         ),
         retention: widget.retention,
         resetWorkspace: widget.resetWorkspace,
-        onOpenMemory: widget.onOpenMemory,
+        onOpenMemory: openMemory,
       ),
       _Section.integrations => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -205,13 +225,11 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
 
   Widget _recording(BuildContext context) {
     final c = widget.controller;
-    final tokens = AgpThemeTokens.of(context);
-    final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SettingsPageHeader(
-          title: 'Recording & transcription',
+          title: 'Recording',
           subtitle: 'How Duo records, transcribes and summarizes meetings.',
         ),
         if (widget.capture case final host?) ...[
@@ -219,32 +237,6 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
           DesktopCapturePanel(controller: host.controls, host: host),
         ],
         ?widget.callDetectionSetting,
-        if (widget.headsUpSetting case final setting?) ...[
-          const SettingsGroupTitle('While you record'),
-          SettingsGroup(
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                // Match the dense rows used across Settings.
-                child: ListTileTheme.merge(
-                  dense: true,
-                  titleTextStyle: theme.textTheme.bodyMedium?.copyWith(
-                    color: tokens.textPrimary,
-                    fontWeight: FontWeight.w500,
-                  ),
-                  subtitleTextStyle: theme.textTheme.bodySmall?.copyWith(
-                    color: tokens.textSecondary,
-                  ),
-                  child: setting,
-                ),
-              ),
-            ],
-          ),
-        ],
-        if (widget.headsUpReminders case final reminders?) ...[
-          const SettingsGroupTitle('Heads Up reminders'),
-          reminders,
-        ],
         const SettingsGroupTitle('Transcription'),
         if (widget.profiles case final profiles?) ...[
           SettingsGroup(
@@ -284,6 +276,71 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
             ],
           ),
         SummaryTemplatesSettings(templates: c.summaryTemplates),
+      ],
+    );
+  }
+
+  /// Live Heads Up, its model and reminders, all on one page.
+  Widget _headsUp(BuildContext context) {
+    final c = widget.controller;
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SettingsPageHeader(
+          title: 'Heads Up',
+          subtitle: 'Actions, questions and conflicts Duo flags in meetings.',
+        ),
+        const SettingsGroupTitle('While you record'),
+        SettingsGroup(
+          children: [
+            if (widget.headsUpSetting case final setting?)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                // Match the dense rows used across Settings.
+                child: ListTileTheme.merge(
+                  dense: true,
+                  titleTextStyle: theme.textTheme.bodyMedium?.copyWith(
+                    color: tokens.textPrimary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  subtitleTextStyle: theme.textTheme.bodySmall?.copyWith(
+                    color: tokens.textSecondary,
+                  ),
+                  child: setting,
+                ),
+              ),
+            ProviderRoleRow(
+              c,
+              ProviderRole.headsUp,
+              label: 'Heads Up model',
+              info: 'Checks speaker turns for Heads Up while you record.',
+            ),
+          ],
+        ),
+        if (widget.headsUpReminders case final reminders?) ...[
+          const SettingsGroupTitle('Reminders'),
+          reminders,
+        ],
+        if (widget.onOpenHeadsUpReview case final review?) ...[
+          const SettingsGroupTitle('Review'),
+          SettingsGroup(
+            children: [
+              SettingsRow(
+                key: DesktopSettingsPage.headsUpReviewKey,
+                label: 'Open items across meetings',
+                helper: 'Everything Heads Up found that is still open.',
+                onTap: review,
+                control: Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 17,
+                  color: tokens.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ],
       ],
     );
   }
@@ -803,7 +860,7 @@ class _PrivacyPageState extends State<_PrivacyPage> {
               key: DesktopSettingsPage.personalMemoryLinkKey,
               label: 'Personal memory',
               helper:
-                  '${c.personalMemoryEnabled ? 'On' : 'Off'} · Manage it on the Memory page',
+                  '${c.personalMemoryEnabled ? 'On' : 'Off'} · Manage it in Memory',
               onTap: widget.onOpenMemory,
               control: widget.onOpenMemory == null
                   ? null

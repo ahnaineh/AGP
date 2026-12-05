@@ -44,7 +44,6 @@ import 'ui/heads_up/heads_up_settings.dart';
 import 'ui/heads_up/heads_up_style.dart';
 import 'ui/meetings/meeting_import_sheet.dart';
 import 'ui/meetings/meetings_workspace.dart';
-import 'ui/memory/memory_view.dart';
 import 'ui/preferences/ui_preferences.dart';
 import 'ui/preferences/ui_preferences_store.dart';
 import 'ui/recording/floating_recording_pill.dart';
@@ -804,6 +803,8 @@ class _DesktopShellState extends State<DesktopShell>
 
   Future<bool> _selectDestination(AgpDestination destination) async {
     if (destination == AgpDestination.settings) return _openSettings();
+    // Memory lives in Settings; Ctrl+3, Find and the sidebar still open it.
+    if (destination == AgpDestination.memory) return _openMemory();
     if (_destination == AgpDestination.meetings &&
         destination != AgpDestination.meetings &&
         !await c.confirmTranscriptNavigation()) {
@@ -985,6 +986,15 @@ class _DesktopShellState extends State<DesktopShell>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _settingsKey.currentState?.openConnections();
     });
+  }
+
+  /// Opens Settings › Memory.
+  Future<bool> _openMemory() async {
+    if (!await _openSettings() || !mounted) return false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _settingsKey.currentState?.openMemory();
+    });
+    return true;
   }
 
   Future<void> _import() async {
@@ -1560,12 +1570,6 @@ class _DesktopShellState extends State<DesktopShell>
                                               () => _liveTranscriptOpen = value,
                                             ),
                                       ),
-                                    if (!_settingsOpen &&
-                                        _destination == AgpDestination.memory)
-                                      MemoryView(
-                                        controller: c,
-                                        onOpenConnections: _openConnections,
-                                      ),
                                   ],
                                 ),
                               ),
@@ -1645,8 +1649,8 @@ class _DesktopShellState extends State<DesktopShell>
                           resetWorkspace: widget.reopenWorkspace == null
                               ? null
                               : _resetWorkspace,
-                          onOpenMemory: () =>
-                              _selectDestination(AgpDestination.memory),
+                          onOpenHeadsUpReview: () =>
+                              unawaited(_openHeadsUp(null)),
                           updater: widget.updater,
                           leave: () => setState(() => _settingsOpen = false),
                         ),
