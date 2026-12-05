@@ -12,6 +12,7 @@ import 'desktop_capture.dart';
 import 'desktop_capture_host.dart';
 import 'desktop_controller.dart';
 import 'desktop_data_reset.dart';
+import 'desktop_media_import.dart';
 import 'desktop_find.dart';
 import 'desktop_heads_up.dart';
 import 'desktop_heads_up_dialog.dart';
@@ -876,7 +877,27 @@ class _DesktopShellState extends State<DesktopShell>
   }
 
   Future<void> _import() async {
-    final imported = await showMeetingImportDialog(context, c);
+    final capture = widget.capture;
+    final speech = _speech;
+    final imported = await showMeetingImportDialog(
+      context,
+      c,
+      onImported: (id) => unawaited(
+        reviewImportedMeeting(
+          _headsUp,
+          c.memory,
+          id,
+          recording: capture?.activeMeetingId != null,
+        ),
+      ),
+      media: capture == null || speech == null
+          ? null
+          : MeetingMediaImport(
+              saveAudio: capture.importAudio,
+              speech: speech,
+              onSettings: _openConnections,
+            ),
+    );
     if (imported == true && mounted) {
       setState(() {
         _settingsOpen = false;
