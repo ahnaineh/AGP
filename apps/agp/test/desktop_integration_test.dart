@@ -1921,7 +1921,8 @@ void main() {
       );
       await tester.pumpWidget(AgpApp(controller: c));
       Future<void> tap(String label) async {
-        final target = find.text(label);
+        // Settings opens on AI models, so its page title can match too.
+        final target = find.text(label).first;
         await tester.ensureVisible(target);
         await tester.tap(target);
         await tester.pumpAndSettle();
@@ -2032,7 +2033,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.text('Workspace settings'), findsOneWidget);
-      await tester.tap(find.text('AI models'));
+      await tester.tap(find.text('AI models').first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add connection'));
       await tester.pumpAndSettle();
@@ -2043,7 +2044,7 @@ void main() {
       // Personal memory toggles live on the Memory page; Settings links there.
       expect(find.text('Personal memory'), findsOneWidget);
       expect(find.text('Remember what I tell you'), findsNothing);
-      await tester.tap(find.text('AI models'));
+      await tester.tap(find.text('AI models').first);
       await tester.pumpAndSettle();
       expect(find.text('Work draft'), findsOneWidget);
       await tester.tap(name);

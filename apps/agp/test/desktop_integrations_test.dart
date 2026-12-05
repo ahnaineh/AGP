@@ -823,10 +823,7 @@ void main() {
       await tap('Settings');
       for (final (section, content) in [
         ('AI models', 'Add connection'),
-        (
-          'Recording & transcription',
-          'Transcription requires a recording workspace.',
-        ),
+        ('Recording', 'Transcription requires a recording workspace.'),
         ('Privacy & data', 'Personal memory'),
         ('Integrations', 'Connected apps'),
         ('Advanced', 'Workspace details'),
