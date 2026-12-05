@@ -672,9 +672,9 @@ class AssistantAgent<C> {
             tools++;
             await run.checkpoint(requireCurrent: true);
             final value = await toolbox.dispatch(name, args);
+            toolbox.takeDelivery()?.call(value);
             await run.checkpoint(requireCurrent: true);
             check();
-            toolbox.takeDelivery()?.call(value);
             return value;
           } on _ToolError catch (error) {
             toolbox.takeDelivery();
@@ -769,42 +769,67 @@ class AssistantAgent<C> {
         recordDelivery = () => delivery?.call(output);
         messages.add(batch(jsonEncode(output)));
       }
+      final softLimit = (limit * 0.85).floor();
+      final finalPrompt = Message(
+        role: Role.user,
+        content: [TextPart(text: finalTurnNotice)],
+      );
+      final finalPromptSize = jsonEncode(finalPrompt.toJson()).length + 1;
       while (true) {
         check();
-        if (size(withTools: !forced) > limit * 0.85) {
+        bool overSoftLimit() => size(withTools: !forced) > softLimit;
+        var compactedToFinal = false;
+        if (overSoftLimit()) {
           _compact(messages, shorten: true);
-          if (size(withTools: !forced) > limit * 0.85) {
+          if (overSoftLimit()) {
             _compact(messages, shorten: true, keepLatest: false);
           }
-          if (size(withTools: !forced) > limit * 0.85) _compact(messages);
-          if (size(withTools: !forced) > limit * 0.85) {
-            _compact(messages, keepLatest: false);
+          if (overSoftLimit()) _compact(messages);
+          if (overSoftLimit()) {
+            final index = messages.lastIndexWhere((m) => m.role == Role.tool);
+            if (index >= 0) {
+              final latest = messages[index];
+              final soft = _fitToolBatch(
+                latest,
+                softLimit - size(withTools: !forced),
+              );
+              final omitted = _elidedResultCount(soft);
+              if (omitted == 0) {
+                messages[index] = soft;
+              } else {
+                // A list prefix may fit when the next call needs no tools.
+                final hard = _fitToolBatch(
+                  latest,
+                  limit -
+                      size(withTools: false) -
+                      (forced ? 0 : finalPromptSize),
+                );
+                compactedToFinal = _elidedResultCount(hard) < omitted;
+                messages[index] = compactedToFinal ? hard : soft;
+              }
+            }
           }
         }
         final finalTurn =
             wantFinal ||
+            compactedToFinal ||
             budget.remainingModelCalls <= 1 ||
             budget.remainingToolCalls <= 2 ||
-            size(withTools: !forced) > limit * 0.85;
+            overSoftLimit();
         if (finalTurn && !forced) {
           forced = true;
-          messages.add(
-            Message(
-              role: Role.user,
-              content: [TextPart(text: finalTurnNotice)],
-            ),
-          );
+          messages.add(finalPrompt);
         }
         final current = size(withTools: !forced);
         if (current > peak) peak = current;
         if (current > limit) throw const AgentFailure('context_budget');
 
+        recordDelivery?.call();
+        recordDelivery = null;
         await run.checkpoint(requireCurrent: true);
         check();
         budget.reserveModel();
         models++;
-        recordDelivery?.call();
-        recordDelivery = null;
         final response = await _withCancellation(
           ai.generate<Object?, C>(
             model: model,
@@ -1253,14 +1278,8 @@ void _compact(
       role: Role.tool,
       content: [
         for (final p in messages[i].content)
-          if (p.isToolResponse)
-            ToolResponsePart(
-              toolResponse: ToolResponse(
-                name: p.toolResponse!.name,
-                ref: p.toolResponse!.ref,
-                output: _compactOutput(p.toolResponse!.output, shorten),
-              ),
-            )
+          if (p.toolResponse case final response?)
+            _withToolOutput(response, _compactOutput(response.output, shorten))
           else
             p,
       ],
@@ -1293,6 +1312,107 @@ Object? _compactOutput(Object? output, bool shorten) {
       : output;
 }
 
+int _elidedResultCount(Message batch) => batch.content
+    .where((part) => identical(part.toolResponse?.output, _elidedToolResult))
+    .length;
+
+// Reserve the response envelopes and action decisions first, then fill the
+// remaining space from the newest result to the oldest in the batch.
+Message _fitToolBatch(Message batch, int room) {
+  final content = List<Part>.of(batch.content);
+  for (final (i, part) in batch.content.indexed) {
+    final response = part.toolResponse;
+    if (response == null) continue;
+    final elided = _compactOutput(response.output, false);
+    if (identical(elided, response.output)) continue;
+    room += jsonEncode(response.output).length - jsonEncode(elided).length;
+    content[i] = _withToolOutput(response, elided);
+  }
+  for (var i = content.length - 1; i >= 0; i--) {
+    final response = batch.content[i].toolResponse;
+    if (response == null || identical(content[i], batch.content[i])) continue;
+    final placeholderSize = jsonEncode(content[i].toolResponse!.output).length;
+    final output = _fitToolListPrefix(response.output, room + placeholderSize);
+    if (output == null) continue;
+    content[i] = _withToolOutput(response, output);
+    room -= jsonEncode(output).length - placeholderSize;
+  }
+  return Message(role: Role.tool, content: content);
+}
+
+ToolResponsePart _withToolOutput(ToolResponse response, Object? output) =>
+    ToolResponsePart(
+      toolResponse: ToolResponse(
+        name: response.name,
+        ref: response.ref,
+        output: output,
+      ),
+    );
+
+// Keep complete list items in order and leave their enclosing metadata intact.
+// This also reaches structured MCP results inside the host's result wrapper.
+Object? _fitToolListPrefix(Object? output, int limit) {
+  if (jsonEncode(output).length <= limit) return output;
+  if (output is! Map && output is! List) return null;
+
+  (Object, int) prefix(int items) {
+    var left = items, omitted = 0;
+    Object? visit(Object? value) {
+      if (value is Map) {
+        return {
+          for (final entry in value.entries)
+            entry.key: _isOpaqueToolField(entry.key.toString())
+                ? entry.value
+                : visit(entry.value),
+        };
+      }
+      if (value is List) {
+        final count = left.clamp(0, value.length);
+        left -= count;
+        omitted += value.length - count;
+        return value.take(count).toList();
+      }
+      return value;
+    }
+
+    final kept = visit(output);
+    final result = kept is Map ? kept : {'items': kept};
+    return (
+      {
+        ...result,
+        'truncated': true,
+        'omitted_count':
+            omitted +
+            (result['omitted_count'] is int
+                ? result['omitted_count'] as int
+                : 0),
+      },
+      omitted,
+    );
+  }
+
+  var low = 1, high = prefix(0).$2 - 1;
+  Object? best;
+  while (low <= high) {
+    final mid = (low + high) ~/ 2;
+    final (candidate, _) = prefix(mid);
+    if (jsonEncode(candidate).length <= limit) {
+      best = candidate;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return best;
+}
+
+String _normalizedToolField(String field) => field
+    .replaceAllMapped(_camelCaseBoundary, (m) => '${m[1]}_${m[2]}')
+    .toLowerCase();
+
+bool _isOpaqueToolField(String field) =>
+    _opaqueToolField.hasMatch(_normalizedToolField(field));
+
 Object? _shortened(Object? output) {
   const notice =
       'Long text was shortened to save space. Read the source again for the full text.';
@@ -1316,13 +1436,11 @@ Object? _shortened(Object? output) {
   }
 
   Object? shorten(Object? value, [String field = '']) {
-    final key = field
-        .replaceAllMapped(_camelCaseBoundary, (m) => '${m[1]}_${m[2]}')
-        .toLowerCase();
+    final key = _normalizedToolField(field);
+    if (_opaqueToolField.hasMatch(key)) return value;
     final display = _displayToolField.hasMatch(key);
     switch (value) {
       case final String text:
-        if (_opaqueToolField.hasMatch(key)) return text;
         final prefix = _clipAtScalar(
           text,
           display ? _compactedDisplayCharacters : _compactedExtractCharacters,

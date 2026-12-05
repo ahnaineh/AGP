@@ -25,13 +25,16 @@ import 'package:xml/xml.dart';
 
 import 'desktop_integration_test.dart' show call, message, offlineProvider;
 
-http.Response _response(Map<String, Object?> item) => http.Response.bytes(
+http.Response _response(
+  Map<String, Object?> item, {
+  List<Map<String, Object?>> more = const [],
+}) => http.Response.bytes(
   utf8.encode(
     jsonEncode({
       'model': 'explicit-model-id',
       'status': 'completed',
       'usage': {'input_tokens': 3000, 'output_tokens': 140},
-      'output': [item],
+      'output': [item, ...more],
     }),
   ),
   200,
@@ -822,6 +825,63 @@ void main() {
       expect(edited.blocks.whereType<ExportFootnote>().single.quote, isNull);
     },
   );
+
+  test('a shortened personal-memory citation reopens after restart', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'agp-personal-export-',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    var controller = await DesktopController.open(directory);
+    addTearDown(() => controller.close());
+    controller.configure(offlineProvider());
+    controller.setPersonalMemoryEnabled(true);
+    for (var i = 0; i < 9; i++) {
+      controller.personalMemory.save(
+        statement: 'Travel route $i. ${'x' * 450}',
+      );
+    }
+    final prefix = 'I travel by tram. ${'Latest stop details. ' * 20}';
+    const suffix = 'Use the north entrance.';
+    final entry = controller.personalMemory.save(statement: '$prefix$suffix');
+    var step = 0;
+    await controller.ask(
+      'How do I travel?',
+      client: MockClient((request) async {
+        if (step++ == 0) {
+          Map<String, Object?> search(int i) =>
+              call('agp_personal_search', {'query': 'travel'}, 'personal-$i');
+          return _response(
+            search(0),
+            more: [for (var i = 1; i < 6; i++) search(i)],
+          );
+        }
+        expect(request.body, contains('I travel by tram.'));
+        expect(request.body, isNot(contains(suffix)));
+        return _response(
+          message(
+            '{"answer":"By tram [P1].","status":"answered","citations":["P1"]}',
+          ),
+        );
+      }),
+    );
+    expect(controller.turns.single.status, RunStatus.succeeded);
+
+    await controller.close();
+    controller = await DesktopController.open(directory);
+    final turn = controller.turns.single;
+    expect(turn.personalEvidence.single.id, entry.id);
+    Future<String?> reopenedQuote() async {
+      final report = await loadChatReport(controller, [turn], answerOnly: true);
+      return report.blocks.whereType<ExportFootnote>().single.quote;
+    }
+
+    expect(await reopenedQuote(), entry.statement);
+    controller.personalMemory.edit(
+      entry.id,
+      statement: '${prefix}Use the south entrance.',
+    );
+    expect(await reopenedQuote(), isNull);
+  });
 
   test(
     'an older mapped answer cannot turn unverified numeric groups into links',

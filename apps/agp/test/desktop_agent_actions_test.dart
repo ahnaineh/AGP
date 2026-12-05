@@ -214,6 +214,64 @@ void main() {
       expect(entry.state, AgentActionState.done);
     });
 
+    test(
+      'Ask: a replacement shows the complete stored note before approval',
+      () async {
+        final meeting = c.meetings.first.id;
+        const tail = 'The backup plan is to move the meeting to Friday.';
+        final original = '${'Original planning notes. ' * 290}$tail';
+        const replacement = 'The meeting stays on Thursday.';
+        c.notes.addUser(meeting, 'long-note', original);
+        var step = 0;
+        final asking = c.ask(
+          'Replace my note with the new schedule.',
+          client: MockClient((request) async {
+            switch (step++) {
+              case 0:
+                return openAiResponse(
+                  call('agp_user_notes', {'meeting_id': meeting}, 'notes'),
+                );
+              case 1:
+                expect(request.body, contains('Original planning notes.'));
+                expect(request.body, isNot(contains(tail)));
+                return openAiResponse(
+                  call('agp_note_revise', {
+                    'note': 'N1',
+                    'text': replacement,
+                  }, 'revise'),
+                );
+              default:
+                return openAiResponse(
+                  message('{"answer":"Updated.","citations":[]}'),
+                );
+            }
+          }),
+        );
+        await _until(
+          () =>
+              c.turns.isNotEmpty &&
+              c.agentActions.forRun(c.turns.last.runId).isNotEmpty,
+        );
+        final entry = c.agentActions.forRun(c.turns.last.runId).single;
+        try {
+          expect(entry.state, AgentActionState.waiting);
+          expect(entry.action.details, [
+            ('Before', original),
+            ('After', replacement),
+          ]);
+          expect(c.notes.list(meeting).single.text, original);
+          c.agentActions.approve(entry);
+        } finally {
+          if (entry.state == AgentActionState.waiting) {
+            c.agentActions.deny(entry);
+          }
+          await asking;
+        }
+        expect(c.notes.list(meeting).single.text, replacement);
+        expect(entry.state, AgentActionState.done);
+      },
+    );
+
     test('Ask: Deny skips the note and the agent continues', () async {
       final meeting = c.meetings.first.id;
       final seen = <http.Request>[];

@@ -536,18 +536,20 @@ void main() {
 
   test('compaction before first dispatch cannot authorize a passage', () async {
     const parallelSearches = 16;
-    await store.ingest(
-      SourceInput(
-        eventId: 'long',
-        sourceId: 'long',
-        revision: 1,
-        kind: SourceKind.userMessage,
-        content: 'Shuttle schedule. ' * 140,
-        recordedAt: DateTime.utc(2031),
-        ingestedAt: DateTime.utc(2031),
-        finalized: true,
-      ),
-    );
+    for (var i = 0; i < parallelSearches; i++) {
+      await store.ingest(
+        SourceInput(
+          eventId: 'long-$i',
+          sourceId: 'long-$i',
+          revision: 1,
+          kind: SourceKind.userMessage,
+          content: 'Shuttle$i schedule. ${'Route information. ' * 130}',
+          recordedAt: DateTime.utc(2031),
+          ingestedAt: DateTime.utc(2031),
+          finalized: true,
+        ),
+      );
+    }
     var calls = 0;
     List<Object?> outputs = [];
     final model = agent((r) {
@@ -562,7 +564,7 @@ void main() {
                   toolRequest: ToolRequest(
                     name: 'agp_search',
                     ref: 'search$i',
-                    input: {'query': 'shuttle'},
+                    input: {'query': 'shuttle$i', 'exact': true, 'limit': 1},
                   ),
                 ),
             ],
@@ -575,7 +577,8 @@ void main() {
     final outcome = await ask(model, maxModelCalls: 2);
     expect(calls, 2);
     expect(outputs, hasLength(parallelSearches));
-    expect(outputs, everyElement(contains('elided')));
+    expect(outputs.first, contains('elided'));
+    expect(firstCite(outputs.last), 'S16');
     expect(outcome.failure, isNull);
     expect(outcome.answer!.sources, isEmpty);
   });
@@ -699,6 +702,55 @@ void main() {
     expect(outcome.answer, isNull);
     // The deleted text is never sent to the model again.
     expect(outcome.modelCalls, 2);
+  });
+
+  test('a source deleted by a later tool in the batch is never sent', () async {
+    final delivered = <Object?>[];
+    var deleted = false;
+    final outcome = await ask(
+      scriptedAgent(
+        ai,
+        (request) {
+          delivered.addAll(toolOutputs(request));
+          if (delivered.isNotEmpty) return answer('Two dollars.');
+          return ModelResponse(
+            finishReason: FinishReason.stop,
+            message: Message(
+              role: Role.model,
+              content: [
+                ...toolCall('agp_search', {
+                  'query': 'delivery fee',
+                }, 'search').message!.content,
+                ...toolCall('another_read', {}, 'read').message!.content,
+              ],
+            ),
+          );
+        },
+        hostTools: [
+          HostTool(
+            name: 'another_read',
+            description: 'Read the accompanying document.',
+            inputSchema: const {'type': 'object'},
+            call: (_) async {
+              await store.deleteSource(
+                'src-m1',
+                operationId: 'withdraw-before-send',
+              );
+              deleted = true;
+              return {'read': true};
+            },
+          ),
+        ],
+      ),
+    );
+    expect(deleted, isTrue);
+    expect(
+      outcome.toolCalls,
+      3,
+    ); // Meeting metadata and the two requested tools.
+    expect(outcome.modelCalls, 1);
+    expect(delivered, isEmpty);
+    expect(outcome.failure, 'evidence_withdrawn');
   });
 
   test('excluding a searched source stops the next model dispatch', () async {
@@ -1232,7 +1284,7 @@ void main() {
     expect(outcome.peakContextCharacters, lessThanOrEqualTo(20000));
   });
 
-  test('an elided result cannot authorize a guessed memory id', () async {
+  test('a truncated result cannot authorize a guessed memory id', () async {
     final personal = _Personal();
     for (var i = 0; i < 40; i++) {
       await personal.save(statement: 'Travel choice $i. ${'x' * 450}');
@@ -1247,7 +1299,7 @@ void main() {
           }
           if (outputs.length == 1) {
             observed.add(outputs.single);
-            return toolCall('agp_personal_forget', {'id': 1});
+            return toolCall('agp_personal_forget', {'id': 40});
           }
           observed.add(outputs.last);
           return answer('No change.');
@@ -1257,7 +1309,11 @@ void main() {
       ),
     );
     expect(outcome.failure, isNull);
-    expect(observed.first, contains('elided'));
+    final page = observed.first! as Map;
+    expect(page, containsPair('truncated', true));
+    final entries = page['entries'] as List;
+    expect(entries, isNotEmpty);
+    expect(entries.map((entry) => entry['id']), isNot(contains(40)));
     expect(observed.last, containsPair('error', 'invalid_arguments'));
     expect(personal.items, hasLength(40));
   });

@@ -136,18 +136,7 @@ void main() {
       await client.close();
     });
 
-    test('a compacted MCP transcript page keeps a usable cursor', () async {
-      await c.importTranscript(
-        meeting: Meeting(
-          id: 'paged',
-          title: 'Paged transcript',
-          startedAt: DateTime.utc(2026, 11, 3),
-          timezone: 'UTC',
-        ),
-        sourceId: 'paged-transcript',
-        revision: 1,
-        text: '${'word ' * 200}last page',
-      );
+    Future<HostTool> transcriptTool() async {
       await c.mcpServer.setEnabled(true);
       final token = await c.mcpServer.token();
       final plugins = DesktopMcp(dir, keyring: keyring);
@@ -165,9 +154,24 @@ void main() {
       final state = plugins.servers.single;
       await plugins.reconnect(state.config.name);
       expect(state.status, McpStatus.connected, reason: state.error);
-      final transcript = plugins.agentTools().singleWhere(
+      return plugins.agentTools().singleWhere(
         (tool) => tool.name == 'mcp__duo__get_transcript',
       );
+    }
+
+    test('a compacted MCP transcript page keeps a usable cursor', () async {
+      await c.importTranscript(
+        meeting: Meeting(
+          id: 'paged',
+          title: 'Paged transcript',
+          startedAt: DateTime.utc(2026, 11, 3),
+          timezone: 'UTC',
+        ),
+        sourceId: 'paged-transcript',
+        revision: 1,
+        text: '${'word ' * 200}last page',
+      );
+      final transcript = await transcriptTool();
       const args = {'meeting_id': 'paged', 'max_chars': 400};
       final original = _json(_json(await transcript.call(args))['result']);
       expect((original['turns'] as List).single['text'], 'word ' * 80);
@@ -265,6 +269,115 @@ void main() {
       expect((following!['turns'] as List).single['continued'], isTrue);
       expect(following!['next_cursor'], isNot(original['next_cursor']));
     });
+
+    test(
+      'a default MCP transcript page delivers timed turns and its cursor',
+      () async {
+        final startedAt = DateTime.utc(2026, 11, 3);
+        await c.memory.putMeeting(
+          Meeting(
+            id: 'timed',
+            title: 'Timed transcript',
+            startedAt: startedAt,
+            timezone: 'UTC',
+          ),
+        );
+        String turnText(int i) =>
+            'Turn ${i.toString().padLeft(3, '0')}. ${'text ' * 17}words';
+        for (var i = 0; i <= 200; i++) {
+          await c.memory.ingest(
+            SourceInput(
+              eventId: 'timed-event-$i',
+              sourceId: 'timed-source-$i',
+              revision: 1,
+              kind: SourceKind.transcript,
+              content: turnText(i),
+              recordedAt: startedAt.add(Duration(seconds: i)),
+              ingestedAt: startedAt,
+              finalized: true,
+              meetingId: 'timed',
+              speakerLabel: 'Rania',
+              startMs: i * 1000,
+              endMs: i * 1000 + 1000,
+            ),
+          );
+        }
+        await c.refresh();
+        final transcript = await transcriptTool();
+        const args = {'meeting_id': 'timed'};
+        final original = _json(_json(await transcript.call(args))['result']);
+        final turns = original['turns'] as List;
+        expect(turns, hasLength(200));
+        expect(jsonEncode(original).length, greaterThan(32000));
+        expect(original['next_cursor'], '200:0');
+
+        final ai = Genkit(isDevEnv: false, promptDir: null);
+        Map<String, dynamic>? first, next;
+        final model = ai.defineModel(
+          name: 'default-mcp-page',
+          fn: (request, _) async {
+            final replies = [
+              for (final m in request.messages)
+                for (final part in m.content)
+                  if (part.toolResponse?.name == transcript.name)
+                    _json(part.toolResponse!.output),
+            ];
+            final Part part;
+            if (replies.length < 2) {
+              first ??= replies.firstOrNull;
+              final cursor = first == null
+                  ? null
+                  : _json(first!['result'])['next_cursor'];
+              part = ToolRequestPart(
+                toolRequest: ToolRequest(
+                  name: transcript.name,
+                  ref: 'page-${replies.length}',
+                  input: {...args, 'cursor': ?cursor},
+                ),
+              );
+            } else {
+              next = _json(replies.last['result']);
+              part = TextPart(
+                text: '{"answer":"Read both pages.","citations":[]}',
+              );
+            }
+            return ModelResponse(
+              finishReason: FinishReason.stop,
+              message: Message(role: Role.model, content: [part]),
+            );
+          },
+        );
+        final outcome =
+            await AssistantAgent(
+              ai: ai,
+              model: model,
+              capabilities: ModelCapabilities(
+                modelName: model.name,
+                locality: ModelLocality.synthetic,
+                toolCalling: true,
+                maxContextCharacters: 32000,
+              ),
+              hostTools: [transcript],
+            ).answer(
+              run: await AnswerRun.start(c.memory, runId: 'default-mcp-page'),
+              question: 'Read the timed transcript.',
+              budget: RequestBudget(maxModelCalls: 5),
+              allowedLocalities: {ModelLocality.synthetic},
+            );
+        expect(outcome.failure, isNull);
+        expect(outcome.toolCalls, 3); // Meeting metadata and the two pages.
+        expect(first, containsPair('truncated', true));
+        final firstPage = _json(first!['result']);
+        final retained = firstPage['turns'] as List;
+        expect(jsonEncode(firstPage).length, greaterThanOrEqualTo(6000));
+        expect(retained, turns.take(retained.length).toList());
+        expect(first!['omitted_count'], 200 - retained.length);
+        expect(firstPage['next_cursor'], original['next_cursor']);
+        expect((next!['turns'] as List).single['text'], turnText(200));
+        expect(next, isNot(contains('next_cursor')));
+        expect(outcome.peakContextCharacters, lessThanOrEqualTo(32000));
+      },
+    );
 
     test('every tool answers through the MCP client', () async {
       await c.mcpServer.setEnabled(true);
