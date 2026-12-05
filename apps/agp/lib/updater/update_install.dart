@@ -598,13 +598,21 @@ launch_new() {
   child=$!
   cd / || true
   [ "$health" -le 0 ] && return 0
-  end=$((SECONDS + health))
-  while [ "$SECONDS" -lt "$end" ]; do
-    state=$(awk '{print $3}' "/proc/$child/stat" 2>/dev/null)
-    if [ -z "$state" ] || [ "$state" = Z ]; then return 1; fi
+  # Count 0.2 s steps: $SECONDS only has whole-second resolution, so a short
+  # window could end before the first check.
+  steps=$((health * 5))
+  i=0
+  while [ "$i" -lt "$steps" ]; do
+    still_running || return 1
     sleep 0.2
+    i=$((i + 1))
   done
-  return 0
+  still_running
+}
+
+still_running() {
+  state=$(awk '{print $3}' "/proc/$child/stat" 2>/dev/null)
+  [ -n "$state" ] && [ "$state" != Z ]
 }
 
 move_with_retry() {
