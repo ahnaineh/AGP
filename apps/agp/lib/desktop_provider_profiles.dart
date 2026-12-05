@@ -21,6 +21,7 @@ String providerName(LiveProvider provider) => switch (provider) {
   LiveProvider.anthropic => 'Anthropic · direct',
   LiveProvider.openrouter => 'OpenRouter',
   LiveProvider.local => 'Ollama · on this computer',
+  LiveProvider.openaiCompatible => 'OpenAI-compatible server',
   LiveProvider.speechmatics => 'Speechmatics',
   LiveProvider.deepgram => 'Deepgram',
 };
@@ -77,6 +78,7 @@ class ProviderProfile {
     this._keyId, {
     this.models = const [],
     this.autoConnect = false,
+    this.baseUrl,
   });
 
   final String id;
@@ -86,6 +88,15 @@ class ProviderProfile {
   final String? _keyId;
   final List<ConnectionModel> models;
   bool get remembersKey => _keyId != null;
+
+  /// The API base of an OpenAI-compatible server, such as
+  /// `http://127.0.0.1:1234/v1`.
+  final String? baseUrl;
+
+  /// Connects without a key: Ollama, or a server saved without one.
+  bool get keyOptional =>
+      provider == LiveProvider.local ||
+      (provider == LiveProvider.openaiCompatible && _keyId == null);
 
   /// Reconnects at startup from the system keyring, or without a key for
   /// Ollama, until the user disconnects it.
@@ -98,6 +109,7 @@ class ProviderProfile {
     'model': modelId,
     'keyringId': _keyId,
     'connected': autoConnect,
+    'baseUrl': ?baseUrl,
     'models': [
       for (final model in models)
         {
@@ -392,7 +404,11 @@ class ProviderProfiles {
                         LiveProvider.values.byName(provider),
                         model,
                       )) &&
-                  (slot == null || (_isProfileId(slot) && slots.add(slot)))) {
+                  (slot == null || (_isProfileId(slot) && slots.add(slot))) &&
+                  _validServer(
+                    LiveProvider.values.byName(provider),
+                    row['baseUrl'],
+                  )) {
             loaded.add(
               ProviderProfile._(
                 id,
@@ -411,6 +427,7 @@ class ProviderProfiles {
                     ),
                 ]),
                 autoConnect: row['connected'] == true,
+                baseUrl: row['baseUrl'] as String?,
               ),
             );
           } else {
@@ -466,6 +483,18 @@ class ProviderProfiles {
       16,
       (_) => random.nextInt(256),
     ).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  /// Only OpenAI-compatible servers keep an address, and it must pass the
+  /// http/https rule.
+  static bool _validServer(LiveProvider provider, Object? url) {
+    if (provider != LiveProvider.openaiCompatible) return url == null;
+    if (url is! String) return false;
+    try {
+      return parseCompatibleServerUrl(url).toString() == url;
+    } on AgentFailure {
+      return false;
+    }
   }
 
   static bool _validName(String name) =>
@@ -528,6 +557,13 @@ class ProviderProfiles {
         'The saved agent executable is unavailable.',
       );
     }
+    if (profile.provider == LiveProvider.openaiCompatible) {
+      final slot = profile._keyId;
+      return compatibleCredential(
+        profile.baseUrl!,
+        sessionKey ?? (slot == null ? '' : await _keyring.read(slot)),
+      );
+    }
     final slot = profile._keyId;
     if (profile.provider == LiveProvider.chatgpt) {
       return (await planAccount(id)).credential();
@@ -584,6 +620,7 @@ class ProviderProfiles {
     profile._keyId,
     models: List.unmodifiable(models),
     autoConnect: profile.autoConnect,
+    baseUrl: profile.baseUrl,
   );
 
   void _checkModel(LiveProvider provider, ConnectionModel model) {
@@ -652,6 +689,7 @@ class ProviderProfiles {
             item._keyId,
             models: item.models,
             autoConnect: value,
+            baseUrl: item.baseUrl,
           )
         else
           item,
@@ -700,6 +738,7 @@ class ProviderProfiles {
     required String model,
     required ProfileKeyChange keyChange,
     required String key,
+    String? baseUrl,
   }) async {
     _ensureWritable();
     if (!_validName(name) ||
@@ -710,6 +749,21 @@ class ProviderProfiles {
     }
     final previous = id == null ? null : find(id);
     final previousSlot = previous?._keyId;
+    final server = provider == LiveProvider.openaiCompatible
+        ? compatibleCredential(
+            baseUrl ?? previous?.baseUrl ?? '',
+            '',
+          ).compatibleServer.toString()
+        : null;
+    // A saved key belongs to the server it was entered for.
+    if (keyChange == ProfileKeyChange.keep &&
+        previousSlot != null &&
+        previous!.provider == provider &&
+        previous.baseUrl != server) {
+      throw const ProviderProfileException(
+        'Enter the API key again when you change the server address.',
+      );
+    }
     if (previous != null &&
         previous.provider != provider &&
         _routes.values.any((route) => route.connectionId == id)) {
@@ -727,7 +781,11 @@ class ProviderProfiles {
 
     var slot = keyChange == ProfileKeyChange.keep ? previousSlot : null;
     if (keyChange == ProfileKeyChange.remember) {
-      if (provider != LiveProvider.chatgpt) ProviderCredential(provider, key);
+      if (server != null) {
+        compatibleCredential(server, key);
+      } else if (provider != LiveProvider.chatgpt) {
+        ProviderCredential(provider, key);
+      }
       if (provider.keyless) {
         throw const ProviderProfileException(
           'This connection manages its own sign-in.',
@@ -771,7 +829,10 @@ class ProviderProfiles {
           previous != null &&
           previous.autoConnect &&
           previous.provider == provider &&
-          (provider.keyless || (slot != null && slot == previousSlot)),
+          (provider.keyless ||
+              (provider == LiveProvider.openaiCompatible && slot == null) ||
+              (slot != null && slot == previousSlot)),
+      baseUrl: server,
     );
     await _persist(
       [
@@ -822,6 +883,23 @@ class ProviderProfiles {
     if (firstFailure != null) throw firstFailure;
   }
 }
+
+/// A credential for an OpenAI-compatible server, with the address rules
+/// explained in plain words.
+ProviderCredential compatibleCredential(String baseUrl, String key) {
+  try {
+    return ProviderCredential.compatible(baseUrl, key);
+  } on AgentFailure catch (error) {
+    throw ProviderProfileException(compatibleServerMessage(error.code));
+  }
+}
+
+String compatibleServerMessage(String code) => switch (code) {
+  'compatible_url_https_required' => 'Use https for a server on the internet. Plain http works only on this computer or a private network address, such as 192.168.x.x.',
+  'compatible_url_invalid' =>
+    'Enter the server address, such as http://127.0.0.1:1234/v1.',
+  _ => 'Check the API key. It cannot contain spaces.',
+};
 
 bool _isLowerHexDigit(int code) =>
     (code >= 0x30 && code <= 0x39) || (code >= 0x61 && code <= 0x66);

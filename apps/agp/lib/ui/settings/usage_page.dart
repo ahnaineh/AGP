@@ -27,6 +27,7 @@ const _providerNames = {
   LiveProvider.anthropic: 'Anthropic',
   LiveProvider.gemini: 'Gemini',
   LiveProvider.local: 'Ollama',
+  LiveProvider.openaiCompatible: 'OpenAI-compatible',
   LiveProvider.deepgram: 'Deepgram',
   LiveProvider.speechmatics: 'Speechmatics',
 };
