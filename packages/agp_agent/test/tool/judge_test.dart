@@ -67,7 +67,7 @@ void main() {
 
   test('the threat model records the index-speaker withdrawal gap', () {
     final model = File(
-      '../../docs/security/threat-model.md',
+      '../../docs/design/security/threat-model.md',
     ).readAsStringSync();
     expect(model, contains('Meeting-index speaker labels'));
     expect(model, contains('The labels are not tracked as source revisions'));

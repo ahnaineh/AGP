@@ -10,6 +10,59 @@ import '../../workspace_store_paths.dart'
 import '../theme/agp_theme_tokens.dart';
 import 'settings_kit.dart';
 
+/// Where Duo keeps your data, shown at the top of Settings › Privacy & data.
+/// It used to sit in the sidebar footer.
+class OnThisDeviceNote extends StatelessWidget {
+  const OnThisDeviceNote({super.key});
+
+  static const message =
+      'Recordings, transcripts, notes and memory are stored on this '
+      'computer. Text is sent to your AI provider only when a feature needs '
+      'it, such as answering a question.';
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final style = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: tokens.textSecondary, height: 1.4);
+    return Semantics(
+      label: 'On this device. $message',
+      excludeSemantics: true,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(
+              Icons.lock_outline_rounded,
+              size: 15,
+              color: tokens.success,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: 'On this device. ',
+                    style: TextStyle(
+                      color: tokens.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const TextSpan(text: message),
+                ],
+              ),
+              style: style,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class PrivacyDataSection extends StatefulWidget {
   const PrivacyDataSection({
     super.key,

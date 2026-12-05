@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 
 /// Shared geometry for the Duo mark, in a 100 x 100 design box.
 ///
-/// Matches `docs/design/duo/logo/quote-pair/duo-logo-character.svg`: two
+/// Matches `docs/visual/duo/logo/quote-pair/duo-logo-character.svg`: two
 /// quote marks whose tails meet to form a heart. "You" is the mirrored mark on
 /// the left; Duo is the mark at your right hand.
 abstract final class DuoGeometry {

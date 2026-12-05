@@ -2,6 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:agp/desktop_controller.dart';
+import 'package:agp/desktop_find.dart';
+import 'package:agp/main.dart';
+import 'package:agp/ui/settings/appearance_settings_section.dart';
+import 'package:agp/ui/shell/agp_sidebar.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
 import 'package:agp/ui/preferences/ui_preferences_store.dart';
 import 'package:agp/ui/preferences/ui_preferences_tool.dart';
@@ -9,6 +13,7 @@ import 'package:agp/ui/theme/agp_palettes.dart';
 import 'package:agp/ui/theme/agp_theme_tokens.dart';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -201,7 +206,7 @@ void main() {
     test(
       'Duo palettes keep their documented companion colours where they pass',
       () {
-        // docs/design/duo/README.md `accent`; light Avocado, Sea and Sunflower
+        // docs/visual/duo/README.md `accent`; light Avocado, Sea and Sunflower
         // and dark Figs, Sea and Sunflower are tuned to meet the rules above.
         expect(
           AgpPalettes.avocado.darkTokens.companion,
@@ -559,6 +564,106 @@ void main() {
         UiPreferences.minMeetingPanelWidth,
       );
     });
+  });
+
+  group('Theme mode entry points', () {
+    test('Ctrl+K Switch theme cycles System, Light, Dark', () {
+      ThemeMode next(ThemeMode current) {
+        ThemeMode? chosen;
+        findActionItems(
+          platform: TargetPlatform.linux,
+          themeMode: current,
+          setThemeMode: (mode) => chosen = mode,
+        ).singleWhere((item) => item.title == 'Switch theme').onSelected();
+        return chosen!;
+      }
+
+      expect(next(ThemeMode.system), ThemeMode.light);
+      expect(next(ThemeMode.light), ThemeMode.dark);
+      expect(next(ThemeMode.dark), ThemeMode.system);
+      final item = findActionItems(
+        platform: TargetPlatform.linux,
+        themeMode: ThemeMode.light,
+        setThemeMode: (_) {},
+      ).singleWhere((item) => item.title == 'Switch theme');
+      expect(item.subtitle, 'Now Light. Switches to Dark.');
+      expect(item.matches('dark mode'), isTrue);
+    });
+
+    testWidgets(
+      'theme mode moved out of the sidebar into Ctrl+K and Settings › Appearance',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final dir = (await tester.runAsync(
+          () => Directory.systemTemp.createTemp('agp_theme_entry_'),
+        ))!;
+        final c = (await tester.runAsync(() => DesktopController.open(dir)))!;
+        final prefs = UiPreferencesStore.inMemory();
+        addTearDown(() async {
+          prefs.dispose();
+          // Settings can leave a pending provider check; do not let it
+          // hold teardown open.
+          await tester.runAsync(
+            () =>
+                c.close().timeout(const Duration(seconds: 5), onTimeout: () {}),
+          );
+          await tester.runAsync(() => dir.delete(recursive: true));
+        });
+        expect(prefs.preferences.themeMode, ThemeMode.system);
+
+        await tester.pumpWidget(AgpApp(controller: c, uiPreferences: prefs));
+        await tester.pumpAndSettle();
+
+        // No theme toggle in the sidebar any more.
+        for (final icon in const [
+          Icons.brightness_auto_outlined,
+          Icons.light_mode_outlined,
+          Icons.dark_mode_outlined,
+        ]) {
+          expect(
+            find.descendant(
+              of: find.byType(AgpSidebar),
+              matching: find.byIcon(icon),
+            ),
+            findsNothing,
+          );
+        }
+
+        // Ctrl+K › Switch theme moves System → Light.
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).last, 'theme');
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Switch theme'));
+        await tester.pumpAndSettle();
+        expect(prefs.preferences.themeMode, ThemeMode.light);
+
+        // Settings opens on Appearance, whose first row picks the mode.
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AgpSidebar),
+            matching: find.text('Settings'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final dark = find.byKey(
+          AppearanceSettingsSection.themeModeCardKey(ThemeMode.dark),
+        );
+        await tester.ensureVisible(dark);
+        await tester.tap(dark);
+        await tester.pumpAndSettle();
+        expect(prefs.preferences.themeMode, ThemeMode.dark);
+
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   });
 
   group('UiPreferencesStore', () {

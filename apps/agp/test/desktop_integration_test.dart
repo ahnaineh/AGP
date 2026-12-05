@@ -1522,7 +1522,11 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(AgpApp(controller: c));
-    await tester.tap(find.text('Import text'));
+    await tester.pumpAndSettle();
+    // Import text lives in the Meetings header.
+    await tester.tap(find.text('Meetings').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Import text'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextField, 'Meeting title'),
@@ -1559,9 +1563,12 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(AgpApp(controller: c));
-    await tester.tap(find.text('Choose a model'));
+    // With no model, the composer chip opens the connect sheet; its link
+    // leads on to Settings › AI models.
+    await tester.tap(find.text('Connect a model to ask'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Connection settings'));
+    expect(find.byType(Dialog), findsOneWidget);
+    await tester.tap(find.text('More in Settings › AI models'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Add connection'));
     await tester.pumpAndSettle();
@@ -1708,14 +1715,20 @@ void main() {
     await tester.tap(copy);
     expect(copied, 'Example reply');
 
-    final earlier = find.text('earlier-model');
-    final current = find.text('current-offline-model-with-a-long-identifier');
-    expect(Theme.of(tester.element(earlier)).brightness, Brightness.dark);
     const earlierDetails =
         'openai / earlier-model\n2 model calls\n11 tool calls';
     const currentDetails =
         'openai / current-offline-model-with-a-long-identifier'
         '\n2 model calls\n3 tool calls\n1 recovered mistake';
+    // The raw model id lives only in the details tooltip now.
+    expect(find.text('earlier-model'), findsNothing);
+    Finder detailsIcon(String details) => find.descendant(
+      of: find.byTooltip(details),
+      matching: find.byIcon(Icons.info_outline_rounded),
+    );
+    final earlier = detailsIcon(earlierDetails);
+    final current = detailsIcon(currentDetails);
+    expect(Theme.of(tester.element(earlier)).brightness, Brightness.dark);
     expect(find.text(earlierDetails), findsNothing);
     await tester.ensureVisible(earlier);
     await tester.tap(earlier);
@@ -1910,7 +1923,8 @@ void main() {
       );
       await tester.pumpWidget(AgpApp(controller: c));
       Future<void> tap(String label) async {
-        final target = find.text(label);
+        // Settings opens on AI models, so its page title can match too.
+        final target = find.text(label).first;
         await tester.ensureVisible(target);
         await tester.tap(target);
         await tester.pumpAndSettle();
@@ -1962,7 +1976,8 @@ void main() {
       );
       expect(composer, findsOneWidget);
       expect(find.text('Find exact words across transcripts'), findsNothing);
-      expect(find.text('Import text'), findsOneWidget);
+      // Import text moved out of the sidebar to the Meetings header.
+      expect(find.text('Import text'), findsNothing);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -2020,7 +2035,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.text('Workspace settings'), findsOneWidget);
-      await tester.tap(find.text('AI models'));
+      await tester.tap(find.text('AI models').first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add connection'));
       await tester.pumpAndSettle();
@@ -2031,7 +2046,7 @@ void main() {
       // Personal memory toggles live on the Memory page; Settings links there.
       expect(find.text('Personal memory'), findsOneWidget);
       expect(find.text('Remember what I tell you'), findsNothing);
-      await tester.tap(find.text('AI models'));
+      await tester.tap(find.text('AI models').first);
       await tester.pumpAndSettle();
       expect(find.text('Work draft'), findsOneWidget);
       await tester.tap(name);

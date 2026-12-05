@@ -29,4 +29,4 @@ Future<AssistantOutcome> ask(
 }
 ```
 
-This host function accepts a previously configured remote model. The desktop persists a successful answer through the memory store's citation fence. From this directory, run `dart pub get --enforce-lockfile` and `dart test`. [Tool contract](../../docs/platform/agent-execution.md).
+This host function accepts a previously configured remote model. The desktop persists a successful answer through the memory store's citation fence. From this directory, run `dart pub get --enforce-lockfile` and `dart test`. [Tool contract](../../docs/design/platform/agent-execution.md).

@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:agp/desktop_capture.dart';
 import 'package:agp/desktop_capture_host.dart';
+import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_notes.dart';
+import 'package:agp/main.dart';
 import 'package:agp/ui/duo/duo_loader.dart';
 import 'package:agp/ui/duo/duo_mark.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
@@ -13,6 +15,7 @@ import 'package:agp/ui/motion/destination_fade.dart';
 import 'package:agp/ui/shell/agp_shell_header.dart';
 import 'package:agp/ui/shell/agp_sidebar.dart';
 import 'package:flutter/gestures.dart';
+import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -131,11 +134,6 @@ void main() {
                     onSelectDestination: (dest) =>
                         setState(() => selected = dest),
                     onToggleCollapsed: () {},
-                    onThemeModeChanged: (_) {},
-                    onImportText: () {},
-                    bookmarks: const [
-                      AgpBookmarkItem(turnId: 't1', title: 'Budget summary'),
-                    ],
                     recentMeetings: const [
                       AgpRecentMeetingItem(
                         meetingId: 'm1',
@@ -157,7 +155,12 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(selected, AgpDestination.chat);
-          expect(find.text('Import text'), findsOneWidget);
+          // Import, saved answers, the theme toggle and "On this device"
+          // moved out of the sidebar, so they add no focus stops here.
+          expect(find.text('Import text'), findsNothing);
+          expect(find.text('Saved answers'), findsNothing);
+          expect(find.text('On this device'), findsNothing);
+          expect(find.byIcon(Icons.brightness_auto_outlined), findsNothing);
 
           await tester.sendKeyEvent(LogicalKeyboardKey.tab);
           await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -191,7 +194,6 @@ void main() {
                   selected: selected,
                   collapsed: true,
                   onToggleCollapsed: () {},
-                  onThemeModeChanged: (_) {},
                   onSelectDestination: (dest) =>
                       setState(() => selected = dest),
                 ),
@@ -220,10 +222,7 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
 
-        String? openedBookmark;
         String? openedMeeting;
-        var imported = 0;
-        var themeMode = ThemeMode.system;
         var collapsed = false;
 
         await tester.pumpWidget(
@@ -236,10 +235,6 @@ void main() {
                   onToggleCollapsed: () =>
                       setState(() => collapsed = !collapsed),
                   onSelectDestination: (_) {},
-                  bookmarks: const [
-                    AgpBookmarkItem(turnId: 'turn-42', title: 'Q4 roadmap'),
-                  ],
-                  onOpenBookmark: (id) => openedBookmark = id,
                   recentMeetings: const [
                     AgpRecentMeetingItem(
                       meetingId: 'm-1',
@@ -267,10 +262,6 @@ void main() {
                     ),
                   ],
                   onOpenMeeting: (id) => openedMeeting = id,
-                  onImportText: () => imported++,
-                  themeMode: themeMode,
-                  onThemeModeChanged: (next) =>
-                      setState(() => themeMode = next),
                 ),
                 child: const SizedBox.expand(),
               ),
@@ -283,32 +274,22 @@ void main() {
         expect(find.text('Record'), findsNothing);
         expect(find.text('Recording'), findsNothing);
 
-        // Bookmarks & up to 5 recent meetings render and fire callbacks.
-        expect(find.text('Q4 roadmap'), findsOneWidget);
+        // Up to 5 recent meetings render and fire callbacks.
         expect(find.text('Release check'), findsOneWidget);
         expect(find.text('Sixth meeting should not show'), findsNothing);
 
-        await tester.tap(find.text('Q4 roadmap'));
         await tester.tap(find.text('Design critique'));
-        await tester.tap(find.text('Import text'));
         await tester.pumpAndSettle();
-
-        expect(openedBookmark, 'turn-42');
         expect(openedMeeting, 'm-1');
-        expect(imported, 1);
 
-        // Quick theme mode cycles system -> light -> dark -> system.
-        await tester.tap(find.byIcon(Icons.brightness_auto_outlined));
-        await tester.pumpAndSettle();
-        expect(themeMode, ThemeMode.light);
-
-        await tester.tap(find.byIcon(Icons.light_mode_outlined));
-        await tester.pumpAndSettle();
-        expect(themeMode, ThemeMode.dark);
-
-        await tester.tap(find.byIcon(Icons.dark_mode_outlined));
-        await tester.pumpAndSettle();
-        expect(themeMode, ThemeMode.system);
+        // The footer holds only Settings: saved answers, Import, the theme
+        // toggle and "On this device" now live in Ask, Meetings, Ctrl+K and
+        // Settings.
+        expect(find.text('Saved answers'), findsNothing);
+        expect(find.text('Import text'), findsNothing);
+        expect(find.text('On this device'), findsNothing);
+        expect(find.byIcon(Icons.brightness_auto_outlined), findsNothing);
+        expect(find.byIcon(Icons.lock_outline_rounded), findsNothing);
 
         // Collapse toggles sidebar width to collapsedWidth (68px).
         await tester.tap(find.byTooltip('Collapse sidebar'));
@@ -318,6 +299,71 @@ void main() {
         expect(sidebarBox.width, AgpSidebar.collapsedWidth);
       },
     );
+
+    testWidgets('Recent meetings lists the newest meeting first', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final dir = (await tester.runAsync(
+        () => Directory.systemTemp.createTemp('agp_recent_order_'),
+      ))!;
+      final c = (await tester.runAsync(() => DesktopController.open(dir)))!;
+      addTearDown(() async {
+        await tester.runAsync(c.close);
+        await tester.runAsync(() => dir.delete(recursive: true));
+      });
+      // Storage order (by id and by insertion) is a, b, c; dates are not.
+      final today = DateTime.utc(2026, 12, 4, 15);
+      const seeded = [
+        ('a-oldest', 'Oldest planning', 10),
+        ('b-newest', 'Newest launch review', 0),
+        ('c-middle', 'Middle design sync', 5),
+      ];
+      await tester.runAsync(() async {
+        for (final (id, title, daysAgo) in seeded) {
+          final start = today.subtract(Duration(days: daysAgo));
+          await c.memory.ingestMeetingSource(
+            Meeting(id: id, title: title, startedAt: start, timezone: 'UTC'),
+            SourceInput(
+              eventId: 'ev-$id',
+              sourceId: 'import/$id/0',
+              revision: 1,
+              kind: SourceKind.transcript,
+              content: 'Notes for $title.',
+              recordedAt: start,
+              ingestedAt: start,
+              meetingId: id,
+              finalized: true,
+            ),
+          );
+        }
+        await c.refresh();
+      });
+      expect(
+        c.meetings.map((m) => m.id),
+        isNot(['b-newest', 'c-middle', 'a-oldest']),
+      );
+
+      await tester.pumpWidget(AgpApp(controller: c));
+      await tester.pumpAndSettle();
+
+      double top(String title) => tester
+          .getTopLeft(
+            find.descendant(
+              of: find.byType(AgpSidebar),
+              matching: find.text(title),
+            ),
+          )
+          .dy;
+      expect(top('Newest launch review'), lessThan(top('Middle design sync')));
+      expect(top('Middle design sync'), lessThan(top('Oldest planning')));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
 
     testWidgets(
       'AgpShellLayout preserves child TextField state across 360x540 -> 1280x900 resize',
@@ -597,7 +643,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Audio capture'), findsOneWidget);
+        expect(find.text('Record a meeting'), findsOneWidget);
         expect(find.text('Auto-detect meetings'), findsOneWidget);
         expect(controller.autoStart, isFalse);
 
@@ -1010,16 +1056,8 @@ void main() {
                         selected: AgpDestination.chat,
                         onSelectDestination: (_) {},
                         onToggleCollapsed: () {},
-                        onThemeModeChanged: (_) {},
-                        onImportText: () {},
                         capture: supportedHost,
                         captureController: controller,
-                        bookmarks: const [
-                          AgpBookmarkItem(
-                            turnId: 't1',
-                            title: 'Long bookmarked answer title that clips',
-                          ),
-                        ],
                         recentMeetings: const [
                           AgpRecentMeetingItem(
                             meetingId: 'm1',

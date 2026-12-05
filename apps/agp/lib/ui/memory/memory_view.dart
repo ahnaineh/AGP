@@ -5,10 +5,11 @@ import '../../desktop_notes_dialog.dart';
 import '../../desktop_personal_memory.dart';
 import '../../desktop_personal_memory_dialog.dart'
     show PersonalMemoryLearningTile;
+import '../settings/settings_kit.dart';
 import '../theme/agp_theme_tokens.dart';
 import '../duo/duo_mark.dart';
 
-/// Top-level Personal Memory workspace promoted out of Settings.
+/// Personal Memory: shown as Settings › Memory, or on its own.
 ///
 /// Offers searchable, topic-grouped cards with inline add, inline edit,
 /// version history restore, confirmed forget/delete, and the sharing toggle.
@@ -19,10 +20,15 @@ class MemoryView extends StatefulWidget {
     super.key,
     required this.controller,
     this.onOpenConnections,
+    this.embedded = false,
   });
 
   final DesktopController controller;
   final VoidCallback? onOpenConnections;
+
+  /// Lays the page out as a Settings section: a Settings page header and no
+  /// scroll view of its own, because Settings scrolls the page.
+  final bool embedded;
 
   @override
   State<MemoryView> createState() => _MemoryViewState();
@@ -218,6 +224,176 @@ class _MemoryViewState extends State<MemoryView> {
         final standaloneTitles = c.notes.standaloneNoteTitles;
         final currentCount = all.where((e) => e.current).length;
 
+        final children = <Widget>[
+          if (widget.embedded)
+            ..._buildSettingsHeader(context, currentCount)
+          else
+            _buildHeader(context, currentCount),
+          if (standaloneTitles.isNotEmpty) ...[
+            SizedBox(height: tokens.spaceMd),
+            Text(
+              'Notes from expired meetings',
+              style: theme.textTheme.titleMedium,
+            ),
+            for (final entry in standaloneTitles.entries)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(entry.value),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  await showMeetingNotes(
+                    context,
+                    c.notes,
+                    memory: c.memory,
+                    meetingId: entry.key,
+                    title: entry.value,
+                  );
+                  if (mounted) setState(() {});
+                },
+              ),
+          ],
+          SizedBox(height: tokens.spaceMd),
+          _buildConsentAndBanner(
+            context,
+            connected: connected,
+            enabled: enabled,
+          ),
+          if (_actionError case final error?) ...[
+            SizedBox(height: tokens.spaceMd),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: tokens.dangerSoft,
+                borderRadius: BorderRadius.circular(tokens.radiusMd),
+                border: Border.all(
+                  color: tokens.danger.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Padding(
+                padding: EdgeInsets.all(tokens.spaceMd),
+                child: Text(
+                  error,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: tokens.danger,
+                  ),
+                ),
+              ),
+            ),
+          ],
+          if (_adding) ...[
+            SizedBox(height: tokens.spaceMd),
+            _buildAddCard(context),
+          ],
+          SizedBox(height: tokens.spaceMd),
+          _buildSearchAndFilters(
+            context,
+            allTopics: allTopics,
+            activeTopic: activeTopic,
+          ),
+          SizedBox(height: tokens.spaceLg),
+          if (all.isEmpty)
+            _buildEmptyState(context)
+          else if (visibleGroups.isEmpty && visibleOrphans.isEmpty)
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: tokens.spaceXl),
+              child: Center(
+                child: Text(
+                  'No personal memories match your search.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: tokens.textMuted,
+                  ),
+                ),
+              ),
+            )
+          else ...[
+            for (final topic in visibleGroups.keys) ...[
+              Padding(
+                padding: EdgeInsets.only(
+                  top: tokens.spaceSm,
+                  bottom: tokens.spaceSm,
+                ),
+                child: Row(
+                  children: [
+                    Text(
+                      topic.isEmpty ? 'General' : topic,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                    SizedBox(width: tokens.spaceSm),
+                    Text(
+                      '${visibleGroups[topic]!.length}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: tokens.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              for (final entry in visibleGroups[topic]!)
+                Padding(
+                  padding: EdgeInsets.only(bottom: tokens.spaceSm),
+                  child: _MemoryEntryCard(
+                    entry: entry,
+                    history: _history(entry, all),
+                    editing: _editingId == entry.id,
+                    onStartEdit: () => setState(() {
+                      _editingId = entry.id;
+                      _adding = false;
+                    }),
+                    onCancelEdit: () => setState(() => _editingId = null),
+                    onSaveEdit: (statement, topic) => _mutate(() {
+                      c.editPersonalMemory(entry.id, statement, topic);
+                      _editingId = null;
+                    }),
+                    onRestore: (id) =>
+                        _mutate(() => c.restorePersonalMemory(id)),
+                    onForget: _confirmForget,
+                  ),
+                ),
+            ],
+            if (visibleOrphans.isNotEmpty) ...[
+              Padding(
+                padding: EdgeInsets.only(
+                  top: tokens.spaceMd,
+                  bottom: tokens.spaceSm,
+                ),
+                child: Text(
+                  'Replaced',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: tokens.textMuted,
+                  ),
+                ),
+              ),
+              for (final entry in visibleOrphans)
+                Padding(
+                  padding: EdgeInsets.only(bottom: tokens.spaceSm),
+                  child: _MemoryEntryCard(
+                    entry: entry,
+                    history: const [],
+                    editing: _editingId == entry.id,
+                    onStartEdit: () => setState(() {
+                      _editingId = entry.id;
+                      _adding = false;
+                    }),
+                    onCancelEdit: () => setState(() => _editingId = null),
+                    onSaveEdit: (statement, topic) => _mutate(() {
+                      c.editPersonalMemory(entry.id, statement, topic);
+                      _editingId = null;
+                    }),
+                    onRestore: (id) =>
+                        _mutate(() => c.restorePersonalMemory(id)),
+                    onForget: _confirmForget,
+                  ),
+                ),
+            ],
+          ],
+        ];
+        if (widget.embedded) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          );
+        }
         return Material(
           color: tokens.canvas,
           child: Center(
@@ -232,190 +408,7 @@ class _MemoryViewState extends State<MemoryView> {
                       tokens.spaceLg,
                       tokens.spaceXl,
                     ),
-                    sliver: SliverList.list(
-                      children: [
-                        _buildHeader(context, currentCount),
-                        if (standaloneTitles.isNotEmpty) ...[
-                          SizedBox(height: tokens.spaceMd),
-                          Text(
-                            'Notes from expired meetings',
-                            style: theme.textTheme.titleMedium,
-                          ),
-                          for (final entry in standaloneTitles.entries)
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(entry.value),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: () async {
-                                await showMeetingNotes(
-                                  context,
-                                  c.notes,
-                                  memory: c.memory,
-                                  meetingId: entry.key,
-                                  title: entry.value,
-                                );
-                                if (mounted) setState(() {});
-                              },
-                            ),
-                        ],
-                        SizedBox(height: tokens.spaceMd),
-                        _buildConsentAndBanner(
-                          context,
-                          connected: connected,
-                          enabled: enabled,
-                        ),
-                        if (_actionError case final error?) ...[
-                          SizedBox(height: tokens.spaceMd),
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: tokens.dangerSoft,
-                              borderRadius: BorderRadius.circular(
-                                tokens.radiusMd,
-                              ),
-                              border: Border.all(
-                                color: tokens.danger.withValues(alpha: 0.35),
-                              ),
-                            ),
-                            child: Padding(
-                              padding: EdgeInsets.all(tokens.spaceMd),
-                              child: Text(
-                                error,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: tokens.danger,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                        if (_adding) ...[
-                          SizedBox(height: tokens.spaceMd),
-                          _buildAddCard(context),
-                        ],
-                        SizedBox(height: tokens.spaceMd),
-                        _buildSearchAndFilters(
-                          context,
-                          allTopics: allTopics,
-                          activeTopic: activeTopic,
-                        ),
-                        SizedBox(height: tokens.spaceLg),
-                        if (all.isEmpty)
-                          _buildEmptyState(context)
-                        else if (visibleGroups.isEmpty &&
-                            visibleOrphans.isEmpty)
-                          Padding(
-                            padding: EdgeInsets.symmetric(
-                              vertical: tokens.spaceXl,
-                            ),
-                            child: Center(
-                              child: Text(
-                                'No personal memories match your search.',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: tokens.textMuted,
-                                ),
-                              ),
-                            ),
-                          )
-                        else ...[
-                          for (final topic in visibleGroups.keys) ...[
-                            Padding(
-                              padding: EdgeInsets.only(
-                                top: tokens.spaceSm,
-                                bottom: tokens.spaceSm,
-                              ),
-                              child: Row(
-                                children: [
-                                  Text(
-                                    topic.isEmpty ? 'General' : topic,
-                                    style: theme.textTheme.titleSmall?.copyWith(
-                                      color: tokens.textSecondary,
-                                    ),
-                                  ),
-                                  SizedBox(width: tokens.spaceSm),
-                                  Text(
-                                    '${visibleGroups[topic]!.length}',
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: tokens.textMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            for (final entry in visibleGroups[topic]!)
-                              Padding(
-                                padding: EdgeInsets.only(
-                                  bottom: tokens.spaceSm,
-                                ),
-                                child: _MemoryEntryCard(
-                                  entry: entry,
-                                  history: _history(entry, all),
-                                  editing: _editingId == entry.id,
-                                  onStartEdit: () => setState(() {
-                                    _editingId = entry.id;
-                                    _adding = false;
-                                  }),
-                                  onCancelEdit: () =>
-                                      setState(() => _editingId = null),
-                                  onSaveEdit: (statement, topic) => _mutate(() {
-                                    c.editPersonalMemory(
-                                      entry.id,
-                                      statement,
-                                      topic,
-                                    );
-                                    _editingId = null;
-                                  }),
-                                  onRestore: (id) => _mutate(
-                                    () => c.restorePersonalMemory(id),
-                                  ),
-                                  onForget: _confirmForget,
-                                ),
-                              ),
-                          ],
-                          if (visibleOrphans.isNotEmpty) ...[
-                            Padding(
-                              padding: EdgeInsets.only(
-                                top: tokens.spaceMd,
-                                bottom: tokens.spaceSm,
-                              ),
-                              child: Text(
-                                'Replaced',
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  color: tokens.textMuted,
-                                ),
-                              ),
-                            ),
-                            for (final entry in visibleOrphans)
-                              Padding(
-                                padding: EdgeInsets.only(
-                                  bottom: tokens.spaceSm,
-                                ),
-                                child: _MemoryEntryCard(
-                                  entry: entry,
-                                  history: const [],
-                                  editing: _editingId == entry.id,
-                                  onStartEdit: () => setState(() {
-                                    _editingId = entry.id;
-                                    _adding = false;
-                                  }),
-                                  onCancelEdit: () =>
-                                      setState(() => _editingId = null),
-                                  onSaveEdit: (statement, topic) => _mutate(() {
-                                    c.editPersonalMemory(
-                                      entry.id,
-                                      statement,
-                                      topic,
-                                    );
-                                    _editingId = null;
-                                  }),
-                                  onRestore: (id) => _mutate(
-                                    () => c.restorePersonalMemory(id),
-                                  ),
-                                  onForget: _confirmForget,
-                                ),
-                              ),
-                          ],
-                        ],
-                      ],
-                    ),
+                    sliver: SliverList.list(children: children),
                   ),
                 ],
               ),
@@ -424,6 +417,36 @@ class _MemoryViewState extends State<MemoryView> {
         );
       },
     );
+  }
+
+  /// The Settings › Memory header: the page title, then the count and Add.
+  List<Widget> _buildSettingsHeader(BuildContext context, int currentCount) {
+    final theme = Theme.of(context);
+    final tokens = AgpThemeTokens.of(context);
+    return [
+      const SettingsPageHeader(
+        title: 'Memory',
+        subtitle: 'Facts about you that Duo can use in Ask.',
+      ),
+      SizedBox(height: tokens.spaceMd),
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              currentCount == 1 ? '1 saved' : '$currentCount saved',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: tokens.textSecondary,
+              ),
+            ),
+          ),
+          FilledButton.icon(
+            onPressed: _adding ? null : _openAddComposer,
+            icon: const Icon(Icons.add, size: 18),
+            label: const Text('Add memory'),
+          ),
+        ],
+      ),
+    ];
   }
 
   Widget _buildHeader(BuildContext context, int currentCount) {

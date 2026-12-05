@@ -45,7 +45,6 @@ import 'ui/heads_up/heads_up_settings.dart';
 import 'ui/heads_up/heads_up_style.dart';
 import 'ui/meetings/meeting_import_sheet.dart';
 import 'ui/meetings/meetings_workspace.dart';
-import 'ui/memory/memory_view.dart';
 import 'ui/preferences/ui_preferences.dart';
 import 'ui/preferences/ui_preferences_store.dart';
 import 'ui/recording/floating_recording_pill.dart';
@@ -809,6 +808,8 @@ class _DesktopShellState extends State<DesktopShell>
 
   Future<bool> _selectDestination(AgpDestination destination) async {
     if (destination == AgpDestination.settings) return _openSettings();
+    // Memory lives in Settings; Ctrl+3, Find and the sidebar still open it.
+    if (destination == AgpDestination.memory) return _openMemory();
     if (_destination == AgpDestination.meetings &&
         destination != AgpDestination.meetings &&
         !await c.confirmTranscriptNavigation()) {
@@ -910,7 +911,10 @@ class _DesktopShellState extends State<DesktopShell>
           openMemory: () => _selectDestination(AgpDestination.memory),
           openSettings: _openSettings,
           openConnections: _openConnections,
-          showBookmarks: () => _openBookmarkFromSidebar(''),
+          showBookmarks: _showSavedAnswers,
+          themeMode: widget.uiPreferences.preferences.themeMode,
+          setThemeMode: (mode) =>
+              unawaited(widget.uiPreferences.setThemeMode(mode)),
           startRecording: controls == null || controls.canStop
               ? null
               : _startRecordingFromFind,
@@ -999,6 +1003,15 @@ class _DesktopShellState extends State<DesktopShell>
   Future<void> _connectModel() =>
       showConnectSheet(context, c, onOpenSettings: _openConnections);
 
+  /// Opens Settings › Memory.
+  Future<bool> _openMemory() async {
+    if (!await _openSettings() || !mounted) return false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _settingsKey.currentState?.openMemory();
+    });
+    return true;
+  }
+
   Future<void> _import() async {
     final capture = widget.capture;
     final speech = _speech;
@@ -1071,7 +1084,7 @@ class _DesktopShellState extends State<DesktopShell>
     });
   }
 
-  Future<void> _openBookmarkFromSidebar(String turnId) async {
+  Future<void> _showSavedAnswers() async {
     if (!await _selectDestination(AgpDestination.chat) || !mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -1302,32 +1315,17 @@ class _DesktopShellState extends State<DesktopShell>
     return meetings.values.toList();
   }
 
-  List<AgpBookmarkItem> _sidebarBookmarks() {
-    final timelineTurns = c.timeline.whereType<SavedTurn>().toList();
-    final turns = timelineTurns.length > c.turns.length
-        ? timelineTurns
-        : c.turns;
-    return turns
-        .where((turn) => turn.bookmarked)
-        .toList()
-        .reversed
-        .take(5)
-        .map(
-          (turn) => AgpBookmarkItem(
-            turnId: turn.runId,
-            title: turn.question.trim().isEmpty
-                ? 'Saved answer'
-                : turn.question.trim(),
-          ),
-        )
-        .toList();
-  }
-
   List<AgpRecentMeetingItem> _sidebarRecentMeetings() {
     final capture = widget.capture;
     final activeId = capture?.activeMeetingId;
     final transcribingId = _speech?.jobRecording;
-    return _libraryMeetings.take(5).map((meeting) {
+    // Newest first, the same order as the Meetings list.
+    final newest = _libraryMeetings
+      ..sort((a, b) {
+        final date = b.startedAt.compareTo(a.startedAt);
+        return date == 0 ? a.id.compareTo(b.id) : date;
+      });
+    return newest.take(5).map((meeting) {
       final state = activeId == recordingIdForMeeting(meeting)
           ? capture?.controls.state
           : null;
@@ -1442,19 +1440,13 @@ class _DesktopShellState extends State<DesktopShell>
                       collapsed: prefs.sidebarCollapsed,
                       onToggleCollapsed: () =>
                           unawaited(widget.uiPreferences.toggleSidebar()),
-                      bookmarks: _sidebarBookmarks(),
-                      onOpenBookmark: _openBookmarkFromSidebar,
                       recentMeetings: _sidebarRecentMeetings(),
                       onOpenMeeting: (id) =>
                           unawaited(_openMeetingFromSidebar(id)),
-                      onImportText: c.busy ? null : _import,
                       onAskOrFind: () => unawaited(_openFind()),
                       capture: widget.capture,
                       onOpenLiveMeeting: _openLiveMeeting,
                       openRecordOptions: _recordOptions,
-                      themeMode: prefs.themeMode,
-                      onThemeModeChanged: (mode) =>
-                          unawaited(widget.uiPreferences.setThemeMode(mode)),
                     ),
                     bottomBar: widget.capture == null
                         ? null
@@ -1558,7 +1550,6 @@ class _DesktopShellState extends State<DesktopShell>
                                             ? null
                                             : _recordMeeting,
                                         onAct: act,
-                                        showImportButton: false,
                                         highlightedSourceId:
                                             _highlightedSourceId,
                                         highlightedRevision:
@@ -1575,12 +1566,6 @@ class _DesktopShellState extends State<DesktopShell>
                                             setState(
                                               () => _liveTranscriptOpen = value,
                                             ),
-                                      ),
-                                    if (!_settingsOpen &&
-                                        _destination == AgpDestination.memory)
-                                      MemoryView(
-                                        controller: c,
-                                        onOpenConnections: _openConnections,
                                       ),
                                   ],
                                 ),
@@ -1661,8 +1646,8 @@ class _DesktopShellState extends State<DesktopShell>
                           resetWorkspace: widget.reopenWorkspace == null
                               ? null
                               : _resetWorkspace,
-                          onOpenMemory: () =>
-                              _selectDestination(AgpDestination.memory),
+                          onOpenHeadsUpReview: () =>
+                              unawaited(_openHeadsUp(null)),
                           updater: widget.updater,
                           leave: () => setState(() => _settingsOpen = false),
                         ),

@@ -3,7 +3,7 @@
 // what reached Slack, Calendar, an MCP server and the web search service.
 // Every service is a local fake; nothing leaves the machine.
 //
-// Evidence for docs/security/threat-model.md ("Verified from final state").
+// Evidence for docs/design/security/threat-model.md ("Verified from final state").
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

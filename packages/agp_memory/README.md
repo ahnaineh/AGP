@@ -17,4 +17,4 @@ Future<void> printEvidence(MemoryStore store, String runId, String query) async 
 }
 ```
 
-Pass an open store that already contains sources. From this directory, run `dart pub get --enforce-lockfile` and `dart test`. Use `dart run agp_memory eval-retrieval --benchmark /path/to/benchmark` for a retrieval benchmark. See the [benchmark guide](../../docs/subsystems/memory/evaluation.md).
+Pass an open store that already contains sources. From this directory, run `dart pub get --enforce-lockfile` and `dart test`. Use `dart run agp_memory eval-retrieval --benchmark /path/to/benchmark` for a retrieval benchmark. See the [benchmark guide](../../docs/evaluation/retrieval.md).

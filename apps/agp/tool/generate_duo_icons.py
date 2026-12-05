@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate Duo's app icons from the quote-pair logo geometry.
 
-The source of truth is docs/design/duo/logo/quote-pair/duo-app-icon.svg. This
+The source of truth is docs/visual/duo/logo/quote-pair/duo-app-icon.svg. This
 script redraws the same shapes with Pillow (no SVG renderer needed) at 8x
 supersampling, so every size is drawn for its pixel grid:
 

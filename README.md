@@ -40,7 +40,7 @@ In short: **local like the privacy-first apps, but with an agent whose answers a
 
 Otherwise, follow these steps in order. Steps 1 and 3 need no API key.
 
-The full write-up, with every claim linked to its data, is the [technical report](docs/report.md).
+The full write-up, with every claim linked to its data, is the [technical report](docs/report.md). For a criterion-by-criterion view, see the [rubric self-assessment](docs/course/self-assessment.md) (what each 5 asks for, and our evidence) and the [rubric evidence index](docs/rubric-evidence.md) (where each piece of evidence is, and how to check it in 5 minutes).
 
 ### 1. Read the headline result
 
@@ -60,8 +60,8 @@ The paired difference is **+0.345 points per question (95% interval +0.271 to +0
 | Replication with a different model family (GPT on a ChatGPT plan): agent 0.75–0.82 vs single retrieval 0.50 on AMI | [eval/results/2026-12-05-chatgpt-plan](eval/results/2026-12-05-chatgpt-plan/README.md) |
 | Independent rerun by a team member who did not write the harness: 660/660 rows matched, $0 | [eval/results/2026-12-03-independent-rerun](eval/results/2026-12-03-independent-rerun/README.md) |
 | Failure Matrix: 7 real failures on the Windows build | [eval/results/2026-12-04-failure-matrix](eval/results/2026-12-04-failure-matrix/README.md) |
-| Prompt-injection threat model and tests | [docs/security/threat-model.md](docs/security/threat-model.md), [eval/benchmarks/injection](eval/benchmarks/injection) |
-| User interviews | [docs/product/user-evidence](docs/product/user-evidence/user-evidence.md) |
+| Prompt-injection threat model and tests | [docs/design/security/threat-model.md](docs/design/security/threat-model.md), [eval/benchmarks/injection](eval/benchmarks/injection) |
+| User interviews | [docs/research/user-evidence](docs/research/user-evidence/user-evidence.md) |
 | When the user can accept an answer and when to review it (threshold applied to fresh cases) | [eval/results/2026-12-05-acceptance-threshold](eval/results/2026-12-05-acceptance-threshold/README.md) |
 | Heads Up calendar cases (English, Arabic, French) | [eval/heads_up](eval/heads_up/README.md) |
 | How the evaluation tools work | [eval/README.md](eval/README.md) |

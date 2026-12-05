@@ -1192,15 +1192,31 @@ Followed by a summary line.
           await tester.tap(find.byTooltip('Copy answer').first);
           expect(copied, 'Example reply');
 
-          final earlier = find.text('earlier-model');
-          final current = find.text(
-            'current-offline-model-with-a-long-identifier',
-          );
           const earlierDetails =
               'openai / earlier-model\n2 model calls\n11 tool calls';
           const currentDetails =
               'openai / current-offline-model-with-a-long-identifier'
               '\n2 model calls\n3 tool calls\n1 recovered mistake';
+          // The raw model id lives only in the details tooltip now.
+          expect(find.text('earlier-model'), findsNothing);
+          expect(
+            find.text('current-offline-model-with-a-long-identifier'),
+            findsNothing,
+          );
+          expect(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is Semantics &&
+                  widget.properties.label == 'Model details: earlier-model',
+            ),
+            findsOneWidget,
+          );
+          Finder detailsIcon(String details) => find.descendant(
+            of: find.byTooltip(details),
+            matching: find.byIcon(Icons.info_outline_rounded),
+          );
+          final earlier = detailsIcon(earlierDetails);
+          final current = detailsIcon(currentDetails);
 
           await tester.ensureVisible(earlier);
           await tester.tap(earlier);
@@ -1215,6 +1231,192 @@ Followed by a summary line.
           await tester.sendKeyEvent(LogicalKeyboardKey.enter);
           await tester.pumpAndSettle();
           expect(find.text(currentDetails), findsOneWidget);
+          Tooltip.dismissAllToolTips();
+          await tester.pumpAndSettle();
+
+          // A screen reader sees one button with the model label, and its
+          // tap action opens the same details.
+          final semantics = tester.ensureSemantics();
+          final node = tester.getSemantics(
+            find.bySemanticsLabel('Model details: earlier-model'),
+          );
+          expect(
+            node.getSemanticsData().hasAction(SemanticsAction.tap),
+            isTrue,
+          );
+          tester.semantics.tap(
+            find.semantics.byLabel('Model details: earlier-model'),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text(earlierDetails), findsOneWidget);
+          semantics.dispose();
+          Tooltip.dismissAllToolTips();
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
+
+      testWidgets(
+        'Ask header shows New question and the Saved answers toggle',
+        (tester) async {
+          tester.view.physicalSize = const Size(1280, 900);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          final meeting = Meeting(
+            id: 'meeting-scope',
+            title: 'Roadmap review',
+            startedAt: DateTime.utc(2026, 11, 3, 14),
+            timezone: 'UTC',
+          );
+          await tester.runAsync(
+            () => c.importTranscript(
+              meeting: meeting,
+              sourceId: 'src-roadmap',
+              revision: 1,
+              text: 'Alice: The roadmap ships in March.',
+            ),
+          );
+          final answer = jsonEncode({
+            'version': 2,
+            'text': 'It ships in March.',
+            'provider': 'openai',
+            'model': 'offline-model',
+            'modelCalls': 1,
+            'toolCalls': 0,
+            'sourceSequence': 0,
+            'evidence': <Object?>[],
+          });
+          c.turns = [
+            SavedTurn('saved', 'When does the roadmap ship?')
+              ..status = RunStatus.succeeded
+              ..bookmarked = true
+              ..encodedAnswer = answer,
+            SavedTurn('plain', 'Who owns the roadmap?')
+              ..status = RunStatus.succeeded
+              ..encodedAnswer = answer,
+          ];
+          c.timeline = [...c.turns];
+
+          final chatKey = GlobalKey<ChatViewState>();
+          final questionCtrl = TextEditingController();
+          final questionFocus = FocusNode();
+          addTearDown(questionCtrl.dispose);
+          addTearDown(questionFocus.dispose);
+          await tester.pumpWidget(
+            wrapApp(
+              Builder(
+                builder: (context) => ChatView(
+                  key: chatKey,
+                  controller: c,
+                  questionController: questionCtrl,
+                  questionFocus: questionFocus,
+                  onAct: (action) => runAct(context, action),
+                  onOpenConnections: () {},
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final newQuestion = find.byKey(ChatView.newQuestionKey);
+          expect(newQuestion, findsOneWidget);
+          expect(find.text('New question'), findsOneWidget);
+
+          // Saved: the header toggle shows only saved answers, then all.
+          await tester.tap(find.text('Saved answers (1)'));
+          await tester.pumpAndSettle();
+          expect(find.text('Saved answers'), findsOneWidget);
+          expect(find.text('Who owns the roadmap?'), findsNothing);
+          await tester.tap(find.text('Saved answers (1)'));
+          await tester.pumpAndSettle();
+          expect(find.text('Who owns the roadmap?'), findsOneWidget);
+
+          // New question clears the meeting scope and the saved view, and
+          // focuses the composer, the same as Ctrl+K "New chat".
+          chatKey.currentState!.scopeMeeting(meeting.id);
+          chatKey.currentState!.showBookmarks();
+          await tester.pumpAndSettle();
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pump();
+          expect(find.byTooltip('Clear meeting scope'), findsOneWidget);
+          expect(questionFocus.hasFocus, isFalse);
+
+          await tester.tap(newQuestion);
+          await tester.pumpAndSettle();
+          expect(find.byTooltip('Clear meeting scope'), findsNothing);
+          expect(find.text('All meetings'), findsOneWidget);
+          expect(find.text('Saved answers'), findsNothing);
+          expect(questionFocus.hasFocus, isTrue);
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
+
+      testWidgets(
+        'Ask header actions fit at 360 px with Latest, Saved and New question',
+        (tester) async {
+          tester.view.physicalSize = const Size(360, 640);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          c.turns = [
+            for (var i = 1; i <= 30; i++)
+              SavedTurn('narrow-$i', 'Narrow question $i')
+                ..status = RunStatus.cancelled
+                ..bookmarked = i == 1,
+          ];
+          c.timeline = [...c.turns];
+
+          final questionCtrl = TextEditingController();
+          final questionFocus = FocusNode();
+          addTearDown(questionCtrl.dispose);
+          addTearDown(questionFocus.dispose);
+          await tester.pumpWidget(
+            wrapApp(
+              Builder(
+                builder: (context) => ChatView(
+                  controller: c,
+                  questionController: questionCtrl,
+                  questionFocus: questionFocus,
+                  onAct: (action) => runAct(context, action),
+                  onOpenConnections: () {},
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          // Scroll back through history so the Latest pill shows too.
+          await tester.drag(
+            find.byKey(const PageStorageKey('conversation')),
+            const Offset(0, 400),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Latest'), findsOneWidget);
+
+          // At this width Saved and New question are icon buttons whose
+          // tooltips carry the names.
+          expect(find.byKey(ChatView.savedAnswersKey), findsOneWidget);
+          expect(find.byKey(ChatView.newQuestionKey), findsOneWidget);
+          expect(find.byTooltip('Saved answers (1)'), findsOneWidget);
+          expect(find.byTooltip('New question'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+          final header = tester.getRect(find.byKey(ChatView.newQuestionKey));
+          expect(header.right, lessThanOrEqualTo(360));
+
+          await tester.tap(find.byKey(ChatView.savedAnswersKey));
+          await tester.pumpAndSettle();
+          expect(find.text('Saved answers'), findsOneWidget);
+          expect(find.text('Narrow question 30'), findsNothing);
+
+          await tester.tap(find.byKey(ChatView.newQuestionKey));
+          await tester.pumpAndSettle();
+          expect(find.text('Saved answers'), findsNothing);
+          expect(questionFocus.hasFocus, isTrue);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox());
         },

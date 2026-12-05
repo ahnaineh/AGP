@@ -9,7 +9,7 @@ that the user joined a meeting.
 
 Backends: [agp_capture_linux](../agp_capture_linux/README.md) (PipeWire) and
 `WindowsCapture` in the desktop app (WASAPI, see the
-[Windows capture guide](../../docs/subsystems/capture/windows.md)).
+[Windows capture guide](../../docs/design/subsystems/capture/windows.md)).
 
 ```dart
 import 'package:agp_capture/agp_capture.dart';

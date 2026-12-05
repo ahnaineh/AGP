@@ -2,7 +2,7 @@
 // DesktopController, and the real chat widgets show the outcome.
 //
 // Set AGP_INTERFACE_FAILURE_SCREENS to a directory to also write the PNGs in
-// docs/evidence/interface-failures. Normal runs write nothing.
+// docs/evaluation/interface-failures. Normal runs write nothing.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -306,7 +306,18 @@ void main() {
         expect(find.textContaining(_bookingLine), findsWidgets);
         expect(find.textContaining('Historical citation'), findsNothing);
         // The reply footer counts the recovered mistake.
-        final footerModel = find.text('explicit-model-id').first;
+        final footerModel = find
+            .descendant(
+              of: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Semantics &&
+                    (widget.properties.label ?? '').startsWith(
+                      'Model details: ',
+                    ),
+              ),
+              matching: find.byType(IconButton),
+            )
+            .first;
         await tester.tap(footerModel);
         await settle(tester);
         expect(find.textContaining('1 recovered mistake'), findsOneWidget);
