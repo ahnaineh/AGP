@@ -23,6 +23,34 @@ typedef _Route = (CaptureTargetKind, int, int, int);
 _Route _identity(CaptureTarget target) =>
     (target.kind, target.serverCookie, target.nodeSerial, target.channels);
 
+/// The audio Duo offers before the first recording: the default microphone,
+/// plus what others say. That is the system audio on Windows, or on Linux the
+/// stream of the meeting app Duo noticed, or the only stream playing.
+/// Nothing is saved until the person presses Start.
+List<CaptureTarget> suggestedCaptureTargets(
+  List<CaptureTarget> targets, {
+  String? meetingApplication,
+}) {
+  bool isDefault(CaptureTarget target) => target.label.endsWith('(default)');
+  List<CaptureTarget> of(CaptureTargetKind kind) =>
+      targets.where((target) => target.kind == kind).toList();
+  final microphones = of(CaptureTargetKind.microphone);
+  final playback = of(CaptureTargetKind.playbackStream);
+  final app = meetingApplication?.trim().toLowerCase();
+  bool fromApp(CaptureTarget target) =>
+      app != null &&
+      app.isNotEmpty &&
+      ((target.application?.toLowerCase().contains(app) ?? false) ||
+          target.label.toLowerCase().contains(app));
+  final microphone =
+      microphones.where(isDefault).firstOrNull ?? microphones.firstOrNull;
+  final others =
+      playback.where(fromApp).firstOrNull ??
+      playback.where(isDefault).firstOrNull ??
+      (playback.length == 1 ? playback.single : null);
+  return [?microphone, ?others];
+}
+
 /// Owns selected routes, detection, recordings, and the workspace media catalog.
 final class DesktopCaptureHost extends ChangeNotifier {
   DesktopCaptureHost._(
@@ -210,6 +238,12 @@ final class DesktopCaptureHost extends ChangeNotifier {
   List<CaptureTarget> get selectedTargets =>
       targets.where((target) => _selected.contains(_identity(target))).toList();
   bool get hasSelection => _selected.isNotEmpty;
+
+  /// See [suggestedCaptureTargets].
+  List<CaptureTarget> get suggestedTargets => suggestedCaptureTargets(
+    targets,
+    meetingApplication: controls.offer?.application,
+  );
   bool get needsReselection =>
       hasSelection && selectedTargets.length != _selected.length;
   bool get audioAvailable => _discovery?.audioProbeAvailable ?? false;

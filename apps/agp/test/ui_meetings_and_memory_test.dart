@@ -340,7 +340,8 @@ void main() {
       );
     }
     expect(find.text('Recording'), findsNothing);
-    expect(find.text('Recording paused'), findsOneWidget);
+    // No banner: "Paused" in the meta line, the pill and Record say it.
+    expect(find.text('Recording paused'), findsNothing);
     expect(find.textContaining('Recording in progress'), findsNothing);
     expect(find.textContaining('Microphone · Speaker'), findsNothing);
     await _capture(

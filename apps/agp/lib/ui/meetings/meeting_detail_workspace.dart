@@ -36,7 +36,8 @@ import '../../transcript_limits.dart';
 import '../export/export_file.dart';
 import '../export/export_menu.dart';
 import '../preferences/ui_preferences.dart';
-import '../recording/audio_popover.dart' show formatRecordingDuration;
+import '../recording/audio_popover.dart'
+    show AgpLiveRecordingDot, formatRecordingDuration;
 import '../preferences/ui_preferences_store.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'meeting_facts.dart';
@@ -1865,7 +1866,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
             ),
             const SizedBox(width: 4),
             Text(
-              status,
+              status == 'Recording' ? 'Live' : status,
               style: metaStyle?.copyWith(
                 color: statusColor,
                 fontWeight: FontWeight.w600,
@@ -2196,6 +2197,19 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       builder: (context, _) {
         final active = capture.activeMeetingId != null;
         final state = capture.controls.state;
+        // This meeting is live: "● Live" in the meta line says so, and the
+        // pill holds the controls, so no banner here.
+        if (active &&
+            _isActiveRecording &&
+            const {
+              DesktopCaptureState.starting,
+              DesktopCaptureState.recording,
+              DesktopCaptureState.pausing,
+              DesktopCaptureState.paused,
+              DesktopCaptureState.resuming,
+            }.contains(state)) {
+          return const SizedBox.shrink();
+        }
         if (!active &&
             _recordedAudioFor != widget.meeting.id &&
             capture.canConfigure) {

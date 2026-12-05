@@ -55,6 +55,8 @@ class ChatView extends StatefulWidget {
     required this.questionFocus,
     required this.onAct,
     required this.onOpenConnections,
+    this.onConnectModel,
+    this.onChooseAudio,
     this.capture,
     this.uiPreferences,
     this.onOpenMeetings,
@@ -71,6 +73,13 @@ class ChatView extends StatefulWidget {
   final FocusNode questionFocus;
   final Future<void> Function(Future<void> Function()) onAct;
   final VoidCallback onOpenConnections;
+
+  /// First-run Connect: opens the connect sheet in place. Falls back to
+  /// [onOpenConnections] when null.
+  final VoidCallback? onConnectModel;
+
+  /// Opens the Record audio choice when no audio is chosen yet.
+  final VoidCallback? onChooseAudio;
   final DesktopCaptureHost? capture;
   final bool composerActive;
 
@@ -171,11 +180,13 @@ class ChatViewState extends State<ChatView> {
     return () {
       if (controls.canStart) {
         unawaited(controls.startManual());
+      } else if (widget.onChooseAudio case final choose?) {
+        choose();
       } else {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           const SnackBar(
             content: Text(
-              'Choose which audio to record from the arrow next to Record.',
+              'Right-click Record to choose which audio to record.',
             ),
           ),
         );
@@ -889,6 +900,7 @@ class ChatViewState extends State<ChatView> {
                           onSelectPrompt: _populatePrompt,
                           connected: c.configuration != null,
                           onOpenConnections: widget.onOpenConnections,
+                          onConnectModel: widget.onConnectModel,
                           onRecord: _startRecording,
                           onOpenMeetings: widget.onOpenMeetings,
                           onImportTranscript: widget.onImportTranscript,
@@ -1009,6 +1021,7 @@ class ChatViewState extends State<ChatView> {
                   onSend: _send,
                   onStop: c.cancel,
                   onOpenConnections: widget.onOpenConnections,
+                  onConnectModel: widget.onConnectModel,
                   onAct: widget.onAct,
                   transcribe: _transcribe,
                   active: widget.composerActive,
@@ -1711,6 +1724,7 @@ class _EmptyChatWelcome extends StatelessWidget {
     required this.onSelectPrompt,
     required this.connected,
     required this.onOpenConnections,
+    this.onConnectModel,
     this.onRecord,
     this.onOpenMeetings,
     this.onImportTranscript,
@@ -1718,6 +1732,7 @@ class _EmptyChatWelcome extends StatelessWidget {
 
   final bool connected;
   final VoidCallback onOpenConnections;
+  final VoidCallback? onConnectModel;
   final VoidCallback? onRecord;
   final List<Meeting> meetings;
   final Meeting? selectedMeeting;
@@ -1790,7 +1805,9 @@ class _EmptyChatWelcome extends StatelessWidget {
                   subtitle: 'Paste a key once. It stays on this computer.',
                   done: connected,
                   actionLabel: connected ? 'Change' : 'Connect',
-                  onAction: onOpenConnections,
+                  onAction: connected
+                      ? onOpenConnections
+                      : onConnectModel ?? onOpenConnections,
                   primary: !connected,
                 ),
                 const SizedBox(height: 8),

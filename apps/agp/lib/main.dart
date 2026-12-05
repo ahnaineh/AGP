@@ -23,6 +23,7 @@ import 'desktop_meeting_picker.dart' show meetingDisplayTitle;
 import 'desktop_note_suggestion_dialog.dart';
 import 'desktop_notes.dart';
 import 'desktop_notes_dialog.dart';
+import 'desktop_provider_dialog.dart' show showConnectSheet;
 import 'desktop_retention.dart';
 import 'desktop_screen_privacy.dart';
 import 'desktop_saved_recordings.dart';
@@ -433,6 +434,9 @@ class _DesktopShellState extends State<DesktopShell>
   final _chatKey = GlobalKey<ChatViewState>();
   final _settingsKey = GlobalKey<DesktopSettingsPageState>();
 
+  /// Bumped to open the Record button's audio choice from elsewhere.
+  final _recordOptions = ValueNotifier<int>(0);
+
   AgpDestination _destination = AgpDestination.chat;
   bool _settingsOpen = false;
   bool _settingsVisited = false;
@@ -771,6 +775,7 @@ class _DesktopShellState extends State<DesktopShell>
     c.meetingTools.disconnectHeadsUp(_headsUp);
     if (widget.headsUp == null) _headsUp.dispose();
     _stopCallDetection();
+    _recordOptions.dispose();
     widget.capture?.removeListener(_captureChanged);
     widget.capture?.controls.removeListener(_captureChanged);
     widget.capture?.controls.onReviewHeadsUp = null;
@@ -868,15 +873,18 @@ class _DesktopShellState extends State<DesktopShell>
     }
   }
 
+  /// Opens the Record button's audio choice, with the suggested sources
+  /// ticked, so the next click starts recording.
   void _askForAudioRoutes() {
     if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Choose which audio to record from the arrow next to Record.',
-        ),
-      ),
-    );
+    _recordOptions.value++;
+  }
+
+  /// Record shows the timer while live and takes you to the live meeting.
+  void _openLiveMeeting() {
+    if (widget.capture?.activeMeetingId case final id?) {
+      unawaited(_openHeadsUpMeeting(id));
+    }
   }
 
   List<SavedTurn> get _chatTurns {
@@ -990,6 +998,10 @@ class _DesktopShellState extends State<DesktopShell>
       if (mounted) _settingsKey.currentState?.openConnections();
     });
   }
+
+  /// First-run Connect: the same choices as Settings › AI models, in place.
+  Future<void> _connectModel() =>
+      showConnectSheet(context, c, onOpenSettings: _openConnections);
 
   /// Opens Settings › Memory.
   Future<bool> _openMemory() async {
@@ -1433,6 +1445,8 @@ class _DesktopShellState extends State<DesktopShell>
                           unawaited(_openMeetingFromSidebar(id)),
                       onAskOrFind: () => unawaited(_openFind()),
                       capture: widget.capture,
+                      onOpenLiveMeeting: _openLiveMeeting,
+                      openRecordOptions: _recordOptions,
                     ),
                     bottomBar: widget.capture == null
                         ? null
@@ -1494,6 +1508,8 @@ class _DesktopShellState extends State<DesktopShell>
                                         questionFocus: _questionFocus,
                                         onAct: act,
                                         onOpenConnections: _openConnections,
+                                        onConnectModel: _connectModel,
+                                        onChooseAudio: _askForAudioRoutes,
                                         capture: widget.capture,
                                         composerActive:
                                             !_settingsOpen &&

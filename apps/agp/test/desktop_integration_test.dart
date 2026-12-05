@@ -185,10 +185,9 @@ void main() {
 
     await tester.tap(find.text('Record a meeting'));
     await tester.pump();
-    expect(
-      find.text('Choose which audio to record from the arrow next to Record.'),
-      findsOneWidget,
-    );
+    await tester.pump();
+    // Record opens the audio choice by itself when no audio is chosen yet.
+    expect(find.text('Start recording'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     // The app started the capture poll; stop it inside the test clock.
     await tester.runAsync(capture.close);
@@ -1565,9 +1564,12 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(AgpApp(controller: c));
-    await tester.tap(find.text('Choose a model'));
+    // With no model, the composer chip opens the connect sheet; its link
+    // leads on to Settings › AI models.
+    await tester.tap(find.text('Connect a model to ask'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Connection settings'));
+    expect(find.byType(Dialog), findsOneWidget);
+    await tester.tap(find.text('More in Settings › AI models'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Add connection'));
     await tester.pumpAndSettle();

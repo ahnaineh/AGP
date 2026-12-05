@@ -128,7 +128,12 @@ class _AgpLiveRecordingDotState extends State<AgpLiveRecordingDot>
   }
 }
 
-/// Elevated popover anchored above the bottom-left `Record ▾` button.
+/// Elevated sheet anchored to the sidebar Record button.
+///
+/// Record opens it by itself when no audio is chosen yet, and right-click
+/// (or Shift+F10) on Record opens it at any time. Before the first recording
+/// it ticks the suggested microphone and system audio, so Record → Start is
+/// two clicks, and it shows both sources before anything is recorded.
 ///
 /// Wires directly to [DesktopCaptureHost] and [DesktopCaptureController] for
 /// audio route selection, verified-meeting auto-start preference, manual
@@ -165,6 +170,9 @@ class _AudioPopoverState extends State<AudioPopover> {
   Timer? _ticker;
   bool _savingRoute = false;
   String? _routeActionError;
+
+  /// The person unticked every source here, so stop suggesting defaults.
+  bool _keepEmpty = false;
 
   DesktopCaptureController get _controls => widget.effectiveController;
 
@@ -216,30 +224,40 @@ class _AudioPopoverState extends State<AudioPopover> {
       a.serverCookie == b.serverCookie &&
       a.channels == b.channels;
 
-  Future<void> _updateRoute(
-    DesktopCaptureHost host,
-    CaptureTargetKind kind,
-    CaptureTarget? selected,
-  ) async {
-    if (_savingRoute || !host.canConfigure) return;
-    final nextByKind = <CaptureTargetKind, CaptureTarget>{
-      for (final target in host.selectedTargets) target.kind: target,
+  /// Whether the ticks shown are suggestions that are not saved yet.
+  bool _suggesting(DesktopCaptureHost host) =>
+      !host.hasSelection || host.needsReselection;
+
+  /// The sources ticked in the sheet: the saved choice, or before the first
+  /// recording (or after a saved source went away) the suggested defaults.
+  List<CaptureTarget> _shownTargets(DesktopCaptureHost host) {
+    final saved = host.selectedTargets;
+    if (!_suggesting(host)) return saved;
+    if (_keepEmpty && !host.hasSelection) return const [];
+    final byKind = <CaptureTargetKind, CaptureTarget>{
+      for (final target in host.suggestedTargets) target.kind: target,
+      for (final target in saved) target.kind: target,
     };
-    if (selected == null) {
-      nextByKind.remove(kind);
-    } else {
-      nextByKind[kind] = selected;
-    }
+    return [for (final kind in CaptureTargetKind.values) ?byKind[kind]];
+  }
+
+  Future<bool> _saveRoutes(
+    DesktopCaptureHost host,
+    List<CaptureTarget> chosen,
+  ) async {
+    if (_savingRoute || !host.canConfigure) return false;
     setState(() {
       _savingRoute = true;
       _routeActionError = null;
     });
     try {
-      await host.saveRoutes(nextByKind.values.toList());
+      await host.saveRoutes(chosen);
+      return true;
     } on DesktopCaptureFailure catch (error) {
       if (mounted) {
         setState(() => _routeActionError = error.message);
       }
+      return false;
     } finally {
       if (mounted) {
         setState(() => _savingRoute = false);
@@ -247,9 +265,58 @@ class _AudioPopoverState extends State<AudioPopover> {
     }
   }
 
+  Future<void> _updateRoute(
+    DesktopCaptureHost host,
+    CaptureTargetKind kind,
+    CaptureTarget? selected,
+  ) async {
+    final nextByKind = <CaptureTargetKind, CaptureTarget>{
+      for (final target in _shownTargets(host)) target.kind: target,
+    };
+    if (selected == null) {
+      nextByKind.remove(kind);
+    } else {
+      nextByKind[kind] = selected;
+    }
+    _keepEmpty = nextByKind.isEmpty;
+    await _saveRoutes(host, nextByKind.values.toList());
+  }
+
+  /// Start is ready when routes are saved, or when the suggested sources can
+  /// be saved first.
+  bool _canStart(DesktopCaptureController controls, DesktopCaptureHost? host) {
+    if (controls.canStart) return true;
+    return host != null &&
+        controls.state == DesktopCaptureState.idle &&
+        host.canConfigure &&
+        host.audioAvailable &&
+        !_savingRoute &&
+        _suggesting(host) &&
+        _shownTargets(host).isNotEmpty;
+  }
+
+  Future<void> _start(
+    DesktopCaptureController controls,
+    DesktopCaptureHost? host,
+  ) async {
+    if (host != null && _suggesting(host)) {
+      final shown = _shownTargets(host);
+      if (shown.isEmpty || !await _saveRoutes(host, shown)) return;
+    }
+    await controls.startManual();
+  }
+
   String _routeKindLabel(CaptureTargetKind kind) => switch (kind) {
-    CaptureTargetKind.microphone => 'Microphone',
-    CaptureTargetKind.playbackStream => 'System audio',
+    CaptureTargetKind.microphone => 'Your microphone',
+    CaptureTargetKind.playbackStream => 'What others say (system audio)',
+  };
+
+  String _routeMissing(CaptureTargetKind kind) => switch (kind) {
+    CaptureTargetKind.microphone => 'No microphone found',
+    CaptureTargetKind.playbackStream =>
+      defaultTargetPlatform == TargetPlatform.windows
+          ? 'No speakers found'
+          : 'Nothing is playing yet. Join the call, then refresh.',
   };
 
   IconData _routeKindIcon(CaptureTargetKind kind) => switch (kind) {
@@ -260,7 +327,7 @@ class _AudioPopoverState extends State<AudioPopover> {
   String _statusLabel(DesktopCaptureState state, DesktopMeetingOffer? offer) =>
       switch (state) {
         DesktopCaptureState.idle =>
-          offer != null ? 'Capture this meeting?' : 'Audio capture',
+          offer != null ? 'Capture this meeting?' : 'Record a meeting',
         DesktopCaptureState.starting => 'Starting capture…',
         DesktopCaptureState.recording => 'Recording meeting',
         DesktopCaptureState.pausing => 'Pausing capture…',
@@ -471,16 +538,15 @@ class _AudioPopoverState extends State<AudioPopover> {
                           children: [
                             Expanded(
                               child: Text(
-                                'AUDIO ROUTES',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: tokens.textMuted,
-                                  letterSpacing: 0.65,
+                                'Record with',
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: tokens.textSecondary,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
                             IconButton(
-                              tooltip: 'Refresh audio routes',
+                              tooltip: 'Look for audio again',
                               visualDensity: VisualDensity.compact,
                               constraints: const BoxConstraints.tightFor(
                                 width: 26,
@@ -518,6 +584,12 @@ class _AudioPopoverState extends State<AudioPopover> {
                             _buildRouteSelector(context, host, kind),
                             SizedBox(height: tokens.spaceSm),
                           ],
+                          _StatusHint(
+                            icon: Icons.lock_outline_rounded,
+                            text: 'Duo records only what is ticked. Audio stays on this computer.',
+                            color: tokens.textMuted,
+                          ),
+                          SizedBox(height: tokens.spaceXs),
                           if (host.needsReselection)
                             Padding(
                               padding: EdgeInsets.only(bottom: tokens.spaceXs),
@@ -600,8 +672,8 @@ class _AudioPopoverState extends State<AudioPopover> {
                       // Primary Start / Pause / Resume / Stop actions
                       if (state == DesktopCaptureState.idle)
                         FilledButton.icon(
-                          onPressed: controls.canStart
-                              ? () => unawaited(controls.startManual())
+                          onPressed: _canStart(controls, host)
+                              ? () => unawaited(_start(controls, host))
                               : null,
                           style: FilledButton.styleFrom(
                             backgroundColor: tokens.accent,
@@ -743,76 +815,124 @@ class _AudioPopoverState extends State<AudioPopover> {
     final available = host.targets
         .where((target) => target.kind == kind)
         .toList();
-    final currentSelected = host.selectedTargets
+    final shown = _shownTargets(host)
         .where((target) => target.kind == kind)
         .firstOrNull;
     final dropdownValue = available
-        .where((target) => _sameTarget(target, currentSelected))
+        .where((target) => _sameTarget(target, shown))
         .firstOrNull;
     final enabled = host.canConfigure && !_savingRoute;
+    final ticked = dropdownValue != null;
+    final label = _routeKindLabel(kind);
 
-    return Column(
+    return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Icon(_routeKindIcon(kind), size: 14, color: tokens.textMuted),
-            const SizedBox(width: 6),
-            Text(
-              _routeKindLabel(kind),
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: tokens.textSecondary,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          decoration: BoxDecoration(
-            color: tokens.surfaceSubtle,
-            borderRadius: BorderRadius.circular(tokens.radiusSm),
-            border: Border.all(color: tokens.borderSubtle),
+        SizedBox(
+          width: 28,
+          height: 24,
+          child: Checkbox(
+            value: ticked,
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            semanticLabel: label,
+            onChanged: enabled && available.isNotEmpty
+                ? (value) => unawaited(
+                    _updateRoute(
+                      host,
+                      kind,
+                      value == true
+                          ? (dropdownValue ??
+                                host.suggestedTargets
+                                    .where((target) => target.kind == kind)
+                                    .firstOrNull ??
+                                available.first)
+                          : null,
+                    ),
+                  )
+                : null,
           ),
-          child: DropdownButtonHideUnderline(
-            child: DropdownButton<CaptureTarget?>(
-              isExpanded: true,
-              isDense: true,
-              value: dropdownValue,
-              dropdownColor: tokens.surfaceElevated,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: tokens.textPrimary,
-              ),
-              hint: Text(
-                available.isEmpty ? 'No route available' : 'None',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: tokens.textMuted,
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Row(
+                  children: [
+                    Icon(
+                      _routeKindIcon(kind),
+                      size: 14,
+                      color: ticked ? tokens.textSecondary : tokens.textMuted,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        label,
+                        maxLines: 2,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: ticked
+                              ? tokens.textPrimary
+                              : tokens.textSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              items: [
-                DropdownMenuItem<CaptureTarget?>(
-                  value: null,
-                  child: Text(
-                    'None',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: tokens.textMuted,
+              const SizedBox(height: 4),
+              if (available.isEmpty)
+                Text(
+                  _routeMissing(kind),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: tokens.textMuted,
+                  ),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(tokens.radiusSm),
+                    border: Border.all(color: tokens.borderSubtle),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<CaptureTarget>(
+                      isExpanded: true,
+                      isDense: true,
+                      value: dropdownValue,
+                      dropdownColor: tokens.surfaceElevated,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: tokens.textPrimary,
+                      ),
+                      hint: Text(
+                        'Not recorded',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: tokens.textMuted,
+                        ),
+                      ),
+                      items: [
+                        for (final target in available)
+                          DropdownMenuItem<CaptureTarget>(
+                            value: target,
+                            child: Text(
+                              target.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: enabled
+                          ? (value) =>
+                                unawaited(_updateRoute(host, kind, value))
+                          : null,
                     ),
                   ),
                 ),
-                for (final target in available)
-                  DropdownMenuItem<CaptureTarget?>(
-                    value: target,
-                    child: Text(
-                      '${target.label} · ${target.channels == 1 ? 'mono' : 'stereo'}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-              ],
-              onChanged: enabled
-                  ? (value) => unawaited(_updateRoute(host, kind, value))
-                  : null,
-            ),
+            ],
           ),
         ),
       ],

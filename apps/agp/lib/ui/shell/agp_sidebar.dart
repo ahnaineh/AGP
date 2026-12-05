@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 
 import '../../desktop_capture.dart';
 import '../../desktop_capture_host.dart';
@@ -54,6 +56,8 @@ class AgpSidebar extends StatefulWidget {
     this.captureController,
     this.audioPopoverOpen,
     this.onToggleAudioPopover,
+    this.onOpenLiveMeeting,
+    this.openRecordOptions,
   });
 
   static const double expandedWidth = 248.0;
@@ -76,7 +80,7 @@ class AgpSidebar extends StatefulWidget {
   final VoidCallback? onAskOrFind;
 
   /// Optional desktop capture host. When both [capture] and [captureController]
-  /// are `null`, the `Record ▾` button and audio popover are completely hidden.
+  /// are `null`, the Record button and audio popover are completely hidden.
   final DesktopCaptureHost? capture;
 
   /// Optional controller override (primarily for tests without a full host).
@@ -87,6 +91,14 @@ class AgpSidebar extends StatefulWidget {
   /// [AudioPopover] automatically via [OverlayPortal].
   final bool? audioPopoverOpen;
   final VoidCallback? onToggleAudioPopover;
+
+  /// While recording or paused, Record shows the timer and opens the live
+  /// meeting through this. Without it, Record opens the recording options.
+  final VoidCallback? onOpenLiveMeeting;
+
+  /// Each notification opens the recording options, for example when Record
+  /// is pressed elsewhere before any audio is chosen.
+  final Listenable? openRecordOptions;
 
   @override
   State<AgpSidebar> createState() => _AgpSidebarState();
@@ -105,8 +117,29 @@ class _AgpSidebarState extends State<AgpSidebar> {
   bool get _isPopoverOpen => widget.audioPopoverOpen ?? _internalPopoverOpen;
 
   @override
+  void initState() {
+    super.initState();
+    widget.openRecordOptions?.addListener(_openRecordOptions);
+  }
+
+  @override
+  void dispose() {
+    widget.openRecordOptions?.removeListener(_openRecordOptions);
+    super.dispose();
+  }
+
+  void _openRecordOptions() {
+    if (!mounted || !_hasCapture || _isPopoverOpen) return;
+    _handleRecordPressed();
+  }
+
+  @override
   void didUpdateWidget(covariant AgpSidebar oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.openRecordOptions != widget.openRecordOptions) {
+      oldWidget.openRecordOptions?.removeListener(_openRecordOptions);
+      widget.openRecordOptions?.addListener(_openRecordOptions);
+    }
     if (!_hasCapture && _popoverController.isShowing) {
       _popoverController.hide();
       _internalPopoverOpen = false;
@@ -863,14 +896,24 @@ class _AgpSidebarState extends State<AgpSidebar> {
     );
   }
 
-  /// One click starts recording when audio routes are ready; otherwise (or
-  /// while a session is active) it opens the recording controls.
+  /// One click starts recording when audio is chosen; the first time it opens
+  /// the audio choice instead. While recording or paused it opens the live
+  /// meeting. Right-click, long-press or Shift+F10 open the options any time.
   void _handleRecordPrimary() {
     final controls = _effectiveControls;
     if (controls == null) return;
-    if (controls.state == DesktopCaptureState.idle && controls.canStart) {
+    final state = controls.state;
+    if (state == DesktopCaptureState.idle && controls.canStart) {
       if (_isPopoverOpen) _closePopover();
       unawaited(controls.startManual());
+      return;
+    }
+    final openLive = widget.onOpenLiveMeeting;
+    if (openLive != null &&
+        (state == DesktopCaptureState.recording ||
+            state == DesktopCaptureState.paused)) {
+      if (_isPopoverOpen) _closePopover();
+      openLive();
       return;
     }
     _handleRecordPressed();
@@ -919,6 +962,7 @@ class _AgpSidebarState extends State<AgpSidebar> {
             : tokens.textSecondary;
 
         final label = state.label;
+        final live = isRecording || isPaused;
 
         final indicator = isRecording
             ? AgpLiveRecordingDot(
@@ -962,10 +1006,13 @@ class _AgpSidebarState extends State<AgpSidebar> {
                 ),
               );
 
+        final opensMeeting = live && widget.onOpenLiveMeeting != null;
         final primaryTooltip = isIdle
             ? ready
-                  ? 'Start recording'
-                  : 'Choose audio to record'
+                  ? 'Record · right-click for audio options'
+                  : 'Choose audio and record'
+            : opensMeeting
+            ? 'Open the live meeting · right-click for recording options'
             : 'Recording controls';
         final shape = RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(tokens.radiusMd),
@@ -974,19 +1021,48 @@ class _AgpSidebarState extends State<AgpSidebar> {
         final labelStyle =
             (compact ? theme.textTheme.labelMedium : theme.textTheme.labelLarge)
                 ?.copyWith(color: foreground, fontWeight: FontWeight.w600);
+        final timer = live
+            ? _RecordingElapsed(
+                controls: controls,
+                style: labelStyle?.copyWith(
+                  fontWeight: FontWeight.w500,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              )
+            : null;
+
+        Widget options(Widget child) => CallbackShortcuts(
+          bindings: <ShortcutActivator, VoidCallback>{
+            const SingleActivator(LogicalKeyboardKey.f10, shift: true):
+                _handleRecordPressed,
+            const SingleActivator(LogicalKeyboardKey.contextMenu):
+                _handleRecordPressed,
+          },
+          child: Semantics(
+            button: true,
+            label: label,
+            value: live ? formatRecordingDuration(controls.elapsed) : null,
+            onTap: _handleRecordPrimary,
+            customSemanticsActions: {
+              const CustomSemanticsAction(label: 'Recording options'):
+                  _handleRecordPressed,
+            },
+            excludeSemantics: true,
+            child: child,
+          ),
+        );
 
         if (collapsedRail) {
           return Tooltip(
             message: primaryTooltip,
-            child: Semantics(
-              button: true,
-              label: label,
-              child: Material(
+            child: options(
+              Material(
                 color: background,
                 shape: shape,
                 child: InkWell(
                   onTap: _handleRecordPrimary,
                   onLongPress: _handleRecordPressed,
+                  onSecondaryTap: _handleRecordPressed,
                   customBorder: shape,
                   child: SizedBox(height: 38, child: Center(child: indicator)),
                 ),
@@ -995,87 +1071,91 @@ class _AgpSidebarState extends State<AgpSidebar> {
           );
         }
 
-        final primary = Tooltip(
+        return Tooltip(
           message: primaryTooltip,
-          child: Semantics(
-            button: true,
-            label: label,
-            onTap: _handleRecordPrimary,
-            excludeSemantics: true,
-            child: InkWell(
-              onTap: _handleRecordPrimary,
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: compact ? 10 : 12,
-                  vertical: compact ? 6 : 10,
-                ),
-                child: Row(
-                  mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
-                  children: [
-                    indicator,
-                    const SizedBox(width: 8),
-                    if (compact)
-                      Text(label, style: labelStyle)
-                    else
-                      Expanded(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: labelStyle,
+          child: options(
+            Material(
+              color: background,
+              shape: shape,
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: _handleRecordPrimary,
+                onLongPress: _handleRecordPressed,
+                onSecondaryTap: _handleRecordPressed,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 10 : 12,
+                    vertical: compact ? 6 : 10,
+                  ),
+                  child: Row(
+                    mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+                    children: [
+                      indicator,
+                      const SizedBox(width: 8),
+                      if (compact)
+                        Text(label, style: labelStyle)
+                      else
+                        Expanded(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: labelStyle,
+                          ),
                         ),
-                      ),
-                  ],
+                      if (timer != null) ...[
+                        SizedBox(width: compact ? 6 : 8),
+                        timer,
+                      ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ),
-        );
-
-        final chevron = Tooltip(
-          message: 'Recording options',
-          child: InkWell(
-            onTap: _handleRecordPressed,
-            child: SizedBox(
-              width: compact ? 28 : 34,
-              child: Center(
-                child: Icon(
-                  _isPopoverOpen
-                      ? Icons.keyboard_arrow_up_rounded
-                      : Icons.keyboard_arrow_down_rounded,
-                  size: 18,
-                  color: foreground.withValues(alpha: 0.85),
-                ),
-              ),
-            ),
-          ),
-        );
-
-        return Material(
-          color: background,
-          shape: shape,
-          clipBehavior: Clip.antiAlias,
-          child: IntrinsicHeight(
-            child: Row(
-              mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (compact) primary else Expanded(child: primary),
-                VerticalDivider(
-                  width: 1,
-                  thickness: 1,
-                  indent: 7,
-                  endIndent: 7,
-                  color: foreground.withValues(alpha: 0.25),
-                ),
-                chevron,
-              ],
             ),
           ),
         );
       },
     );
   }
+}
+
+/// The running time on the Record button. It ticks once a second while
+/// recording and holds still while paused.
+class _RecordingElapsed extends StatefulWidget {
+  const _RecordingElapsed({required this.controls, this.style});
+
+  final DesktopCaptureController controls;
+  final TextStyle? style;
+
+  @override
+  State<_RecordingElapsed> createState() => _RecordingElapsedState();
+}
+
+class _RecordingElapsedState extends State<_RecordingElapsed> {
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && widget.controls.state == DesktopCaptureState.recording) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Text(
+    formatRecordingDuration(widget.controls.elapsed),
+    maxLines: 1,
+    style: widget.style,
+  );
 }
 
 /// Responsive shell container that arranges [sidebar] and [child] in a single

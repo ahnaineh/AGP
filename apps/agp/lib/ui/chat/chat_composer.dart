@@ -27,6 +27,7 @@ class ChatComposer extends StatefulWidget {
     required this.onStop,
     required this.onOpenConnections,
     required this.onAct,
+    this.onConnectModel,
     this.sendWithEnter = true,
     this.meetings = const [],
     this.scopedMeeting,
@@ -42,6 +43,10 @@ class ChatComposer extends StatefulWidget {
   final VoidCallback onStop;
   final VoidCallback onOpenConnections;
   final Future<void> Function(Future<void> Function()) onAct;
+
+  /// With no model connected, the model chip reads "Connect a model to ask"
+  /// and opens the connect sheet through this.
+  final VoidCallback? onConnectModel;
   final DictationTranscriber? transcribe;
   final bool active;
 
@@ -444,6 +449,7 @@ class _ChatComposerState extends State<ChatComposer> {
                                   child: _ModelSelectorButton(
                                     controller: widget.controller,
                                     onOpenConnections: widget.onOpenConnections,
+                                    onConnectModel: widget.onConnectModel,
                                     onAct: widget.onAct,
                                   ),
                                 ),
@@ -656,10 +662,12 @@ class _ModelSelectorButton extends StatelessWidget {
     required this.controller,
     required this.onOpenConnections,
     required this.onAct,
+    this.onConnectModel,
   });
 
   final DesktopController controller;
   final VoidCallback onOpenConnections;
+  final VoidCallback? onConnectModel;
   final Future<void> Function(Future<void> Function()) onAct;
 
   @override
@@ -668,6 +676,44 @@ class _ModelSelectorButton extends StatelessWidget {
     final theme = Theme.of(context);
     final current = controller.configuration;
     final routes = controller.readyRoutes(ProviderRole.chat);
+
+    if (current == null && routes.isEmpty && onConnectModel != null) {
+      final enabled = !controller.busy && !controller.changingProvider;
+      return Tooltip(
+        message: 'Connect an AI model',
+        child: Material(
+          color: tokens.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(tokens.radiusMd),
+            side: BorderSide(color: tokens.borderSubtle),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(tokens.radiusMd),
+            onTap: enabled ? onConnectModel : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.hub_outlined, size: 15, color: tokens.accent),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      'Connect a model to ask',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     return PopupMenuButton<Object>(
       enabled: !controller.busy && !controller.changingProvider,
