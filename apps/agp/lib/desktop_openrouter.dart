@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 
 import 'desktop_provider_profiles.dart';
 import 'desktop_speech_provider.dart';
+import 'desktop_transcription_vocabulary.dart';
 
 typedef OpenRouterKeyLimit = ({double? limit, double? remaining});
 
@@ -109,6 +110,7 @@ Future<List<SpeechWord>> transcribeOpenRouter(
   void Function()? beforeDispatch,
   BeginProviderUsage? beginUsage,
   double? audioSeconds,
+  List<VocabularyTerm> vocabulary = const [],
 }) async {
   if (route.provider != LiveProvider.openrouter || route.upstream == null) {
     throw const SpeechFailure('Choose an OpenRouter transcription route.');
@@ -119,6 +121,9 @@ Future<List<SpeechWord>> transcribeOpenRouter(
       'OpenRouter batch requires a WAV of up to 24 MiB per recording track.',
     );
   }
+  // `prompt` biases OpenAI-style models and is ignored by the rest.
+  // `keyterms` is not sent: models that cannot use it reject the request.
+  final prompt = vocabularyPrompt(vocabulary);
   final request =
       http.Request(
           'POST',
@@ -131,6 +136,7 @@ Future<List<SpeechWord>> transcribeOpenRouter(
           'response_format': 'verbose_json',
           'diarize': true,
           'timestamp_granularities': ['word'],
+          'prompt': ?prompt,
           'input_audio': {
             'format': 'wav',
             'data': base64Encode(await wav.readAsBytes()),
@@ -198,7 +204,7 @@ Future<List<SpeechWord>> transcribeOpenRouter(
           speechWord(row['start'], row['end'], row['word'], _speaker(row)),
       ];
       succeeded = true;
-      return words;
+      return applyVocabulary(words, vocabulary);
     } catch (_) {
       unconfirmed = true;
       throw const SpeechFailure(

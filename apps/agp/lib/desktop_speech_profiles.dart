@@ -13,6 +13,7 @@ import 'desktop_provider_profiles.dart';
 import 'desktop_route_consent.dart';
 import 'desktop_speech_provider.dart';
 import 'desktop_speech_scratch.dart';
+import 'desktop_transcription_vocabulary.dart';
 
 /// A saved selection is metadata. Automatic dispatch is remembered for the
 /// exact provider, model, language and connection key it was allowed for.
@@ -21,13 +22,17 @@ class DesktopSpeechProfiles extends ChangeNotifier {
   DesktopSpeechProfiles(this.workspace, {SpeechCloud? cloud})
     : cloud = cloud ?? SpeechCloud(),
       _file = File(p.join(workspace.path, 'transcription-profiles-v1.json')),
-      _dispatchFile = File(p.join(workspace.path, dispatchFileName));
+      _dispatchFile = File(p.join(workspace.path, dispatchFileName)),
+      vocabulary = TranscriptionVocabulary(workspace);
 
   static const dispatchFileName = 'transcription-dispatch-v1.json';
   final Directory workspace;
   final SpeechCloud cloud;
   final File _file;
   final File _dispatchFile;
+
+  /// Terms every transcription engine is asked to spell the user's way.
+  final TranscriptionVocabulary vocabulary;
   Map<String, Object?>? _savedDispatch;
   final _saved = <SpeechProvider, SpeechProfile>{};
   final _keys = <SpeechProvider, String>{};
@@ -343,6 +348,7 @@ class DesktopSpeechProfiles extends ChangeNotifier {
   }
 
   Future<void> load() async {
+    await vocabulary.load();
     await _loadSavedDispatch();
     try {
       if (!await _file.exists()) return;
@@ -472,6 +478,7 @@ class DesktopSpeechProfiles extends ChangeNotifier {
   @override
   void dispose() {
     _connections?.removeListener(_syncConnections);
+    vocabulary.dispose();
     super.dispose();
   }
 
@@ -491,6 +498,7 @@ Future<List<SpeechWord>> localSpeech(
   SpeechProfile profile, {
   File? wav,
   List<double> captureBreaks = const [],
+  List<VocabularyTerm> vocabulary = const [],
 }) async {
   if (![
     profile.python,
@@ -515,6 +523,15 @@ Future<List<SpeechWord>> localSpeech(
       await rootBundle.loadString('assets/transcribe_local.py'),
     );
     final result = File(p.join(dir.path, 'words.json'));
+    // A file keeps quotes and Arabic text out of the Windows command line.
+    final terms = File(p.join(dir.path, 'vocabulary.json'));
+    final hasTerms = wav != null && vocabulary.isNotEmpty;
+    if (hasTerms) {
+      await terms.writeAsString(
+        jsonEncode([for (final item in vocabulary) item.term]),
+        flush: true,
+      );
+    }
     final process = await Process.start(
       profile.python,
       [
@@ -524,6 +541,7 @@ Future<List<SpeechWord>> localSpeech(
         profile.diarizer,
         profile.language.code,
         if (wav != null) ...[wav.path, result.path, jsonEncode(captureBreaks)],
+        if (hasTerms) terms.path,
       ],
       includeParentEnvironment: false,
       environment: {
@@ -578,16 +596,20 @@ Future<List<SpeechWord>> localSpeech(
       throw const SpeechFailure('The local transcript exceeded 64 MiB.');
     }
     final rows = jsonDecode(await result.readAsString()) as List;
-    return [
-      for (final row in rows)
-        speechWord(
-          row['start'],
-          row['end'],
-          row['text'],
-          row['speaker'] as String?,
-          overlap: row['overlap'] == true,
-        ),
-    ];
+    return applyVocabulary(
+      [
+        for (final row in rows)
+          speechWord(
+            row['start'],
+            row['end'],
+            row['text'],
+            row['speaker'] as String?,
+            overlap: row['overlap'] == true,
+          ),
+      ],
+      vocabulary,
+      breaks: captureBreaks,
+    );
   } on ProcessException {
     throw const SpeechFailure(
       'Could not start Python. Check that the configured interpreter is executable.',

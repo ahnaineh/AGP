@@ -17,6 +17,7 @@ import 'desktop_screen_privacy.dart';
 import 'desktop_settings_form.dart';
 import 'desktop_speech_dialog.dart';
 import 'desktop_speech_profiles.dart';
+import 'desktop_transcription_vocabulary.dart';
 import 'ui/preferences/ui_preferences_store.dart';
 import 'ui/settings/appearance_settings_section.dart';
 import 'ui/settings/embedding_model_panel.dart';
@@ -25,6 +26,7 @@ import 'ui/settings/privacy_data_section.dart';
 import 'ui/settings/screen_share_settings.dart';
 import 'ui/settings/settings_kit.dart';
 import 'ui/settings/usage_page.dart';
+import 'ui/settings/vocabulary_settings.dart';
 import 'ui/theme/agp_theme_tokens.dart';
 import 'ui/settings/agent_tools_settings.dart';
 
@@ -251,6 +253,10 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
             listenable: profiles,
             builder: (context, _) => SpeechSettingsPanel(profiles),
           ),
+          VocabularySettings(
+            vocabulary: profiles.vocabulary,
+            suggest: () => _vocabularySuggestions(profiles.vocabulary),
+          ),
         ] else
           const SettingsGroup(
             children: [
@@ -261,6 +267,27 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
             ],
           ),
       ],
+    );
+  }
+
+  /// Names and terms from personal memory and meeting titles. Everything
+  /// is read on this computer; nothing is sent anywhere.
+  Future<List<String>> _vocabularySuggestions(
+    TranscriptionVocabulary vocabulary,
+  ) async {
+    final c = widget.controller;
+    final texts = <String>[
+      for (final entry in c.personalMemory.entries())
+        if (entry.current) ...[entry.statement, ?entry.topic],
+    ];
+    for (var offset = 0; offset < 500; offset += 100) {
+      final meetings = await c.memory.listMeetings(offset: offset);
+      texts.addAll(meetings.map((meeting) => meeting.title));
+      if (meetings.length < 100) break;
+    }
+    return suggestVocabulary(
+      texts,
+      existing: vocabulary.terms.map((item) => item.term),
     );
   }
 

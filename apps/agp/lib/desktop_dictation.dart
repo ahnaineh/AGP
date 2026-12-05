@@ -89,11 +89,13 @@ Future<String?> transcribeDictation(
     if (clip == null || cancelled()) return null;
     onTranscribing();
     checkRoute();
+    final vocabulary = profiles.vocabulary.terms;
     final words = switch (provider) {
       SpeechProvider.local => await localSpeech(
         profiles.workspace,
         profile,
         wav: clip.wav,
+        vocabulary: vocabulary,
       ),
       SpeechProvider.openrouter => await transcribeOpenRouter(
         session!,
@@ -101,6 +103,7 @@ Future<String?> transcribeDictation(
         beginUsage: controller.usage.begin,
         audioSeconds: clip.frames / clip.sampleRate,
         beforeDispatch: checkRoute,
+        vocabulary: vocabulary,
       ),
       SpeechProvider.deepgram ||
       SpeechProvider.speechmatics => await profiles.cloud.batch(
@@ -110,6 +113,7 @@ Future<String?> transcribeDictation(
         beginUsage: controller.usage.begin,
         sampleRate: clip.sampleRate,
         beforeDispatch: checkRoute,
+        vocabulary: vocabulary,
       ),
     };
     checkRoute();
