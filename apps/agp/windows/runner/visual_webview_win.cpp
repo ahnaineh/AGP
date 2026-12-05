@@ -1,4 +1,5 @@
 #include "visual_webview_win.h"
+#include "screen_privacy_win.h"
 
 #include <dwmapi.h>
 #include <objbase.h>
@@ -1007,6 +1008,8 @@ bool EnsureInteractiveWindow(const std::shared_ptr<HostState>& host,
   }
   SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(host.get()));
   host->interactive_hwnd = hwnd;
+  // Visuals can show meeting content, so they are hidden like the main window.
+  ProtectWindowFromCapture(hwnd);
   return true;
 }
 

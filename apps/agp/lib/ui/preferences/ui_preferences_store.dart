@@ -30,6 +30,7 @@ class UiPreferencesStore extends ChangeNotifier
         meetingPanelOpen: initial.meetingPanelOpen,
         meetingPanelWidth: initial.meetingPanelWidth,
         customAccentHex: initial.customAccentHex,
+        hideFromScreenShare: initial.hideFromScreenShare,
       );
 
   /// Creates a non-persistent store backed only by memory (ideal for tests).
@@ -118,6 +119,7 @@ class UiPreferencesStore extends ChangeNotifier
     double? meetingPanelWidth,
     String? customAccentHex,
     bool clearCustomAccent = false,
+    bool? hideFromScreenShare,
   }) {
     final next = _preferences.copyWith(
       themeMode: themeMode,
@@ -134,6 +136,7 @@ class UiPreferencesStore extends ChangeNotifier
       meetingPanelWidth: meetingPanelWidth,
       customAccentHex: customAccentHex,
       clearCustomAccent: clearCustomAccent,
+      hideFromScreenShare: hideFromScreenShare,
     );
     return setPreferences(next);
   }
@@ -154,6 +157,7 @@ class UiPreferencesStore extends ChangeNotifier
       meetingPanelOpen: next.meetingPanelOpen,
       meetingPanelWidth: next.meetingPanelWidth,
       customAccentHex: next.customAccentHex,
+      hideFromScreenShare: next.hideFromScreenShare,
     );
     final changed = _applyInMemory(validated);
     if (changed || _file != null && !_file.existsSync()) {
@@ -162,9 +166,14 @@ class UiPreferencesStore extends ChangeNotifier
     return _preferences;
   }
 
-  /// Resets every UI preference back to [UiPreferences.defaults] and persists.
-  Future<UiPreferences> resetToDefaults() =>
-      setPreferences(UiPreferences.defaults);
+  /// Resets the look and layout back to [UiPreferences.defaults] and
+  /// persists. The screen sharing choice is a privacy setting, not part of
+  /// the look, so it is kept.
+  Future<UiPreferences> resetToDefaults() => setPreferences(
+    UiPreferences.defaults.copyWith(
+      hideFromScreenShare: _preferences.hideFromScreenShare,
+    ),
+  );
 
   /// Alias for [resetToDefaults].
   Future<UiPreferences> reset() => resetToDefaults();
@@ -184,6 +193,8 @@ class UiPreferencesStore extends ChangeNotifier
       update(sidebarCollapsed: !_preferences.sidebarCollapsed);
   Future<void> setSendWithEnter(bool sendWithEnter) =>
       update(sendWithEnter: sendWithEnter);
+  Future<void> setHideFromScreenShare(bool hide) =>
+      update(hideFromScreenShare: hide);
 
   /// Sets a custom `#RRGGBB` accent override, or clears it when [hex] is null
   /// or blank.

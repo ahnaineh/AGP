@@ -6,6 +6,7 @@
 #include "capture_tray_win.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "provider_keyring.h"
+#include "screen_privacy_win.h"
 #include "visual_webview_win.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -32,6 +33,10 @@ bool FlutterWindow::OnCreate() {
   if (!flutter_controller_->engine() || !flutter_controller_->view()) {
     return false;
   }
+  // Hide the window from screen sharing before it is ever shown. Dart then
+  // applies the saved setting before its first frame.
+  RegisterScreenPrivacy(flutter_controller_->engine()->messenger());
+  ProtectWindowFromCapture(GetHandle());
   RegisterProviderKeyring(flutter_controller_->engine()->messenger());
   RegisterAudioCapture(flutter_controller_->engine()->messenger(), GetHandle());
   RegisterCaptureTray(flutter_controller_->engine()->messenger(), GetHandle());
@@ -55,6 +60,7 @@ void FlutterWindow::OnDestroy() {
   ShutdownVisualWebView();
   ShutdownCaptureTray();
   ShutdownAudioCapture();
+  ShutdownScreenPrivacy();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
