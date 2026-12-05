@@ -2155,10 +2155,7 @@ class DesktopController extends ChangeNotifier {
         ),
       );
     }
-    await memory.ingestMeetingSource(meeting, inputs.first);
-    for (final input in inputs.skip(1)) {
-      await memory.ingest(input);
-    }
+    await memory.ingestMeetingSources(meeting, inputs);
     await _recordTranscriptActivity(
       inputs.first,
       MeetingActivityKind.transcriptImported,

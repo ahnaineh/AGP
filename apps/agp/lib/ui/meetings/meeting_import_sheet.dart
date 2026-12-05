@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:agp_memory/agp_memory.dart';
 import 'package:file_selector/file_selector.dart';
@@ -9,24 +8,27 @@ import '../../desktop_capture.dart' show DesktopCaptureFailure;
 import '../../desktop_controller.dart';
 import '../../desktop_media_import.dart';
 import '../../desktop_meeting_picker.dart' show meetingDisplayTitle;
+import '../../header_transcript_import.dart';
 import '../../subtitle_import.dart';
 import '../../transcript_limits.dart';
 import '../duo/duo_mark.dart';
 import '../theme/agp_theme_tokens.dart';
 
+part 'meeting_import_batch.dart';
+
+const _maxImportFiles = 50;
+
 /// Opens the meeting import dialog.
 ///
-/// One file picker takes a transcript (.txt), subtitles (.srt, .vtt) or an
-/// audio or video file. Audio needs [media]; without it the picker offers
-/// text and subtitles only. Explicit UUIDs, ISO timestamps and revision
-/// fields for text stay behind a collapsed disclosure.
+/// Accepts pasted text, a batch of transcripts or subtitles, or one audio or
+/// video file when [media] is available.
 Future<bool?> showMeetingImportDialog(
   BuildContext context,
   DesktopController controller, {
   MeetingMediaImport? media,
   ValueChanged<String>? onImported,
   String? Function()? headsUpRoute,
-  Future<XFile?> Function(List<XTypeGroup> groups)? pickFile,
+  Future<List<XFile>> Function(List<XTypeGroup> groups)? pickFiles,
 }) => showDialog<bool>(
   context: context,
   barrierDismissible: false,
@@ -35,7 +37,7 @@ Future<bool?> showMeetingImportDialog(
     media: media,
     onImported: onImported,
     headsUpRoute: headsUpRoute,
-    pickFile: pickFile,
+    pickFiles: pickFiles,
   ),
 );
 
@@ -135,7 +137,7 @@ class MeetingImportDialog extends StatefulWidget {
     this.media,
     this.onImported,
     this.headsUpRoute,
-    this.pickFile,
+    this.pickFiles,
   });
 
   final DesktopController controller;
@@ -143,7 +145,7 @@ class MeetingImportDialog extends StatefulWidget {
   /// Turns audio and video into meetings; null hides those formats.
   final MeetingMediaImport? media;
 
-  /// Called with the meeting ID after a subtitle or audio import, to start
+  /// Called with the meeting ID after a single timed or audio import, to start
   /// Heads Up on the new transcript. Only called when the person ticks
   /// "Check for Heads Up", which names where the transcript is sent.
   final ValueChanged<String>? onImported;
@@ -153,7 +155,7 @@ class MeetingImportDialog extends StatefulWidget {
   final String? Function()? headsUpRoute;
 
   /// Replaces the system file picker in tests.
-  final Future<XFile?> Function(List<XTypeGroup> groups)? pickFile;
+  final Future<List<XFile>> Function(List<XTypeGroup> groups)? pickFiles;
 
   @override
   State<MeetingImportDialog> createState() => _MeetingImportDialogState();
@@ -178,9 +180,15 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
   bool _saving = false;
   String? _loadedFileName;
   String? _error;
+  String? _pastedError;
+  List<_BatchImportEntry>? _batch;
 
   /// Subtitle turns read from the chosen file.
   List<SubtitleTurn>? _subtitles;
+  HeaderTranscript? _header;
+  bool _headerFromPaste = false;
+  ({String title, DateTime date, String startedAt, String timezone})?
+  _beforeHeader;
 
   /// The chosen audio or video file.
   File? _media;
@@ -190,7 +198,8 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
   String? _progress;
   MediaImportStage? _stage;
 
-  bool get _fromFile => _subtitles != null || _media != null;
+  List<SubtitleTurn>? get _timedTurns => _header?.turns ?? _subtitles;
+  bool get _timedOrMedia => _timedTurns != null || _media != null;
 
   /// Whether the person approved sending this import to Heads Up's model.
   bool _reviewHeadsUp = false;
@@ -269,21 +278,12 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
   }
 
   Future<void> _pickDate() async {
-    final initial = _selectedDateUtc.toLocal();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
+    final combined = await _pickImportDate(
+      context,
+      _selectedDateUtc,
+      useUtc: _header != null,
     );
-    if (picked == null || !mounted) return;
-    final combined = DateTime(
-      picked.year,
-      picked.month,
-      picked.day,
-      initial.hour,
-      initial.minute,
-    ).toUtc();
+    if (combined == null || !mounted) return;
     setState(() {
       _selectedDateUtc = combined;
       _startedAt.text = combined.toIso8601String();
@@ -303,38 +303,49 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
     ),
   ];
 
-  Future<void> _readFile() async {
+  Future<void> _readFiles() async {
     setState(() {
       _readingFile = true;
       _error = null;
     });
     try {
-      final file = await (widget.pickFile ?? _openFile)(_typeGroups);
-      if (file == null || !mounted) return;
+      final files = await (widget.pickFiles ?? _openFiles)(_typeGroups);
+      if (files.isEmpty || !mounted) return;
+      if (files.length > _maxImportFiles) {
+        throw const FormatException(
+          'Choose up to $_maxImportFiles files at a time.',
+        );
+      }
+      if (files.length > 1) {
+        final date = DateTime.now().toUtc();
+        final entries = [
+          for (final file in files) await _BatchImportEntry.read(file, date),
+        ];
+        if (mounted) setState(() => _batch = entries);
+        return;
+      }
+      final file = files.single;
       final kind = meetingImportKind(file.name);
       switch (kind) {
         case MeetingImportKind.text:
           final text = await readTranscript(file.openRead());
+          final header = parseHeaderTranscript(text);
           if (!mounted) return;
           setState(() {
+            _resetHeader();
             _subtitles = null;
             _media = null;
-            _transcript.text = text;
+            if (header == null) {
+              _transcript.text = text;
+            } else {
+              _applyHeader(header, fromPaste: false);
+            }
           });
         case MeetingImportKind.subtitles:
-          final bytes = await file.length() > maxSubtitleBytes
-              ? throw const FormatException(
-                  'The subtitle file is larger than 8 MiB.',
-                )
-              : await file.readAsBytes();
-          final turns = subtitleTurns(
-            parseSubtitles(decodeSubtitleBytes(Uint8List.fromList(bytes))),
-          );
-          if (turns.isEmpty) {
-            throw const FormatException('The subtitle file has no text.');
-          }
+          final turns = await _readSubtitleFile(file);
           if (!mounted) return;
           setState(() {
+            _resetHeader();
             _media = null;
             _subtitles = turns;
             if (_attachToCurrent) _resetAttachment();
@@ -343,6 +354,7 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
           final size = await file.length();
           if (!mounted) return;
           setState(() {
+            _resetHeader();
             _subtitles = null;
             _media = File(file.path);
             _mediaBytes = size;
@@ -352,8 +364,11 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
           throw const FormatException('Duo cannot import this kind of file.');
       }
       setState(() {
+        _batch = null;
+        _pastedError = null;
         _loadedFileName = file.name;
-        if (_title.text.trim().isEmpty || kind != MeetingImportKind.text) {
+        if (_header == null &&
+            (_title.text.trim().isEmpty || kind != MeetingImportKind.text)) {
           if (!_attachToCurrent) _title.text = importTitle(file.name);
         }
       });
@@ -368,16 +383,64 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
     }
   }
 
-  static Future<XFile?> _openFile(List<XTypeGroup> groups) =>
-      openFile(acceptedTypeGroups: groups);
+  static Future<List<XFile>> _openFiles(List<XTypeGroup> groups) =>
+      openFiles(acceptedTypeGroups: groups);
 
   void _clearFile() => setState(() {
+    _resetHeader();
     _subtitles = null;
     _media = null;
     _mediaBytes = null;
     _loadedFileName = null;
     _error = null;
+    _readPastedHeader();
   });
+
+  void _applyHeader(HeaderTranscript header, {required bool fromPaste}) {
+    if (_attachToCurrent) _resetAttachment();
+    final previous = _header;
+    _beforeHeader ??= (
+      title: _title.text,
+      date: _selectedDateUtc,
+      startedAt: _startedAt.text,
+      timezone: _timezone.text,
+    );
+    if (previous?.title != header.title) _title.text = header.title;
+    if (previous?.startedAt != header.startedAt) {
+      _selectedDateUtc = header.startedAt;
+      _startedAt.text = header.startedAt.toIso8601String();
+    }
+    if (previous?.timezone != header.timezone) _timezone.text = header.timezone;
+    _header = header;
+    _headerFromPaste = fromPaste;
+  }
+
+  void _resetHeader() {
+    if (_beforeHeader case final before?) {
+      _title.text = before.title;
+      _selectedDateUtc = before.date;
+      _startedAt.text = before.startedAt;
+      _timezone.text = before.timezone;
+    }
+    _header = null;
+    _headerFromPaste = false;
+    _beforeHeader = null;
+  }
+
+  void _readPastedHeader() {
+    _pastedError = null;
+    try {
+      final header = parseHeaderTranscript(_transcript.text);
+      if (header == null) {
+        _resetHeader();
+      } else {
+        _applyHeader(header, fromPaste: true);
+      }
+    } on FormatException catch (e) {
+      _resetHeader();
+      _pastedError = e.message;
+    }
+  }
 
   String get _fileTitle {
     final typed = _title.text.trim();
@@ -391,7 +454,7 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
         id: id,
         title: _fileTitle,
         startedAt: _selectedDateUtc,
-        timezone: 'UTC',
+        timezone: _header?.timezone ?? 'UTC',
       ),
       turns: turns,
     );
@@ -423,7 +486,7 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
       _error = null;
     });
     try {
-      if (_subtitles case final turns?) {
+      if (_timedTurns case final turns?) {
         await _importSubtitles(turns);
         if (mounted) Navigator.pop(context, true);
         return;
@@ -504,12 +567,23 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
 
   @override
   Widget build(BuildContext context) {
+    if (_batch case final entries?) {
+      return _BatchImportDialog(
+        key: ObjectKey(entries),
+        entries: entries,
+        controller: controller,
+        choosing: _readingFile,
+        pickerError: _error,
+        chooseFiles: _readFiles,
+      );
+    }
     final theme = Theme.of(context);
     final tokens = AgpThemeTokens.of(context);
-    final localizations = MaterialLocalizations.of(context);
     final selectedMeeting = controller.selectedMeeting;
-    final dateLabel = localizations.formatMediumDate(
-      _selectedDateUtc.toLocal(),
+    final dateLabel = _importDateLabel(
+      context,
+      _selectedDateUtc,
+      timed: _header != null,
     );
 
     return PopScope(
@@ -525,16 +599,17 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
               children: [
                 Text(
                   media == null
-                      ? 'Paste transcript text, or choose a .txt transcript '
-                            'or .srt or .vtt subtitles.'
-                      : 'Paste transcript text, or choose a .txt transcript, '
-                            '.srt or .vtt subtitles, or an audio or video file.',
+                      ? 'Paste transcript text or choose up to $_maxImportFiles '
+                            'transcript or subtitle files (.txt, .srt, .vtt).'
+                      : 'Choose up to $_maxImportFiles transcript or subtitle '
+                            'files (.txt, .srt, .vtt), or paste transcript text. '
+                            'Import audio and video one at a time.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: tokens.textSecondary,
                   ),
                 ),
                 SizedBox(height: tokens.spaceMd),
-                if (selectedMeeting != null && !_fromFile) ...[
+                if (selectedMeeting != null && !_timedOrMedia) ...[
                   Material(
                     color: tokens.surfaceSubtle,
                     clipBehavior: Clip.antiAlias,
@@ -592,7 +667,7 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
                         label: Text('Date: $dateLabel'),
                       ),
                     OutlinedButton.icon(
-                      onPressed: _saving || _readingFile ? null : _readFile,
+                      onPressed: _saving || _readingFile ? null : _readFiles,
                       icon: const Icon(Icons.upload_file_outlined, size: 16),
                       label: Text(_readingFile ? 'Reading…' : 'Choose file…'),
                     ),
@@ -601,7 +676,7 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
                         avatar: Icon(
                           _media != null
                               ? Icons.graphic_eq
-                              : _subtitles != null
+                              : _timedTurns != null
                               ? Icons.subtitles_outlined
                               : Icons.description_outlined,
                           size: 16,
@@ -611,15 +686,22 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
                           _loadedFileName!,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        onDeleted: _saving || !_fromFile ? null : _clearFile,
+                        onDeleted:
+                            _saving ||
+                                _readingFile ||
+                                !_timedOrMedia ||
+                                _headerFromPaste
+                            ? null
+                            : _clearFile,
                         deleteButtonTooltipMessage: 'Remove file',
                       ),
                   ],
                 ),
                 SizedBox(height: tokens.spaceMd),
-                if (_subtitles case final turns?)
+                if (_timedTurns case final turns?)
                   _SubtitleSummary(
                     turns: turns,
+                    timezone: _header?.timezone,
                     local: !(_reviewHeadsUp && _headsUpRoute != null),
                   )
                 else if ((_media, media) case (final file?, final media?))
@@ -629,12 +711,15 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
                     media: media,
                     stage: _saving ? _stage : null,
                     progress: _saving ? _progress : null,
-                  )
-                else
+                  ),
+                if (!_timedOrMedia || _headerFromPaste) ...[
+                  if (_headerFromPaste) SizedBox(height: tokens.spaceMd),
                   TextField(
+                    key: const ValueKey('import-transcript-text'),
                     controller: _transcript,
                     enabled: !_saving && !_readingFile,
-                    minLines: 6,
+                    onChanged: (_) => setState(_readPastedHeader),
+                    minLines: _headerFromPaste ? 3 : 6,
                     maxLines: 12,
                     decoration: const InputDecoration(
                       labelText: 'Transcript text',
@@ -642,7 +727,8 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
                       alignLabelWithHint: true,
                     ),
                   ),
-                if (!_fromFile) ...[
+                ],
+                if (!_timedOrMedia) ...[
                   SizedBox(height: tokens.spaceSm),
                   Material(
                     color: tokens.surfaceSubtle.withValues(alpha: 0.6),
@@ -731,7 +817,7 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
                     ),
                   ),
                 ],
-                if (_fromFile && _headsUpRoute != null) ...[
+                if (_timedOrMedia && _headsUpRoute != null) ...[
                   SizedBox(height: tokens.spaceSm),
                   CheckboxListTile(
                     key: const ValueKey('import-heads-up-consent'),
@@ -753,7 +839,7 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
                     ),
                   ),
                 ],
-                if (_error case final message?) ...[
+                if ((_error ?? _pastedError) case final message?) ...[
                   SizedBox(height: tokens.spaceMd),
                   DecoratedBox(
                     decoration: BoxDecoration(
@@ -794,6 +880,7 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
             onPressed:
                 _saving ||
                     _readingFile ||
+                    _pastedError != null ||
                     (_media != null && media?.engine == null)
                 ? null
                 : _submit,
@@ -809,6 +896,76 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
       ),
     );
   }
+}
+
+Future<List<SubtitleTurn>> _readSubtitleFile(XFile file) async {
+  if (await file.length() > maxSubtitleBytes) {
+    throw const FormatException('The subtitle file is larger than 8 MiB.');
+  }
+  final turns = subtitleTurns(
+    parseSubtitles(decodeSubtitleBytes(await file.readAsBytes())),
+  );
+  if (turns.isEmpty) {
+    throw const FormatException('The subtitle file has no text.');
+  }
+  return turns;
+}
+
+String _importDateLabel(
+  BuildContext context,
+  DateTime date, {
+  bool timed = false,
+  bool withYear = false,
+}) {
+  final l10n = MaterialLocalizations.of(context);
+  if (!timed) {
+    final local = date.toLocal();
+    return withYear
+        ? l10n.formatShortDate(local)
+        : l10n.formatMediumDate(local);
+  }
+  final day = l10n.formatShortDate(date);
+  final time = l10n.formatTimeOfDay(
+    TimeOfDay.fromDateTime(date),
+    alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+  );
+  return '$day · $time UTC';
+}
+
+Future<DateTime?> _pickImportDate(
+  BuildContext context,
+  DateTime date, {
+  required bool useUtc,
+}) async {
+  final initial = useUtc ? date : date.toLocal();
+  final picked = await showDatePicker(
+    context: context,
+    initialDate: initial,
+    firstDate: DateTime(useUtc && initial.year < 2000 ? initial.year : 2000),
+    lastDate: useUtc
+        ? DateTime(initial.year > 2100 ? initial.year : 2100, 12, 31)
+        : DateTime(2100),
+  );
+  if (picked == null) return null;
+  if (useUtc) {
+    return DateTime.utc(
+      picked.year,
+      picked.month,
+      picked.day,
+      initial.hour,
+      initial.minute,
+      initial.second,
+      initial.millisecond,
+      initial.microsecond,
+    );
+  }
+  return DateTime(
+    picked.year,
+    picked.month,
+    picked.day,
+    initial.hour,
+    initial.minute,
+  ).toUtc();
 }
 
 String _clock(int ms) {
@@ -841,9 +998,14 @@ class _Panel extends StatelessWidget {
 /// What a subtitle file will become: passages, speakers, length and the
 /// first few lines.
 class _SubtitleSummary extends StatelessWidget {
-  const _SubtitleSummary({required this.turns, required this.local});
+  const _SubtitleSummary({
+    required this.turns,
+    required this.local,
+    this.timezone,
+  });
 
   final List<SubtitleTurn> turns;
+  final String? timezone;
 
   /// Whether the import stays on this device (no Heads Up review approved).
   final bool local;
@@ -860,13 +1022,14 @@ class _SubtitleSummary extends StatelessWidget {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: tokens.textSecondary,
     );
+    final unit = timezone == null ? 'passage' : 'turn';
     return _Panel(
       child: Column(
         key: const ValueKey('subtitle-import-summary'),
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '${turns.length} ${turns.length == 1 ? 'passage' : 'passages'}'
+            '${turns.length} $unit${turns.length == 1 ? '' : 's'}'
             ' · ${_clock(length)} long'
             '${speakers.isEmpty ? '' : ' · ${speakers.length} ${speakers.length == 1 ? 'speaker' : 'speakers'}'}',
             style: theme.textTheme.titleSmall,
@@ -922,6 +1085,7 @@ class _SubtitleSummary extends StatelessWidget {
               ),
             ),
           SizedBox(height: tokens.spaceSm),
+          if (timezone case final zone?) Text('Timezone: $zone', style: muted),
           Text(
             local
                 ? 'Times and speakers come from the file. Stays on this device.'

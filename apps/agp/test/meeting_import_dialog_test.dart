@@ -15,7 +15,13 @@ import 'package:agp/ui/theme/agp_theme_tokens.dart';
 import 'package:agp_agent/agp_agent.dart' show BeginProviderUsage;
 import 'package:agp_capture/agp_capture.dart';
 import 'package:agp_media/agp_media.dart';
-import 'package:agp_memory/agp_memory.dart' show Meeting;
+import 'package:agp_memory/agp_memory.dart'
+    show
+        ChunkSearch,
+        ChunkSearchRequest,
+        CitedPassage,
+        Meeting,
+        MemoryException;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -25,6 +31,28 @@ import 'package:path/path.dart' as p;
 
 const _screensEnv = 'AGP_IMPORT_SCREENS';
 const _surface = ValueKey('import-test-surface');
+const _timedHeader =
+    'id: meeting-with-a-reusable-id\n'
+    'title: Weekly operations\n'
+    'started_at: 2025-09-02T08:30:00Z\n'
+    'timezone: Europe/Lisbon\n'
+    '---\n'
+    '[00:06] Inês: We can send the deck.\n'
+    '[00:15] Rui: I will take a look.\n';
+
+class _GatedSubtitle extends XFile {
+  _GatedSubtitle(super.path);
+
+  final started = Completer<void>();
+  final release = Completer<void>();
+
+  @override
+  Future<Uint8List> readAsBytes() async {
+    started.complete();
+    await release.future;
+    return super.readAsBytes();
+  }
+}
 
 class _ScreenshotBinding extends AutomatedTestWidgetsFlutterBinding {
   @override
@@ -122,6 +150,16 @@ Future<void> _press(WidgetTester tester, Finder button) async {
   await tester.pump();
 }
 
+Future<void> _settleIo(WidgetTester tester, bool Function() until) async {
+  for (var i = 0; i < 400 && !until(); i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump();
+  }
+  expect(until(), isTrue);
+}
+
 void main() {
   if (Platform.environment[_screensEnv] == null) {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -162,7 +200,8 @@ void main() {
 
   Widget launcher({
     MeetingMediaImport? media,
-    required String file,
+    String? file,
+    List<XFile>? files,
     List<String>? imported,
     List<List<XTypeGroup>>? asked,
     String? headsUpRoute = 'OpenAI / gpt-5-mini',
@@ -176,9 +215,9 @@ void main() {
             media: media,
             onImported: imported?.add,
             headsUpRoute: () => headsUpRoute,
-            pickFile: (groups) async {
+            pickFiles: (groups) async {
               asked?.add(groups);
-              return XFile(file);
+              return files ?? [XFile(file!)];
             },
           ),
           child: const Text('Open import'),
@@ -267,6 +306,249 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('imports three meetings despite a broken subtitle in the batch', (
+    tester,
+  ) async {
+    size(tester);
+    File write(String name, String text) =>
+        File(p.join(workspace.path, name))..writeAsStringSync(text);
+    final header = write('operations.txt', _timedHeader);
+    final bad = write('broken.vtt', 'WEBVTT\n\nMissing timings.');
+    final plain = write('notes.txt', 'Plain meeting notes.\nKeep this line.');
+    final vtt = _GatedSubtitle(
+      write(
+        'standup.vtt',
+        'WEBVTT\n\n00:01.000 --> 00:03.000\n<v Alex>Ship it.',
+      ).path,
+    );
+
+    await tester.pumpWidget(
+      launcher(
+        files: [XFile(header.path), XFile(bad.path), XFile(plain.path), vtt],
+      ),
+    );
+    await tester.tap(find.text('Open import'));
+    await tester.pumpAndSettle();
+    await _press(tester, find.widgetWithText(OutlinedButton, 'Choose file…'));
+    await tester.pumpAndSettle();
+    expect(find.text('Header transcript'), findsOneWidget);
+    expect(find.text('Weekly operations'), findsOneWidget);
+    expect(
+      find.textContaining('Sep 2, 2025 · 8:30 AM UTC · 2 turns'),
+      findsOne,
+    );
+    expect(find.text('Plain text'), findsOneWidget);
+    expect(find.text('SRT/VTT subtitles'), findsNWidgets(2));
+    await _capture(tester, 'import-batch-preview');
+
+    await tester.tap(find.byTooltip('Edit details for operations.txt'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Meeting title'),
+      'Edited operations',
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+
+    final onPressed = tester
+        .widget<FilledButton>(
+          find.widgetWithText(FilledButton, 'Import 4 meetings'),
+        )
+        .onPressed!;
+    final operation = Function.apply(onPressed, []) as Future<void>;
+    var done = false;
+    unawaited(operation.whenComplete(() => done = true));
+    await _settleIo(tester, () => vtt.started.isCompleted || done);
+    expect(find.text('3 of 4 processed'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('Importing…'), findsNWidgets(2));
+    expect(controller.meetings, hasLength(2));
+
+    vtt.release.complete();
+    await _settleIo(tester, () => done);
+    await tester.pumpAndSettle();
+    expect(find.text('3 imported, 1 failed'), findsOneWidget);
+    expect(find.text('broken.vtt'), findsOneWidget);
+    expect(find.textContaining('No subtitle cues were found.'), findsOneWidget);
+    expect(find.text('Imported'), findsNWidgets(3));
+    await _capture(tester, 'import-batch-results');
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Import meetings'), findsNothing);
+
+    final meetings = {for (final m in controller.meetings) m.title: m};
+    expect(
+      meetings.keys,
+      unorderedEquals(['Edited operations', 'notes', 'standup']),
+    );
+    expect(
+      meetings['Edited operations']!.startedAt,
+      DateTime.utc(2025, 9, 2, 8, 30),
+    );
+    final (plainSources, subtitleSources) = (await tester.runAsync(
+      () async => (
+        await controller.memory.listSources(meetingId: meetings['notes']!.id),
+        await controller.memory.listSources(meetingId: meetings['standup']!.id),
+      ),
+    ))!;
+    expect(
+      plainSources.single.input.content,
+      'Plain meeting notes.\nKeep this line.',
+    );
+    expect(plainSources.single.input.startMs, isNull);
+    expect(subtitleSources.single.input.speakerLabel, 'Alex');
+    expect(subtitleSources.single.input.startMs, 1000);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'pasting a header previews it and allows a title and date override',
+    (tester) async {
+      size(tester);
+      await tester.pumpWidget(launcher(files: const []));
+      await tester.tap(find.text('Open import'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('import-transcript-text')),
+        _timedHeader,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('2 turns · 0:17 long · 2 speakers'), findsOneWidget);
+      expect(find.text('Timezone: Europe/Lisbon'), findsOneWidget);
+      final title = find.widgetWithText(TextField, 'Meeting title');
+      expect(
+        tester.widget<TextField>(title).controller!.text,
+        'Weekly operations',
+      );
+      await tester.enterText(title, 'Operations retrospective');
+      await tester.tap(
+        find.widgetWithText(OutlinedButton, 'Date: Sep 2, 2025 · 8:30 AM UTC'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('3', findRichText: true));
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await _press(tester, find.widgetWithText(FilledButton, 'Import'));
+      await tester.pumpAndSettle();
+
+      final meeting = controller.meetings.single;
+      expect(meeting.title, 'Operations retrospective');
+      expect(meeting.startedAt, DateTime.utc(2025, 9, 3, 8, 30));
+      expect(meeting.timezone, 'Europe/Lisbon');
+      expect(meeting.id, isNot('meeting-with-a-reusable-id'));
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('imports Larkspur l01 with dated and searchable speaker turns', (
+    tester,
+  ) async {
+    size(tester);
+    final fixture = p.join(
+      '..',
+      '..',
+      'eval',
+      'benchmarks',
+      'larkspur',
+      'meetings',
+      'l01-leadership-staff-dvt-kickoff.txt',
+    );
+    await tester.pumpWidget(launcher(file: fixture));
+    await tester.tap(find.text('Open import'));
+    await tester.pumpAndSettle();
+    await _press(tester, find.widgetWithText(OutlinedButton, 'Choose file…'));
+    expect(find.textContaining('246 turns'), findsOneWidget);
+    await _capture(tester, 'import-header-transcript');
+    await _press(tester, find.widgetWithText(FilledButton, 'Import'));
+    await tester.pumpAndSettle();
+
+    final meeting = controller.meetings.single;
+    final startedAt = DateTime.utc(2025, 9, 2, 8, 30);
+    expect(meeting.title, 'Weekly Leadership Staff: DVT Kickoff & Q4 Roadmap');
+    expect(meeting.startedAt, startedAt);
+    expect(meeting.timezone, 'Europe/Lisbon');
+    expect(meeting.id, isNot('l01'));
+    await tester.runAsync(() async {
+      final sources = [
+        for (final offset in [0, 100, 200])
+          ...await controller.memory.listSources(
+            meetingId: meeting.id,
+            offset: offset,
+          ),
+      ];
+      expect(sources, hasLength(246));
+      final first = sources.first.input;
+      expect(
+        (first.speakerLabel, first.startMs, first.endMs),
+        ('Inês', 6000, 15000),
+      );
+      expect(first.recordedAt, startedAt.add(const Duration(seconds: 6)));
+      expect(first.wordTimings.single.endMs, 15000);
+      final last = sources.last.input;
+      expect(
+        (last.speakerLabel, last.startMs, last.endMs),
+        ('Inês', 3251000, 3253000),
+      );
+      final found = await controller.memory.searchChunks(
+        ChunkSearchRequest(
+          query: 'mentally on a beach',
+          exact: true,
+          meetingIds: {meeting.id},
+          speakers: {'Rui'},
+        ),
+      );
+      final passage = found.passages.single;
+      expect(
+        passage.text,
+        contains('Mentally on a beach, physically stuck on the A2'),
+      );
+      expect(passage.speakers, ['Rui']);
+      expect(passage.offsetStartMs, 15000);
+      final cited = await controller.memory.readCitedPassage(passage.ref);
+      expect(cited?.text, passage.text);
+    });
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test(
+    'a rejected later timed turn rolls back the meeting and earlier turns',
+    () async {
+      final meeting = Meeting(
+        id: 'out-of-range',
+        title: 'Year boundary',
+        startedAt: DateTime.utc(9999, 12, 31, 23, 59, 59),
+        timezone: 'UTC',
+      );
+      await expectLater(
+        controller.importSubtitles(
+          meeting: meeting,
+          turns: [
+            (
+              startMs: 0,
+              endMs: 2000,
+              speaker: 'Maya',
+              text: 'First turn',
+              cues: [],
+            ),
+            (
+              startMs: 2000,
+              endMs: 4000,
+              speaker: 'Rui',
+              text: 'Outside archive date range',
+              cues: [],
+            ),
+          ],
+        ),
+        throwsA(isA<MemoryException>()),
+      );
+      expect(await controller.memory.readMeeting(meeting.id), isNull);
+      expect(
+        await controller.memory.listSources(meetingId: meeting.id),
+        isEmpty,
+      );
+    },
+  );
+
   testWidgets('imports audio, shows Duo while it transcribes, then opens it', (
     tester,
   ) async {
@@ -349,18 +631,7 @@ void main() {
     running = Function.apply(submit, const []) as Future<void>;
     var done = false;
     unawaited(running.whenComplete(() => done = true));
-    // Real IO runs between pumps; saving may also wait for a frame.
-    Future<void> settle(bool Function() until) async {
-      for (var i = 0; i < 400 && !until(); i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)),
-        );
-        await tester.pump();
-      }
-      expect(until(), isTrue);
-    }
-
-    await settle(() => transcriber.started.isCompleted || done);
+    await _settleIo(tester, () => transcriber.started.isCompleted || done);
     await tester.pump();
     expect(find.text('Transcribing'), findsOneWidget);
     expect(find.byKey(const ValueKey('media-import-progress')), findsOneWidget);
@@ -369,7 +640,7 @@ void main() {
     await _capture(tester, 'import-audio-transcribing');
 
     transcriber.gate.complete();
-    await settle(() => done);
+    await _settleIo(tester, () => done);
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Import a meeting'), findsNothing);
 

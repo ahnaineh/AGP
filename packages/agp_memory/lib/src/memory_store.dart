@@ -756,13 +756,22 @@ class MemoryStore {
   Future<CommitReceipt> ingestMeetingSource(
     Meeting meeting,
     SourceInput input,
+  ) => ingestMeetingSources(meeting, [
+    input,
+  ]).then((receipts) => receipts.single);
+
+  /// Atomically import a meeting and all of its transcript sources.
+  Future<List<CommitReceipt>> ingestMeetingSources(
+    Meeting meeting,
+    List<SourceInput> inputs,
   ) {
-    if (input.meetingId != meeting.id) {
+    if (inputs.isEmpty) throw ArgumentError('At least one source is required');
+    if (inputs.any((input) => input.meetingId != meeting.id)) {
       throw ArgumentError('Source must belong to the supplied meeting');
     }
     return _read(() async {
       await putMeeting(meeting);
-      return ingest(input);
+      return [for (final input in inputs) await ingest(input)];
     });
   }
 
