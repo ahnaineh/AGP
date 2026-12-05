@@ -183,6 +183,9 @@ final class CallDetection extends ChangeNotifier {
   final _calls = <String, CallApp>{};
   final _ending = <String, Timer>{};
   final _declined = <String>{};
+
+  /// Confirmed calls waiting for the visible prompt to clear, oldest first.
+  final _pending = <String>{};
   Timer? _stopTimer;
   CallPrompt? _prompt;
   bool _disposed = false;
@@ -209,8 +212,10 @@ final class CallDetection extends ChangeNotifier {
       onNeedsAudioSetup?.call();
       return;
     }
-    _setPrompt(null);
+    // Starting hides the prompt (see [_captureChanged]), so a waiting call
+    // is not offered while this one starts recording.
     await capture.startManual();
+    if (_prompt?.kind == CallPromptKind.start) _setPrompt(null);
   }
 
   /// Hides the start prompt until this call ends.
@@ -263,6 +268,7 @@ final class CallDetection extends ChangeNotifier {
     if (_prompt case final prompt? when settings.isIgnored(prompt.app.id)) {
       if (prompt.kind == CallPromptKind.start) _setPrompt(null);
     }
+    _syncEndPrompt();
     if (!_disposed) notifyListeners();
   }
 
@@ -277,6 +283,7 @@ final class CallDetection extends ChangeNotifier {
     _ending.clear();
     _calls.clear();
     _declined.clear();
+    _pending.clear();
     _stopTimer?.cancel();
     _stopTimer = null;
     _prompt = null;
@@ -287,6 +294,7 @@ final class CallDetection extends ChangeNotifier {
     _ending.remove(id)?.cancel();
     _calls.remove(id);
     _declined.remove(id);
+    _pending.remove(id);
   }
 
   void _snapshot(List<CallApp> apps) {
@@ -323,12 +331,20 @@ final class CallDetection extends ChangeNotifier {
       _stopTimer = null;
       _setPrompt(null);
     }
-    if (capture.state != DesktopCaptureState.idle ||
-        _declined.contains(id) ||
-        _prompt != null) {
+    if (capture.state != DesktopCaptureState.idle || _declined.contains(id)) {
       notifyListeners();
       return;
     }
+    if (_prompt != null) {
+      _pending.add(id);
+      notifyListeners();
+      return;
+    }
+    _offer(app);
+  }
+
+  /// Offers [app]'s call: starts recording in auto mode, else asks.
+  void _offer(CallApp app) {
     if (capture.autoStart && capture.canStart) {
       _setPrompt(CallPrompt(CallPromptKind.autoStarted, app));
       unawaited(capture.startManual());
@@ -337,25 +353,58 @@ final class CallDetection extends ChangeNotifier {
     _setPrompt(CallPrompt(CallPromptKind.start, app));
   }
 
+  /// Offers the oldest waiting call once no prompt is showing.
+  void _offerPending() {
+    if (_disposed ||
+        _prompt != null ||
+        capture.state != DesktopCaptureState.idle) {
+      return;
+    }
+    while (_pending.isNotEmpty) {
+      final id = _pending.first;
+      _pending.remove(id);
+      final app = _calls[id];
+      if (app == null || _declined.contains(id) || settings.isIgnored(id)) {
+        continue;
+      }
+      return _offer(app);
+    }
+  }
+
   void _end(String id) {
     _ending.remove(id);
     final app = _calls.remove(id);
     _declined.remove(id);
+    _pending.remove(id);
     if (_disposed || app == null) return;
     if (_prompt case final prompt?
         when prompt.app.id == id && prompt.kind != CallPromptKind.ended) {
       _prompt = null;
     }
     if (_calls.isNotEmpty || !capture.canStop) {
+      _offerPending();
       notifyListeners();
       return;
     }
+    _showEnded(app, auto: stopWhenEnded);
+  }
+
+  /// Keeps the end prompt and its timer in line with "Stop when the call
+  /// ends", which may change during the grace period.
+  void _syncEndPrompt() {
+    final prompt = _prompt;
+    if (prompt == null || prompt.kind != CallPromptKind.ended) return;
     final auto = stopWhenEnded;
+    if (auto != prompt.autoStop) _showEnded(prompt.app, auto: auto);
+  }
+
+  void _showEnded(CallApp app, {required bool auto}) {
+    _stopTimer?.cancel();
+    _stopTimer = null;
     _setPrompt(
       CallPrompt(CallPromptKind.ended, app, stopAfter: auto ? stopGrace : null),
     );
     if (auto) {
-      _stopTimer?.cancel();
       _stopTimer = Timer(stopGrace, () {
         _stopTimer = null;
         if (_prompt?.kind == CallPromptKind.ended && capture.canStop) {
@@ -366,9 +415,13 @@ final class CallDetection extends ChangeNotifier {
   }
 
   void _captureChanged() {
+    // Auto-start changes "Stop when the call ends" until the user sets it.
+    _syncEndPrompt();
     final state = capture.state;
     if (state == _lastState) return;
     _lastState = state;
+    // A recording covers any call waiting for a prompt.
+    if (state != DesktopCaptureState.idle) _pending.clear();
     final kind = _prompt?.kind;
     if (state == DesktopCaptureState.idle &&
         (kind == CallPromptKind.ended || kind == CallPromptKind.autoStarted)) {
@@ -383,6 +436,7 @@ final class CallDetection extends ChangeNotifier {
 
   void _setPrompt(CallPrompt? prompt) {
     _prompt = prompt;
+    if (prompt == null) _offerPending();
     if (!_disposed) notifyListeners();
   }
 
