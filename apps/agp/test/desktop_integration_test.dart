@@ -185,10 +185,9 @@ void main() {
 
     await tester.tap(find.text('Record a meeting'));
     await tester.pump();
-    expect(
-      find.text('Choose which audio to record from the arrow next to Record.'),
-      findsOneWidget,
-    );
+    await tester.pump();
+    // Record opens the audio choice by itself when no audio is chosen yet.
+    expect(find.text('Start recording'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     // The app started the capture poll; stop it inside the test clock.
     await tester.runAsync(capture.close);

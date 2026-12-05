@@ -36,7 +36,8 @@ import '../../transcript_limits.dart';
 import '../export/export_file.dart';
 import '../export/export_menu.dart';
 import '../preferences/ui_preferences.dart';
-import '../recording/audio_popover.dart' show formatRecordingDuration;
+import '../recording/audio_popover.dart'
+    show AgpLiveRecordingDot, formatRecordingDuration;
 import '../preferences/ui_preferences_store.dart';
 import '../theme/agp_theme_tokens.dart';
 import 'meeting_facts.dart';
@@ -1834,16 +1835,17 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
           ),
         if (facts.languageLabel case final languages?)
           _MetaBadge(icon: Icons.translate, label: languages),
+        // A live meeting gets one quiet "● Live" mark; the pill and the
+        // sidebar Record button carry the controls and the timer.
         if (widget.recordingStatus case final status?)
-          _MetaBadge(
-            icon: status == 'Recording'
-                ? Icons.fiber_manual_record
-                : status == 'Paused'
-                ? Icons.pause_rounded
-                : Icons.mic_none_outlined,
-            label: status,
-            captureStatus: MeetingRowStatus.fromRecordingStatus(status),
-          ),
+          if (status == 'Recording' || status == 'Paused')
+            _LiveMark(paused: status == 'Paused')
+          else
+            _MetaBadge(
+              icon: Icons.mic_none_outlined,
+              label: status,
+              captureStatus: MeetingRowStatus.fromRecordingStatus(status),
+            ),
         const _MetaBadge(icon: Icons.lock_outline, label: 'On this device'),
       ],
     );
@@ -2090,6 +2092,19 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       builder: (context, _) {
         final active = capture.activeMeetingId != null;
         final state = capture.controls.state;
+        // This meeting is live: "● Live" in the meta line says so, and the
+        // pill holds the controls, so no banner here.
+        if (active &&
+            _isActiveRecording &&
+            const {
+              DesktopCaptureState.starting,
+              DesktopCaptureState.recording,
+              DesktopCaptureState.pausing,
+              DesktopCaptureState.paused,
+              DesktopCaptureState.resuming,
+            }.contains(state)) {
+          return const SizedBox.shrink();
+        }
         if (!active &&
             _recordedAudioFor != widget.meeting.id &&
             capture.canConfigure) {
@@ -3692,6 +3707,43 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
 // =============================================================================
 
 /// A 26 px header fact chip.
+/// "● Live" (or "Paused") in the meeting's meta line: plain text, no border.
+class _LiveMark extends StatelessWidget {
+  const _LiveMark({required this.paused});
+
+  final bool paused;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final color = paused ? tokens.warning : tokens.recording;
+    return Semantics(
+      label: paused ? 'Recording paused' : 'Recording live',
+      excludeSemantics: true,
+      child: SizedBox(
+        height: 26,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(width: 4),
+            if (paused)
+              Icon(Icons.pause_rounded, size: 14, color: color)
+            else
+              AgpLiveRecordingDot(color: color, size: 7),
+            const SizedBox(width: 6),
+            Text(
+              paused ? 'Paused' : 'Live',
+              style: Theme.of(context).textTheme.labelMedium
+                  ?.copyWith(color: color, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(width: 4),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _MetaBadge extends StatelessWidget {
   const _MetaBadge({
     required this.icon,

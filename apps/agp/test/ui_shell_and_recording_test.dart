@@ -12,6 +12,7 @@ import 'package:agp/ui/recording/floating_recording_pill.dart';
 import 'package:agp/ui/motion/destination_fade.dart';
 import 'package:agp/ui/shell/agp_shell_header.dart';
 import 'package:agp/ui/shell/agp_sidebar.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -355,7 +356,7 @@ void main() {
     );
 
     testWidgets(
-      'Record button toggles anchored AudioPopover and dismisses on Esc or outside tap',
+      'Right-click on Record toggles anchored AudioPopover and dismisses on Esc or outside tap',
       (tester) async {
         tester.view.physicalSize = const Size(1280, 900);
         tester.view.devicePixelRatio = 1.0;
@@ -382,7 +383,7 @@ void main() {
         expect(find.text('Record'), findsOneWidget);
         expect(find.byType(AudioPopover), findsNothing);
 
-        await tester.tap(find.byTooltip('Recording options'));
+        await tester.tap(find.text('Record'), buttons: kSecondaryButton);
         await tester.pumpAndSettle();
         expect(find.byType(AudioPopover), findsOneWidget);
         expect(find.text('Start recording'), findsOneWidget);
@@ -393,7 +394,7 @@ void main() {
         expect(find.byType(AudioPopover), findsNothing);
 
         // Reopen and dismiss via Escape key.
-        await tester.tap(find.byTooltip('Recording options'));
+        await tester.tap(find.text('Record'), buttons: kSecondaryButton);
         await tester.pumpAndSettle();
         expect(find.byType(AudioPopover), findsOneWidget);
 
@@ -402,7 +403,7 @@ void main() {
         expect(find.byType(AudioPopover), findsNothing);
 
         // Reopen and dismiss via Close icon button.
-        await tester.tap(find.byTooltip('Recording options'));
+        await tester.tap(find.text('Record'), buttons: kSecondaryButton);
         await tester.pumpAndSettle();
         expect(find.byType(AudioPopover), findsOneWidget);
 
