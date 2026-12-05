@@ -466,6 +466,7 @@ void main() {
               'read_cost',
               'write_cost',
               'output_cost',
+              'search_credits',
             ]),
           );
           controller.clearUsageHistory();

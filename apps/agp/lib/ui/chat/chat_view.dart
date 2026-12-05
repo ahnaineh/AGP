@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:agp_agent/agp_agent.dart'
-    show AnswerPresentationRow, LiveProvider, NoteCitation;
+    show AnswerPresentationRow, LiveProvider, NoteCitation, WebSource;
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
@@ -36,6 +36,7 @@ import 'evidence_inspector.dart';
 import '../duo/duo_mark.dart';
 import '../duo/duo_reaction.dart';
 import 'agent_action_card.dart';
+import 'web_sources.dart';
 
 /// Callback to open the Notes dialog for a meeting or specific correction note.
 typedef OpenNotesCallback = Future<void> Function({
@@ -1035,6 +1036,13 @@ class ChatViewState extends State<ChatView> {
                               : 'Excerpt ${index + 1}',
                         NoteCitation _ => 'Note ${index + 1}',
                         PersonalEvidence _ => 'Personal memory ${index + 1}',
+                        WebSource web =>
+                          'Web: ${web.title.isEmpty ? web.domain : web.title}',
+                        _ => null,
+                      },
+                  citationDomain: (index) =>
+                      switch (citations.sources.elementAtOrNull(index)) {
+                        WebSource web => web.domain,
                         _ => null,
                       },
                   citationPreview: (index) =>
@@ -1079,12 +1087,22 @@ class ChatViewState extends State<ChatView> {
                                     c.personalMemory,
                                     [item],
                                   );
+                                case WebSource web:
+                                  await openWebSource(context, web);
                               }
                             }),
                           );
                         },
                   visualCanvasBuilder: widget.visualCanvasBuilder,
                 ),
+                if (turn.webSources case final web when web.isNotEmpty) ...[
+                  SizedBox(height: tokens.spaceSm),
+                  WebSourcesList(
+                    sources: web,
+                    onOpen: (source) =>
+                        unawaited(openWebSource(context, source)),
+                  ),
+                ],
                 for (final (index, report) in turn.reports.indexed) ...[
                   SizedBox(height: tokens.spaceMd),
                   ReportCard(

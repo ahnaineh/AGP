@@ -18,6 +18,7 @@ Color _providerColor(Brightness brightness, LiveProvider provider) {
       AgpPalettes.nordicSand.tokensFor(brightness).accent,
     LiveProvider.speechmatics =>
       AgpPalettes.obsidianRose.tokensFor(brightness).accent,
+    LiveProvider.tavily => warm.info,
   };
 }
 

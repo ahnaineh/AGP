@@ -16,6 +16,7 @@ import 'desktop_saved_recordings.dart'
     show captureStartedAt, recordingIdForMeeting;
 import 'desktop_speech_scratch.dart';
 import 'desktop_transcription_vocabulary.dart' show TranscriptionVocabulary;
+import 'desktop_web_search.dart';
 import 'workspace_store_paths.dart';
 
 export 'workspace_store_paths.dart' show UnsafeWorkspacePath;
@@ -262,7 +263,10 @@ final class DesktopDataReset {
     return (
       paths: paths,
       speechScratch: speechScratch,
-      credentials: profiles.credentialIds,
+      credentials: {
+        ...profiles.credentialIds,
+        if (action.clearsProviderKeys) ...webSearchKeySlots(workspace),
+      },
       integrationCredentials: integrationCredentials,
       deferredRecordings: deferred,
     );
@@ -565,6 +569,7 @@ final class DesktopDataReset {
             'capture-preferences',
             'call-detection-v1.json',
             DesktopAgentActions.fileName,
+            DesktopWebSearch.fileName,
             ..._settingsConsents,
           }.any((file) => name == file || name == '$file.tmp') ||
           name.startsWith('catalog-') ||

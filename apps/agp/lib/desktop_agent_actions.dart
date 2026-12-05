@@ -129,7 +129,8 @@ class DesktopAgentActions extends ChangeNotifier {
 
   Future<bool> _request(String runId, AgentAction action) {
     if (_closed) return Future.value(false);
-    final ask = _mode == AgentActionMode.ask;
+    // Web search follows its own setting (Ask first or Allowed).
+    final ask = action.ask ?? _mode == AgentActionMode.ask;
     final entry = AgentActionEntry._(
       runId,
       action,
