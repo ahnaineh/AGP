@@ -1794,4 +1794,131 @@ Bob: The delivery fee is now three dollars.
       expect(md, isNot(contains('Verdict source: rejudge')));
     });
   });
+
+  group('single-result-chars', () {
+    // 30 alternating speaker turns that all match "delivery fee", each long
+    // enough that 7,000 characters holds well under 15 of them.
+    final transcript = [
+      for (var i = 0; i < 30; i++)
+        '${i.isEven ? 'Alice' : 'Bob'}: The delivery fee option $i '
+            '${'was compared against the courier zones again. ' * 14}',
+      'Alice: The delivery fee is two dollars flat. The backup fee is five euros.',
+    ].join('\n');
+
+    Future<(int, Map<String, Object?>, List<int>)> run(
+      List<String> extra,
+      String name, {
+      String system = 'single-retrieval',
+      String? replay,
+    }) async {
+      final bench = _writeBenchmark(
+        dir,
+        questions: _defaultQuestions(),
+        transcript: transcript,
+      );
+      final out = '${dir.path}/$name.json';
+      final passages = <int>[];
+      final fake = _fakeTransport();
+      final code = await runEvalAnswers(
+        [
+          '--benchmark',
+          bench.path,
+          '--split',
+          'all',
+          '--system',
+          system,
+          '--model',
+          'test/assistant',
+          '--judge-model',
+          'test/judge',
+          '--output',
+          out,
+          if (replay != null) ...['--replay', replay],
+          ...extra,
+        ],
+        liveTransport: replay != null
+            ? null
+            : (body) {
+                if (!body.contains('test/judge')) {
+                  final handles = {
+                    for (final m in RegExp(
+                      r'cite\\*"\s*:\s*\\*"(S\d+)',
+                    ).allMatches(body))
+                      m[1],
+                  };
+                  passages.add(handles.length);
+                }
+                return fake(body);
+              },
+        outSink: StringBuffer(),
+        errSink: StringBuffer(),
+      );
+      final file = File(out);
+      return (
+        code,
+        file.existsSync()
+            ? jsonDecode(file.readAsStringSync()) as Map<String, Object?>
+            : <String, Object?>{},
+        passages,
+      );
+    }
+
+    test('a raised cap reaches the model and is recorded', () async {
+      final (code, defaults, few) = await run([], 'default');
+      expect(code, 0);
+      expect(few, isNotEmpty);
+      expect(few.every((n) => n > 0 && n < 15), isTrue, reason: '$few');
+      expect(
+        (defaults['config']! as Map).containsKey('single_result_chars'),
+        isFalse,
+      );
+      final (raisedCode, raised, many) = await run([
+        '--single-result-chars',
+        '40000',
+      ], 'raised');
+      expect(raisedCode, 0);
+      expect(many.every((n) => n == 15), isTrue, reason: '$many');
+      expect((raised['config']! as Map)['single_result_chars'], 40000);
+    });
+
+    test('the agent ignores the option and records nothing', () async {
+      final (code, report, _) = await run(
+        ['--single-result-chars', '40000'],
+        'agent',
+        system: 'agent',
+      );
+      expect(code, 0);
+      expect(
+        (report['config']! as Map).containsKey('single_result_chars'),
+        isFalse,
+      );
+    });
+
+    test('replay without the recorded cap diverges', () async {
+      final (code, _, _) = await run([
+        '--single-result-chars',
+        '40000',
+      ], 'recorded');
+      expect(code, 0);
+      final cassette = '${dir.path}/recorded.json.cassette.jsonl.gz';
+      final (sameCode, same, _) = await run(
+        ['--single-result-chars', '40000'],
+        'same',
+        replay: cassette,
+      );
+      expect(sameCode, 0);
+      expect((same['replay']! as Map)['exact_reproduction'], isTrue);
+      final (diffCode, diff, _) = await run([], 'diff', replay: cassette);
+      expect(diffCode, 1);
+      expect(
+        ((diff['replay']! as Map)['divergences']! as List).join(),
+        contains('ConfigMismatch(single_result_chars'),
+      );
+    });
+
+    test('rejects a non-positive cap', () async {
+      final (code, _, _) = await run(['--single-result-chars', '0'], 'zero');
+      expect(code, 64);
+    });
+  });
 }

@@ -360,6 +360,7 @@ class CassetteHeader {
     this.capUsd,
     this.questionIds,
     this.stopsOnUnknownCharge = false,
+    this.singleResultChars,
   });
   factory CassetteHeader.fromJson(Map<String, Object?> j) => CassetteHeader(
     benchmark: j['benchmark'] as String?,
@@ -368,6 +369,7 @@ class CassetteHeader {
     capUsd: (j['cap_usd'] as num?)?.toDouble(),
     questionIds: (j['question_ids'] as List?)?.cast<String>(),
     stopsOnUnknownCharge: j['stops_on_unknown_charge'] == true,
+    singleResultChars: (j['single_result_chars'] as num?)?.toInt(),
   );
   final String? benchmark;
   final String? benchmarkHash;
@@ -379,6 +381,9 @@ class CassetteHeader {
   /// (see SpendLedger.stopOnUnknownCharge); false for older recordings.
   final bool stopsOnUnknownCharge;
 
+  /// Single retrieval's raised result cap; null means the default 7,000.
+  final int? singleResultChars;
+
   Map<String, Object?> toJson() => {
     'type': 'header',
     if (benchmark != null) 'benchmark': benchmark,
@@ -387,6 +392,7 @@ class CassetteHeader {
     if (capUsd != null) 'cap_usd': capUsd,
     if (questionIds != null) 'question_ids': questionIds,
     if (stopsOnUnknownCharge) 'stops_on_unknown_charge': true,
+    if (singleResultChars != null) 'single_result_chars': singleResultChars,
   };
 }
 
