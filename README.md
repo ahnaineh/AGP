@@ -45,11 +45,29 @@ The paired difference is **+0.345 points per question (95% interval +0.271 to +0
 
 Each result folder records the commit, benchmark hash, model, judge, budget and command, and keeps every model exchange (`*.cassette.jsonl.gz`) and full agent trajectory (`*.traces.jsonl.gz`).
 
-### 2. Run the app
+### 2. Download and run the app
 
-**Prebuilt (fastest, Windows):** open the [Desktop validation workflow](https://github.com/ahnaineh/AGP/actions/workflows/desktop.yml), pick the latest successful run on `main`, download **agp-windows-x64**, extract the whole ZIP into one folder and open **agp.exe**. Keep the whole folder together.
+**Option A: download the ready-made app (no tools needed, about 5 minutes)**
 
-**From source:** use Flutter 3.47.6 with Dart 3.13.5 (as pinned in CI).
+1. Sign in to GitHub. Build downloads are only shown to signed-in users.
+2. Open the [Desktop validation workflow](https://github.com/ahnaineh/AGP/actions/workflows/desktop.yml).
+3. Pick the newest run with a green check whose branch is **main**.
+4. Scroll to **Artifacts** at the bottom of that run's page:
+   - Windows: download **agp-windows-x64**.
+   - Linux: download **agp-linux-x64** (a `.tar.gz` inside the ZIP).
+5. Extract the whole ZIP into one folder, for example `C:\Duo`. Keep every file together, because the app needs its `data` folder and DLLs.
+6. Open **agp.exe** (Windows) or `./agp` (Linux). The app is not code-signed, so if Windows SmartScreen appears, choose **More info → Run anyway**.
+
+**Option B: build from source**
+
+Get the code with **Code → Download ZIP** on the repository page, or with:
+
+```sh
+git clone https://github.com/ahnaineh/AGP.git
+cd AGP
+```
+
+Then build with Flutter 3.47.6 and Dart 3.13.5 (as pinned in CI).
 
 ```powershell
 # Windows x64: Visual Studio with "Desktop development with C++", Developer Mode on
@@ -68,14 +86,20 @@ flutter run -d linux
 
 The first build downloads and verifies the local E5 model and native libraries.
 
-**A five-minute tour:**
+### 2b. Test the app (about 10 minutes)
 
-1. **Settings (Ctrl+,) → AI models → Add connection.** Add an OpenRouter key (or another provider) and pick a chat model.
-2. **Meetings → Import text.** Import a transcript, for example one from [`eval/benchmarks/larkspur/meetings`](eval/benchmarks/larkspur/meetings).
-3. **Ask.** Ask something like "What did we decide about the launch date?" Hover a citation to see the exact quote, and click it to open the source.
-4. **Live meeting (optional).** Add a Speechmatics or Deepgram connection, choose it in **Settings → Recording & transcription**, set transcription to **Live**, then press **Record** and talk. The transcript appears live and Heads Up pops up items such as "let's move the review to Friday".
+You need one API key for chat, for example from [OpenRouter](https://openrouter.ai/keys). A live transcript also needs a Speechmatics or Deepgram key. Keys are stored in the system credential store, not in the workspace.
 
-Note: the Live choice resets each time the app starts, and Heads Up works only in Live mode.
+| # | Do this | You should see |
+| --- | --- | --- |
+| 1 | **Settings (Ctrl+,) → AI models → Add connection.** Add the OpenRouter key and pick a chat model, such as `anthropic/claude-haiku-4.5`. | The connection appears and the model is selected for **Chat** and **Heads-up**. |
+| 2 | **Meetings → Import text.** Paste or open a transcript from [`eval/benchmarks/larkspur/meetings`](eval/benchmarks/larkspur/meetings). | The meeting appears in the library with its transcript. |
+| 3 | **Ask**: "What was decided in this meeting, and who owns each action?" | An answer within about 10–30 seconds, with citations. Hovering a citation shows the exact quote; clicking it opens that line in the transcript. |
+| 4 | **Ask** about something never said: "What colour did we choose for the office walls?" | Duo says it could not find it, with no invented fact and no unrelated citation. |
+| 5 | **Settings → Recording & transcription.** Choose the Speechmatics or Deepgram connection and set transcription to **Live**. Press **Record**, then say: "Let's move the design review to next Friday at 3 pm." | The transcript appears as you speak. Within a few seconds Heads Up pops up the proposed change with the exact quote and offers a calendar draft that waits for your approval. |
+| 6 | Press **Stop capture**, open the meeting and choose **Export**. | The recording is saved under **Meetings** and the export file is created. |
+
+Notes: the Live choice resets each time the app starts, and Heads Up works only in Live mode. Without a transcription key, steps 1–4 and 6 still work; recordings are kept and can be transcribed later.
 
 ### 3. Reproduce the result without an API key
 
