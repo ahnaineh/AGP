@@ -119,6 +119,8 @@ List<FindItem> findActionItems({
   VoidCallback? openSettings,
   VoidCallback? openConnections,
   VoidCallback? showBookmarks,
+  ThemeMode themeMode = ThemeMode.system,
+  ValueChanged<ThemeMode>? setThemeMode,
   FutureOr<void> Function()? startRecording,
   bool canStartRecording = true,
   FutureOr<void> Function()? stopRecording,
@@ -129,6 +131,16 @@ List<FindItem> findActionItems({
   FutureOr<void> Function()? headsUp,
 }) {
   final mod = platform == TargetPlatform.macOS ? '⌘' : 'Ctrl+';
+  final nextTheme = switch (themeMode) {
+    ThemeMode.system => ThemeMode.light,
+    ThemeMode.light => ThemeMode.dark,
+    ThemeMode.dark => ThemeMode.system,
+  };
+  String themeName(ThemeMode mode) => switch (mode) {
+    ThemeMode.system => 'System',
+    ThemeMode.light => 'Light',
+    ThemeMode.dark => 'Dark',
+  };
   return [
     if (newChat != null)
       FindItem(
@@ -208,6 +220,16 @@ List<FindItem> findActionItems({
         icon: Icons.bookmark_border_rounded,
         keywords: const ['saved', 'bookmarks'],
         onSelected: showBookmarks,
+      ),
+    if (setThemeMode != null)
+      FindItem(
+        group: FindGroup.actions,
+        title: 'Switch theme',
+        subtitle:
+            'Now ${themeName(themeMode)}. Switches to ${themeName(nextTheme)}.',
+        icon: Icons.contrast_rounded,
+        keywords: const ['appearance', 'dark', 'light', 'mode', 'colors'],
+        onSelected: () => setThemeMode(nextTheme),
       ),
     if (importText != null)
       FindItem(

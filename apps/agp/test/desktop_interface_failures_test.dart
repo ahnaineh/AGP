@@ -306,7 +306,18 @@ void main() {
         expect(find.textContaining(_bookingLine), findsWidgets);
         expect(find.textContaining('Historical citation'), findsNothing);
         // The reply footer counts the recovered mistake.
-        final footerModel = find.text('explicit-model-id').first;
+        final footerModel = find
+            .descendant(
+              of: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Semantics &&
+                    (widget.properties.label ?? '').startsWith(
+                      'Model details: ',
+                    ),
+              ),
+              matching: find.byType(IconButton),
+            )
+            .first;
         await tester.tap(footerModel);
         await settle(tester);
         expect(find.textContaining('1 recovered mistake'), findsOneWidget);

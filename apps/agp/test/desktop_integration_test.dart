@@ -1523,7 +1523,11 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(AgpApp(controller: c));
-    await tester.tap(find.text('Import text'));
+    await tester.pumpAndSettle();
+    // Import text lives in the Meetings header.
+    await tester.tap(find.text('Meetings').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Import text'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextField, 'Meeting title'),
@@ -1709,14 +1713,20 @@ void main() {
     await tester.tap(copy);
     expect(copied, 'Example reply');
 
-    final earlier = find.text('earlier-model');
-    final current = find.text('current-offline-model-with-a-long-identifier');
-    expect(Theme.of(tester.element(earlier)).brightness, Brightness.dark);
     const earlierDetails =
         'openai / earlier-model\n2 model calls\n11 tool calls';
     const currentDetails =
         'openai / current-offline-model-with-a-long-identifier'
         '\n2 model calls\n3 tool calls\n1 recovered mistake';
+    // The raw model id lives only in the details tooltip now.
+    expect(find.text('earlier-model'), findsNothing);
+    Finder detailsIcon(String details) => find.descendant(
+      of: find.byTooltip(details),
+      matching: find.byIcon(Icons.info_outline_rounded),
+    );
+    final earlier = detailsIcon(earlierDetails);
+    final current = detailsIcon(currentDetails);
+    expect(Theme.of(tester.element(earlier)).brightness, Brightness.dark);
     expect(find.text(earlierDetails), findsNothing);
     await tester.ensureVisible(earlier);
     await tester.tap(earlier);
@@ -1963,7 +1973,8 @@ void main() {
       );
       expect(composer, findsOneWidget);
       expect(find.text('Find exact words across transcripts'), findsNothing);
-      expect(find.text('Import text'), findsOneWidget);
+      // Import text moved out of the sidebar to the Meetings header.
+      expect(find.text('Import text'), findsNothing);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);

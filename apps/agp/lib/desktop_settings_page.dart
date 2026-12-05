@@ -826,6 +826,14 @@ class _PrivacyPageState extends State<_PrivacyPage> {
         ),
         const SizedBox(height: 12),
         Align(
+          alignment: Alignment.topLeft,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: settingsContentWidth),
+            child: const OnThisDeviceNote(),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Align(
           alignment: Alignment.centerLeft,
           child: SettingsSegments<_PrivacyTab>(
             value: _tab,
