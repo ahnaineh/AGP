@@ -477,18 +477,22 @@ extension on LiveModelRegistration {
       if (name is! String || name.isEmpty) {
         throw const AgentFailure('provider_unsupported_part');
       }
-      final arguments = switch ((function as Map)['arguments']) {
+      final raw = (function as Map)['arguments'];
+      // Arguments that are not a JSON object stay the original string: the
+      // tool loop answers invalid_arguments and the model can try again.
+      final Object input = switch (raw) {
         null => const <String, dynamic>{},
         final String value when value.trim().isEmpty =>
           const <String, dynamic>{},
-        final String value => jsonDecode(value),
-        final Map<dynamic, dynamic> value => value,
+        final String value => switch (_toolArguments(value)) {
+          final Map<dynamic, dynamic> object => Map<String, dynamic>.from(
+            object,
+          ),
+          _ => value,
+        },
+        final Map<dynamic, dynamic> value => Map<String, dynamic>.from(value),
         _ => throw const AgentFailure('provider_unsupported_part'),
       };
-      if (arguments is! Map) {
-        throw const AgentFailure('provider_unsupported_part');
-      }
-      final input = Map<String, dynamic>.from(arguments);
       final id = switch (call['id']) {
         final String value when value.isNotEmpty => value,
         _ => 'call_${rCounter++}',
@@ -496,9 +500,12 @@ extension on LiveModelRegistration {
       calls.add({
         'id': id,
         'type': 'function',
-        'function': {'name': name, 'arguments': jsonEncode(input)},
+        'function': {
+          'name': name,
+          'arguments': input is String ? input : jsonEncode(input),
+        },
       });
-      parts.add(_toolCall(id, name, input));
+      parts.add(_toolCall(id, name, input, encoded: true));
     }
     return ModelResponse(
       finishReason: finish,

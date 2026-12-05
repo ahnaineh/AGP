@@ -42,6 +42,14 @@ class AgentFailure implements Exception {
   String toString() => 'AgentFailure($code)';
 }
 
+/// The provider says the model's reply was unusable but could be redone: a
+/// malformed function call (Gemini) or an incomplete response (ChatGPT plan).
+/// The tool loop asks the model to reply again, as it does for a malformed
+/// answer. Anywhere else it is a protocol error.
+class RecoverableReplyFailure extends AgentFailure {
+  const RecoverableReplyFailure() : super('model_protocol');
+}
+
 /// Host-owned budget shared by every model/tool call of one user request,
 /// including delegated memory investigations.
 class RequestBudget {

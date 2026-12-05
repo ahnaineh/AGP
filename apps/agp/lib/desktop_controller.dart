@@ -1781,22 +1781,49 @@ class DesktopController extends ChangeNotifier {
     meetingDeletionError = null;
     notifyListeners();
     try {
-      final cancelAnswer =
-          !byRetention ||
-          (await _desktopAnswer?.usesMeeting?.call(id) ?? false);
-      if (cancelAnswer) {
-        cancel();
-      } else {
-        _desktopAnswer?.allowLateRetentionCitation?.call(id);
-      }
-      // Other apps' answers stop the same way.
+      // Cancel every answer before any lookup. The lookup reads the archive,
+      // so it waits for an answer publication that holds the archive
+      // transaction. The cancellation makes that publication roll back
+      // instead of commit. Other apps' answers stop the same way as the
+      // desktop's.
+      final desktopUses = _desktopAnswer?.usesMeeting;
+      final otherApps = [
+        for (final answer in [..._otherAppAnswers])
+          (answer: answer, uses: answer.usesMeeting),
+      ];
       final otherAppsStopped = <Future<void>>[];
-      for (final answer in [..._otherAppAnswers]) {
-        if (!byRetention || (await answer.usesMeeting?.call(id) ?? false)) {
-          _cancelAnswer(answer);
+      final bool cancelAnswer;
+      if (!byRetention) {
+        cancelAnswer = true;
+        final causes = <(Completer<String>, Future<bool> Function(String)?)>[];
+        final desktopCause = Completer<String>();
+        _cancelFor(desktopCause.future);
+        causes.add((desktopCause, desktopUses));
+        for (final (:answer, :uses) in otherApps) {
+          final cause = Completer<String>();
+          _cancelAnswer(answer, cause.future);
+          causes.add((cause, uses));
           otherAppsStopped.add(answer.done.future);
+        }
+        // Decided before the meeting is gone, while the lookup still sees it.
+        for (final (cause, uses) in causes) {
+          cause.complete(_deletionCause(uses, id));
+          await cause.future;
+        }
+      } else {
+        cancelAnswer = await desktopUses?.call(id) ?? false;
+        if (cancelAnswer) {
+          _cancelFor(Future.value('evidence_withdrawn'));
         } else {
-          answer.allowLateRetentionCitation?.call(id);
+          _desktopAnswer?.allowLateRetentionCitation?.call(id);
+        }
+        for (final (:answer, :uses) in otherApps) {
+          if (await uses?.call(id) ?? false) {
+            _cancelAnswer(answer, Future.value('evidence_withdrawn'));
+            otherAppsStopped.add(answer.done.future);
+          } else {
+            answer.allowLateRetentionCitation?.call(id);
+          }
         }
       }
       // This is the publication fence. Late transcription, synthesis, and
@@ -3058,7 +3085,7 @@ class DesktopController extends ChangeNotifier {
           _writer,
           id,
           RunStatus.cancelled,
-          reason: 'cancelled',
+          reason: await _cancelReason(inFlight),
         );
       } else if (released != null) {
         await memory.publishWithCitations(
@@ -3231,7 +3258,9 @@ class DesktopController extends ChangeNotifier {
           _writer,
           id,
           cancelled ? RunStatus.cancelled : RunStatus.failed,
-          reason: cancelled ? 'cancelled' : failure ?? 'host_execution_failed',
+          reason: cancelled
+              ? await _cancelReason(inFlight)
+              : failure ?? 'host_execution_failed',
         );
       }
     } finally {
@@ -3422,14 +3451,21 @@ class DesktopController extends ChangeNotifier {
 
   bool get canStopAnswer => busy && _cancellation != null;
 
-  /// Stops the desktop's current answer or summary. Answers to other apps
-  /// keep running.
-  void cancel() {
+  /// Stops the desktop's current answer or summary. The chat says "Answer
+  /// cancelled". Answers to other apps keep running.
+  void cancel() => _cancelFor(null);
+
+  /// Cancels the desktop's current work. [cause] is the saved reason, unless
+  /// something already cancelled this answer: the first cause is kept.
+  void _cancelFor(Future<String>? cause) {
     _cancellation?.cancel();
-    if (_desktopAnswer case final answer?) _cancelAnswer(answer);
+    if (_desktopAnswer case final answer?) _cancelAnswer(answer, cause);
   }
 
-  void _cancelAnswer(_Answer answer) {
+  /// Cancels [answer]. [cause] is the saved reason, unless something already
+  /// cancelled it: the first cause is kept.
+  void _cancelAnswer(_Answer answer, [Future<String>? cause]) {
+    answer.cancelCause ??= cause ?? Future.value('cancelled');
     answer.cancellation.cancel();
     final id = answer.runId;
     if (id != null) agentActions.cancelRun(id);
@@ -3438,6 +3474,27 @@ class DesktopController extends ChangeNotifier {
       // holds the transaction, its SQLite commit filter sees the token first.
       final write = answer.cancelWrite = chat.cancel(_writer, id);
       unawaited(write.catchError((Object _) {}));
+    }
+  }
+
+  /// The saved reason for [answer]'s cancellation.
+  static Future<String> _cancelReason(_Answer answer) async {
+    final cause = answer.cancelCause;
+    return cause == null ? 'cancelled' : await cause;
+  }
+
+  /// Why a manual deletion cancelled the answer: the chat says the meeting
+  /// was deleted only if the answer relied on it.
+  static Future<String> _deletionCause(
+    Future<bool> Function(String)? usesMeeting,
+    String meeting,
+  ) async {
+    try {
+      return await usesMeeting?.call(meeting) == true
+          ? 'evidence_withdrawn'
+          : 'cancelled';
+    } catch (_) {
+      return 'cancelled';
     }
   }
 
@@ -3454,7 +3511,9 @@ class DesktopController extends ChangeNotifier {
     _stopBackgroundSynthesis();
     cancel();
     final otherApps = [..._otherAppAnswers];
-    otherApps.forEach(_cancelAnswer);
+    for (final answer in otherApps) {
+      _cancelAnswer(answer);
+    }
     agentActions.dispose();
     summaryTemplates.dispose();
     await step('close: note suggestions', () => _noteSuggestions?.close());
@@ -3541,6 +3600,10 @@ final class _Answer {
   Future<bool> Function(String meetingId)? usesMeeting;
   void Function(String meetingId)? allowLateRetentionCitation;
   Future<void>? cancelWrite;
+
+  /// Why it was cancelled. The first cause wins, so a deletion or retention
+  /// expiry after Stop still reads "Answer cancelled".
+  Future<String>? cancelCause;
 }
 
 /// Lets the assistant record corrections and notes on meetings.
