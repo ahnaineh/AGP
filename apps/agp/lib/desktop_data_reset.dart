@@ -15,6 +15,7 @@ import 'desktop_retention_clock.dart';
 import 'desktop_saved_recordings.dart'
     show captureStartedAt, recordingIdForMeeting;
 import 'desktop_speech_scratch.dart';
+import 'desktop_transcription_vocabulary.dart' show TranscriptionVocabulary;
 import 'workspace_store_paths.dart';
 
 export 'workspace_store_paths.dart' show UnsafeWorkspacePath;
@@ -557,6 +558,7 @@ final class DesktopDataReset {
             'personal-memory-learning.json',
             'provider-profiles-v1.json',
             'transcription-profiles-v1.json',
+            TranscriptionVocabulary.fileName,
             'embeddings.json',
             'retention.json',
             'capture-routes-v1.json',

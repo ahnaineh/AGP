@@ -19,6 +19,7 @@ import 'package:agp/desktop_speech_dialog.dart';
 import 'package:agp/desktop_speech_provider.dart';
 import 'package:agp/desktop_speech_run.dart';
 import 'package:agp/desktop_transcription_identity.dart';
+import 'package:agp/desktop_transcription_vocabulary.dart' show VocabularyTerm;
 import 'package:agp/main.dart' show EraseRecoveryPage, launchDesktop;
 import 'package:agp/ui/meetings/meeting_import_sheet.dart';
 import 'package:flutter/services.dart' show MethodChannel;
@@ -112,6 +113,7 @@ class _RetrySpeechCloud extends SpeechCloud {
     BeginProviderUsage? beginUsage,
     int? sampleRate,
     void Function()? beforeDispatch,
+    List<VocabularyTerm> vocabulary = const [],
   }) async {
     beforeDispatch?.call();
     if (failing) throw const SpeechFailure('Fixture transcription failed.');
