@@ -18,6 +18,8 @@ On the same 110 Larkspur questions, the tool-using agent scores **0.908** and si
 | AMI ES2008, 22 real-meeting questions, 1 run each | Haiku 5.5, Sonnet 5.5 judge | **0.932** | 0.636 |
 | AMI ES2008, 3 runs each | `gpt-6.1-terra`, `gpt-6.2-astra` judge | **0.82 / 0.82 / 0.75** | 0.50 / 0.50 / 0.50 |
 | AMI ES2008, 1 run each | `gpt-6.2-sol`, `gpt-6.2-astra` judge | **0.86** | 0.36 |
+| Larkspur, 3 runs each | `gpt-6.1-terra`, `gpt-6.2-astra` judge | **0.73 / 0.73 / 0.75** | 0.44 / 0.42 / 0.45 |
+| Larkspur, 1 run each | `gpt-6.2-sol`, `gpt-6.2-astra` judge | **0.77** | 0.27 |
 
 The agent costs about 5× more per correct answer ($0.0107 vs $0.0021 on Larkspur) and is slower (model time p50 10.8 s vs 4.0 s). A team member who did not write the harness rebuilt all six Larkspur runs offline: **660 of 660** grades matched. [Baselines](../eval/results/2026-12-02-baselines/README.md) · [AMI](../eval/results/2026-12-02-ami/README.md) · [ChatGPT-plan replication](../eval/results/2026-12-05-chatgpt-plan/README.md) · [Independent rerun](../eval/results/2026-12-03-independent-rerun/README.md)
 
@@ -225,7 +227,7 @@ Judge cost is reported separately. On AMI the agent made a median of 4 model cal
 **Evidence limits**
 
 - The headline uses one assistant model and one judge per family. The judge's verdict disagreed with its own checklist 15 times in 660 Larkspur grades; we score from the checklist. In the ChatGPT-plan runs, judge and answers are both GPT models; a Claude rejudge is planned.
-- The ChatGPT-plan Larkspur agent runs were still running when written up. Sol has one run per design.
+- Sol has one run per design on the ChatGPT plan.
 - The fresh real-meeting set is small (22 questions, one Haiku run). The sealed AMI ES2009 set has not been run yet.
 - The compaction fix has not been run on the held-out split. 
 - The live Heads Up calendar eval ([10 cases](../eval/heads_up/README.md) in English, Arabic and French) is ready but not run. Heads Up's host checks are covered only by scripted tests.

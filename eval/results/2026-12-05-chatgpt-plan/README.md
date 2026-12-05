@@ -11,9 +11,9 @@ These runs repeat the main comparison with a different model family. We ran them
 | AMI ES2008 (22 questions, real recorded meetings) | Agent loop | 3 | **0.82 / 0.82 / 0.75** | 18 / 18 / 16 | 80–85% | 8.0–12.6 s |
 | AMI ES2008 | Single retrieval | 3 | 0.50 / 0.50 / 0.50 | 11 / 11 / 11 | 40–50% | 3.7–5.8 s |
 | Larkspur (110 questions, synthetic archive) | Single retrieval | 3 | 0.44 / 0.42 / 0.45 | 35 / 30 / 34 | 26–27% | 4.8 s |
-| Larkspur | Agent loop | — | *still running when this was written* | | | |
+| Larkspur | Agent loop | 3 | **0.73 / 0.73 / 0.75** | 66 / 68 / 67 | 60–65% | 11.9–13.1 s |
 
-On real meetings, the agent loop beats single retrieval by about **+0.3 points** in every run. That matches the direction and rough size of the published Haiku result: 0.932 vs 0.636 on AMI, and 0.908 vs 0.562 on Larkspur. The agent's citations are also grounded about twice as often.
+On both benchmarks, the agent loop beats single retrieval by about **+0.3 points** in every run: 0.73–0.75 vs 0.42–0.45 on Larkspur, and 0.75–0.82 vs 0.50 on AMI. That matches the direction and rough size of the published Haiku result: 0.932 vs 0.636 on AMI, and 0.908 vs 0.562 on Larkspur. The agent's citations are also grounded about twice as often.
 
 We also ran `gpt-6.2-sol` once per design on AMI:
 
@@ -21,6 +21,8 @@ We also ran `gpt-6.2-sol` once per design on AMI:
 |---|---:|---:|---:|---:|
 | Agent loop | **0.86** | 19 | 80% | 15.8 s |
 | Single retrieval | 0.36 | 8 | 40% | 12.5 s |
+
+On Larkspur (110 questions, 1 run each), Sol scored **0.77** with the agent (75 correct) and 0.27 with single retrieval (17 correct).
 
 The stronger model widens the gap: it does better with tools and worse without them. That is one run each, so the gap is indicative only.
 
@@ -30,5 +32,5 @@ Each `*.json` file holds the per-question results and a summary. The `*.cassette
 
 ## Open
 
-- The Larkspur agent runs (Terra ×3, Sol ×1) and Sol single retrieval on Larkspur were still in progress when this was written.
+- A few answers per run had a failed request or a judge error (at most 2 of 110). The summary scores count them the way the harness reports them; see each file's `summary`.
 - We plan to grade every answer a second time with a Claude judge (`--judge-provider claude-code`), to check that the ranking holds when the judge comes from a different model family.
