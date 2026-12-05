@@ -6,6 +6,7 @@ import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_heads_up.dart';
 import 'package:agp/desktop_heads_up_calendar.dart';
 import 'package:agp/desktop_heads_up_dialog.dart';
+import 'package:agp/desktop_usage.dart';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -168,6 +169,196 @@ void main() {
     ]);
     expect(saved.dismissed, true);
     expect(headsUpTitle(saved), 'Venue follow-up');
+  });
+
+  test(
+    'a pinned route recovers from a schema rejection and remembers it',
+    () async {
+      const key = 'offline-heads-up-credential';
+      const otherKey = 'sk-or-v1-synthetic-diagnostic-key';
+      final route = SessionProvider(
+        LiveProvider.openrouter,
+        'example/heads-up-model',
+        key,
+        upstream: 'example-upstream',
+      );
+      final usage = DesktopUsage(workspace);
+      addTearDown(usage.dispose);
+      final formats = <bool>[];
+      final client = MockClient((request) async {
+        expect(request.url.host, 'openrouter.ai');
+        final wire = jsonDecode(request.body) as Map;
+        expect(wire['provider'], {
+          'only': [route.upstream],
+          'allow_fallbacks': false,
+          'require_parameters': true,
+        });
+        final nativeSchema = wire.containsKey('response_format');
+        formats.add(nativeSchema);
+        if (nativeSchema) {
+          expect(wire['response_format']['json_schema']['strict'], true);
+          return http.Response(
+            jsonEncode({
+              'error': {
+                'code': 404,
+                'message':
+                    'No endpoints found that can handle the requested '
+                    'parameters. $key $otherKey ${'padding ' * 100}',
+              },
+            }),
+            404,
+          );
+        }
+        final messages = wire['messages'] as List;
+        final instructions = messages.where((m) => m['role'] == 'system');
+        final schemaInstruction = instructions.first['content'] as String;
+        final schema = jsonDecode(schemaInstruction.split('\n').last) as Map;
+        expect(schema['properties'], contains('items'));
+        final prompt = jsonDecode(messages.last['content'] as String) as Map;
+        final id = (prompt['new_turns'] as List).single;
+        final turn = (prompt['turns'] as List).singleWhere(
+          (t) => t['id'] == id,
+        );
+        final quote = turn['text'] as String;
+        return http.Response(
+          jsonEncode({
+            'model': route.modelId,
+            'choices': [
+              {
+                'finish_reason': 'stop',
+                'message': {
+                  'role': 'assistant',
+                  'content': quote == _turn(6).text
+                      ? '{"items":['
+                      : jsonEncode({
+                          'items': [
+                            {
+                              'kind': 'action',
+                              'title': quote,
+                              'item': null,
+                              'sources': [
+                                {'turn': id, 'quote': quote},
+                              ],
+                            },
+                          ],
+                        }),
+                },
+              },
+            ],
+            'usage': {'cost': 0.001},
+          }),
+          200,
+        );
+      });
+      addTearDown(client.close);
+      final detector = DesktopHeadsUp(
+        workspace,
+        connection: () => route,
+        client: client,
+        beginUsage: usage.begin,
+      );
+      addTearDown(detector.dispose);
+      detector.setEnabled(true);
+      final meeting = _turn(0).meetingId;
+
+      detector.acceptFinalizedTurns([_turn(0)]);
+      await detector.drain();
+      expect(
+        detector.items(meeting).single.history.last.evidence.single.quote,
+        _turn(0).text,
+      );
+      expect(detector.issue, isNull);
+      expect(formats, [true, false]);
+      final journal = Directory(p.join(workspace.path, 'heads-up-requests'))
+          .listSync()
+          .whereType<File>()
+          .single;
+      final records = journal
+          .readAsLinesSync()
+          .map((line) => jsonDecode(line) as Map)
+          .toList();
+      final errorBody =
+          records.singleWhere(
+                (row) => row['event'] == 'http_error',
+              )['error_body']
+              as String;
+      expect(errorBody, contains('No endpoints found'));
+      expect(errorBody, contains('[redacted] [redacted]'));
+      expect(errorBody.length, lessThanOrEqualTo(500));
+      expect(journal.readAsStringSync(), isNot(contains(key)));
+      expect(journal.readAsStringSync(), isNot(contains(otherKey)));
+      final firstOutcome = records.firstWhere(
+        (row) => row['event'] == 'outcome',
+      );
+      expect(firstOutcome['attempt'], 1);
+      expect(firstOutcome['charge'], 'not_charged');
+      final now = DateTime.now();
+      final totals = usage
+          .report(
+            from: now.subtract(const Duration(days: 1)),
+            through: now.add(const Duration(days: 1)),
+          )
+          .features[UsageFeature.headsUp]!;
+      expect(totals.requests, 2);
+      expect(totals.failures, 1);
+      expect(totals.incompleteCost, isFalse);
+      expect(totals.cost, 0.001);
+
+      detector.acceptFinalizedTurns([_turn(3)]);
+      await detector.drain();
+      expect(detector.items(meeting), hasLength(2));
+      expect(formats, [true, false, false]);
+
+      detector.acceptFinalizedTurns([_turn(6)]);
+      await detector.drain();
+      expect(formats, [true, false, false, false]);
+      expect(detector.items(meeting), hasLength(2));
+      expect(detector.metrics(meeting).last['outcome'], 'invalid_response');
+      expect(
+        detector.issue,
+        'Heads-up skipped a result with invalid evidence.',
+      );
+    },
+  );
+
+  test('Heads Up explains an unavailable pinned route when the retry fails', () async {
+    final route = SessionProvider(
+      LiveProvider.openrouter,
+      'example/unavailable-model',
+      'offline-heads-up-credential',
+      upstream: 'example-upstream',
+    );
+    final formats = <bool>[];
+    final client = MockClient((request) async {
+      final nativeSchema = (jsonDecode(request.body) as Map).containsKey(
+        'response_format',
+      );
+      formats.add(nativeSchema);
+      return http.Response(
+        jsonEncode({
+          'error': {
+            'message':
+                'No endpoints found that can handle the requested parameters.',
+          },
+        }),
+        404,
+      );
+    });
+    addTearDown(client.close);
+    final detector = DesktopHeadsUp(
+      workspace,
+      connection: () => route,
+      client: client,
+    );
+    addTearDown(detector.dispose);
+    detector.setEnabled(true);
+    detector.acceptFinalizedTurns([_turn(0)]);
+    await detector.drain();
+    expect(formats, [true, false]);
+    expect(detector.items(_turn(0).meetingId), isEmpty);
+    expect(detector.issue, contains('OpenRouter found no endpoint'));
+    expect(detector.issue, contains(route.upstream));
+    expect(detector.issue, endsWith('Try another provider route.'));
   });
 
   test(

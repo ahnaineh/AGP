@@ -420,7 +420,9 @@ class DesktopHeadsUp extends ChangeNotifier {
           _journalDirectory.path,
           '${DateTime.now().microsecondsSinceEpoch}-${_requests++}.jsonl',
         ),
+        includeHttpErrorBody: true,
       );
+      const checkTimeout = Duration(seconds: 12);
       final registration = LiveModelRegistration(
         beginUsage: beginUsage,
         usageFeature: UsageFeature.headsUp,
@@ -432,11 +434,12 @@ class DesktopHeadsUp extends ChangeNotifier {
         openAiLowReasoning: true,
         journal: journal,
         limits: const ProviderLimits(
-          maxRequests: 1,
+          maxRequests: 2,
           maxOutputTokens: 1024,
           maxBodyBytes: 16000,
-          timeout: Duration(seconds: 12),
+          timeout: checkTimeout,
         ),
+        deadline: DateTime.now().add(checkTimeout),
         client: client,
         beforeDispatch: () async => verifyRoute(),
       );
@@ -534,7 +537,14 @@ class DesktopHeadsUp extends ChangeNotifier {
           ? 'cancelled'
           : error.code;
       if (outcome != 'cancelled') {
-        issue = 'Heads-up could not complete a check with the selected model.';
+        issue = switch (error) {
+          ProviderHttpFailure(routeUnavailable: true) =>
+            "Heads-up couldn't run. OpenRouter found no endpoint for "
+                "the pinned upstream (${route?.upstream}). Try another provider route.",
+          ProviderHttpFailure(:final statusCode) =>
+            'The selected provider returned HTTP $statusCode during the Heads-up check.',
+          _ => 'Heads-up could not complete a check with the selected model.',
+        };
       }
     } catch (_) {
       issue = 'Heads-up could not save a result. Recording can continue.';

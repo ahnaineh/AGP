@@ -97,6 +97,126 @@ void main() {
     limits: limits,
   );
 
+  final structured = ModelRequest(
+    output: OutputConfig(
+      format: 'json',
+      constrained: true,
+      schema: {'type': 'object', 'additionalProperties': false},
+    ),
+    messages: [
+      Message(
+        role: Role.user,
+        content: [TextPart(text: 'Return an object.')],
+      ),
+    ],
+  );
+
+  test(
+    'a provider rejecting the schema parameter gets a single safe retry',
+    () async {
+      var requests = 0;
+      var checks = 0;
+      final settled = <(int, int)>[];
+      final client = MockClient((request) async {
+        final wire = jsonDecode(request.body) as Map;
+        expect(wire['store'], false);
+        if (++requests == 1) {
+          expect(wire['text']['format']['type'], 'json_schema');
+          return http.Response(
+            '{"error":{"message":"response_format is not supported"}}',
+            400,
+          );
+        }
+        expect(wire, isNot(contains('text')));
+        final messages = wire['input'] as List;
+        expect(messages.first['role'], 'system');
+        expect(
+          messages.first['content'],
+          contains('"additionalProperties":false'),
+        );
+        expect(messages.last['content'], 'Return an object.');
+        return http.Response(
+          jsonEncode({
+            ...openai([message('{}')]),
+            'model': 'fixture-structured',
+          }),
+          200,
+        );
+      });
+      addTearDown(client.close);
+      final registration = LiveModelRegistration(
+        ai: ai,
+        provider: LiveProvider.openai,
+        credential: ProviderCredential(LiveProvider.openai, 'TEST-SECRET'),
+        journal: journal,
+        modelName: 'fixture-structured',
+        client: client,
+        beforeDispatch: () async => checks++,
+        reserveUsage: (_, _) async {},
+        settleUsage: (attempt, tokens) async => settled.add((attempt, tokens)),
+      );
+      expect((await registration.generate(structured)).message!.text, '{}');
+      expect((await registration.generate(structured)).message!.text, '{}');
+      expect(requests, 3);
+      expect(checks, 3);
+      expect(settled, [(1, 0), (2, 34), (3, 34)]);
+    },
+  );
+
+  test('an invalid schema is reported without retrying', () async {
+    var requests = 0;
+    final client = MockClient((request) async {
+      requests++;
+      expect(jsonDecode(request.body)['text']['format']['type'], 'json_schema');
+      return http.Response(
+        '{"error":{"message":"Invalid schema for response_format. The keyword is not supported."}}',
+        400,
+      );
+    });
+    addTearDown(client.close);
+    final registration = register(client);
+    await expectLater(
+      registration.generate(structured),
+      throwsA(isA<AgentFailure>()),
+    );
+    expect(requests, 1);
+  });
+
+  test('an OpenRouter 404 with a generation ID keeps its reservation', () async {
+    var requests = 0;
+    final client = MockClient((_) async {
+      requests++;
+      return http.Response(
+        '{"error":{"message":"No endpoints found that can handle the requested parameters."}}',
+        404,
+        headers: {'x-generation-id': 'gen-fixture'},
+      );
+    });
+    addTearDown(client.close);
+    final registration = LiveModelRegistration(
+      ai: ai,
+      provider: LiveProvider.openrouter,
+      credential: ProviderCredential(
+        LiveProvider.openrouter,
+        'offline-accounting-credential',
+      ),
+      journal: journal,
+      modelName: 'example/structured-accounting',
+      upstream: 'example-upstream',
+      client: client,
+    );
+    await expectLater(
+      registration.generate(structured),
+      throwsA(isA<AgentFailure>()),
+    );
+    expect(requests, 1);
+    expect(registration.reservedDollars, greaterThan(0));
+    final rows = File(
+      '${dir.path}/journal',
+    ).readAsLinesSync().map(jsonDecode).toList();
+    expect(rows.last['charge'], 'reserved_unknown');
+  });
+
   test(
     'accounts once at dispatch even when the response is rejected',
     () async {

@@ -335,7 +335,8 @@ class ProviderCredential {
 
 /// Bounded request profile. Rates are bookkeeping estimates, not invoices.
 /// Gemini deliberately uses the same high reservation profile pending host
-/// verification of its price. No reservation is ever released, even on success.
+/// verification of its price. Only confirmed pre-generation failures release
+/// reservations.
 class ProviderLimits {
   const ProviderLimits({
     this.maxRequests = 8,
@@ -350,12 +351,14 @@ class ProviderLimits {
 }
 
 /// Append-only metadata ledger. Exclusive creation prevents accidental reuse.
-/// Admission is synchronously flushed before HTTP; failures retain reservations.
+/// Admission is synchronously flushed before HTTP.
 class RequestJournal {
-  RequestJournal.create(String path) {
+  RequestJournal.create(String path, {this.includeHttpErrorBody = false}) {
     final file = File(path)..createSync(exclusive: true);
     _file = file.openSync(mode: FileMode.append);
   }
+
+  final bool includeHttpErrorBody;
   late final RandomAccessFile _file;
   bool _closed = false;
   void _append(Map<String, Object?> event) {
@@ -375,6 +378,22 @@ class RequestJournal {
     }
   }
 }
+
+/// A provider HTTP error with diagnostics safe for display.
+class ProviderHttpFailure extends AgentFailure {
+  const ProviderHttpFailure._(
+    super.code, {
+    required this.statusCode,
+    required this.routeUnavailable,
+    this._schemaRejection,
+  });
+
+  final int statusCode;
+  final bool routeUnavailable;
+  final _SchemaRejection? _schemaRejection;
+}
+
+enum _SchemaRejection { parameter, routing }
 
 /// One instance shared by main and child models/scenarios enforces the HTTP cap.
 /// Requests close their owned default client on timeout/cancellation. Injected
@@ -486,6 +505,7 @@ class LiveModelRegistration {
   late final String modelId;
   late final ModelRef<dynamic> model;
   late final ModelCapabilities capabilities;
+  static final _schemaUnsupportedRoutes = <(LiveProvider, String, String?)>{};
   final _issuedContinuations = <String>{};
   int _attempts = 0;
   int get attemptedRequests => _attempts;
@@ -564,15 +584,8 @@ class LiveModelRegistration {
     CancellationToken? cancel,
     UsageFeature? feature,
   }) async {
-    Duration? remaining() => deadline?.difference(DateTime.now());
-    void checkDeadline() {
-      if ((remaining() ?? limits.timeout) <= Duration.zero) {
-        throw const AgentFailure('deadline');
-      }
-    }
-
     if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
-    checkDeadline();
+    _checkDeadline();
     final output = request.output;
     if (request.config?.isNotEmpty == true ||
         request.docs?.isNotEmpty == true ||
@@ -588,6 +601,73 @@ class LiveModelRegistration {
                 request.tools?.isNotEmpty != true))) {
       throw const AgentFailure('provider_unsupported_request');
     }
+
+    final schema = output?.schema;
+    if (schema == null) {
+      return _generate(request, cancel: cancel, feature: feature);
+    }
+    final route = (provider, modelId, upstream);
+    Future<ModelResponse> fallback() => _generate(
+      ModelRequest(
+        messages: [
+          Message(
+            role: Role.system,
+            content: [
+              TextPart(
+                text:
+                    'Return only JSON matching this schema. '
+                    'Do not include Markdown or commentary.\n${jsonEncode(schema)}',
+              ),
+            ],
+          ),
+          ...request.messages,
+        ],
+      ),
+      cancel: cancel,
+      feature: feature,
+    );
+
+    if (_schemaUnsupportedRoutes.contains(route)) return fallback();
+    try {
+      return await _generate(request, cancel: cancel, feature: feature);
+    } on ProviderHttpFailure catch (error) {
+      final rejection = error._schemaRejection;
+      if (rejection == null) rethrow;
+      if (rejection == _SchemaRejection.parameter) {
+        _schemaUnsupportedRoutes.add(route);
+      }
+      if (limits.maxRequests case final int cap when _attempts >= cap) {
+        rethrow;
+      }
+      final result = await fallback();
+      // OpenRouter's routing error can refer to any required parameter. Only
+      // remember this rejection when removing the schema fixes the request.
+      _schemaUnsupportedRoutes.add(route);
+      return result;
+    }
+  }
+
+  Duration? _remaining() => deadline?.difference(DateTime.now());
+
+  void _checkDeadline() {
+    if ((_remaining() ?? limits.timeout) <= Duration.zero) {
+      throw const AgentFailure('deadline');
+    }
+  }
+
+  void _checkRequestBudget() {
+    if (limits.maxRequests case final int cap when _attempts >= cap) {
+      throw const AgentFailure('provider_request_budget');
+    }
+  }
+
+  Future<ModelResponse> _generate(
+    ModelRequest request, {
+    required CancellationToken? cancel,
+    required UsageFeature? feature,
+  }) async {
+    if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
+    _checkDeadline();
     late final List<int> bytes;
     try {
       final body = switch (provider) {
@@ -622,10 +702,8 @@ class LiveModelRegistration {
         inputBound > limits.maxInputTokens) {
       throw const AgentFailure('provider_input_budget');
     }
-    if (limits.maxRequests case final int cap when _attempts >= cap) {
-      throw const AgentFailure('provider_request_budget');
-    }
-    checkDeadline();
+    _checkRequestBudget();
+    _checkDeadline();
     final getAccess = _credential._planAccess;
     final planAccess = getAccess == null ? null : await getAccess();
     if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
@@ -633,7 +711,8 @@ class LiveModelRegistration {
       await check();
       if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
     }
-    checkDeadline();
+    _checkDeadline();
+    _checkRequestBudget();
     final plan = provider == LiveProvider.chatgpt;
     final reservation = plan
         ? 0.0
@@ -647,7 +726,7 @@ class LiveModelRegistration {
           (bytes.length + 2) ~/ 3 +
           (opaqueResponses + 1) * limits.maxOutputTokens;
       await reserve(attempt, usageEstimate);
-      checkDeadline();
+      _checkDeadline();
       if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
     }
     _reserved += reservation;
@@ -676,6 +755,7 @@ class LiveModelRegistration {
     var bodyWritten = false;
     var errorBody = false;
     var interrupted = false;
+    var noCharge = false;
     String? generationId;
     final clock = Stopwatch()..start();
     http.Client? ownedClient;
@@ -752,7 +832,7 @@ class LiveModelRegistration {
           throw const AgentFailure('provider_configuration');
       }
       if (cancel?.isCancelled == true) throw const AgentFailure('cancelled');
-      final timeLeft = remaining();
+      final timeLeft = _remaining();
       if (timeLeft != null && timeLeft <= Duration.zero) {
         throw const AgentFailure('deadline');
       }
@@ -814,17 +894,15 @@ class LiveModelRegistration {
                       (choice['error'] != null ||
                           choice['finish_reason'] == 'error'),
                 ));
-        if (completeUsage != null) {
-          if (provider == LiveProvider.openrouter) {
-            generationId =
-                ProviderUsage.openRouterGenerationId(data) ?? generationId;
-          }
-          providerUsage = ProviderUsage.fromResponse(
-            provider,
-            data,
-            headers: response.headers,
-          );
+        if (provider == LiveProvider.openrouter) {
+          generationId =
+              ProviderUsage.openRouterGenerationId(data) ?? generationId;
         }
+        providerUsage = ProviderUsage.fromResponse(
+          provider,
+          data,
+          headers: response.headers,
+        );
         observedUsage = _observedUsage(data);
       } catch (_) {
         if (response.statusCode == 200) rethrow;
@@ -837,6 +915,20 @@ class LiveModelRegistration {
           );
         }
       }
+      final status = response.statusCode;
+      final error = data?['error'];
+      final diagnostic = _classifyHttpError(
+        status,
+        error,
+        data == null ? response.body : '',
+      );
+      final overflow = _isContextOverflow(response);
+      noCharge =
+          (status == 404 || diagnostic.rejection != null && !overflow) &&
+          generationId == null &&
+          data?['id'] == null &&
+          !providerUsage._hasNonzeroUsage;
+      if (noCharge) _reserved = max(0, _reserved - reservation);
       if (observedUsage != null) {
         journal._append({
           'event': 'usage_observed',
@@ -848,29 +940,38 @@ class LiveModelRegistration {
         final reported = input != null && output != null
             ? input + output
             : observedUsage.totalTokens;
-        final settle = settleUsage;
-        if (reported != null && settle != null) await settle(attempt, reported);
+        if (!noCharge && reported != null) {
+          await settleUsage?.call(attempt, reported);
+        }
       }
-      checkDeadline();
-      if (response.statusCode != 200) {
+      if (noCharge) await settleUsage?.call(attempt, 0);
+      _checkDeadline();
+      if (status != 200) {
         journal._append({
           'event': 'http_error',
           'attempt': attempt,
-          'http_status': response.statusCode,
+          'http_status': status,
+          if (journal.includeHttpErrorBody)
+            'error_body': _redactedErrorBody(response, planAccess),
         });
-        final overflow = _isContextOverflow(response);
         final billingInactive =
-            data?['error'] is Map &&
-            (data!['error'] as Map)['code'] == 'billing_not_active';
-        throw AgentFailure(switch (response.statusCode) {
-          400 || 413 || 422 when overflow => 'provider_context_overflow',
-          401 || 403 when plan => 'chatgpt_authorization',
-          429 when plan => 'chatgpt_limit',
-          401 || 403 => 'provider_auth',
-          429 when billingInactive => 'provider_billing_not_active',
-          429 => 'provider_rate_limit',
-          _ => 'provider_http',
-        });
+            error is Map && error['code'] == 'billing_not_active';
+        throw ProviderHttpFailure._(
+          switch (status) {
+            400 || 413 || 422 when overflow => 'provider_context_overflow',
+            401 || 403 when plan => 'chatgpt_authorization',
+            429 when plan => 'chatgpt_limit',
+            401 || 403 => 'provider_auth',
+            429 when billingInactive => 'provider_billing_not_active',
+            429 => 'provider_rate_limit',
+            _ => 'provider_http',
+          },
+          statusCode: status,
+          routeUnavailable: diagnostic.routeUnavailable,
+          schemaRejection: request.output != null && noCharge && !overflow
+              ? diagnostic.rejection
+              : null,
+        );
       }
       final decoded = data!;
       final result = switch (provider) {
@@ -912,7 +1013,11 @@ class LiveModelRegistration {
         'event': 'outcome',
         'attempt': attempt,
         'status': code,
-        'charge': plan ? 'chatgpt_plan' : 'reserved_unknown',
+        'charge': noCharge
+            ? 'not_charged'
+            : plan
+            ? 'chatgpt_plan'
+            : 'reserved_unknown',
         'transport': transport(
           errorKind: stopCode != null || e is AgentFailure
               ? null
@@ -927,6 +1032,7 @@ class LiveModelRegistration {
                 },
         ),
       });
+      if (e is AgentFailure && e.code == code) rethrow;
       throw AgentFailure(code);
     } finally {
       timer?.cancel();
@@ -934,6 +1040,7 @@ class LiveModelRegistration {
       final mayHaveBilled =
           provider != LiveProvider.local &&
           !plan &&
+          !noCharge &&
           bodyWritten &&
           !succeeded &&
           providerUsage.cost == null &&
@@ -955,7 +1062,8 @@ class LiveModelRegistration {
             transport: _client,
           );
         } else if (mayHaveBilled ||
-            (provider == LiveProvider.openrouter &&
+            (!noCharge &&
+                provider == LiveProvider.openrouter &&
                 !succeeded &&
                 (httpStatus != 200 || errorBody || interrupted) &&
                 providerUsage.cost != null)) {
