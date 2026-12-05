@@ -219,10 +219,18 @@ class ProviderCredential {
   }
 
   /// Binds a local consent record to this credential without storing the key.
-  String backgroundSynthesisProof(String nonce) => Hmac(
-    sha256,
-    utf8.encode(_value),
-  ).convert(utf8.encode('agp-background-synthesis-v1:$nonce')).toString();
+  /// For an OpenAI-compatible server the record is also bound to the server
+  /// address, so a new destination asks for consent again even when the key
+  /// (often empty for a local server) stays the same.
+  String backgroundSynthesisProof(String nonce) =>
+      Hmac(sha256, utf8.encode(_value))
+          .convert(
+            utf8.encode(switch (_compatibleBase) {
+              final server? => 'agp-compatible-consent-v1:$server:$nonce',
+              null => 'agp-background-synthesis-v1:$nonce',
+            }),
+          )
+          .toString();
 
   T withSpeechKey<T>(T Function(String key) use) {
     if (!provider.speechOnly) {

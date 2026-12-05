@@ -126,6 +126,41 @@ void main() {
       }
     });
 
+    test('consent proofs are bound to the server address', () {
+      final local = ProviderCredential.compatible(
+        'http://127.0.0.1:1234/v1',
+        '',
+      );
+      final same = ProviderCredential.compatible(
+        'http://127.0.0.1:1234/v1/',
+        '',
+      );
+      final other = ProviderCredential.compatible(
+        'http://192.168.1.20:1234/v1',
+        '',
+      );
+      expect(
+        local.backgroundSynthesisProof('nonce'),
+        same.backgroundSynthesisProof('nonce'),
+      );
+      expect(
+        local.backgroundSynthesisProof('nonce'),
+        isNot(other.backgroundSynthesisProof('nonce')),
+      );
+      expect(
+        ProviderCredential.compatible(
+          'https://a.example.com/v1',
+          'key',
+        ).backgroundSynthesisProof('nonce'),
+        isNot(
+          ProviderCredential.compatible(
+            'https://b.example.com/v1',
+            'key',
+          ).backgroundSynthesisProof('nonce'),
+        ),
+      );
+    });
+
     test('keeps the API base of a pasted endpoint', () {
       expect(
         parseCompatibleServerUrl(

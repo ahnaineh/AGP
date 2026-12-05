@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/testing.dart';
 
 import 'desktop_provider_profiles_test.dart' show ControlledKeyring;
 
@@ -185,6 +186,49 @@ void main() {
     );
     return c.providerProfiles.last.id;
   }
+
+  test(
+    'changing the server address asks for background consent again',
+    () async {
+      final id = await addServer('Local server', server.base);
+      final route = (
+        connectionId: id,
+        model: 'qwen3-8b',
+        upstream: null as String?,
+      );
+      await c.assignProviderRole(ProviderRole.chat, route);
+      c.enableBackgroundSynthesis(
+        client: MockClient((_) async => fail('No provider request expected')),
+      );
+      await c.waitForBackgroundSynthesis();
+      expect(c.backgroundSynthesisEnabled, isTrue);
+      expect(c.backgroundSynthesisWaiting, isFalse);
+
+      Future<void> moveTo(String url) => c.saveProviderProfile(
+        id: id,
+        name: 'Local server',
+        provider: LiveProvider.openaiCompatible,
+        model: '',
+        keyChange: ProfileKeyChange.keep,
+        key: '',
+        authorizeForSession: true,
+        baseUrl: url,
+      );
+
+      // Saving the same address keeps the consent.
+      await moveTo(server.base);
+      expect(c.backgroundSynthesisWaiting, isFalse);
+
+      // Same connection, model and (empty) key, but a new destination.
+      await moveTo('http://192.168.1.20:1234/v1');
+      expect(c.connectionAuthorized(id), isTrue);
+      expect(c.backgroundSynthesisWaiting, isTrue);
+
+      // Moving back does not need consent again: it was given for that server.
+      await moveTo(server.base);
+      expect(c.backgroundSynthesisWaiting, isFalse);
+    },
+  );
 
   test('several servers persist, reconnect and serve every job', () async {
     final studio = await addServer('LM Studio', server.base);
