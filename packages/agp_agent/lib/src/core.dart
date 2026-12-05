@@ -188,7 +188,7 @@ final class NoteCitation {
   };
 }
 
-const _handle = r'[SNP]?[0-9]+';
+const _handle = r'[SNPW]?[0-9]+';
 const _item = '$_handle(?:[ \\t]*[-–—][ \\t]*$_handle)?';
 const _group = '$_item(?:[ \\t]*,[ \\t]*$_item)*';
 const _citationPattern =
@@ -201,8 +201,8 @@ final _citation = RegExp(
 );
 final _literalCitation = RegExp(_citationPattern);
 final _groupSeparator = RegExp(r',|\][ \t]*\[');
-final _range = RegExp(r'^([SNP]?)([0-9]+)[ \t]*[-–—][ \t]*([SNP]?)([0-9]+)$');
-final _handleParts = RegExp(r'^([SNP]?)([0-9]+)$');
+final _range = RegExp(r'^([SNPW]?)([0-9]+)[ \t]*[-–—][ \t]*([SNPW]?)([0-9]+)$');
+final _handleParts = RegExp(r'^([SNPW]?)([0-9]+)$');
 
 /// Expands groups and ranges only across the supplied, verified labels.
 Iterable<String> citationHandles(String group, Set<String> eligible) sync* {

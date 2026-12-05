@@ -23,6 +23,7 @@ String providerName(LiveProvider provider) => switch (provider) {
   LiveProvider.local => 'Ollama · on this computer',
   LiveProvider.speechmatics => 'Speechmatics',
   LiveProvider.deepgram => 'Deepgram',
+  LiveProvider.tavily => 'Tavily · web search',
 };
 
 /// The credential in use belongs to this connection and is never serialized.

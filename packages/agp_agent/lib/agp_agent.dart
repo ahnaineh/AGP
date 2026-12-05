@@ -22,7 +22,11 @@ export 'src/assistant.dart'
         PersonalMemoryStore,
         SemanticScores,
         UncertainActionResult,
-        UserNotesReader;
+        UserNotesReader,
+        WebSearchAccess;
+
+export 'src/prompts.dart' show webContentNotice, webSearchGuidance;
+export 'src/web_search.dart';
 
 export 'src/core.dart';
 export 'src/presentation.dart';

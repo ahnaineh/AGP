@@ -30,6 +30,7 @@ import 'installed_agents.dart';
 import 'desktop_route_consent.dart';
 import 'desktop_synthesis.dart';
 import 'desktop_usage.dart';
+import 'desktop_web_search.dart';
 import 'export/desktop_report.dart';
 import 'transcript_limits.dart';
 import 'ui/preferences/ui_preferences_store.dart';
@@ -67,6 +68,17 @@ class SavedTurn {
         in answer?['personalEvidence'] as List<Object?>? ?? const [])
       if (item case {'entry': final int id})
         (id: id, fingerprint: item['fingerprint'] as String?),
+  ];
+
+  /// Web pages the answer cites. Shown as web links, never as meeting
+  /// evidence; only `https` links are kept.
+  List<WebSource> get webSources => [
+    for (final item in answer?['webEvidence'] as List<Object?>? ?? const [])
+      if (item case {'url': final String url} when webSearchLink(url) != null)
+        WebSource(
+          url: webSearchLink(url)!,
+          title: item['title'] is String ? item['title'] as String : '',
+        ),
   ];
 
   /// Caveats the host attached to the answer (corrected sources, cut-offs).
@@ -116,6 +128,7 @@ class SavedTurn {
     final text = saved['text'] as String;
     final notes = noteCitations;
     final personal = personalEvidence;
+    final web = webSources;
     _citationEnvelope = encodedAnswer;
     if (!saved.containsKey('citationOrder') &&
         !saved.containsKey('citationSpans')) {
@@ -124,7 +137,12 @@ class SavedTurn {
         text: text,
         markdown: text,
         token: null,
-        sources: List<Object>.unmodifiable([...refs, ...notes, ...personal]),
+        sources: List<Object>.unmodifiable([
+          ...refs,
+          ...notes,
+          ...personal,
+          ...web,
+        ]),
       );
     }
 
@@ -135,6 +153,7 @@ class SavedTurn {
         'S': refs.iterator,
         'N': notes.iterator,
         'P': personal.iterator,
+        'W': web.iterator,
       };
       for (final handle in order) {
         if (handle is! String || handle.isEmpty) continue;
@@ -352,6 +371,7 @@ class DesktopController extends ChangeNotifier {
     this.integrations,
     this._uiPreferences,
     this.mcp,
+    this.webSearch,
   ) {
     _providerProfiles.plans.onAuthorizationLost = (id) {
       if (_closing) return;
@@ -372,6 +392,9 @@ class DesktopController extends ChangeNotifier {
 
   /// The "Agent actions" setting and the actions chat turns asked for.
   late final agentActions = DesktopAgentActions(directory);
+
+  /// The "Web search" setting and its service key.
+  final DesktopWebSearch webSearch;
   UiPreferencesStore? _uiPreferences;
   UiPreferencesStore? get uiPreferences => _uiPreferences;
 
@@ -927,6 +950,7 @@ class DesktopController extends ChangeNotifier {
     UiPreferencesStore? uiPreferences,
     McpConnector? mcpConnector,
     ChatGptAccounts? chatGptAccounts,
+    http.Client? webSearchClient,
   }) async {
     final reset = DesktopDataReset(directory);
     await reset.requireRealWorkspace();
@@ -1012,6 +1036,11 @@ class DesktopController extends ChangeNotifier {
       integrations ?? DesktopIntegrations(directory, keyring: providerKeyring),
       uiPreferences,
       DesktopMcp(directory, keyring: providerKeyring, connector: mcpConnector),
+      DesktopWebSearch(
+        directory,
+        keyring: providerKeyring,
+        client: webSearchClient,
+      ),
     );
     try {
       final step = WorkspaceResources.step;
@@ -2545,6 +2574,9 @@ class DesktopController extends ChangeNotifier {
             !meetings.any((m) => m.id == activeRecording.id))
           activeRecording,
       ];
+      final webAccess = config.provider.installed
+          ? null
+          : await webSearch.accessFor(ledger: usage);
       final outcome =
           await AssistantAgent(
             ai: ai,
@@ -2642,6 +2674,8 @@ class DesktopController extends ChangeNotifier {
                     ),
                     ...mcp.agentTools(),
                   ],
+            // Installed agents get no host tools, so no web search either.
+            webSearch: config.provider.installed ? null : webAccess,
             approveAction: agentActions.gateFor(id),
             asksBeforeActions: agentActions.mode == AgentActionMode.ask,
             onActionFinished: agentActions.finishedFor(id),
@@ -2708,9 +2742,12 @@ class DesktopController extends ChangeNotifier {
             // Sourced answers rejoin later context through source revalidation.
             // Notes and personal memory cannot be revalidated the same way, and
             // ChatContext checks at most 64 references per answer, so withhold
-            // answers whose dependencies cannot be preserved.
+            // answers whose dependencies cannot be preserved. Web pages cannot
+            // be revalidated either, and keeping their text out of later turns
+            // stops a hostile page from steering follow-ups.
             final automaticContext =
                 !outcome.usedPrivateEvidence &&
+                !outcome.usedWeb &&
                 report.retained.isEmpty &&
                 directRefs.length + inheritedRefs.length <= 64;
             final encoded = jsonEncode({
@@ -2746,6 +2783,8 @@ class DesktopController extends ChangeNotifier {
                       'fingerprint': personalFingerprint(item),
                     },
                 ],
+              if (answer.web.isNotEmpty)
+                'webEvidence': [for (final w in answer.web) w.toJson()],
               if (answer.limitations.isNotEmpty)
                 'limitations': answer.limitations,
               if (outcome.notesWritten.isNotEmpty)
@@ -3006,6 +3045,7 @@ class DesktopController extends ChangeNotifier {
     cancelChatGptSignIn();
     final step = WorkspaceResources.step;
     integrations.dispose();
+    webSearch.dispose();
     _stopBackgroundSynthesis();
     cancel();
     agentActions.dispose();

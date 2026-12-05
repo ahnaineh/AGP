@@ -713,8 +713,11 @@ class _ConnectionEditorState extends State<_ConnectionEditor> {
                   for (final value in LiveProvider.values.where(
                     (p) => !p.foregroundChat,
                   ))
-                    if (!widget.recovery ||
-                        (value != LiveProvider.openrouter && !value.speechOnly))
+                    // Web search keys live in Settings → AI models → Web search.
+                    if (!value.searchOnly &&
+                        (!widget.recovery ||
+                            (value != LiveProvider.openrouter &&
+                                !value.speechOnly)))
                       DropdownMenuItem(
                         value: value,
                         child: Text(providerName(value)),
