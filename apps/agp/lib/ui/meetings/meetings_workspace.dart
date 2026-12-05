@@ -835,7 +835,8 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
           icon: const Icon(Icons.flag_outlined, size: 16),
           label: const Text('Heads Up'),
         ),
-      if (widget.showImportButton)
+      // The empty library shows its own Import button.
+      if (widget.showImportButton && meetings.isNotEmpty)
         TextButton.icon(
           style: compactButton,
           onPressed: c.busy ? null : _handleImport,

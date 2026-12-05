@@ -1533,7 +1533,7 @@ void main() {
     // Import text lives in the Meetings header.
     await tester.tap(find.text('Meetings').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, 'Import a meeting'));
+    await tester.tap(find.text('Import a meeting'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextField, 'Meeting title'),
@@ -1555,7 +1555,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(c.meetings.single.title, 'UI synthetic import');
     expect(c.selectedSource!.input.content == text, isTrue);
-    expect(find.text('Import a meeting'), findsNothing);
+    // The import sheet closed; the library header now offers Import.
+    expect(find.widgetWithText(TextField, 'Transcript text'), findsNothing);
     expect(find.text('Find exact words across transcripts'), findsOneWidget);
     expect(find.text('UI synthetic import'), findsWidgets);
     expect(tester.takeException(), isNull);
