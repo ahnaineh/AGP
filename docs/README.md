@@ -32,6 +32,7 @@ Start with the [project README](../README.md) or the [desktop setup guide](../ap
 
 ## Research and governance
 
+- [Technical report](report.md)
 - [Evaluation](evaluation.md)
 - [Research sources](research.md)
 - [Technology selection memo](technology.md)
