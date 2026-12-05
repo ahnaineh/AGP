@@ -1454,7 +1454,8 @@ class ChatViewState extends State<ChatView> {
               minimumSize: const Size(0, 32),
             ),
           ),
-        if (answer?['status'] == 'partial') const _PartialAnswerChip(),
+        if (answer?['status'] == 'partial')
+          _PartialAnswerChip(hasSources: sourceCount > 0),
         if (preferences.isNotEmpty)
           TextButton.icon(
             onPressed: () => widget.onAct(
@@ -1486,15 +1487,18 @@ class ChatViewState extends State<ChatView> {
 }
 
 class _PartialAnswerChip extends StatelessWidget {
-  const _PartialAnswerChip();
+  const _PartialAnswerChip({required this.hasSources});
 
-  static const explanation =
-      'Duo could not confirm every part of this question. '
-      'Open the sources before relying on it.';
+  final bool hasSources;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
+    final explanation = hasSources
+        ? 'Duo could not confirm every part of this question. '
+              'Open the sources before relying on it.'
+        : 'Duo could not confirm every part of this question, and this answer '
+              'has no sources. Ask again or check the meeting yourself.';
     return Semantics(
       label: explanation,
       container: true,

@@ -34,7 +34,9 @@ class AgentFailure implements Exception {
   final String code;
 
   bool get isProviderAuthorizationFailure =>
-      code == 'provider_auth' || code == 'chatgpt_authorization';
+      code == 'provider_auth' ||
+      code == 'provider_forbidden' ||
+      code == 'chatgpt_authorization';
 
   @override
   String toString() => 'AgentFailure($code)';

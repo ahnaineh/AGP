@@ -718,6 +718,47 @@ void main() {
       expect(keyring.items.values, [newKey]);
     });
 
+    test('a refused OpenRouter chat shows the short provider message', () async {
+      const key = 'synthetic-router-refusal-key';
+      const baseMessage =
+          "The provider refused this request for this key or model. Check the model's access and your account's limits or guardrails in Settings → AI models.";
+      desktop.configure(
+        SessionProvider(
+          LiveProvider.openrouter,
+          'fixture/chat',
+          key,
+          upstream: 'fixture',
+        ),
+      );
+      var requests = 0;
+      final client = MockClient((request) async {
+        requests++;
+        return http.Response(
+          jsonEncode({
+            'error': {
+              'message': 'Workspace guardrail blocked this request for $key.',
+              'metadata': {'raw': 'Private metadata'},
+            },
+          }),
+          403,
+        );
+      });
+      addTearDown(client.close);
+      await desktop.ask('Check the room booking.', client: client);
+      expect(requests, 1);
+      final turn = desktop.turns.single;
+      expect(turn.status, RunStatus.failed);
+      expect(turn.reason, 'provider_forbidden');
+      expect(
+        turn.failureDescription,
+        '$baseMessage Workspace guardrail blocked this request for [redacted].',
+      );
+      await desktop.refresh();
+      expect(desktop.turns.single.failureDescription, turn.failureDescription);
+      await reopen();
+      expect(desktop.turns.single.failureDescription, baseMessage);
+    });
+
     test('a saved key reconnects at startup without an unlock step', () async {
       final id = await connectedChat();
       expect(desktop.configuration, isNotNull);

@@ -209,6 +209,7 @@ class SavedTurn {
   String encodedAnswer = '';
   RunStatus status = RunStatus.queued;
   String reason = '';
+  String? _providerRefusalMessage;
   bool bookmarked = false;
   List<StoredReport> reports = const [];
   Map<String, dynamic>? get answer {
@@ -246,6 +247,10 @@ class SavedTurn {
     'provider_credential_in_content' => 'The answer was blocked because a message contained the provider credential.',
     'provider_auth' =>
       'The provider rejected the API key. Check it in Settings → AI models.',
+    'provider_forbidden' => [
+      "The provider refused this request for this key or model. Check the model's access and your account's limits or guardrails in Settings → AI models.",
+      ?_providerRefusalMessage,
+    ].join(' '),
     'chatgpt_authorization' =>
       'Reconnect ChatGPT and allow Duo to use your plan.',
     'chatgpt_limit' => 'Your ChatGPT plan or app limit was reached. Check ChatGPT Settings → Usage.',
@@ -845,6 +850,8 @@ class DesktopController extends ChangeNotifier {
   /// account (summary), read together with its sources.
   bool sourcesMeetingHasAccount = false;
   List<SavedTurn> turns = [];
+  // Provider messages may echo request text. Keep them in this session only.
+  final _providerRefusalMessages = <String, String>{};
   List<Object> timeline = [];
   DesktopNotes? _notes;
   DesktopNotes get notes => _notes!;
@@ -1188,10 +1195,14 @@ class DesktopController extends ChangeNotifier {
         case RunChanged(:final runId, :final status, :final reason):
           byRun[runId]?.status = status;
           byRun[runId]?.reason = reason;
+          byRun[runId]?._providerRefusalMessage = reason == 'provider_forbidden'
+              ? _providerRefusalMessages[runId]
+              : null;
         case TurnBookmarkChanged(:final runId, :final bookmarked):
           byRun[runId]?.bookmarked = bookmarked;
         case TurnDeleted(:final runId):
           items.remove(byRun.remove(runId));
+          _providerRefusalMessages.remove(runId);
         default:
           break;
       }
@@ -2521,6 +2532,7 @@ class DesktopController extends ChangeNotifier {
         }
       }
       started = true;
+      _providerRefusalMessages.remove(id);
       _activeRunId = id;
       if (isCancelled()) cancel();
       await refresh();
@@ -2637,6 +2649,11 @@ class DesktopController extends ChangeNotifier {
       final compactionProvider = hasCompactionOverride
           ? providerForRole(ProviderRole.compaction)
           : null;
+      final compactionUsesChatRoute =
+          !hasCompactionOverride ||
+          (identical(compactionProvider?.credential, config.credential) &&
+              compactionProvider?.modelId == config.modelId &&
+              compactionProvider?.upstream == config.upstream);
       final compactionRegistration = retryRunId != null
           ? null
           : !hasCompactionOverride
@@ -2700,18 +2717,17 @@ class DesktopController extends ChangeNotifier {
                               cancel: cancellation.token,
                             );
                       } on AgentFailure catch (error) {
-                        final usesChatCredential =
-                            !hasCompactionOverride ||
-                            identical(
-                              compactionProvider?.credential,
-                              config.credential,
-                            );
-                        if (usesChatCredential &&
-                            error.isProviderAuthorizationFailure) {
+                        // A 403 can be specific to the summarization request.
+                        if (compactionUsesChatRoute &&
+                            error.isProviderAuthorizationFailure &&
+                            error.code != 'provider_forbidden') {
                           rethrow;
                         }
                         // A failed summary falls back to plain history.
-                        if (error.code.startsWith('provider_')) return null;
+                        if (error.isProviderAuthorizationFailure ||
+                            error.code.startsWith('provider_')) {
+                          return null;
+                        }
                         rethrow;
                       } finally {
                         checkCompactionDispatch = null;
@@ -3019,6 +3035,10 @@ class DesktopController extends ChangeNotifier {
           RunStatus.failed,
           reason: outcome.failure ?? 'execution_failed',
         );
+        if (outcome.providerRefusalMessage case final message?
+            when !fromOtherApp) {
+          _providerRefusalMessages[id] = message;
+        }
       }
     } catch (e) {
       // Never expose provider bodies, headers, credentials or raw exceptions.

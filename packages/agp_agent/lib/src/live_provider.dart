@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:agp_chat/agp_chat.dart';
 import 'package:crypto/crypto.dart';
@@ -432,11 +433,13 @@ class ProviderHttpFailure extends AgentFailure {
     super.code, {
     required this.statusCode,
     required this.routeUnavailable,
+    this.refusalMessage,
     this._schemaRejection,
   });
 
   final int statusCode;
   final bool routeUnavailable;
+  final String? refusalMessage;
   final _SchemaRejection? _schemaRejection;
 }
 
@@ -905,6 +908,7 @@ class LiveModelRegistration {
           : Timer(limits.timeout, () => stop('provider_timeout'));
       bool authStatusOnly(int status) =>
           !journal.includeHttpErrorBody && (status == 401 || status == 403);
+      String? refusalMessage;
 
       Future<http.Response> receive() async {
         final usageModel =
@@ -928,10 +932,15 @@ class LiveModelRegistration {
             incoming.headers['x-generation-id'],
           );
         }
-        // Chat's status-only journal needs no auth body. Callers that opt
-        // into error-body diagnostics still read it as usual.
+        // Only use a refusal detail already buffered by the transport.
+        // A stalled auth body must not turn the rejection into a timeout.
         if (authStatusOnly(incoming.statusCode)) {
-          incoming.stream.listen(null).cancel().ignore();
+          timer?.cancel();
+          if (!plan && incoming.statusCode == 403) {
+            refusalMessage = await _bufferedRefusalMessage(incoming.stream);
+          } else {
+            incoming.stream.listen(null).cancel().ignore();
+          }
           return http.Response(
             '',
             incoming.statusCode,
@@ -1039,16 +1048,24 @@ class LiveModelRegistration {
             error is Map && error['code'] == 'billing_not_active';
         throw ProviderHttpFailure._(
           switch (status) {
+            400
+                when provider == LiveProvider.gemini &&
+                    _geminiInvalidApiKey(error) =>
+              'provider_auth',
             400 || 413 || 422 when overflow => 'provider_context_overflow',
             401 || 403 when plan => 'chatgpt_authorization',
             429 when plan => 'chatgpt_limit',
-            401 || 403 => 'provider_auth',
+            401 => 'provider_auth',
+            403 => 'provider_forbidden',
             429 when billingInactive => 'provider_billing_not_active',
             429 => 'provider_rate_limit',
             _ => 'provider_http',
           },
           statusCode: status,
           routeUnavailable: diagnostic.routeUnavailable,
+          refusalMessage: !plan && status == 403
+              ? refusalMessage ?? _refusalMessage(error)
+              : null,
           schemaRejection: request.output != null && noCharge && !overflow
               ? diagnostic.rejection
               : null,
@@ -1166,6 +1183,13 @@ class LiveModelRegistration {
       throw const AgentFailure('provider_credential_in_content');
     }
   }
+
+  bool _geminiInvalidApiKey(Object? error) =>
+      error is Map &&
+      error['details'] is List &&
+      (error['details'] as List).any(
+        (detail) => detail is Map && detail['reason'] == 'API_KEY_INVALID',
+      );
 
   // Capture normalized observed usage even if output validation subsequently
   // fails. Never write arbitrary provider keys or values to the journal.

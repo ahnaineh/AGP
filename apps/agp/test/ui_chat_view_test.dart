@@ -1308,8 +1308,14 @@ Followed by a summary line.
     },
   );
 
-  for (final status in [AnswerStatus.partial, AnswerStatus.answered]) {
-    testWidgets('reopened $status answer footer', (tester) async {
+  for (final (status, hasSources) in [
+    (AnswerStatus.partial, true),
+    (AnswerStatus.partial, false),
+    (AnswerStatus.answered, true),
+  ]) {
+    testWidgets('reopened $status answer footer with sources=$hasSources', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(840, 520);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
@@ -1317,14 +1323,18 @@ Followed by a summary line.
       final semantics = tester.ensureSemantics();
       final partial = status == AnswerStatus.partial;
       final screenshots = Platform.environment['AGP_PARTIAL_ANSWER_PREVIEW'];
-      const explanation =
-          'Duo could not confirm every part of this question. '
-          'Open the sources before relying on it.';
+      final explanation = hasSources
+          ? 'Duo could not confirm every part of this question. '
+                'Open the sources before relying on it.'
+          : 'Duo could not confirm every part of this question, and this answer '
+                'has no sources. Ask again or check the meeting yourself.';
       const sourceId = 'observatory-planning';
       var step = 0;
       final client = MockClient(
         (_) async => openAiResponse(
-          step++ == 0
+          !hasSources
+              ? message('The room might be free.')
+              : step++ == 0
               ? call('agp_read_source', {'source_id': sourceId}, 'read')
               : message(
                   jsonEncode({
@@ -1367,6 +1377,9 @@ Followed by a summary line.
         c = await DesktopController.open(dir);
       });
       expect(c.turns.single.answer?['status'], answerStatusName(status));
+      if (!hasSources) {
+        expect(c.turns.single.answer?['text'], 'The room might be free.');
+      }
 
       final question = TextEditingController();
       final focus = FocusNode();
@@ -1375,24 +1388,28 @@ Followed by a summary line.
       final preview = GlobalKey();
       for (final brightness in Brightness.values) {
         await tester.pumpWidget(
-          wrapApp(
-            RepaintBoundary(
-              key: preview,
-              child: ChatView(
+          RepaintBoundary(
+            key: preview,
+            child: wrapApp(
+              ChatView(
                 controller: c,
                 questionController: question,
                 questionFocus: focus,
                 onAct: (action) => action(),
                 onOpenConnections: () {},
               ),
+              brightness: brightness,
             ),
-            brightness: brightness,
           ),
         );
         await tester.pumpAndSettle();
         final label = find.text('Partial answer');
         final expected = partial ? findsOneWidget : findsNothing;
         expect(label, expected);
+        expect(
+          find.textContaining('Sources ('),
+          hasSources ? findsOneWidget : findsNothing,
+        );
         expect(find.byTooltip(explanation), expected);
         expect(find.bySemanticsLabel(explanation), expected);
         if (partial) {
@@ -1408,12 +1425,25 @@ Followed by a summary line.
             greaterThanOrEqualTo(4.5),
           );
           if (screenshots != null) {
+            if (!hasSources) {
+              tester
+                  .state<TooltipState>(
+                    find.ancestor(of: label, matching: find.byType(Tooltip)),
+                  )
+                  .ensureTooltipVisible();
+              await tester.pumpAndSettle();
+              expect(find.text(explanation), findsOneWidget);
+            }
+            final filename = hasSources
+                ? 'partial-${brightness.name}.png'
+                : 'partial-no-sources-${brightness.name}.png';
             await tester.runAsync(
-              () => _writePreview(
-                preview,
-                '$screenshots/partial-${brightness.name}.png',
-              ),
+              () => _writePreview(preview, '$screenshots/$filename'),
             );
+            if (!hasSources) {
+              Tooltip.dismissAllToolTips();
+              await tester.pumpAndSettle();
+            }
           }
         }
       }
