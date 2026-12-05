@@ -244,7 +244,8 @@ class SavedTurn {
   String get failureDescription => switch (reason) {
     'provider_http' || 'provider_protocol_or_transport' => 'The provider request failed. Check network, model ID and account availability.',
     'provider_credential_in_content' => 'The answer was blocked because a message contained the provider credential.',
-    'provider_auth' => 'The provider rejected the key or its permissions. Reconnect with an authorized key.',
+    'provider_auth' =>
+      'The provider rejected the API key. Check it in Settings → AI models.',
     'chatgpt_authorization' =>
       'Reconnect ChatGPT and allow Duo to use your plan.',
     'chatgpt_limit' => 'Your ChatGPT plan or app limit was reached. Check ChatGPT Settings → Usage.',
@@ -769,13 +770,21 @@ class DesktopController extends ChangeNotifier {
         }
       });
 
-  void _connectionUpdated(String id) {
+  void _connectionUpdated(String id, {bool keepDirectChat = false}) {
     _resolvedRoutes.removeWhere((route, _) => route.connectionId == id);
     final route = providerRoute(ProviderRole.chat);
     if (route?.connectionId == id) {
       _setConnection(_resolveRoute(route!), profileId: id);
     } else if (_connectedProfileId == id) {
-      _setConnection(null);
+      final previous = configuration;
+      final direct = keepDirectChat && previous != null
+          ? _resolveRoute((
+              connectionId: id,
+              model: previous.modelId,
+              upstream: previous.upstream,
+            ))
+          : null;
+      _setConnection(direct, profileId: direct == null ? null : id);
     }
     if (providerRoute(ProviderRole.memory)?.connectionId == id) {
       _resetMemoryConsent();
@@ -1271,7 +1280,11 @@ class DesktopController extends ChangeNotifier {
     String? baseUrl,
   }) => _changeProviderProfile(() async {
     final compatible = provider == LiveProvider.openaiCompatible;
-    var credential = !authorizeForSession
+    final replacesConnectedKey =
+        id != null &&
+        _connectionCredentials[id]?.provider == provider &&
+        keyChange == ProfileKeyChange.remember;
+    var credential = !authorizeForSession && !replacesConnectedKey
         ? null
         : compatible
         ? compatibleCredential(
@@ -1330,7 +1343,9 @@ class DesktopController extends ChangeNotifier {
     } else if (id != null) {
       _connectionCredentials.remove(id);
     }
-    if (id != null || credential != null) _connectionUpdated(saved.id);
+    if (id != null || credential != null) {
+      _connectionUpdated(saved.id, keepDirectChat: replacesConnectedKey);
+    }
     if (credential != null &&
         notice == null &&
         (keyChange == ProfileKeyChange.remember ||
@@ -2685,6 +2700,16 @@ class DesktopController extends ChangeNotifier {
                               cancel: cancellation.token,
                             );
                       } on AgentFailure catch (error) {
+                        final usesChatCredential =
+                            !hasCompactionOverride ||
+                            identical(
+                              compactionProvider?.credential,
+                              config.credential,
+                            );
+                        if (usesChatCredential &&
+                            error.isProviderAuthorizationFailure) {
+                          rethrow;
+                        }
                         // A failed summary falls back to plain history.
                         if (error.code.startsWith('provider_')) return null;
                         rethrow;

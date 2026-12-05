@@ -429,7 +429,7 @@ class AssistantAgent<C> {
 
   /// Translates each search query into the languages of the archive, so a
   /// question finds meetings held in another language. Null searches the
-  /// query as written. A failed translation searches it as written too.
+  /// query as written. A recoverable translation failure uses that query too.
   final QueryTranslator? queryTranslator;
   final UserNotesReader? userNotes;
   final void Function(List<UserNote> notes)? onUserNotesShown;

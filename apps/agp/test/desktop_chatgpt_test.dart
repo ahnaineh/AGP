@@ -417,6 +417,10 @@ void main() {
     issuer.refreshFailure = (status: 400, error: 'invalid_grant');
     await c.ask('Hello', client: issuer.client);
     expect(c.turns.single.reason, 'chatgpt_authorization');
+    expect(
+      c.turns.single.failureDescription,
+      'Reconnect ChatGPT and allow Duo to use your plan.',
+    );
     expect(issuer.requests, isEmpty);
     expect(c.connectionAuthorized(id), isFalse);
     expect(c.configuration, isNull);

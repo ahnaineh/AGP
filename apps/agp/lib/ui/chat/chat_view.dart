@@ -1454,6 +1454,7 @@ class ChatViewState extends State<ChatView> {
               minimumSize: const Size(0, 32),
             ),
           ),
+        if (answer?['status'] == 'partial') const _PartialAnswerChip(),
         if (preferences.isNotEmpty)
           TextButton.icon(
             onPressed: () => widget.onAct(
@@ -1480,6 +1481,41 @@ class ChatViewState extends State<ChatView> {
             onFinished: () => _freshAnswerIds.remove(turn.runId),
           ),
       ],
+    );
+  }
+}
+
+class _PartialAnswerChip extends StatelessWidget {
+  const _PartialAnswerChip();
+
+  static const explanation =
+      'Duo could not confirm every part of this question. '
+      'Open the sources before relying on it.';
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    return Semantics(
+      label: explanation,
+      container: true,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: explanation,
+        child: Chip(
+          avatar: Icon(
+            Icons.info_outline_rounded,
+            size: 14,
+            color: tokens.warning,
+          ),
+          label: const Text('Partial answer'),
+          labelStyle: Theme.of(context).textTheme.labelSmall
+              ?.copyWith(color: tokens.warning),
+          backgroundColor: tokens.warningSoft,
+          side: BorderSide.none,
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+      ),
     );
   }
 }

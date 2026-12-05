@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_provider_profiles.dart';
 import 'package:agp_agent/agp_agent.dart';
+import 'package:agp_chat/agp_chat.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -607,6 +608,116 @@ void main() {
   }
 
   group('remembered connections', () {
+    test('a key edit keeps a directly connected chat active', () async {
+      await save(keyChange: ProfileKeyChange.remember, key: 'fixture-old-key');
+      final id = desktop.providerProfiles.single.id;
+      await desktop.connectProviderProfile(id);
+      final previous = desktop.configuration!;
+
+      await save(
+        id: id,
+        keyChange: ProfileKeyChange.remember,
+        key: 'fixture-new-key',
+      );
+
+      expect(desktop.connectedProfileId, id);
+      expect(desktop.configuration?.modelId, previous.modelId);
+      expect(
+        desktop.configuration?.credential,
+        same(desktop.connectionCredential(id)),
+      );
+      expect(
+        desktop.configuration?.credential,
+        isNot(same(previous.credential)),
+      );
+    });
+
+    test('a rejected OpenRouter key leaves a retryable turn and an edit applies immediately', () async {
+      const model = 'aion-labs/aion-3.5';
+      const oldKey = 'fixture-rejected-openrouter-key';
+      const newKey = 'fixture-replacement-openrouter-key';
+      await desktop.saveProviderProfile(
+        name: 'Fixture OpenRouter',
+        provider: LiveProvider.openrouter,
+        model: model,
+        keyChange: ProfileKeyChange.remember,
+        key: oldKey,
+        authorizeForSession: true,
+      );
+      final id = desktop.providerProfiles.single.id;
+      await desktop.assignProviderRole(ProviderRole.chat, (
+        connectionId: id,
+        model: model,
+        upstream: 'fixture',
+      ));
+
+      final authorizations = <String?>[];
+      final client = MockClient((request) async {
+        expect(request.method, 'POST');
+        expect(request.url.path, '/api/v1/chat/completions');
+        final authorization = request.headers['authorization'];
+        authorizations.add(authorization);
+        return authorization == 'Bearer $newKey'
+            ? http.Response(
+                jsonEncode({
+                  'model': model,
+                  'choices': [
+                    {
+                      'finish_reason': 'stop',
+                      'message': {
+                        'role': 'assistant',
+                        'content':
+                            '{"answer":"The room is booked.","citations":[]}',
+                      },
+                    },
+                  ],
+                }),
+                200,
+              )
+            : http.Response(
+                '{"error":{"message":"User not found.","code":401}}',
+                401,
+              );
+      });
+      addTearDown(client.close);
+      final watch = Stopwatch()..start();
+      await desktop.ask('Is the room booked?', client: client);
+      watch.stop();
+      stdout.writeln(
+        'Mocked Send through persisted failure: ${watch.elapsedMicroseconds / 1000000} s',
+      );
+      expect(authorizations, ['Bearer $oldKey']);
+      final failed = desktop.turns.single;
+      expect(failed.status, RunStatus.failed);
+      expect(failed.reason, 'provider_auth');
+      expect(
+        failed.failureDescription,
+        'The provider rejected the API key. Check it in Settings → AI models.',
+      );
+      expect(failed.answer, isNull);
+      expect(failed.encodedAnswer, isEmpty);
+      expect(desktop.canRetry(failed.runId), isTrue);
+
+      await desktop.saveProviderProfile(
+        id: id,
+        name: 'Fixture OpenRouter',
+        provider: LiveProvider.openrouter,
+        model: model,
+        keyChange: ProfileKeyChange.remember,
+        key: newKey,
+      );
+      expect(desktop.connectionAuthorized(id), isTrue);
+      await desktop.retry(failed.runId, client: client);
+      expect(authorizations, ['Bearer $oldKey', 'Bearer $newKey']);
+      expect(
+        desktop.turns.single.status,
+        RunStatus.succeeded,
+        reason: desktop.turns.single.reason,
+      );
+      expect(desktop.turns.single.answer?['text'], 'The room is booked.');
+      expect(keyring.items.values, [newKey]);
+    });
+
     test('a saved key reconnects at startup without an unlock step', () async {
       final id = await connectedChat();
       expect(desktop.configuration, isNotNull);

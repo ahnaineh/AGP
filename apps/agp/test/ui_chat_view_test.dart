@@ -28,6 +28,29 @@ import 'package:http/testing.dart';
 import 'desktop_integration_test.dart'
     show call, message, offlineProvider, openAiResponse, planningSource;
 
+Future<void> _loadPreviewFonts() async {
+  final lato = FontLoader('Lato');
+  for (final style in ['Regular', 'Semibold', 'Bold']) {
+    lato.addFont(rootBundle.load('assets/fonts/Lato-$style.ttf'));
+  }
+  await lato.load();
+  await (FontLoader(
+    'MaterialIcons',
+  )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+}
+
+Future<void> _writePreview(GlobalKey preview, String path) async {
+  final boundary =
+      preview.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  final image = await boundary.toImage(pixelRatio: 2);
+  try {
+    final png = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+    await File(path).writeAsBytes(png.buffer.asUint8List());
+  } finally {
+    image.dispose();
+  }
+}
+
 SavedTurn _savedAnswer(
   String text,
   List<String> sources, {
@@ -583,16 +606,7 @@ Followed by a summary line.
     ) async {
       final screenshot = Platform.environment['AGP_DICTATION_PREVIEW'];
       if (screenshot != null) {
-        await tester.runAsync(() async {
-          final lato = FontLoader('Lato');
-          for (final style in ['Regular', 'Semibold', 'Bold']) {
-            lato.addFont(rootBundle.load('assets/fonts/Lato-$style.ttf'));
-          }
-          await lato.load();
-          await (FontLoader('MaterialIcons')
-                ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf')))
-              .load();
-        });
+        await tester.runAsync(_loadPreviewFonts);
       }
       c.configure(offlineProvider());
       final draft = TextEditingController(text: 'Please');
@@ -661,20 +675,7 @@ Followed by a summary line.
       expect(tester.getRect(stop).right, lessThan(sendRect.left));
       expect(tester.getRect(send), sendRect);
       if (screenshot != null) {
-        final boundary =
-            preview.currentContext!.findRenderObject()!
-                as RenderRepaintBoundary;
-        await tester.runAsync(() async {
-          final image = await boundary.toImage(pixelRatio: 2);
-          try {
-            final png = (await image.toByteData(
-              format: ui.ImageByteFormat.png,
-            ))!;
-            await File(screenshot).writeAsBytes(png.buffer.asUint8List());
-          } finally {
-            image.dispose();
-          }
-        });
+        await tester.runAsync(() => _writePreview(preview, screenshot));
       }
       await tester.tap(cancel);
       await tester.pump();
@@ -1306,6 +1307,120 @@ Followed by a summary line.
       );
     },
   );
+
+  for (final status in [AnswerStatus.partial, AnswerStatus.answered]) {
+    testWidgets('reopened $status answer footer', (tester) async {
+      tester.view.physicalSize = const Size(840, 520);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final semantics = tester.ensureSemantics();
+      final partial = status == AnswerStatus.partial;
+      final screenshots = Platform.environment['AGP_PARTIAL_ANSWER_PREVIEW'];
+      const explanation =
+          'Duo could not confirm every part of this question. '
+          'Open the sources before relying on it.';
+      const sourceId = 'observatory-planning';
+      var step = 0;
+      final client = MockClient(
+        (_) async => openAiResponse(
+          step++ == 0
+              ? call('agp_read_source', {'source_id': sourceId}, 'read')
+              : message(
+                  jsonEncode({
+                    'answer': partial
+                        ? 'Jon volunteered to book the telescope room [S1]. The meeting record does not confirm availability.'
+                        : 'Jon volunteered to book the telescope room [S1].',
+                    'status': answerStatusName(status),
+                    'citations': ['S1'],
+                  }),
+                ),
+        ),
+      );
+      addTearDown(client.close);
+      await tester.runAsync(() async {
+        if (partial && screenshots != null) await _loadPreviewFonts();
+        await c.importTranscript(
+          meeting: Meeting(
+            id: 'observatory',
+            title: 'Observatory planning',
+            startedAt: DateTime.utc(2026, 11, 1),
+            timezone: 'UTC',
+          ),
+          sourceId: sourceId,
+          revision: 1,
+          text: 'Jon volunteered to book the telescope room.',
+        );
+        c.configure(offlineProvider());
+        await c.ask(
+          partial
+              ? 'Who will book the room, and when is it available?'
+              : 'Who will book the room?',
+          client: client,
+        );
+        expect(
+          c.turns.single.status,
+          RunStatus.succeeded,
+          reason: c.turns.single.reason,
+        );
+        await c.close();
+        c = await DesktopController.open(dir);
+      });
+      expect(c.turns.single.answer?['status'], answerStatusName(status));
+
+      final question = TextEditingController();
+      final focus = FocusNode();
+      addTearDown(question.dispose);
+      addTearDown(focus.dispose);
+      final preview = GlobalKey();
+      for (final brightness in Brightness.values) {
+        await tester.pumpWidget(
+          wrapApp(
+            RepaintBoundary(
+              key: preview,
+              child: ChatView(
+                controller: c,
+                questionController: question,
+                questionFocus: focus,
+                onAct: (action) => action(),
+                onOpenConnections: () {},
+              ),
+            ),
+            brightness: brightness,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final label = find.text('Partial answer');
+        final expected = partial ? findsOneWidget : findsNothing;
+        expect(label, expected);
+        expect(find.byTooltip(explanation), expected);
+        expect(find.bySemanticsLabel(explanation), expected);
+        if (partial) {
+          final chip = tester.widget<Chip>(
+            find.ancestor(of: label, matching: find.byType(Chip)),
+          );
+          final luminances = [
+            chip.backgroundColor!.computeLuminance(),
+            chip.labelStyle!.color!.computeLuminance(),
+          ]..sort();
+          expect(
+            (luminances.last + 0.05) / (luminances.first + 0.05),
+            greaterThanOrEqualTo(4.5),
+          );
+          if (screenshots != null) {
+            await tester.runAsync(
+              () => _writePreview(
+                preview,
+                '$screenshots/partial-${brightness.name}.png',
+              ),
+            );
+          }
+        }
+      }
+      semantics.dispose();
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   group('Evidence Inspector wide (>=1100px) & narrow (<1100px) contracts', () {
     testWidgets('a new answer citation opens its source after reopening', (

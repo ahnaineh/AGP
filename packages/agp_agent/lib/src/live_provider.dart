@@ -903,6 +903,9 @@ class LiveModelRegistration {
       timer = timeLeft != null && timeLeft <= limits.timeout
           ? Timer(timeLeft, () => stop('deadline'))
           : Timer(limits.timeout, () => stop('provider_timeout'));
+      bool authStatusOnly(int status) =>
+          !journal.includeHttpErrorBody && (status == 401 || status == 403);
+
       Future<http.Response> receive() async {
         final usageModel =
             _credential._value.isNotEmpty &&
@@ -923,6 +926,16 @@ class LiveModelRegistration {
         if (provider == LiveProvider.openrouter) {
           generationId = ProviderUsage.openRouterGenerationHeader(
             incoming.headers['x-generation-id'],
+          );
+        }
+        // Chat's status-only journal needs no auth body. Callers that opt
+        // into error-body diagnostics still read it as usual.
+        if (authStatusOnly(incoming.statusCode)) {
+          incoming.stream.listen(null).cancel().ignore();
+          return http.Response(
+            '',
+            incoming.statusCode,
+            headers: incoming.headers,
           );
         }
         final observed = incoming.stream.map((chunk) {
@@ -1013,7 +1026,7 @@ class LiveModelRegistration {
         }
       }
       if (noCharge) await settleUsage?.call(attempt, 0);
-      _checkDeadline();
+      if (!authStatusOnly(status)) _checkDeadline();
       if (status != 200) {
         journal._append({
           'event': 'http_error',

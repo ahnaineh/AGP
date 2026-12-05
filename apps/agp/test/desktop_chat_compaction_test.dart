@@ -66,6 +66,51 @@ http.Response _response(LiveProvider provider, String text, {int input = 8}) =>
 
 void main() {
   test(
+    'a rejected chat key during compaction stops before answering',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'agp-compaction-auth-',
+      );
+      final desktop = await DesktopController.open(directory);
+      addTearDown(() async {
+        await desktop.close();
+        await directory.delete(recursive: true);
+      });
+      desktop.configure(
+        SessionProvider(LiveProvider.openai, _model, 'mock-only'),
+      );
+      var reject = false;
+      final rejectedCompactions = <bool>[];
+      final client = MockClient((request) async {
+        final compaction = request.body.contains(
+          'Write a short continuation note',
+        );
+        if (reject) {
+          rejectedCompactions.add(compaction);
+          return http.Response('{}', 403);
+        }
+        expect(compaction, isFalse);
+        return _response(
+          LiveProvider.openai,
+          '{"answer":"Recorded.","citations":[]}',
+        );
+      });
+      addTearDown(client.close);
+      // The next question exceeds the 16-turn history window.
+      for (var i = 0; i < 17; i++) {
+        await desktop.ask('Project discussion $i', client: client);
+        expect(desktop.turns.last.status, RunStatus.succeeded);
+      }
+      reject = true;
+      await desktop.ask('Follow up on the discussion.', client: client);
+      expect(rejectedCompactions, [true]);
+      expect(desktop.turns.last.status, RunStatus.failed);
+      expect(desktop.turns.last.reason, 'provider_auth');
+      expect(desktop.turns.last.answer, isNull);
+    },
+  );
+
+  test(
     'long-lived desktop chat bounds requests and continues on a reopened provider',
     () async {
       final directory = await Directory.systemTemp.createTemp(

@@ -182,6 +182,75 @@ void main() {
     expect(requests, 1);
   });
 
+  for (final status in [401, 403]) {
+    test('OpenRouter HTTP $status fails without retrying', () async {
+      var requests = 0;
+      final client = MockClient((_) async {
+        requests++;
+        return http.Response(
+          '{"error":{"message":"User not found.","code":$status}}',
+          status,
+        );
+      });
+      addTearDown(client.close);
+      final registration = LiveModelRegistration(
+        ai: ai,
+        provider: LiveProvider.openrouter,
+        credential: ProviderCredential(
+          LiveProvider.openrouter,
+          'fixture-invalid-router-key',
+        ),
+        journal: journal,
+        modelName: 'aion-labs/aion-3.5',
+        upstream: 'fixture',
+        client: client,
+      );
+      await expectLater(
+        registration.generate(structured),
+        throwsA(
+          isA<ProviderHttpFailure>()
+              .having((e) => e.statusCode, 'statusCode', status)
+              .having((e) => e.code, 'code', 'provider_auth'),
+        ),
+      );
+      expect(requests, 1);
+    });
+  }
+
+  test('OpenRouter HTTP 401 fails before its error body completes', () async {
+    final body = StreamController<List<int>>();
+    final client = MockClient.streaming((_, _) async {
+      body.add(
+        utf8.encode('{"error":{"message":"User not found.","code":401}}'),
+      );
+      return http.StreamedResponse(body.stream, 401);
+    });
+    addTearDown(() {
+      client.close();
+      unawaited(body.close());
+    });
+    final registration = LiveModelRegistration(
+      ai: ai,
+      provider: LiveProvider.openrouter,
+      credential: ProviderCredential(
+        LiveProvider.openrouter,
+        'fixture-invalid-router-key',
+      ),
+      journal: journal,
+      modelName: 'aion-labs/aion-3.5',
+      upstream: 'fixture',
+      client: client,
+      limits: const ProviderLimits(timeout: Duration(milliseconds: 300)),
+    );
+    await expectLater(
+      registration.generate(structured),
+      throwsA(
+        isA<AgentFailure>().having((e) => e.code, 'code', 'provider_auth'),
+      ),
+    );
+    expect(registration.attemptedRequests, 1);
+  });
+
   test('an OpenRouter 404 with a generation ID keeps its reservation', () async {
     var requests = 0;
     final client = MockClient((_) async {
