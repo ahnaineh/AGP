@@ -126,6 +126,21 @@ Future<void> _waitUntil(WidgetTester tester, bool Function() done) async {
   expect(done(), isTrue);
 }
 
+/// The models editor ignores taps while it lists or saves the catalog.
+bool _idle() => find.text('Working…').evaluate().isEmpty;
+
+bool _tileEnabled(WidgetTester tester, String model) => tester
+    .widgetList<ListTile>(
+      find.ancestor(of: find.text(model), matching: find.byType(ListTile)),
+    )
+    .any((tile) => tile.enabled && tile.onTap != null);
+
+bool _buttonEnabled(WidgetTester tester, String label) => tester
+    .widgetList<TextButton>(
+      find.ancestor(of: find.text(label), matching: find.byType(TextButton)),
+    )
+    .any((button) => button.onPressed != null);
+
 void main() {
   if (Platform.environment[_screensEnv] != null) _ScreenshotBinding();
   late Directory work;
@@ -351,10 +366,18 @@ void main() {
       );
       expect(find.text('qwen3-8b'), findsOneWidget);
 
+      await _waitUntil(
+        tester,
+        () => _idle() && _tileEnabled(tester, 'qwen3-8b'),
+      );
       await tester.ensureVisible(find.text('qwen3-8b'));
       await tester.pump();
       await tester.tap(find.text('qwen3-8b'));
       await tester.pump();
+      await _waitUntil(
+        tester,
+        () => _buttonEnabled(tester, 'Check and save model'),
+      );
       await tester.ensureVisible(find.text('Check and save model'));
       await tester.pump();
       await tester.tap(find.text('Check and save model'));
@@ -367,10 +390,18 @@ void main() {
         c.providerProfiles.single.models.single.capability,
         ModelCapability.chat,
       );
+      await _waitUntil(
+        tester,
+        () => _idle() && _tileEnabled(tester, 'gemma-2b'),
+      );
       await tester.ensureVisible(find.text('gemma-2b'));
       await tester.pump();
       await tester.tap(find.text('gemma-2b'));
       await tester.pump();
+      await _waitUntil(
+        tester,
+        () => _buttonEnabled(tester, 'Check and save model'),
+      );
       await tester.ensureVisible(find.text('Check and save model'));
       await tester.pump();
       await tester.tap(find.text('Check and save model'));
