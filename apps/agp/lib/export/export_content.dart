@@ -74,8 +74,8 @@ ExportDocument transcriptReport(
   return ExportDocument(meeting.title, [
     for (final turn in transcript)
       ExportParagraph(
-        '${names.label(_speaker(turn))} · ${_timestamp(turn)} · '
-        '${exportText(turn.speakerLabel == null ? names.transcript(turn.content) : turn.content).replaceAll(RegExp(r'\s*\n\s*'), ' ')}',
+        '${names.forSource(turn).label(_speaker(turn))} · ${_timestamp(turn)} · '
+        '${exportText(names.transcript(turn, turn.content)).replaceAll(RegExp(r'\s*\n\s*'), ' ')}',
       ),
   ]);
 }

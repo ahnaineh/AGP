@@ -76,8 +76,10 @@ class _CitationQuotePreviewState extends State<CitationQuotePreview> {
       final text = result.excerpt.text.trim();
       return _Quote(
         ref: ref,
-        text: original == null ? names.transcript(text) : text,
-        speaker: original == null ? null : names.label(original),
+        text: names.transcript(input, text),
+        speaker: original == null
+            ? null
+            : names.forSource(input).label(original),
         meetingTitle: meeting == null || !mounted
             ? null
             : meetingDisplayTitle(context, meeting),

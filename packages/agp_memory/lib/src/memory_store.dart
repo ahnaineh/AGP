@@ -141,6 +141,11 @@ class MemoryStore {
   }
 
   Future<int> get sequence async => (await _meta()).read<int>('sequence');
+
+  /// Notifies consumers when a committed mutation advances the archive.
+  Stream<void> watchChanges() =>
+      _db.tableUpdates(TableUpdateQuery.onTable(_db.storeMeta)).map((_) {});
+
   Future<int> get policyVersion async =>
       (await _meta()).read<int>('policy_version');
 
@@ -198,7 +203,10 @@ class MemoryStore {
   }
 
   Future<int> _advance() async {
-    await _sql('UPDATE store_meta SET sequence = sequence + 1 WHERE id = 1');
+    await _db.customUpdate(
+      'UPDATE store_meta SET sequence = sequence + 1 WHERE id = 1',
+      updates: {_db.storeMeta},
+    );
     return sequence;
   }
 
@@ -1120,11 +1128,12 @@ class MemoryStore {
     final rows = await _rows(
       'SELECT v.source_id FROM source_versions v JOIN source_heads s '
       "ON s.id=v.source_id AND s.revision=v.revision WHERE s.state='active' "
-      'AND (instr(lower(v.content),lower(?)) > 0 OR EXISTS ('
+      'AND (instr(lower(v.content),lower(?)) > 0 '
+      'OR instr(lower($_speakerLabelSql),lower(?)) > 0 OR EXISTS ('
       'SELECT 1 FROM retrieval_chunks c JOIN json_each(c.speaker_names) n '
       'WHERE c.source_id=s.id AND c.revision=s.revision AND instr(n.value,?) > 0)) '
       'ORDER BY v.recorded_at,v.source_id LIMIT ?',
-      [text, SpeakerNames.key(text), limit],
+      [text, text.trim(), SpeakerNames.key(text), limit],
     );
     final results = <SourceSnapshot>[];
     for (final row in rows) {
@@ -1781,22 +1790,26 @@ ORDER BY v.page_id LIMIT ?
       )) {
         continue;
       }
-      final revision = oldRevision + 1;
-      // Invalidations are visible revisions too: a proposal based on the old
-      // page cannot remove its citations and accidentally resurrect its prose.
-      await _sql(
-        'INSERT INTO page_versions(page_id,revision,payload,health,commit_sequence) SELECT page_id,?,payload,health,? FROM page_versions WHERE page_id=? AND revision=?',
-        [revision, seq, id, oldRevision],
-      );
-      await _sql(
-        'INSERT INTO source_dependencies SELECT page_id,?,source_id,source_revision FROM source_dependencies WHERE page_id=? AND page_revision=?',
-        [revision, id, oldRevision],
-      );
-      await _sql('UPDATE page_heads SET revision=? WHERE id=?', [revision, id]);
-      await _cancelJobs(id, ['repair_page', 'reindex_page']);
-      jobs.add(await _enqueue('repair_page', id, revision, seq));
+      jobs.add(await _queuePageRepair(id, oldRevision, seq));
     }
     return jobs;
+  }
+
+  Future<String> _queuePageRepair(String id, int oldRevision, int seq) async {
+    final revision = oldRevision + 1;
+    // Invalidations are visible revisions too: a proposal based on the old
+    // page cannot remove its citations and accidentally resurrect its prose.
+    await _sql(
+      'INSERT INTO page_versions(page_id,revision,payload,health,commit_sequence) SELECT page_id,?,payload,health,? FROM page_versions WHERE page_id=? AND revision=?',
+      [revision, seq, id, oldRevision],
+    );
+    await _sql(
+      'INSERT INTO source_dependencies SELECT page_id,?,source_id,source_revision FROM source_dependencies WHERE page_id=? AND page_revision=?',
+      [revision, id, oldRevision],
+    );
+    await _sql('UPDATE page_heads SET revision=? WHERE id=?', [revision, id]);
+    await _cancelJobs(id, ['repair_page', 'reindex_page']);
+    return _enqueue('repair_page', id, revision, seq);
   }
 
   Future<void> _cancelJobs(

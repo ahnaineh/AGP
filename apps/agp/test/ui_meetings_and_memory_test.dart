@@ -11,6 +11,9 @@ import 'package:agp/desktop_meeting_picker.dart' show meetingDisplayTitle;
 import 'package:agp/desktop_speech_profiles.dart';
 import 'package:agp/desktop_speech_provider.dart';
 import 'package:agp/main.dart';
+import 'package:agp/export/desktop_export.dart';
+import 'package:agp/export/export_markdown.dart';
+import 'package:agp/ui/find/find_palette.dart';
 import 'package:agp/desktop_live_caption.dart';
 import 'package:agp/ui/recording/floating_recording_pill.dart';
 import 'package:agp/ui/shell/agp_sidebar.dart';
@@ -982,6 +985,253 @@ void main() {
       },
     );
 
+    for (final exclude in [false, true]) {
+      testWidgets(
+        'open search clears names and excerpts after ${exclude ? 'exclusion' : 'deletion'}',
+        (tester) async {
+          await tester.runAsync(() async {
+            await seedTwoMeetings();
+            await controller.renameSpeaker(
+              'meeting-hiring',
+              'microphone',
+              'Speaker 1',
+              'Sara',
+            );
+          });
+          await _setSize(tester, const Size(1280, 900));
+          await tester.pumpWidget(
+            _themedScaffold(MeetingsWorkspace(controller: controller)),
+          );
+          final search = find.widgetWithText(
+            TextField,
+            'Find exact words across transcripts',
+          );
+          await tester.enterText(search, 'Sara');
+          await tester.tap(find.byTooltip('Search transcripts'));
+          final name = find.descendant(
+            of: find.byType(ListTile),
+            matching: find.textContaining('Sara (Speaker 1)'),
+          );
+          final excerpt = find.descendant(
+            of: find.byType(ListTile),
+            matching: find.textContaining('backend engineering'),
+          );
+          await _waitFor(
+            tester,
+            () => name.evaluate().isNotEmpty && excerpt.evaluate().isNotEmpty,
+          );
+
+          await tester.runAsync(() async {
+            final source = controller.selectedSource!.input;
+            if (exclude) {
+              // Exercise withdrawal that does not notify the desktop controller.
+              await controller.memory.excludeSource(
+                source.sourceId,
+                operationId: 'exclude-search-hit',
+              );
+            } else {
+              await controller.changeTranscript(source);
+            }
+          });
+          await tester.pump();
+          await _waitFor(
+            tester,
+            () => name.evaluate().isEmpty && excerpt.evaluate().isEmpty,
+          );
+          await tester.pump(const Duration(milliseconds: 250));
+          await _waitFor(
+            tester,
+            () => find
+                .text('No transcript matches for “Sara”.')
+                .evaluate()
+                .isNotEmpty,
+          );
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
+    }
+
+    testWidgets(
+      'a dirty draft guards meeting navigation and app exit, and deletion clears it',
+      (tester) async {
+        await tester.runAsync(seedTwoMeetings);
+        await _setSize(tester, const Size(1440, 900));
+        await tester.pumpWidget(AgpApp(controller: controller));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Meetings'));
+        await tester.pumpAndSettle();
+
+        final field = find.widgetWithText(TextField, 'Transcript text');
+        final actions = find.byTooltip('Transcript segment actions');
+        final switchToAurora = find.descendant(
+          of: find.byType(MeetingsWorkspace),
+          matching: find.text('Project Aurora Kickoff'),
+        );
+        Future<void> openAction(String action) async {
+          await tester.tap(actions.first);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text(action));
+          await tester.pumpAndSettle();
+        }
+
+        await openAction('Edit text');
+        await tester.enterText(field, 'My unsaved transcript change.');
+        await tester.tap(switchToAurora);
+        await tester.pumpAndSettle();
+        expect(find.text('Discard transcript changes?'), findsOneWidget);
+        await tester.tap(find.text('Keep editing'));
+        await tester.pumpAndSettle();
+        expect(controller.selectedMeeting?.id, 'meeting-hiring');
+        expect(
+          tester.widget<TextField>(field).controller!.text,
+          'My unsaved transcript change.',
+        );
+
+        final exit = tester.binding.handleRequestAppExit();
+        await tester.pumpAndSettle();
+        expect(find.text('Discard transcript changes?'), findsOneWidget);
+        await tester.tap(find.text('Keep editing'));
+        await tester.pumpAndSettle();
+        expect(await exit, ui.AppExitResponse.cancel);
+        expect(
+          tester.widget<TextField>(field).controller!.text,
+          'My unsaved transcript change.',
+        );
+
+        await tester.tap(switchToAurora);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Discard changes'));
+        await _waitFor(
+          tester,
+          () => controller.sourcesMeetingId == 'meeting-aurora',
+        );
+        expect(field, findsNothing);
+
+        await openAction('Edit text');
+        await tester.enterText(
+          field,
+          'This draft belongs to a passage I will delete.',
+        );
+        await openAction('Delete text');
+        final dialog = find.byType(AlertDialog);
+        await tester.tap(
+          find.descendant(of: dialog, matching: find.text('Delete text')),
+        );
+        await _waitFor(tester, () => controller.sources.length == 1);
+        await tester.pumpAndSettle();
+
+        await openAction('Edit text');
+        expect(find.text('Discard transcript changes?'), findsNothing);
+        expect(
+          tester.widget<TextField>(field).controller!.text,
+          controller.sources.single.input.content,
+        );
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'Desktop Find updates after restoring a metadata speaker label',
+      (tester) async {
+        await tester.runAsync(() async {
+          await seedTwoMeetings();
+          await controller.renameSpeaker(
+            'meeting-hiring',
+            'microphone',
+            'Speaker 1',
+            'Sara',
+          );
+        });
+        await _setSize(tester, const Size(1440, 900));
+        await tester.pumpWidget(AgpApp(controller: controller));
+        await tester.pumpAndSettle();
+
+        Future<void> search(
+          String query, {
+          required bool expectedTranscript,
+        }) async {
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+          await tester.pumpAndSettle();
+          final field = find.descendant(
+            of: find.byType(FindPalette),
+            matching: find.byType(TextField),
+          );
+          await tester.enterText(field, query);
+          await tester.pump(FindPalette.transcriptDelay);
+          await _waitFor(
+            tester,
+            () => find.text('Searching transcripts…').evaluate().isEmpty,
+          );
+          expect(
+            find.text('In transcripts'),
+            expectedTranscript ? findsOneWidget : findsNothing,
+          );
+          if (expectedTranscript) {
+            expect(
+              find.textContaining(
+                query == 'Sara' ? 'Sara (Speaker 1)' : 'Speaker 1 · 2.0–6.5 s',
+              ),
+              findsOneWidget,
+            );
+          }
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+        }
+
+        await search('Sara', expectedTranscript: true);
+        await tester.tap(find.text('Meetings'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Sara (Speaker 1)'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Use original label'));
+        await _waitFor(
+          tester,
+          () => find.text('Speaker 1').evaluate().isNotEmpty,
+        );
+        await search('Speaker 1', expectedTranscript: true);
+        await search('Sara', expectedTranscript: false);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'an untimed plain-text import does not show a clickable or renamed speaker',
+      (tester) async {
+        const text = '[00:00:04] Speaker 2: The original words.';
+        await tester.runAsync(() async {
+          final meeting = Meeting(
+            id: 'plain',
+            title: 'Plain text',
+            startedAt: DateTime.utc(2026, 12, 2),
+            timezone: 'UTC',
+          );
+          await controller.importTranscript(
+            meeting: meeting,
+            sourceId: 'plain-source',
+            revision: 1,
+            text: text,
+          );
+          await controller.renameSpeaker(
+            meeting.id,
+            importedTranscriptTrack,
+            'Speaker 2',
+            'Sara',
+          );
+        });
+        await _setSize(tester, const Size(1280, 900));
+        await tester.pumpWidget(
+          _themedScaffold(MeetingsWorkspace(controller: controller)),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(text), findsOneWidget);
+        expect(find.text('Speaker 2'), findsNothing);
+        expect(find.textContaining('Sara (Speaker 2)'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
     testWidgets('renames every matching turn from an anchored popover', (
       tester,
     ) async {
@@ -994,6 +1244,7 @@ void main() {
         );
         await controller.memory.setSpeakerName(
           'meeting-hiring',
+          'microphone',
           'Speaker 1',
           'Sara',
         );
@@ -1350,6 +1601,14 @@ void main() {
         expect(find.byType(CustomScrollView), findsOneWidget);
 
         // Configure provider and synthesize an evidence-linked account
+        await tester.runAsync(
+          () => controller.renameSpeaker(
+            'meeting-aurora',
+            'microphone',
+            'Speaker 1',
+            'Sara',
+          ),
+        );
         controller.configure(
           SessionProvider(LiveProvider.openai, 'offline-model', 'OFFLINE-ONLY'),
         );
@@ -1379,7 +1638,8 @@ void main() {
                             {
                               'id': 'budget',
                               'heading': 'Budget Decision',
-                              'body': 'Project Aurora Q1 budget was approved.',
+                              'body':
+                                  'Sara approved the Project Aurora Q1 budget.',
                               'sources': [1],
                             },
                           ],
@@ -1417,7 +1677,7 @@ void main() {
 
         expect(find.text('Budget Decision'), findsOneWidget);
         expect(
-          find.text('Project Aurora Q1 budget was approved.'),
+          find.text('Sara approved the Project Aurora Q1 budget.'),
           findsOneWidget,
         );
         expect(find.byType(ActionChip), findsNothing);
@@ -1471,6 +1731,61 @@ void main() {
           controller.selectedSource?.input.sourceId,
           'asr/meeting-aurora/microphone/initial/batch/mono/1-0',
         );
+        final selected = controller.selectedMeeting!;
+        expect(
+          (await tester.runAsync(
+            () => controller.meetingTools.summary(selected.id),
+          ))!['summary'],
+          contains('Sara approved'),
+        );
+        await _openSummary(tester);
+        expect(
+          find.text('Sara approved the Project Aurora Q1 budget.'),
+          findsOneWidget,
+        );
+        await tester.runAsync(
+          () => controller.renameSpeaker(
+            selected.id,
+            'microphone',
+            'Speaker 1',
+            'Maya',
+          ),
+        );
+        await _waitFor(
+          tester,
+          () => find
+              .textContaining('This account needs a rebuild')
+              .evaluate()
+              .isNotEmpty,
+        );
+        expect(find.textContaining('Sara approved'), findsNothing);
+        await tester.runAsync(() async {
+          final stale = await controller.memory.readPage(
+            SynthesisWorker.accountId(selected.id),
+          );
+          expect(stale?.health, EvidenceHealth.stale);
+          expect(
+            (await controller.meetingTools.summary(selected.id))['available'],
+            false,
+          );
+          final export = renderMarkdown(
+            await loadMeetingNotes(controller, selected),
+          );
+          expect(export, contains('No current meeting account is available.'));
+          expect(export, isNot(contains('Sara')));
+          final jobs = await controller.memory.recentMeetingSynthesis(
+            selected.id,
+          );
+          expect(
+            jobs.any(
+              (job) =>
+                  job.status == 'pending' &&
+                  job.sourceId == SynthesisWorker.accountId(selected.id),
+            ),
+            isTrue,
+          );
+        });
+
         await tester.pumpWidget(const SizedBox());
       },
     );

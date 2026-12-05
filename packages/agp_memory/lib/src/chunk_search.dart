@@ -440,11 +440,10 @@ extension ChunkSearch on MemoryStore {
     Set<String> by,
   ) async {
     final (sourceId, revision, index) = key;
-    // Passage metadata comes from canonical columns, never by re-parsing the
-    // stored payload, so one odd revision cannot break a search.
+    // Only supplement indexed speaker metadata when a rename is present.
     final chunk = (await _rows(
       'SELECT c.*, h.kind, h.meeting_id, v.recorded_at, '
-      "json_extract(v.payload,'\$.speaker_label') AS original_label, "
+      'CASE WHEN c.speaker_names IS NOT NULL THEN $_inlineSpeakerSql END AS inline_labels, '
       '(SELECT count(*) FROM retrieval_chunks n '
       ' WHERE n.source_id = c.source_id AND n.revision = c.revision) AS n, '
       "(SELECT json_extract(m.payload, '\$.title') FROM meeting_records m "
@@ -464,20 +463,18 @@ extension ChunkSearch on MemoryStore {
     final kind = SourceKind.values.byName(chunk.read<String>('kind'));
     final meetingId = chunk.readNullable<String>('meeting_id');
     final text = chunk.read<String>('body');
-    final speakers = decodeSpeakers(chunk.read<String>('speakers'));
+    final (track, _) = transcriptTrack(sourceId, meetingId);
     final names = chunk.readNullable<String>('speaker_names') == null
-        ? const SpeakerNames.empty()
-        : await speakerNames(meetingId);
-    final parseLabels = chunk.readNullable<String>('original_label') == null;
-    if (parseLabels && !names.isEmpty) {
-      for (final label in names.renamedLabelsIn(text)) {
-        if (!speakers.any(
-          (s) => SpeakerNames.key(s) == SpeakerNames.key(label),
-        )) {
-          speakers.add(label);
-        }
-      }
-    }
+        ? const SpeakerLabels.empty()
+        : (await speakerNames(meetingId)).forTrack(track);
+    final parseLabels =
+        track == importedTranscriptTrack &&
+        chunk.readNullable<int>('inline_labels') == 1;
+    final speakers = _displayChunkSpeakers(
+      chunk.read<String>('speakers'),
+      names,
+      inlineText: parseLabels ? text : null,
+    );
     return ChunkPassage(
       ref: SourceRef(
         sourceId: sourceId,
@@ -489,7 +486,7 @@ extension ChunkSearch on MemoryStore {
       chunkCount: chunk.read<int>('n'),
       text: text,
       displayText: parseLabels ? names.transcript(text) : text,
-      speakers: speakers.map(names.label).toList(),
+      speakers: speakers,
       kind: kind,
       // recordedAt is when the recording started; chunk offsets (which
       // already include the source's own startMs) count from there.
@@ -503,6 +500,23 @@ extension ChunkSearch on MemoryStore {
       offsetStartMs: start,
       offsetEndMs: chunk.readNullable<int>('offset_end_ms'),
     );
+  }
+
+  List<String> _displayChunkSpeakers(
+    String encoded,
+    SpeakerLabels names, {
+    String? inlineText,
+  }) {
+    final labels = decodeSpeakers(encoded);
+    if (inlineText != null) {
+      final seen = labels.map(SpeakerNames.key).toSet();
+      labels.addAll(
+        names
+            .renamedLabelsIn(inlineText)
+            .where((label) => seen.add(SpeakerNames.key(label))),
+      );
+    }
+    return labels.map(names.label).toList();
   }
 
   /// Meetings with active content, most recent first.
@@ -530,20 +544,36 @@ extension ChunkSearch on MemoryStore {
     final result = <MeetingSummary>[];
     for (final meeting in meetings) {
       final chunks = await _rows(
-        "SELECT c.speakers, c.offset_end_ms, c.source_id FROM retrieval_chunks c "
-        "JOIN source_heads h ON h.id = c.source_id AND h.revision = c.revision "
-        "WHERE h.state = 'active' AND h.meeting_id = ?",
+        'SELECT c.speakers,c.offset_end_ms,c.source_id,c.speaker_names, '
+        'CASE WHEN c.speaker_names IS NOT NULL AND $_inlineSpeakerSql '
+        'THEN c.body END AS inline_text '
+        'FROM retrieval_chunks c '
+        'JOIN source_heads h ON h.id=c.source_id AND h.revision=c.revision '
+        'JOIN source_versions v ON v.source_id=c.source_id AND v.revision=c.revision '
+        "WHERE h.state='active' AND h.meeting_id=?",
         [meeting.id],
       );
       if (chunks.isEmpty) continue;
       final names = await speakerNames(meeting.id);
       final speakers = <String>[];
+      final seen = <String>{};
       int? duration;
       for (final c in chunks) {
-        for (final s in decodeSpeakers(c.read<String>('speakers'))) {
-          if (!speakers.any((x) => x.toLowerCase() == s.toLowerCase())) {
-            speakers.add(s);
-          }
+        final (track, _) = transcriptTrack(
+          c.read<String>('source_id'),
+          meeting.id,
+        );
+        final scoped = c.readNullable<String>('speaker_names') == null
+            ? const SpeakerLabels.empty()
+            : names.forTrack(track);
+        for (final speaker in _displayChunkSpeakers(
+          c.read<String>('speakers'),
+          scoped,
+          inlineText: track == importedTranscriptTrack
+              ? c.readNullable<String>('inline_text')
+              : null,
+        )) {
+          if (seen.add(speaker.toLowerCase())) speakers.add(speaker);
         }
         final end = c.readNullable<int>('offset_end_ms');
         if (end != null && (duration == null || end > duration)) {
@@ -557,7 +587,7 @@ extension ChunkSearch on MemoryStore {
               .map((c) => c.read<String>('source_id'))
               .toSet()
               .length,
-          speakers: speakers.map(names.label).toList(),
+          speakers: speakers,
           durationMs: duration,
         ),
       );

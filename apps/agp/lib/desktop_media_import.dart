@@ -502,7 +502,7 @@ Future<int> decodeMediaForImport(
 }
 
 /// The track name imported audio is saved under.
-const importedTrackId = 'imported';
+const importedTrackId = importedTranscriptTrack;
 
 /// A new recording ID in the capture format, so imported audio sorts, retains
 /// and resets with Duo's own recordings.

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:agp_memory/agp_memory.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 
 import '../../example/synthetic_chunk_encoder.dart';
@@ -52,6 +53,39 @@ const _goNoGo = '''
 ''';
 
 void main() {
+  test(
+    'a malformed payload does not block search of healthy passages',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('agp-malformed-search-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final file = File('${dir.path}/memory.sqlite');
+      final store = MemoryStore.open(file);
+      await store.ingest(_source('damaged', 'Shared budget was discussed.'));
+      await store.ingest(_source('healthy', 'Shared budget was approved.'));
+      await store.close();
+
+      final raw = sqlite3.open(file.path);
+      raw.execute(
+        "UPDATE source_versions SET payload='{' WHERE source_id='damaged'",
+      );
+      raw.close();
+
+      final reopened = MemoryStore.open(file);
+      addTearDown(reopened.close);
+      final results = await reopened.searchChunks(
+        ChunkSearchRequest(query: 'shared budget'),
+      );
+      final healthy = results.passages.singleWhere(
+        (p) => p.ref.sourceId == 'healthy',
+      );
+      expect(
+        (await reopened.readCitedPassage(healthy.ref))?.text,
+        contains('approved'),
+      );
+      expect(await reopened.readSource('damaged'), isNull);
+    },
+  );
+
   group('chunker', () {
     test('parses timestamped speaker turns', () {
       final chunks = chunkSource(

@@ -6045,6 +6045,15 @@ class MeetingSpeakerNames extends Table
     $customConstraints:
         'NOT NULL REFERENCES meeting_records(id)ON DELETE CASCADE',
   );
+  static const VerificationMeta _trackMeta = const VerificationMeta('track');
+  late final GeneratedColumn<String> track = GeneratedColumn<String>(
+    'track',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    $customConstraints: 'NOT NULL',
+  );
   static const VerificationMeta _speakerKeyMeta = const VerificationMeta(
     'speakerKey',
   );
@@ -6103,6 +6112,7 @@ class MeetingSpeakerNames extends Table
   @override
   List<GeneratedColumn> get $columns => [
     meetingId,
+    track,
     speakerKey,
     displayName,
     revision,
@@ -6128,6 +6138,14 @@ class MeetingSpeakerNames extends Table
       );
     } else if (isInserting) {
       context.missing(_meetingIdMeta);
+    }
+    if (data.containsKey('track')) {
+      context.handle(
+        _trackMeta,
+        track.isAcceptableOrUnknown(data['track']!, _trackMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_trackMeta);
     }
     if (data.containsKey('speaker_key')) {
       context.handle(
@@ -6174,7 +6192,7 @@ class MeetingSpeakerNames extends Table
   }
 
   @override
-  Set<GeneratedColumn> get $primaryKey => {meetingId, speakerKey};
+  Set<GeneratedColumn> get $primaryKey => {meetingId, track, speakerKey};
   @override
   MeetingSpeakerNameRow map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
@@ -6182,6 +6200,10 @@ class MeetingSpeakerNames extends Table
       meetingId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}meeting_id'],
+      )!,
+      track: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}track'],
       )!,
       speakerKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -6213,7 +6235,7 @@ class MeetingSpeakerNames extends Table
 
   @override
   List<String> get customConstraints => const [
-    'PRIMARY KEY(meeting_id, speaker_key)',
+    'PRIMARY KEY(meeting_id, track, speaker_key)',
   ];
   @override
   bool get dontWriteConstraints => true;
@@ -6222,6 +6244,7 @@ class MeetingSpeakerNames extends Table
 class MeetingSpeakerNameRow extends DataClass
     implements Insertable<MeetingSpeakerNameRow> {
   final String meetingId;
+  final String track;
   final String speakerKey;
   final String? displayName;
   final int revision;
@@ -6229,6 +6252,7 @@ class MeetingSpeakerNameRow extends DataClass
   final int updatedAt;
   const MeetingSpeakerNameRow({
     required this.meetingId,
+    required this.track,
     required this.speakerKey,
     this.displayName,
     required this.revision,
@@ -6239,6 +6263,7 @@ class MeetingSpeakerNameRow extends DataClass
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['meeting_id'] = Variable<String>(meetingId);
+    map['track'] = Variable<String>(track);
     map['speaker_key'] = Variable<String>(speakerKey);
     if (!nullToAbsent || displayName != null) {
       map['display_name'] = Variable<String>(displayName);
@@ -6252,6 +6277,7 @@ class MeetingSpeakerNameRow extends DataClass
   MeetingSpeakerNamesCompanion toCompanion(bool nullToAbsent) {
     return MeetingSpeakerNamesCompanion(
       meetingId: Value(meetingId),
+      track: Value(track),
       speakerKey: Value(speakerKey),
       displayName: displayName == null && nullToAbsent
           ? const Value.absent()
@@ -6269,6 +6295,7 @@ class MeetingSpeakerNameRow extends DataClass
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return MeetingSpeakerNameRow(
       meetingId: serializer.fromJson<String>(json['meeting_id']),
+      track: serializer.fromJson<String>(json['track']),
       speakerKey: serializer.fromJson<String>(json['speaker_key']),
       displayName: serializer.fromJson<String?>(json['display_name']),
       revision: serializer.fromJson<int>(json['revision']),
@@ -6281,6 +6308,7 @@ class MeetingSpeakerNameRow extends DataClass
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'meeting_id': serializer.toJson<String>(meetingId),
+      'track': serializer.toJson<String>(track),
       'speaker_key': serializer.toJson<String>(speakerKey),
       'display_name': serializer.toJson<String?>(displayName),
       'revision': serializer.toJson<int>(revision),
@@ -6291,6 +6319,7 @@ class MeetingSpeakerNameRow extends DataClass
 
   MeetingSpeakerNameRow copyWith({
     String? meetingId,
+    String? track,
     String? speakerKey,
     Value<String?> displayName = const Value.absent(),
     int? revision,
@@ -6298,6 +6327,7 @@ class MeetingSpeakerNameRow extends DataClass
     int? updatedAt,
   }) => MeetingSpeakerNameRow(
     meetingId: meetingId ?? this.meetingId,
+    track: track ?? this.track,
     speakerKey: speakerKey ?? this.speakerKey,
     displayName: displayName.present ? displayName.value : this.displayName,
     revision: revision ?? this.revision,
@@ -6307,6 +6337,7 @@ class MeetingSpeakerNameRow extends DataClass
   MeetingSpeakerNameRow copyWithCompanion(MeetingSpeakerNamesCompanion data) {
     return MeetingSpeakerNameRow(
       meetingId: data.meetingId.present ? data.meetingId.value : this.meetingId,
+      track: data.track.present ? data.track.value : this.track,
       speakerKey: data.speakerKey.present
           ? data.speakerKey.value
           : this.speakerKey,
@@ -6323,6 +6354,7 @@ class MeetingSpeakerNameRow extends DataClass
   String toString() {
     return (StringBuffer('MeetingSpeakerNameRow(')
           ..write('meetingId: $meetingId, ')
+          ..write('track: $track, ')
           ..write('speakerKey: $speakerKey, ')
           ..write('displayName: $displayName, ')
           ..write('revision: $revision, ')
@@ -6335,6 +6367,7 @@ class MeetingSpeakerNameRow extends DataClass
   @override
   int get hashCode => Object.hash(
     meetingId,
+    track,
     speakerKey,
     displayName,
     revision,
@@ -6346,6 +6379,7 @@ class MeetingSpeakerNameRow extends DataClass
       identical(this, other) ||
       (other is MeetingSpeakerNameRow &&
           other.meetingId == this.meetingId &&
+          other.track == this.track &&
           other.speakerKey == this.speakerKey &&
           other.displayName == this.displayName &&
           other.revision == this.revision &&
@@ -6356,6 +6390,7 @@ class MeetingSpeakerNameRow extends DataClass
 class MeetingSpeakerNamesCompanion
     extends UpdateCompanion<MeetingSpeakerNameRow> {
   final Value<String> meetingId;
+  final Value<String> track;
   final Value<String> speakerKey;
   final Value<String?> displayName;
   final Value<int> revision;
@@ -6364,6 +6399,7 @@ class MeetingSpeakerNamesCompanion
   final Value<int> rowid;
   const MeetingSpeakerNamesCompanion({
     this.meetingId = const Value.absent(),
+    this.track = const Value.absent(),
     this.speakerKey = const Value.absent(),
     this.displayName = const Value.absent(),
     this.revision = const Value.absent(),
@@ -6373,6 +6409,7 @@ class MeetingSpeakerNamesCompanion
   });
   MeetingSpeakerNamesCompanion.insert({
     required String meetingId,
+    required String track,
     required String speakerKey,
     this.displayName = const Value.absent(),
     required int revision,
@@ -6380,12 +6417,14 @@ class MeetingSpeakerNamesCompanion
     required int updatedAt,
     this.rowid = const Value.absent(),
   }) : meetingId = Value(meetingId),
+       track = Value(track),
        speakerKey = Value(speakerKey),
        revision = Value(revision),
        createdAt = Value(createdAt),
        updatedAt = Value(updatedAt);
   static Insertable<MeetingSpeakerNameRow> custom({
     Expression<String>? meetingId,
+    Expression<String>? track,
     Expression<String>? speakerKey,
     Expression<String>? displayName,
     Expression<int>? revision,
@@ -6395,6 +6434,7 @@ class MeetingSpeakerNamesCompanion
   }) {
     return RawValuesInsertable({
       if (meetingId != null) 'meeting_id': meetingId,
+      if (track != null) 'track': track,
       if (speakerKey != null) 'speaker_key': speakerKey,
       if (displayName != null) 'display_name': displayName,
       if (revision != null) 'revision': revision,
@@ -6406,6 +6446,7 @@ class MeetingSpeakerNamesCompanion
 
   MeetingSpeakerNamesCompanion copyWith({
     Value<String>? meetingId,
+    Value<String>? track,
     Value<String>? speakerKey,
     Value<String?>? displayName,
     Value<int>? revision,
@@ -6415,6 +6456,7 @@ class MeetingSpeakerNamesCompanion
   }) {
     return MeetingSpeakerNamesCompanion(
       meetingId: meetingId ?? this.meetingId,
+      track: track ?? this.track,
       speakerKey: speakerKey ?? this.speakerKey,
       displayName: displayName ?? this.displayName,
       revision: revision ?? this.revision,
@@ -6429,6 +6471,9 @@ class MeetingSpeakerNamesCompanion
     final map = <String, Expression>{};
     if (meetingId.present) {
       map['meeting_id'] = Variable<String>(meetingId.value);
+    }
+    if (track.present) {
+      map['track'] = Variable<String>(track.value);
     }
     if (speakerKey.present) {
       map['speaker_key'] = Variable<String>(speakerKey.value);
@@ -6455,6 +6500,7 @@ class MeetingSpeakerNamesCompanion
   String toString() {
     return (StringBuffer('MeetingSpeakerNamesCompanion(')
           ..write('meetingId: $meetingId, ')
+          ..write('track: $track, ')
           ..write('speakerKey: $speakerKey, ')
           ..write('displayName: $displayName, ')
           ..write('revision: $revision, ')
@@ -15464,6 +15510,7 @@ typedef $ArchiveIdentityProcessedTableManager =
 typedef $MeetingSpeakerNamesCreateCompanionBuilder =
     MeetingSpeakerNamesCompanion Function({
       required String meetingId,
+      required String track,
       required String speakerKey,
       Value<String?> displayName,
       required int revision,
@@ -15474,6 +15521,7 @@ typedef $MeetingSpeakerNamesCreateCompanionBuilder =
 typedef $MeetingSpeakerNamesUpdateCompanionBuilder =
     MeetingSpeakerNamesCompanion Function({
       Value<String> meetingId,
+      Value<String> track,
       Value<String> speakerKey,
       Value<String?> displayName,
       Value<int> revision,
@@ -15523,6 +15571,11 @@ class $MeetingSpeakerNamesFilterComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
+  ColumnFilters<String> get track => $composableBuilder(
+    column: $table.track,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get speakerKey => $composableBuilder(
     column: $table.speakerKey,
     builder: (column) => ColumnFilters(column),
@@ -15581,6 +15634,11 @@ class $MeetingSpeakerNamesOrderingComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
+  ColumnOrderings<String> get track => $composableBuilder(
+    column: $table.track,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get speakerKey => $composableBuilder(
     column: $table.speakerKey,
     builder: (column) => ColumnOrderings(column),
@@ -15639,6 +15697,9 @@ class $MeetingSpeakerNamesAnnotationComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
+  GeneratedColumn<String> get track =>
+      $composableBuilder(column: $table.track, builder: (column) => column);
+
   GeneratedColumn<String> get speakerKey => $composableBuilder(
     column: $table.speakerKey,
     builder: (column) => column,
@@ -15713,6 +15774,7 @@ class $MeetingSpeakerNamesTableManager
           updateCompanionCallback:
               ({
                 Value<String> meetingId = const Value.absent(),
+                Value<String> track = const Value.absent(),
                 Value<String> speakerKey = const Value.absent(),
                 Value<String?> displayName = const Value.absent(),
                 Value<int> revision = const Value.absent(),
@@ -15721,6 +15783,7 @@ class $MeetingSpeakerNamesTableManager
                 Value<int> rowid = const Value.absent(),
               }) => MeetingSpeakerNamesCompanion(
                 meetingId: meetingId,
+                track: track,
                 speakerKey: speakerKey,
                 displayName: displayName,
                 revision: revision,
@@ -15731,6 +15794,7 @@ class $MeetingSpeakerNamesTableManager
           createCompanionCallback:
               ({
                 required String meetingId,
+                required String track,
                 required String speakerKey,
                 Value<String?> displayName = const Value.absent(),
                 required int revision,
@@ -15739,6 +15803,7 @@ class $MeetingSpeakerNamesTableManager
                 Value<int> rowid = const Value.absent(),
               }) => MeetingSpeakerNamesCompanion.insert(
                 meetingId: meetingId,
+                track: track,
                 speakerKey: speakerKey,
                 displayName: displayName,
                 revision: revision,

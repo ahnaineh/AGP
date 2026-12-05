@@ -1901,9 +1901,20 @@ class DesktopController extends ChangeNotifier {
       ? _selectedSpeakerNames
       : const SpeakerNames.empty();
 
-  Future<void> selectMeeting(Meeting meeting) async {
-    if (_deletedMeetings.contains(meeting.id)) return;
+  Future<bool> Function()? transcriptNavigationGuard;
+
+  Future<bool> confirmTranscriptNavigation() async =>
+      await transcriptNavigationGuard?.call() ?? true;
+
+  Future<bool> selectMeeting(
+    Meeting meeting, {
+    VoidCallback? onSelection,
+  }) async {
+    if (_deletedMeetings.contains(meeting.id)) return false;
     final switching = selectedMeeting?.id != meeting.id;
+    if (switching && !await confirmTranscriptNavigation()) return false;
+    if (_deletedMeetings.contains(meeting.id) || _closing) return false;
+    onSelection?.call();
     selectedMeeting = meeting;
     selectedSource = null;
     sources = [];
@@ -1927,13 +1938,14 @@ class DesktopController extends ChangeNotifier {
       // Only chooses the opening tab; the Summary tab reports read errors.
     }
     final names = await memory.speakerNames(meeting.id);
-    if (selectedMeeting?.id != meeting.id) return;
+    if (selectedMeeting?.id != meeting.id) return false;
     sources = all;
     _selectedSpeakerNames = names;
     sourcesMeetingId = meeting.id;
     sourcesMeetingHasAccount = hasAccount;
     selectedSource = sources.firstOrNull;
     notifyListeners();
+    return true;
   }
 
   Future<void> inspectCitation(SourceRef ref) async {
@@ -1992,19 +2004,24 @@ class DesktopController extends ChangeNotifier {
 
   bool get transcriptMutationBusy => _answering || deletingMeeting;
 
-  Future<void> renameSpeaker(String meetingId, String label, String? name) =>
-      withFinalizedSourceBatch(() async {
-        if (transcriptMutationBusy) {
-          throw ArgumentError('Wait for current workspace work to finish.');
-        }
-        requireUnlinkedWorkspaceStores(directory, const ['memory.sqlite']);
-        await memory.setSpeakerName(meetingId, label, name);
-        if (selectedMeeting?.id == meetingId) {
-          final names = await memory.speakerNames(meetingId);
-          if (selectedMeeting?.id == meetingId) _selectedSpeakerNames = names;
-        }
-        if (!_closing) notifyListeners();
-      });
+  Future<void> renameSpeaker(
+    String meetingId,
+    String track,
+    String label,
+    String? name,
+  ) => withFinalizedSourceBatch(() async {
+    if (transcriptMutationBusy) {
+      throw ArgumentError('Wait for current workspace work to finish.');
+    }
+    requireUnlinkedWorkspaceStores(directory, const ['memory.sqlite']);
+    await memory.setSpeakerName(meetingId, track, label, name);
+    _backgroundSynthesisRevision++;
+    if (selectedMeeting?.id == meetingId) {
+      final names = await memory.speakerNames(meetingId);
+      if (selectedMeeting?.id == meetingId) _selectedSpeakerNames = names;
+    }
+    if (!_closing) notifyListeners();
+  });
 
   Future<void> changeTranscript(
     SourceInput source, {

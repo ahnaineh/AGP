@@ -34,9 +34,7 @@ class SynthesisSpan {
     'source': sourceNumber,
     'start_utf16': start,
     'end_utf16': end,
-    'text': source.kind == SourceKind.transcript && source.speakerLabel == null
-        ? names.transcript(text)
-        : text,
+    'text': names.transcript(source, text),
   };
 
   Map<String, Object> sourceMetadata([
@@ -49,7 +47,7 @@ class SynthesisSpan {
     'kind': source.kind.name,
     if (source.speakerLabel case final label?)
       'speaker_label': source.kind == SourceKind.transcript
-          ? names.label(label)
+          ? names.forSource(source).label(label)
           : label,
     if (source.speakerLabel != null) 'attribution': source.attribution,
     'start_ms': ?source.startMs,

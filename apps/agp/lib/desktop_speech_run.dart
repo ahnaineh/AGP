@@ -243,9 +243,9 @@ class DesktopSpeechRun extends ChangeNotifier {
       if (track.latestFinal.isNotEmpty || track.interim.isNotEmpty)
         '${speechRouteName(track.route.track)}'
             '${track._scope > 1 ? ' · Connection ${track._scope}' : ''} · '
-            '${track.finalPreview(names)}'
+            '${track.finalPreview(names.forTrack(track.route.track))}'
             '${track.latestFinal.isNotEmpty && track.interim.isNotEmpty ? '\n' : ''}'
-            '${track.interimPreview(names)}',
+            '${track.interimPreview(names.forTrack(track.route.track))}',
   ];
 
   /// Whether this recording is transcribed live.
@@ -1381,12 +1381,12 @@ class _LiveTrack {
     }
   }
 
-  String finalPreview(SpeakerNames names) {
+  String finalPreview(SpeakerLabels names) {
     if (latestFinal.isEmpty) return '';
     return 'Final · ${[for (final span in latestFinal) '${names.label(_speakerLabel(span.speaker))} — ${span.text}'].join('\n')}';
   }
 
-  String interimPreview(SpeakerNames names) {
+  String interimPreview(SpeakerLabels names) {
     if (interim.isEmpty) return '';
     final preview = <String>[];
     String? last;

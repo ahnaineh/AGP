@@ -137,6 +137,7 @@ void main() {
     UserNotesReader? notes,
     MeetingNotesWriter? writer,
     SemanticScores? semantic,
+    bool enableReports = false,
   }) => scriptedAgent(
     ai,
     fn,
@@ -148,6 +149,7 @@ void main() {
     userNotes: notes,
     notesWriter: writer,
     semanticScores: semantic,
+    enableReports: enableReports,
   );
 
   Future<AssistantOutcome> ask(
@@ -306,33 +308,96 @@ void main() {
   });
 
   test(
-    'renamed speakers are named in tools while citations keep original evidence',
+    'renamed speakers round-trip through tools and report quotes keep strict evidence',
     () async {
+      // The byte-for-byte test above keeps the original plain-text fixture.
+      // This revision is a timed transcript with inline speaker metadata.
+      final original = (await store.readSource('src-m1'))!.input;
+      await store.ingest(
+        SourceInput(
+          eventId: 'timed-revision',
+          sourceId: original.sourceId,
+          revision: 2,
+          kind: original.kind,
+          content: original.content,
+          recordedAt: original.recordedAt,
+          ingestedAt: original.ingestedAt,
+          meetingId: original.meetingId,
+          finalized: true,
+          startMs: 0,
+          endMs: 160000,
+          reason: 'Restore source timing.',
+        ),
+      );
       final baseline = (await store.searchChunks(
         ChunkSearchRequest(query: 'delivery fee', speakers: {'Rania'}),
       )).passages.first;
-      await store.setSpeakerName('m1', 'Rania', 'Sara');
+      await store.setSpeakerName(
+        'm1',
+        importedTranscriptTrack,
+        'Rania',
+        'Sara',
+      );
       final outcome = await ask(
         agent((request) {
           final outputs = toolOutputs(request);
-          if (outputs.isEmpty) {
+          if (outputs.isEmpty) return toolCall('agp_list_meetings', {});
+          if (outputs.length == 1) {
+            final meeting =
+                ((outputs.single as Map)['meetings'] as List).single as Map;
+            final speaker = (meeting['speakers'] as List).firstWhere(
+              (s) => s == 'Sara (Rania)',
+            );
             return toolCall('agp_search', {
               'query': 'what did Sara say about the delivery fee?',
-              'speakers': ['Sara'],
+              'speakers': [speaker],
             });
           }
-          if (outputs.length == 1) {
+          if (outputs.length == 2) {
             final passage =
-                ((outputs.single as Map)['passages'] as List).first as Map;
+                ((outputs.last as Map)['passages'] as List).first as Map;
             expect(passage['speakers'], contains('Sara (Rania)'));
             return toolCall('agp_read_source', {'source_id': 'src-m1'});
           }
-          final read = outputs.last as Map;
+          final read = outputs[2] as Map;
           expect(read['text'], contains('Sara (Rania):'));
-          return answer('Two dollars.', citations: [read['cite'] as String]);
-        }),
+          final cite = read['cite'] as String;
+          if (outputs.length == 3) {
+            final quote = (read['text'] as String).split('\n').first;
+            return toolCall('create_report', {
+              'title': 'Delivery report',
+              'sections': [
+                {
+                  'heading': 'Transcript',
+                  'blocks': [
+                    {'type': 'quote', 'source': cite, 'text': quote},
+                    {
+                      'type': 'quote',
+                      'source': cite,
+                      'text': quote.replaceFirst('Sara', 'Maya'),
+                    },
+                    {
+                      'type': 'quote',
+                      'source': cite,
+                      'text': quote.replaceFirst('kickoff', 'wrap-up'),
+                    },
+                  ],
+                },
+              ],
+            });
+          }
+          return answer('Two dollars.', citations: [cite]);
+        }, enableReports: true),
       );
       expect(outcome.failure, isNull);
+      final report = outcome.answer!.reports.single;
+      expect(
+        report.draft.sections.single.blocks.whereType<ReportQuote>().map(
+          (quote) => quote.source,
+        ),
+        ['[1]', '(unverified)', '(unverified)'],
+      );
+      expect(report.evidence.single.transcript?.sourceId, 'src-m1');
       expect((await store.readCitedPassage(baseline.ref))?.text, baseline.text);
       expect(
         (await store.readCitedPassage(outcome.answer!.sources.single))?.text,

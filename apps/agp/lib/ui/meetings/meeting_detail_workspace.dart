@@ -274,6 +274,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     _highlightedSourceId = widget.highlightedSourceId;
     _highlightedRevision = widget.highlightedRevision;
     _lastSynthesisRevision = c.backgroundSynthesisRevision;
+    c.transcriptNavigationGuard = _confirmDiscardTranscript;
     c.addListener(_onControllerChanged);
     c.noteSuggestions.addListener(_onSuggestionsChanged);
     widget.uiPreferences?.addListener(_onPreferencesChanged);
@@ -350,10 +351,12 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       widget.uiPreferences?.addListener(_onPreferencesChanged);
     }
     if (oldWidget.controller != widget.controller) {
+      _removeTranscriptNavigationGuard(oldWidget.controller);
       oldWidget.controller.removeListener(_onControllerChanged);
       oldWidget.controller.noteSuggestions.removeListener(
         _onSuggestionsChanged,
       );
+      c.transcriptNavigationGuard = _confirmDiscardTranscript;
       widget.controller.addListener(_onControllerChanged);
       widget.controller.noteSuggestions.addListener(_onSuggestionsChanged);
       _lastSynthesisRevision = widget.controller.backgroundSynthesisRevision;
@@ -406,6 +409,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   void dispose() {
     _scrollJumpGeneration++;
     _scrollJumpActive = false;
+    _removeTranscriptNavigationGuard(c);
     c.removeListener(_onControllerChanged);
     c.noteSuggestions.removeListener(_onSuggestionsChanged);
     widget.uiPreferences?.removeListener(_onPreferencesChanged);
@@ -869,24 +873,35 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   bool _canEditTranscript(SourceInput source) =>
       source.finalized && !_isActiveRecording && !c.transcriptMutationBusy;
 
-  Future<void> _renameSpeaker(String original, String? name) =>
-      c.renameSpeaker(widget.meeting.id, original, name);
+  Future<void> _renameSpeaker(
+    SourceInput source,
+    String original,
+    String? name,
+  ) => c.renameSpeaker(
+    widget.meeting.id,
+    transcriptTrack(source.sourceId, source.meetingId).$1,
+    original,
+    name,
+  );
 
-  Future<void> _editTranscript(SourceInput source) async {
-    final previous = _transcriptDraft;
-    if (!_canEditTranscript(source) ||
-        previous?.source.sourceId == source.sourceId ||
-        previous?.saving == true ||
-        _confirmingTranscriptSwitch) {
-      return;
+  void _removeTranscriptNavigationGuard(DesktopController controller) {
+    if (controller.transcriptNavigationGuard == _confirmDiscardTranscript) {
+      controller.transcriptNavigationGuard = null;
     }
-    if (previous?.dirty == true) {
-      _confirmingTranscriptSwitch = true;
+  }
+
+  Future<bool> _confirmDiscardTranscript() async {
+    final draft = _transcriptDraft;
+    if (_confirmingTranscriptSwitch || draft?.saving == true) return false;
+    if (draft?.dirty != true) return true;
+
+    _confirmingTranscriptSwitch = true;
+    try {
       final discard = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Discard transcript changes?'),
-          content: const Text('You have unsaved changes to another passage.'),
+          content: const Text('You have unsaved changes to the transcript.'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -899,13 +914,23 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
           ],
         ),
       );
-      _confirmingTranscriptSwitch = false;
-      if (!mounted ||
-          discard != true ||
-          !identical(previous, _transcriptDraft) ||
-          !_canEditTranscript(source)) {
-        return;
+      if (!mounted || discard != true || !identical(draft, _transcriptDraft)) {
+        return false;
       }
+      setState(() => _transcriptDraft = null);
+      return true;
+    } finally {
+      _confirmingTranscriptSwitch = false;
+    }
+  }
+
+  Future<void> _editTranscript(SourceInput source) async {
+    if (!_canEditTranscript(source) ||
+        _transcriptDraft?.source.sourceId == source.sourceId ||
+        !await _confirmDiscardTranscript() ||
+        !mounted ||
+        !_canEditTranscript(source)) {
+      return;
     }
     setState(() => _transcriptDraft = _TranscriptDraft(source));
   }
@@ -944,7 +969,12 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   Future<void> _deleteTranscript(SourceInput source) async {
     final confirmed = await showDeleteTranscriptDialog(context);
     if (confirmed != true || !mounted) return;
-    await _act(() => c.changeTranscript(source));
+    await _act(() async {
+      await c.changeTranscript(source);
+      if (mounted && _transcriptDraft?.source.sourceId == source.sourceId) {
+        setState(() => _transcriptDraft = null);
+      }
+    });
   }
 
   Future<void> _handleDeleteMeeting() async {
@@ -2395,7 +2425,8 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                             c.memory.speakerNameSuggestions(meetingId, prefix),
                         onRename: c.transcriptMutationBusy
                             ? null
-                            : _renameSpeaker,
+                            : (label, name) =>
+                                  _renameSpeaker(source, label, name),
                         editor: draft == null
                             ? null
                             : _InlineTranscriptEditor(
@@ -2478,16 +2509,14 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
               style: theme.textTheme.titleSmall,
             ),
             SizedBox(height: tokens.spaceSm),
-            if (_speakerNames.nameFor(speaker) != null)
+            if (_speakerNames.forSource(pinned).nameFor(speaker) != null)
               Text(
-                _speakerNames.label(speaker!),
+                _speakerNames.forSource(pinned).label(speaker!),
                 style: theme.textTheme.labelLarge,
               ),
             SelectionArea(
               child: Text(
-                speaker == null
-                    ? _speakerNames.transcript(pinned.content)
-                    : pinned.content,
+                _speakerNames.transcript(pinned, pinned.content),
                 style: theme.textTheme.bodyLarge,
               ),
             ),
@@ -2862,7 +2891,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
               Text(
                 snapshot.health == EvidenceHealth.sourceRemoved
                     ? 'The account was removed because its source was deleted.'
-                    : 'This account is stale because its transcript changed.',
+                    : 'This account needs a rebuild to reflect the latest transcript and speaker names.',
                 style: theme.textTheme.titleSmall?.copyWith(
                   color: tokens.warning,
                 ),
@@ -3865,6 +3894,8 @@ class _TranscriptTurnCard extends StatefulWidget {
 class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
   bool _hovered = false;
 
+  SpeakerLabels get _labels => widget.speakerNames.forSource(widget.source);
+
   Color _speakerTint(AgpThemeTokens tokens, String speaker) {
     final palette = <Color>[
       tokens.accent,
@@ -3902,7 +3933,7 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
               if (turn.speaker case final speaker?) {
                 return _speaker(
                   speaker,
-                  widget.speakerNames.label(speaker),
+                  _labels.label(speaker),
                   style,
                   line: (
                     text: turn.text,
@@ -3925,9 +3956,11 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
   }) => _SpeakerNameAnchor(
     label: label,
     original: original,
-    name: widget.speakerNames.nameFor(original),
+    name: _labels.nameFor(original),
     suggestions: widget.suggestNames,
-    onRename: widget.onRename == null
+    onRename:
+        widget.onRename == null ||
+            (line != null && !hasInlineSpeakerLabels(widget.source))
         ? null
         : (name) => widget.onRename!(original, name),
     style: style,
@@ -4010,7 +4043,7 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
                                 when original.trim().isNotEmpty)
                               _speaker(
                                 original,
-                                widget.speakerNames.label(original),
+                                _labels.label(original),
                                 theme.textTheme.labelLarge?.copyWith(
                                   color: speech == null
                                       ? tokens.textSecondary
@@ -4125,7 +4158,8 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
                           children: _paragraphs(
                             theme,
                             tokens,
-                            parseSpeakers: speech == null,
+                            parseSpeakers:
+                                speech == null && source.speakerLabel == null,
                           ),
                         ),
                       ),

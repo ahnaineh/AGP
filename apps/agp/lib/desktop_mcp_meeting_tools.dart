@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'desktop_controller.dart';
 import 'desktop_heads_up.dart';
-import 'desktop_media_import.dart' show importedTrackId;
 import 'desktop_mcp_server.dart';
 import 'export/desktop_export.dart' show loadChatReport;
 import 'export/export_content.dart' show headsUpKindLabel;
@@ -179,8 +178,7 @@ class DesktopMeetingTools implements McpMeetingData {
     inputs.sort(compareTranscriptSources);
     final parts = <({SourceInput input, String text, int? startMs})>[];
     for (final input in inputs) {
-      String displayText(String text) =>
-          input.speakerLabel == null ? names.transcript(text) : text;
+      String displayText(String text) => names.transcript(input, text);
       if (fromMs == null && toMs == null) {
         parts.add((
           input: input,
@@ -235,7 +233,7 @@ class DesktopMeetingTools implements McpMeetingData {
       page.add({
         'speaker': speaker == null || speaker.isEmpty
             ? null
-            : names.label(speaker),
+            : names.forSource(part.input).label(speaker),
         if (part.startMs case final ms? when start == 0) ...{
           'timestamp': _clock(ms),
           'seconds': ms / 1000,
@@ -331,17 +329,20 @@ class DesktopMeetingTools implements McpMeetingData {
                 'details': args['asked_by'] is String
                     ? {
                         ...args,
-                        'asked_by':
-                            (names[item.meetingId] ??
-                                    const SpeakerNames.empty())
-                                .label(args['asked_by']! as String),
+                        'asked_by': headsUpAskedBy(
+                          item,
+                          args['asked_by']! as String,
+                          names,
+                        ),
                       }
                     : args,
               },
             'quotes': [
               for (final e in item.history.last.evidence)
                 {
-                  'speaker': names[e.turn.meetingId]!.label(e.turn.speaker),
+                  'speaker': names[e.turn.meetingId]!
+                      .forTrack(e.turn.track)
+                      .label(e.turn.speaker),
                   'timestamp': _clock(e.turn.startMs),
                   'text': e.quote,
                 },
@@ -434,7 +435,8 @@ Future<List<HeadsUpItem>> eligibleHeadsUpItems(
     final speaker = _speaker(turn.speaker);
     return active.any(
       (source) =>
-          transcriptTrack(source, meeting) == (turn.track, turn.epoch) &&
+          transcriptTrack(source.sourceId, meeting) ==
+              (turn.track, turn.epoch) &&
           _speaker(source.speakerLabel) == speaker &&
           (source.startMs ?? -1) < turn.endMs + slackMs &&
           (source.endMs ?? -1) > turn.startMs - slackMs &&
@@ -457,22 +459,6 @@ Future<List<HeadsUpItem>> eligibleHeadsUpItems(
     if (ok) kept.add(item);
   }
   return kept;
-}
-
-/// The recording track and epoch a transcript source of [meetingId] belongs
-/// to, as Heads Up names them. Live and batch speech saves
-/// `asr/<meeting>/<track>/<epoch>/…`. Imported subtitles
-/// (`subtitles/<meeting>/…`) and any other imported transcript are the
-/// imported track, which Heads Up reads as [importedTrackId] in the initial
-/// epoch.
-@visibleForTesting
-(String, String) transcriptTrack(SourceInput source, String meetingId) {
-  final asr = 'asr/$meetingId/';
-  if (source.sourceId.startsWith(asr)) {
-    final parts = source.sourceId.substring(asr.length).split('/');
-    if (parts.length >= 2) return (parts[0], parts[1]);
-  }
-  return (importedTrackId, 'initial');
 }
 
 /// A speaker label as Heads Up and the archive both write it; a missing

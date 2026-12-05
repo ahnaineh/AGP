@@ -680,7 +680,7 @@ extension HeadsUpWrapUp on DesktopHeadsUp {
             {
               'id': i,
               'speaker':
-                  '${turn.track}/${turn.epoch}/${turn.connection} ${names.label(turn.speaker)}',
+                  '${turn.track}/${turn.epoch}/${turn.connection} ${names.forTrack(turn.track).label(turn.speaker)}',
               'day': localDay(turnWallTime(turn) ?? now(), zone),
               'text': turn.text,
             },

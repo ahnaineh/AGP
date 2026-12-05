@@ -101,6 +101,22 @@ typedef HeadsUpItem = ({
 String headsUpTitle(HeadsUpItem item) =>
     item.editedTitle ?? item.history.last.title;
 
+/// Resolve a saved question's speaker using its matching evidence turn.
+String headsUpAskedBy(
+  HeadsUpItem item,
+  String speaker,
+  Map<String, SpeakerNames> names,
+) {
+  final scopes = {
+    for (final evidence in item.history.last.evidence)
+      if (SpeakerNames.key(evidence.turn.speaker) == SpeakerNames.key(speaker))
+        (evidence.turn.meetingId, evidence.turn.track),
+  };
+  if (scopes.length != 1) return speaker;
+  final (meeting, track) = scopes.single;
+  return names[meeting]?.forTrack(track).label(speaker) ?? speaker;
+}
+
 class DesktopHeadsUp extends ChangeNotifier {
   DesktopHeadsUp(
     Directory workspace, {
@@ -583,7 +599,7 @@ class DesktopHeadsUp extends ChangeNotifier {
                         {
                           'id': i,
                           'speaker':
-                              '${turn.track}/${turn.epoch}/${turn.connection} ${names.label(turn.speaker)}',
+                              '${turn.track}/${turn.epoch}/${turn.connection} ${names.forTrack(turn.track).label(turn.speaker)}',
                           'day': days[turn],
                           'text': turn.text,
                         },

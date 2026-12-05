@@ -99,6 +99,22 @@ extension SynthesisStorage on MemoryStore {
     );
   }
 
+  Future<void> _invalidateSynthesisAccount(
+    String meetingId,
+    int sequence,
+  ) async {
+    final id = 'meeting-account:$meetingId';
+    final head = (await _rows('SELECT revision FROM page_heads WHERE id=?', [
+      id,
+    ])).singleOrNull;
+    if (head == null) return;
+    await _sql(
+      "UPDATE page_versions SET health='stale' WHERE page_id=? AND health='supported'",
+      [id],
+    );
+    await _queuePageRepair(id, head.read<int>('revision'), sequence);
+  }
+
   Future<void> _clearSynthesisProgress(String? meetingId) async {
     if (meetingId == null) return;
     await _sql(

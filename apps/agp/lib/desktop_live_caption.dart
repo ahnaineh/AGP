@@ -36,7 +36,7 @@ String liveCaptionSpeaker(
   SpeakerNames names = const SpeakerNames.empty(),
 }) => [
   speechRouteName(turn.track),
-  names.label(turn.speaker),
+  names.forTrack(turn.track).label(turn.speaker),
   if (turn.epoch != 'initial') speechEpochName(turn.epoch),
   if (turn.connection > 1) 'Connection ${turn.connection}',
 ].join(' · ');
@@ -317,7 +317,7 @@ class _CaptionParagraph extends StatelessWidget {
     final first = lines.first.turn;
     final speaker = showDetails
         ? liveCaptionSpeaker(first, names: names)
-        : names.label(first.speaker);
+        : names.forTrack(first.track).label(first.speaker);
     final text = lines.map((line) => line.turn.text).join(' ');
     final direction = captionDirection(text);
     return Semantics(

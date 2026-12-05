@@ -413,7 +413,7 @@ class _HeadsUpPopupCardState extends State<HeadsUpPopupCard> {
         : style.label;
     final facts = headsUpFactLine(
       item,
-      speakerLabel: names[item.meetingId]?.label,
+      speakerLabel: (speaker) => headsUpAskedBy(item, speaker, names),
     );
 
     final card = Semantics(
@@ -532,7 +532,7 @@ class _HeadsUpPopupCardState extends State<HeadsUpPopupCard> {
                               ),
                               TextSpan(
                                 text:
-                                    '  ${names[quote.turn.meetingId]?.label(quote.turn.speaker) ?? quote.turn.speaker} · '
+                                    '  ${names[quote.turn.meetingId]?.forTrack(quote.turn.track).label(quote.turn.speaker) ?? quote.turn.speaker} · '
                                     '${headsUpOffset(quote.turn.startMs)}',
                                 style: TextStyle(color: tokens.textMuted),
                               ),

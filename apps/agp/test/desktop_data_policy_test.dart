@@ -2432,7 +2432,7 @@ void main() {
         try {
           expect(
             archive.select('PRAGMA user_version').single['user_version'],
-            5,
+            6,
           );
           expect(
             {

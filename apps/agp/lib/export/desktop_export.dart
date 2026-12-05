@@ -198,7 +198,9 @@ Future<ExportFootnote> _transcriptCitation(
       ? await memory.speakerNames(source.meetingId)
       : const SpeakerNames.empty();
   final original = source.speakerLabel?.trim();
-  final speaker = original == null ? null : names.label(original);
+  final speaker = original == null
+      ? null
+      : names.forSource(source).label(original);
   final quote = _passageQuote(source.content, ref.startUtf16, ref.endUtf16);
   final historical = ref.historical || head.input.revision != ref.revision;
   return ExportFootnote(
@@ -207,7 +209,7 @@ Future<ExportFootnote> _transcriptCitation(
     '${exportLocalDate(meeting?.startedAt ?? source.recordedAt)} · '
     '${speaker == null || speaker.isEmpty ? 'Unknown speaker' : speaker}'
     '${historical ? ' · Historical revision ${ref.revision}' : ''}',
-    quote == null || original != null ? quote : names.transcript(quote),
+    quote == null ? null : names.transcript(source, quote),
   );
 }
 

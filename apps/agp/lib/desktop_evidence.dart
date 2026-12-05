@@ -269,11 +269,19 @@ String transcriptLabel(
       ? 'Transcript'
       : meetingDisplayTitle(context, meeting);
   final speech = speechSource(source);
-  if (speech != null) {
-    return '$title · ${names.label(speech.speaker)} · ${speech.time}';
-  }
-  if (source.startMs != null) {
-    return '$title · ${source.startMs! / 1000}–${source.endMs! / 1000} s';
+  final original = speech?.speaker ?? source.speakerLabel;
+  final time =
+      speech?.time ??
+      (source.startMs == null
+          ? null
+          : '${source.startMs! / 1000}–${source.endMs! / 1000} s');
+  if (time != null) {
+    return [
+      title,
+      if (original != null && original.trim().isNotEmpty)
+        names.forSource(source).label(original),
+      time,
+    ].join(' · ');
   }
   return title;
 }
@@ -344,7 +352,7 @@ class SavedEvidence extends StatelessWidget {
       label: input == null
           ? 'Transcript passage'
           : transcriptLabel(context, controller, input, names: names),
-      text: input?.speakerLabel == null ? names.transcript(text) : text,
+      text: names.transcript(input, text),
       newerRevision: newerRevision,
       save: save != null && ref.startUtf16 != null && !ref.historical
           ? () => save(ref)

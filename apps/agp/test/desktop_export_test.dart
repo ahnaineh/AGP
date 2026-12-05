@@ -180,7 +180,12 @@ void main() {
       );
       final saved = _turn(ref);
       final before = saved.encodedAnswer;
-      await c.renameSpeaker(_meeting.id, original.speakerLabel!, 'Sara');
+      await c.renameSpeaker(
+        _meeting.id,
+        importedTranscriptTrack,
+        original.speakerLabel!,
+        'Sara',
+      );
       final transcript = await loadTranscript(c, _meeting);
       final answer = await loadChatReport(c, [saved]);
       expect(renderTranscriptText(transcript), contains('Sara (ليلى)'));

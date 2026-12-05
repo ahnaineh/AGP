@@ -186,6 +186,8 @@ class _Tools {
   final _wordings = <String, List<String>>{};
   final sources = <String, SourceRef>{};
   final sourceTexts = <String, String>{};
+  final _pendingDisplayTexts = <String, Set<String>>{};
+  final _shownDisplayTexts = <String, Set<String>>{};
   final sourceMeetings = <String, String?>{};
   final notes = <String, NoteCitation>{};
   final personal = <String, PersonalMemoryItem>{};
@@ -218,6 +220,9 @@ class _Tools {
     if (shown) {
       run.recordShown(pendingRefs);
       shownHandles.addAll(pendingHandles);
+      for (final entry in _pendingDisplayTexts.entries) {
+        _shownDisplayTexts.putIfAbsent(entry.key, () => {}).addAll(entry.value);
+      }
       for (final h in pendingHandles) {
         if (notes[h] case final note?) {
           shownNotes[h] = note;
@@ -234,12 +239,18 @@ class _Tools {
       );
       usedWeb |= pendingHandles.any((h) => h.startsWith('W'));
     }
+    _pendingDisplayTexts.clear();
     pendingRefs.clear();
     pendingHandles.clear();
     pendingNotes.clear();
   }
 
-  String _sourceHandle(SourceRef ref, String text, String? meetingId) {
+  String _sourceHandle(
+    SourceRef ref,
+    String text,
+    String? meetingId, {
+    required String displayText,
+  }) {
     final key = jsonEncode(ref.toJson());
     final handle = _handleOf[key] ??= () {
       final h = 'S${sources.length + 1}';
@@ -248,6 +259,9 @@ class _Tools {
       sourceMeetings[h] = meetingId;
       return h;
     }();
+    if (displayText != text) {
+      _pendingDisplayTexts.putIfAbsent(handle, () => {}).add(displayText);
+    }
     pendingRefs.add(ref);
     pendingHandles.add(handle);
     return handle;
@@ -491,10 +505,14 @@ class _Tools {
     return {'drafted': report.title, 'sections': report.sections.length};
   }
 
-  String? shownQuote(String handle) =>
-      sourceTexts[handle] ??
-      _shownNoteTexts[handle] ??
-      personal[handle]?.statement;
+  bool shownQuoteContains(String handle, String quote) {
+    final original =
+        sourceTexts[handle] ??
+        _shownNoteTexts[handle] ??
+        personal[handle]?.statement;
+    return original?.contains(quote) == true ||
+        _shownDisplayTexts[handle]?.any((text) => text.contains(quote)) == true;
+  }
 
   String _required(Map<String, dynamic> a, String key) {
     final v = a[key];
@@ -657,7 +675,7 @@ class _Tools {
     // Queue the retained passages for the next dispatch.
     final kept = result.passages.take(passages.length).toList();
     for (final p in kept) {
-      _sourceHandle(p.ref, p.text, p.meetingId);
+      _sourceHandle(p.ref, p.text, p.meetingId, displayText: p.displayText);
     }
     return out;
   }
@@ -782,8 +800,15 @@ class _Tools {
         ? await run.store.speakerNames(input.meetingId)
         : const SpeakerNames.empty();
     final originalSpeaker = input.speakerLabel;
+    final labels = names.forSource(input);
+    final displayText = names.transcript(input, window.text);
     return {
-      'cite': _sourceHandle(window.ref, window.text, input.meetingId),
+      'cite': _sourceHandle(
+        window.ref,
+        window.text,
+        input.meetingId,
+        displayText: displayText,
+      ),
       'source_id': id,
       'revision': window.ref.revision,
       if (input.meetingId != null) 'meeting_id': input.meetingId,
@@ -794,11 +819,9 @@ class _Tools {
       if (window.offsetStartMs != null) 'from': _offset(window.offsetStartMs!),
       if (window.offsetEndMs != null) 'to': _offset(window.offsetEndMs!),
       'truncated': window.truncated,
-      if (names.nameFor(originalSpeaker) != null)
-        'speaker': names.label(originalSpeaker!),
-      'text': originalSpeaker == null
-          ? names.transcript(window.text)
-          : window.text,
+      if (labels.nameFor(originalSpeaker) != null)
+        'speaker': labels.label(originalSpeaker!),
+      'text': displayText,
     };
   }
 

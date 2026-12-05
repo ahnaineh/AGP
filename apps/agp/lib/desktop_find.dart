@@ -51,19 +51,17 @@ List<FindItem> findTranscriptItems(
             null => meetingId,
           },
           subtitle: findExcerpt(
-            hit.input.speakerLabel == null
-                ? speakerNames[meetingId]?.transcript(hit.input.content) ??
-                      hit.input.content
-                : hit.input.content,
+            speakerNames[meetingId]?.transcript(hit.input, hit.input.content) ??
+                hit.input.content,
             query,
           ),
           detail: switch (speechSource(hit.input)) {
             final speech? =>
-              '${speakerNames[meetingId]?.label(speech.speaker) ?? speech.speaker} · ${speech.time}',
+              '${speakerNames[meetingId]?.forSource(hit.input).label(speech.speaker) ?? speech.speaker} · ${speech.time}',
             null => switch (hit.input.speakerLabel) {
-              final label?
-                  when speakerNames[meetingId]?.nameFor(label) != null =>
-                speakerNames[meetingId]!.label(label),
+              final label? =>
+                speakerNames[meetingId]?.forSource(hit.input).label(label) ??
+                    label,
               _ => null,
             },
           },

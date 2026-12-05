@@ -150,9 +150,9 @@ Future<VerifiedEvidenceEntry> verifyTranscriptEvidence(
         : meetingDisplayTitle(context, meeting);
     final speech = speechSource(input);
     final original = input.speakerLabel;
-    if (original != null) speaker = names.label(original);
+    if (original != null) speaker = names.forSource(input).label(original);
     if (speech != null) {
-      speaker = names.label(speech.speaker);
+      speaker = names.forSource(input).label(speech.speaker);
       timeRange = speech.time;
     } else if (input.startMs != null && input.endMs != null) {
       timeRange = '${input.startMs! / 1000}–${input.endMs! / 1000} s';
@@ -163,7 +163,7 @@ Future<VerifiedEvidenceEntry> verifyTranscriptEvidence(
     label: input == null
         ? 'Transcript passage'
         : transcriptLabel(context, controller, input, names: names),
-    text: input?.speakerLabel == null ? names.transcript(text) : text,
+    text: names.transcript(input, text),
     newerRevision: newerRevision,
     meetingId: input?.meetingId,
     meetingTitle: meetingTitle,

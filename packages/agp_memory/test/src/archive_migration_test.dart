@@ -160,7 +160,12 @@ void main() {
       final before = (await migrated.searchChunks(
         ChunkSearchRequest(query: 'observatory'),
       )).passages.single;
-      await migrated.setSpeakerName('migration-meeting', 'Maya', 'Sara');
+      await migrated.setSpeakerName(
+        'migration-meeting',
+        importedTranscriptTrack,
+        'Maya',
+        'Sara',
+      );
       final after = (await migrated.searchChunks(
         ChunkSearchRequest(query: 'Sara'),
       )).passages.single;

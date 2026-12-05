@@ -111,7 +111,9 @@ class _HeadsUpItemCardState extends State<HeadsUpItemCard> {
       final current = turn.meetingId == widget.item.meetingId
           ? widget.meetingNames
           : null;
-      return (current ?? names[turn.meetingId])?.label(turn.speaker) ??
+      return (current ?? names[turn.meetingId])
+              ?.forTrack(turn.track)
+              .label(turn.speaker) ??
           turn.speaker;
     }
 
@@ -124,7 +126,10 @@ class _HeadsUpItemCardState extends State<HeadsUpItemCard> {
     final actionLine = headsUpActionLine(latest, widget.draft);
     final factLine = headsUpFactLine(
       item,
-      speakerLabel: (widget.meetingNames ?? names[item.meetingId])?.label,
+      speakerLabel: (speaker) => headsUpAskedBy(item, speaker, {
+        ...names,
+        item.meetingId: ?widget.meetingNames,
+      }),
     );
     final state = widget.state;
     final done = state?.done ?? false;

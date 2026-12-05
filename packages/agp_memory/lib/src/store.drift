@@ -132,12 +132,13 @@ CREATE TABLE archive_identity (
 
 CREATE TABLE meeting_speaker_names (
   meeting_id TEXT NOT NULL REFERENCES meeting_records(id) ON DELETE CASCADE,
+  track TEXT NOT NULL,
   speaker_key TEXT NOT NULL,
   display_name TEXT,
   revision INTEGER NOT NULL CHECK (revision > 0),
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  PRIMARY KEY (meeting_id, speaker_key)
+  PRIMARY KEY (meeting_id, track, speaker_key)
 ) AS MeetingSpeakerNameRow;
 
 -- Derived indexes: everything below is rebuilt from `source_versions` and

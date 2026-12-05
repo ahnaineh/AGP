@@ -1182,7 +1182,7 @@ class AssistantAgent<C> {
         });
         return clean.trim().isEmpty ? unverified : clean;
       },
-      (quote) => tools.shownQuote(quote.source)?.contains(quote.value) == true
+      (quote) => tools.shownQuoteContains(quote.source, quote.value)
           ? cite(quote.source)
           : unverified,
     );

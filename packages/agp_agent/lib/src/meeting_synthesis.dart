@@ -69,15 +69,13 @@ class MeetingSynthesisExecutor {
         'kind': s.kind.name,
         if (s.speakerLabel case final label?)
           'speaker_label': s.kind == SourceKind.transcript
-              ? speakerNames.label(label)
+              ? speakerNames.forSource(s).label(label)
               : label,
         if (s.speakerLabel != null) 'attribution': s.attribution,
         'start_ms': ?s.startMs,
         'end_ms': ?s.endMs,
         if (s.revision > 1) 'correction_reason': s.reason,
-        'text': s.kind == SourceKind.transcript && s.speakerLabel == null
-            ? speakerNames.transcript(s.content)
-            : s.content,
+        'text': speakerNames.transcript(s, s.content),
       });
     }
 

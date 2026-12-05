@@ -1,12 +1,53 @@
-/// Meeting-scoped display names. Keys are trimmed, case-insensitive labels.
-class SpeakerNames {
-  SpeakerNames(Map<String, String> names)
-    : _names = Map.unmodifiable({
-        for (final entry in names.entries) key(entry.key): entry.value,
-      });
-  const SpeakerNames.empty() : _names = const {};
+import 'models.dart';
 
-  final Map<String, String> _names;
+const importedTranscriptTrack = 'imported';
+
+/// The track is stable across capture epochs and transcript revisions.
+(String, String) transcriptTrack(String sourceId, String? meetingId) {
+  final prefix = 'asr/$meetingId/';
+  if (meetingId != null && sourceId.startsWith(prefix)) {
+    final parts = sourceId.substring(prefix.length).split('/');
+    if (parts.length >= 2) return (parts[0], parts[1]);
+  }
+  return (importedTranscriptTrack, 'initial');
+}
+
+/// Legacy timed transcript sources may store the speaker in a line prefix.
+bool hasInlineSpeakerLabels(SourceInput source) =>
+    source.kind == SourceKind.transcript &&
+    source.speakerLabel == null &&
+    source.startMs != null &&
+    source.wordTimings.isEmpty &&
+    transcriptTrack(source.sourceId, source.meetingId).$1 ==
+        importedTranscriptTrack;
+
+/// Display names for one meeting, scoped to the track that assigned the label.
+class SpeakerNames {
+  SpeakerNames(Map<String, Map<String, String>> tracks)
+    : _tracks = Map.unmodifiable({
+        for (final entry in tracks.entries)
+          entry.key: SpeakerLabels._(Map.unmodifiable(entry.value)),
+      });
+  const SpeakerNames.empty() : _tracks = const {};
+
+  final Map<String, SpeakerLabels> _tracks;
+
+  bool get isEmpty => _tracks.isEmpty;
+
+  SpeakerLabels forTrack(String track) =>
+      _tracks[track] ?? const SpeakerLabels.empty();
+
+  SpeakerLabels forSource(SourceInput? source) =>
+      source != null &&
+          source.kind == SourceKind.transcript &&
+          (source.speakerLabel != null || hasInlineSpeakerLabels(source))
+      ? forTrack(transcriptTrack(source.sourceId, source.meetingId).$1)
+      : const SpeakerLabels.empty();
+
+  String transcript(SourceInput? source, String text) =>
+      source != null && hasInlineSpeakerLabels(source)
+      ? forSource(source).transcript(text)
+      : text;
 
   static String key(String label) => label.trim().toLowerCase();
 
@@ -21,11 +62,18 @@ class SpeakerNames {
     }
     return trimmed;
   }
+}
+
+class SpeakerLabels {
+  const SpeakerLabels._(this._names);
+  const SpeakerLabels.empty() : _names = const {};
+
+  final Map<String, String> _names;
 
   bool get isEmpty => _names.isEmpty;
 
   String? nameFor(String? original) =>
-      original == null ? null : _names[key(original)];
+      original == null ? null : _names[SpeakerNames.key(original)];
 
   String label(String original, {bool includeOriginal = true}) {
     final name = nameFor(original);

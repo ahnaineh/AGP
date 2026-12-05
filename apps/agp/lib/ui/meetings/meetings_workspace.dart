@@ -117,6 +117,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
   Map<String, SpeakerNames> _searchNames = const {};
   bool _searching = false;
   int _searchGeneration = 0;
+  StreamSubscription<void>? _archiveChanges;
 
   String? _highlightedSourceId;
   int? _highlightedRevision;
@@ -130,11 +131,38 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     _highlightedSourceId = widget.highlightedSourceId;
     _highlightedRevision = widget.highlightedRevision;
     _highlightNonce = widget.highlightNonce;
+    _watchArchive();
+  }
+
+  void _watchArchive() {
+    _archiveChanges = c.memory.watchChanges().listen((_) {
+      if (_searchHits != null || _searching) {
+        _forgetSearchResults();
+        _onSearchChanged(_searchController.text);
+      }
+    }, onError: (Object _) => _forgetSearchResults());
+  }
+
+  void _forgetSearchResults() {
+    if (!mounted) return;
+    _searchDebounce?.cancel();
+    _searchGeneration++;
+    setState(() {
+      _searchHits = null;
+      _searchNames = const {};
+      _searching = false;
+    });
   }
 
   @override
   void didUpdateWidget(covariant MeetingsWorkspace oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller) {
+      unawaited(_archiveChanges?.cancel());
+      _forgetSearchResults();
+      _watchArchive();
+      _onSearchChanged(_searchController.text);
+    }
     if (widget.highlightNonce != oldWidget.highlightNonce) {
       _highlightedSourceId = widget.highlightedSourceId;
       _highlightedRevision = widget.highlightedRevision;
@@ -146,6 +174,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
   @override
   void dispose() {
     _searchDebounce?.cancel();
+    unawaited(_archiveChanges?.cancel());
     _searchController.dispose();
     _titleController.dispose();
     super.dispose();
@@ -272,12 +301,17 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
   Future<void> _selectMeeting(Meeting meeting) => _act(() async {
     // Drop the previous meeting's highlight before the switch is announced,
     // so it never decides the new meeting's opening tab.
-    setState(() {
-      _narrowListFor = null;
-      _highlightedSourceId = null;
-      _highlightedRevision = null;
-    });
-    await c.selectMeeting(meeting);
+    await c.selectMeeting(
+      meeting,
+      onSelection: () {
+        if (!mounted) return;
+        setState(() {
+          _narrowListFor = null;
+          _highlightedSourceId = null;
+          _highlightedRevision = null;
+        });
+      },
+    );
   });
 
   Future<void> _jumpToSearchHit(SourceSnapshot hit) => _act(() async {
@@ -286,11 +320,17 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
       for (final capture in c.notes.captures) capture.id: capture,
     }).where((m) => m.id == source.meetingId).firstOrNull;
     if (targetMeeting != null && c.selectedMeeting?.id != targetMeeting.id) {
-      setState(() {
-        _highlightedSourceId = null;
-        _highlightedRevision = null;
-      });
-      await c.selectMeeting(targetMeeting);
+      final selected = await c.selectMeeting(
+        targetMeeting,
+        onSelection: () {
+          if (!mounted) return;
+          setState(() {
+            _highlightedSourceId = null;
+            _highlightedRevision = null;
+          });
+        },
+      );
+      if (!selected || !mounted) return;
     }
     await c.inspectCitation(
       SourceRef(sourceId: source.sourceId, revision: source.revision),
@@ -525,7 +565,11 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
                   visualDensity: VisualDensity.compact,
                   foregroundColor: tokens.textSecondary,
                 ),
-                onPressed: () => setState(() => _narrowListFor = selected!.id),
+                onPressed: () async {
+                  if (await c.confirmTranscriptNavigation() && mounted) {
+                    setState(() => _narrowListFor = selected!.id);
+                  }
+                },
                 icon: const Icon(Icons.arrow_back, size: 16),
                 label: const Text('All meetings'),
               ),
@@ -993,17 +1037,16 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
                           _searchNames[source.meetingId] ??
                           const SpeakerNames.empty();
                       final snippet = _excerptSnippet(
-                        source.speakerLabel == null
-                            ? names.transcript(source.content)
-                            : source.content,
+                        names.transcript(source, source.content),
                         query,
                       );
+                      final labels = names.forSource(source);
                       final label = source.speakerLabel;
                       final speaker = speech != null
-                          ? '${names.label(speech.speaker)} · ${speech.time}'
-                          : names.nameFor(label) != null
-                          ? names.label(label!)
-                          : null;
+                          ? '${labels.label(speech.speaker)} · ${speech.time}'
+                          : label == null
+                          ? null
+                          : labels.label(label);
 
                       return ListTile(
                         dense: true,
