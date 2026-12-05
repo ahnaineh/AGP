@@ -735,6 +735,11 @@ void main() {
         expect(code, 0);
         expect(clock.elapsedMilliseconds, greaterThan(500), reason: 'waited');
         expect(result.readAsStringSync().trim(), 'ok 0.2.0');
+        expect(
+          File('${result.path}.lock').existsSync(),
+          isFalse,
+          reason: 'lock removed on exit',
+        );
         expect(staged.existsSync(), isFalse);
         expect(
           File(p.join(install.path, 'only-in-old.txt')).existsSync(),
@@ -748,6 +753,93 @@ void main() {
         expect(readMarker(), 'new');
       },
     );
+
+    test(
+      'a relaunched Duo leaves the helper alone and then shows its report',
+      () async {
+        final settings = Directory(p.join(temp.path, 'settings'))..createSync();
+        final work = Directory(p.join(temp.path, 'work'));
+        final report = File(p.join(settings.path, 'last-update.txt'));
+        writeApp(install, 'old');
+        // Runs for 2 s, past the helper's 1 s health check.
+        writeApp(staged, 'new');
+        final layout = InstallLayout(install, exeName);
+        final command = await writeUpdateHelper(
+          workDir: work,
+          layout: layout,
+          staged: staged,
+          version: '0.2.0',
+          result: report,
+          appPid: await exitedPid(),
+          windows: Platform.isWindows,
+          timeoutSeconds: 20,
+          healthSeconds: 1,
+        );
+        final helper = await Process.start(
+          command.executable,
+          command.arguments,
+          workingDirectory: command.workingDirectory,
+        );
+        helper.stdout.drain<void>().ignore();
+        helper.stderr.drain<void>().ignore();
+
+        // The new version is up; the helper is in its health check. This is
+        // the moment the relaunched Duo runs its startup cleanup.
+        expect(readMarker(), 'new');
+        expect(File('${report.path}.lock').existsSync(), isTrue);
+        final relaunched = DesktopUpdater(
+          settingsDirectory: settings,
+          workDirectory: work,
+          client: MockClient((_) async => http.Response('', 500)),
+          platform: Platform.isWindows
+              ? UpdatePlatform.windowsX64
+              : UpdatePlatform.linuxX64,
+          current: AppVersion.parse('0.2.0'),
+          installable: true,
+          layout: layout,
+          helperPollInterval: const Duration(milliseconds: 50),
+        );
+        addTearDown(relaunched.dispose);
+        await relaunched.load();
+        expect(work.existsSync(), isTrue, reason: 'cleanup waits for helper');
+        expect(relaunched.lastUpdateNote, isNull);
+
+        expect(await helper.exitCode, 0);
+        final clock = Stopwatch()..start();
+        while (relaunched.lastUpdateNote == null &&
+            clock.elapsed < const Duration(seconds: 10)) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        expect(relaunched.lastUpdateNote, 'Updated to 0.2.0.');
+        expect(report.existsSync(), isFalse, reason: 'shown once');
+        expect(File('${report.path}.lock').existsSync(), isFalse);
+        expect(work.existsSync(), isFalse, reason: 'cleaned after the result');
+      },
+    );
+
+    test('a stale helper lock does not block startup cleanup', () async {
+      final settings = Directory(p.join(temp.path, 'settings'))..createSync();
+      final work = Directory(p.join(temp.path, 'work'))..createSync();
+      final report = File(p.join(settings.path, 'last-update.txt'))
+        ..writeAsStringSync('ok 0.2.0\n');
+      final lock = File('${report.path}.lock')..writeAsStringSync('1');
+      lock.setLastModifiedSync(
+        DateTime.now().subtract(const Duration(hours: 1)),
+      );
+      final u = DesktopUpdater(
+        settingsDirectory: settings,
+        workDirectory: work,
+        client: MockClient((_) async => http.Response('', 500)),
+        platform: UpdatePlatform.linuxX64,
+        current: AppVersion.parse('0.2.0'),
+        installable: false,
+      );
+      addTearDown(u.dispose);
+      await u.load();
+      expect(u.lastUpdateNote, 'Updated to 0.2.0.');
+      expect(lock.existsSync(), isFalse);
+      expect(work.existsSync(), isFalse);
+    });
 
     test('rolls back when the new version crashes on start', () async {
       writeApp(install, 'old');

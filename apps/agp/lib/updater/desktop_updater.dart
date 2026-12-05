@@ -58,6 +58,7 @@ class DesktopUpdater extends ChangeNotifier {
     this.restart,
     Future<void> Function(Directory folder)? openFolder,
     this.startupDelay = const Duration(seconds: 8),
+    this.helperPollInterval = const Duration(seconds: 2),
     Future<Process> Function(UpdateHelperCommand helper)? startHelper,
   }) : _client = client ?? http.Client(),
        _ownsClient = client == null,
@@ -90,6 +91,12 @@ class DesktopUpdater extends ChangeNotifier {
   final bool installable;
   final Directory workDirectory;
   final Duration startupDelay;
+
+  /// How often a relaunched Duo looks for the helper's final result.
+  final Duration helperPollInterval;
+
+  /// A helper lock older than this belongs to a helper that died.
+  static const Duration helperLockLifetime = Duration(minutes: 15);
   UpdateRestart? restart;
 
   final http.Client _client;
@@ -111,6 +118,7 @@ class DesktopUpdater extends ChangeNotifier {
   bool _dismissed = false;
   bool _automaticOffer = false;
   Timer? _startupTimer;
+  Timer? _helperWait;
   bool _disposed = false;
 
   UpdateStatus get status => _status;
@@ -165,7 +173,12 @@ class DesktopUpdater extends ChangeNotifier {
 
   File get _settingsFile =>
       File(p.join(settingsDirectory.path, settingsFileName));
-  File get _resultFile => File(p.join(workDirectory.path, 'result.txt'));
+
+  /// The helper's report and lock live with the settings, outside
+  /// [workDirectory], which startup clears.
+  File get _resultFile =>
+      File(p.join(settingsDirectory.path, 'last-update.txt'));
+  File get _lockFile => File('${_resultFile.path}.lock');
   InstallLayout get layout => _layout ?? InstallLayout.current();
 
   /// Reads saved settings and the helper's report from the last update, and
@@ -184,11 +197,58 @@ class DesktopUpdater extends ChangeNotifier {
     } on Object {
       // A damaged file falls back to the defaults.
     }
+    if (await _helperRunning()) {
+      // The helper that started this Duo is still checking that it runs.
+      // Leave its files alone and pick up its result when it finishes.
+      _waitForHelper();
+    } else {
+      await _finishLastUpdate();
+    }
+    _notify();
+  }
+
+  /// Whether a swap helper holds a fresh lock.
+  Future<bool> _helperRunning() async {
+    try {
+      final stat = await _lockFile.stat();
+      if (stat.type != FileSystemEntityType.file) return false;
+      final age = _now().difference(stat.modified);
+      return age < helperLockLifetime;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  void _waitForHelper() {
+    _helperWait?.cancel();
+    var checking = false;
+    _helperWait = Timer.periodic(helperPollInterval, (timer) async {
+      if (checking || _disposed) return;
+      checking = true;
+      try {
+        if (!await _helperRunning()) {
+          timer.cancel();
+          if (!_disposed) {
+            await _finishLastUpdate();
+            _notify();
+          }
+        }
+      } finally {
+        checking = false;
+      }
+    });
+  }
+
+  /// Reads the helper's final report once, then clears downloads, leftovers
+  /// and any stale lock.
+  Future<void> _finishLastUpdate() async {
     try {
       if (await _resultFile.exists()) {
         final line = (await _resultFile.readAsString()).trim();
         _lastUpdateNote = describeHelperResult(line, current);
+        await _resultFile.delete();
       }
+      if (await _lockFile.exists()) await _lockFile.delete();
       if (await workDirectory.exists()) {
         await workDirectory.delete(recursive: true);
       }
@@ -203,7 +263,6 @@ class DesktopUpdater extends ChangeNotifier {
     } on Object {
       // Cleanup is best-effort.
     }
-    _notify();
   }
 
   /// Schedules the daily check when it's on and due. Call once at startup.
@@ -519,6 +578,10 @@ class DesktopUpdater extends ChangeNotifier {
     );
     // The archive is unpacked; free the space before the swap.
     await archive.delete();
+    // The helper reports into the settings folder. Clear an old report so
+    // it can't be mistaken for this update's.
+    await settingsDirectory.create(recursive: true);
+    if (await _resultFile.exists()) await _resultFile.delete();
     final helper = await writeUpdateHelper(
       workDir: workDirectory,
       layout: layout,
@@ -537,6 +600,8 @@ class DesktopUpdater extends ChangeNotifier {
     }
     final closed = await restart(helper);
     if (!closed && !_disposed) {
+      // The helper was stopped before it could remove its lock.
+      if (await _lockFile.exists()) await _lockFile.delete();
       if (await layout.stagingDir.exists()) {
         await layout.stagingDir.delete(recursive: true);
       }
@@ -599,6 +664,7 @@ class DesktopUpdater extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _startupTimer?.cancel();
+    _helperWait?.cancel();
     if (_ownsClient) _client.close();
     super.dispose();
   }

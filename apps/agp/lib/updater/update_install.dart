@@ -346,7 +346,8 @@ final class UpdateHelperCommand {
 /// can't start or exits within [healthSeconds], it puts the backup back and
 /// starts the old version. On failure it
 /// renames the backup back and starts the old version. It writes one line to
-/// [result]: `ok <version>`, `rolled-back <reason>`, `cancelled <reason>` or
+/// [result] (and holds `<result>.lock` while it runs): `ok <version>`,
+/// `rolled-back <reason>`, `cancelled <reason>` or
 /// `failed <reason>`.
 Future<UpdateHelperCommand> writeUpdateHelper({
   required Directory workDir,
@@ -460,6 +461,15 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
+# While this lock exists, the relaunched Duo leaves the update folders alone
+# and waits for the final result.
+$Lock = "$Result.lock"
+try { Set-Content -LiteralPath $Lock -Value $PID -Encoding ASCII } catch { }
+function Finish([int]$Code) {
+  Remove-Item -LiteralPath $Lock -Force -ErrorAction SilentlyContinue
+  exit $Code
+}
+
 function Write-Result([string]$Line) {
   try { Set-Content -LiteralPath $Result -Value $Line -Encoding UTF8 } catch { }
 }
@@ -488,7 +498,7 @@ $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 while (Get-Process -Id $AppPid -ErrorAction SilentlyContinue) {
   if ((Get-Date) -ge $deadline) {
     Write-Result 'cancelled Duo did not close, so nothing was changed.'
-    exit 2
+    Finish 2
   }
   Start-Sleep -Milliseconds 200
 }
@@ -496,7 +506,7 @@ while (Get-Process -Id $AppPid -ErrorAction SilentlyContinue) {
 if (-not (Test-Path -LiteralPath $Staged -PathType Container)) {
   Write-Result 'rolled-back The downloaded update was missing, so nothing was changed.'
   Start-Duo
-  exit 3
+  Finish 3
 }
 
 # Keep one backup. If an old one can't be removed, use a fresh name.
@@ -512,7 +522,7 @@ if (Test-Path -LiteralPath $Backup) {
 if (-not (Move-WithRetry $Install $Backup)) {
   Write-Result 'rolled-back The Duo folder was still in use, so nothing was changed.'
   Start-Duo
-  exit 3
+  Finish 3
 }
 
 if (-not (Move-WithRetry $Staged $Install) -or -not (Test-Path -LiteralPath $Exe -PathType Leaf)) {
@@ -525,7 +535,7 @@ if (-not (Move-WithRetry $Staged $Install) -or -not (Test-Path -LiteralPath $Exe
     Write-Result "failed The update could not finish. The old version is in $Backup."
   }
   Start-Duo
-  exit 4
+  Finish 4
 }
 
 # Start the new version and make sure it keeps running. One that can't start
@@ -544,11 +554,11 @@ if (-not $started) {
     Write-Result "failed The new version did not start. The old version is in $Backup."
   }
   Start-Duo
-  exit 5
+  Finish 5
 }
 
 Write-Result "ok $Version"
-exit 0
+Finish 0
 ''';
 
 /// Linux helper for the tarball install. Bash, because every desktop
@@ -563,6 +573,12 @@ version=$5
 result=$6
 timeout=${7:-600}
 health=${8:-15}
+
+# While this lock exists, the relaunched Duo leaves the update folders alone
+# and waits for the final result. Removed on every exit, after the result.
+lock="$result.lock"
+printf '%s\n' "$$" > "$lock" 2>/dev/null || true
+trap 'rm -f -- "$lock"' EXIT
 
 write_result() { printf '%s\n' "$1" > "$result" 2>/dev/null || true; }
 

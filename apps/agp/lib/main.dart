@@ -58,25 +58,40 @@ DesktopUpdater? _desktopUpdater;
 
 Future<void> main() => launchDesktop();
 
+/// Opens the updater. It never stops Duo from starting: if anything fails,
+/// Duo runs without it.
+Future<DesktopUpdater?> _openUpdater(Directory support) async {
+  try {
+    // Update settings sit beside the workspace in app support, outside the
+    // install folder that an update replaces. Downloads go to this user's
+    // private cache folder (LocalAppData on Windows, ~/.cache on Linux),
+    // never a shared temp path.
+    Directory downloads;
+    try {
+      downloads = Directory(
+        p.join((await getApplicationCacheDirectory()).path, 'updates'),
+      );
+    } on Object {
+      downloads = Directory(p.join(support.path, 'updates', 'downloads'));
+    }
+    final updater = DesktopUpdater(
+      settingsDirectory: Directory(p.join(support.path, 'updates')),
+      workDirectory: downloads,
+    );
+    await updater.load();
+    updater.scheduleAutomaticCheck();
+    return updater;
+  } on Object {
+    return null;
+  }
+}
+
 Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     final support = await getApplicationSupportDirectory();
     final workspaceDir = Directory(p.join(support.path, 'workspace-v1'));
-    var updater = _desktopUpdater;
-    if (updater == null) {
-      // Update settings sit beside the workspace in app support, outside the
-      // install folder that an update replaces. Downloads go to this user's
-      // private cache folder (LocalAppData on Windows, ~/.cache on Linux),
-      // never a shared temp path.
-      final cache = await getApplicationCacheDirectory();
-      updater = _desktopUpdater = DesktopUpdater(
-        settingsDirectory: Directory(p.join(support.path, 'updates')),
-        workDirectory: Directory(p.join(cache.path, 'updates')),
-      );
-      await updater.load();
-      updater.scheduleAutomaticCheck();
-    }
+    final updater = _desktopUpdater ??= await _openUpdater(support);
     final controller = await DesktopController.open(workspaceDir);
     late final UiPreferencesStore uiPreferences;
     try {
@@ -167,6 +182,18 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
       );
       return;
     }
+    final newerNotebook =
+        error is MemoryException && error.code == 'unsupported_archive_format';
+    // A newer notebook needs a newer Duo: offer the update right here.
+    final updater = newerNotebook ? _desktopUpdater : null;
+    if (updater != null) {
+      updater.restart = (helper) async {
+        // No workspace is open, so Duo can close straight away.
+        await updater.launchHelper(helper);
+        await ServicesBinding.instance.exitApplication(AppExitType.required);
+        return true;
+      };
+    }
     final message = switch (error) {
       MemoryException(code: 'unsupported_archive_format', :final message) =>
         message,
@@ -196,6 +223,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
                       ),
                       const SizedBox(height: 8),
                       SelectableText(message),
+                      if (updater != null) UpdateSettingsGroup(updater),
                     ],
                   ),
                 ),
