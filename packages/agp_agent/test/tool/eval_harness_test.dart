@@ -1794,4 +1794,65 @@ Bob: The delivery fee is now three dollars.
       expect(md, isNot(contains('Verdict source: rejudge')));
     });
   });
+
+  group('single-result-chars', () {
+    Future<(int, Map<String, Object?>)> run(
+      List<String> extra,
+      String name,
+    ) async {
+      final bench = _writeBenchmark(dir, questions: _defaultQuestions());
+      final out = '${dir.path}/$name.json';
+      final err = StringBuffer();
+      final code = await runEvalAnswers(
+        [
+          '--benchmark',
+          bench.path,
+          '--split',
+          'all',
+          '--system',
+          'single-retrieval',
+          '--model',
+          'test/assistant',
+          '--judge-model',
+          'test/judge',
+          '--output',
+          out,
+          ...extra,
+        ],
+        liveTransport: _fakeTransport(assistantCost: 0.01, judgeCost: 0.05),
+        outSink: StringBuffer(),
+        errSink: err,
+      );
+      final file = File(out);
+      return (
+        code,
+        file.existsSync()
+            ? jsonDecode(file.readAsStringSync()) as Map<String, Object?>
+            : <String, Object?>{},
+      );
+    }
+
+    test(
+      'records a raised cap and leaves the default config unchanged',
+      () async {
+        final (code, report) = await run([
+          '--single-result-chars',
+          '20000',
+        ], 'raised');
+        expect(code, 0);
+        expect((report['config'] as Map)['single_result_chars'], 20000);
+        final (defaultCode, defaults) = await run([], 'default');
+        expect(defaultCode, 0);
+        expect(
+          (defaults['config'] as Map).containsKey('single_result_chars'),
+          isFalse,
+        );
+      },
+    );
+
+    test('rejects a non-positive cap', () async {
+      final (code, _) = await run(['--single-result-chars', '0'], 'zero');
+      expect(code, 64);
+    });
+  });
 }

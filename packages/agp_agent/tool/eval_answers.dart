@@ -87,6 +87,10 @@ Future<int> runEvalAnswers(
     )
     ..addOption('max-model-calls', defaultsTo: '24')
     ..addOption('max-tool-calls', defaultsTo: '120')
+    // Single retrieval only: the character cap on the one search result.
+    // The default matches the app (7,000); raise it to give the baseline
+    // more passages, e.g. for a budget-matched comparison.
+    ..addOption('single-result-chars', defaultsTo: '7000')
     ..addOption('now', defaultsTo: '2026-12-01T09:00:00Z')
     ..addOption('replay')
     ..addFlag('reparse', negatable: false)
@@ -135,6 +139,11 @@ Future<int> runEvalAnswers(
   final now = DateTime.parse(o.option('now')!).toUtc();
   final maxModelCalls = int.parse(o.option('max-model-calls')!);
   final maxToolCalls = int.parse(o.option('max-tool-calls')!);
+  final singleResultChars = int.parse(o.option('single-result-chars')!);
+  if (singleResultChars < 1) {
+    errLog.writeln('--single-result-chars must be positive.');
+    return 64;
+  }
   final out = File(o.option('output')!);
   if (out.existsSync()) {
     errLog.writeln('Refusing to overwrite ${out.path}');
@@ -309,6 +318,9 @@ Future<int> runEvalAnswers(
               model: model,
               clock: () => now,
               singleRetrieval: system == 'single-retrieval',
+              maxToolResultCharacters: system == 'single-retrieval'
+                  ? singleResultChars
+                  : 7000,
               capabilities: ModelCapabilities(
                 modelName: model.name,
                 locality: ModelLocality.remote,
@@ -558,6 +570,7 @@ Future<int> runEvalAnswers(
       if (translating) 'translation_targets': targets,
       'max_model_calls': maxModelCalls,
       'max_tool_calls': maxToolCalls,
+      if (singleResultChars != 7000) 'single_result_chars': singleResultChars,
       'now': now.toIso8601String(),
       'replay_of': ?replayPath,
       if (reparse) 'reparse': true,
@@ -589,9 +602,8 @@ Future<int> runEvalAnswers(
   };
   out.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(report));
   outLog.writeln(
-    const JsonEncoder.withIndent(
-      '  ',
-    ).convert({'summary': report['summary'], 'spend': ledger.toJson()}),
+    const JsonEncoder.withIndent('  ')
+        .convert({'summary': report['summary'], 'spend': ledger.toJson()}),
   );
   if (reparse && reparseChanges.isNotEmpty) {
     outLog.writeln(
