@@ -242,10 +242,11 @@ class DesktopUpdater extends ChangeNotifier {
   /// Reads the helper's final report once, then clears downloads, leftovers
   /// and any stale lock.
   Future<void> _finishLastUpdate() async {
+    String? note;
     try {
       if (await _resultFile.exists()) {
         final line = (await _resultFile.readAsString()).trim();
-        _lastUpdateNote = describeHelperResult(line, current);
+        note = describeHelperResult(line, current);
         await _resultFile.delete();
       }
       if (await _lockFile.exists()) await _lockFile.delete();
@@ -263,6 +264,8 @@ class DesktopUpdater extends ChangeNotifier {
     } on Object {
       // Cleanup is best-effort.
     }
+    // Published after cleanup, so the report shows once everything settled.
+    _lastUpdateNote = note ?? _lastUpdateNote;
   }
 
   /// Schedules the daily check when it's on and due. Call once at startup.

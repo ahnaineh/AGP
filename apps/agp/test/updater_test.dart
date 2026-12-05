@@ -848,7 +848,11 @@ void main() {
         InstallLayout(install, exeName),
         await exitedPid(),
       );
-      expect(code, 5);
+      expect(
+        code,
+        5,
+        reason: result.existsSync() ? result.readAsStringSync() : 'no report',
+      );
       expect(result.readAsStringSync(), contains('did not start'));
       expect(
         File(p.join(install.path, exeName)).readAsStringSync(),
