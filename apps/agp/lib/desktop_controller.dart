@@ -21,6 +21,8 @@ import 'desktop_integrations.dart';
 import 'desktop_note_suggestions.dart';
 import 'desktop_notes.dart';
 import 'desktop_mcp.dart';
+import 'desktop_mcp_meeting_tools.dart';
+import 'desktop_mcp_server.dart';
 import 'desktop_notes_timeline.dart';
 import 'desktop_personal_memory.dart';
 import 'desktop_personal_memory_learner.dart';
@@ -390,6 +392,17 @@ class DesktopController extends ChangeNotifier {
 
   /// The MCP servers the user added; their tools are offered in chat.
   final DesktopMcp mcp;
+
+  /// Read-only meeting tools other apps reach through [mcpServer].
+  late final meetingTools = DesktopMeetingTools(this);
+
+  /// Duo as a local MCP server for other apps. Off until the user turns it
+  /// on in Settings → Integrations.
+  late final mcpServer = DesktopMcpServer(
+    directory,
+    data: meetingTools,
+    keyring: mcp.keyring,
+  );
 
   /// The "Agent actions" setting and the actions chat turns asked for.
   late final agentActions = DesktopAgentActions(directory);
@@ -1104,6 +1117,9 @@ class DesktopController extends ChangeNotifier {
       unawaited(controller.integrations.restore());
       // Servers the user added start in the background.
       await step('open: mcp servers', controller.mcp.load);
+      // Listens only when the user turned it on; a busy port shows in
+      // Settings instead of blocking startup.
+      await step('open: mcp server', controller.mcpServer.load);
       return controller;
     } catch (_) {
       await controller.close();
@@ -2372,12 +2388,14 @@ class DesktopController extends ChangeNotifier {
     String? activeRecordingId,
     String? scopedMeetingId,
     bool useExplicitScope = false,
+    bool readOnly = false,
   }) => _ask(
     question,
     client: client,
     activeRecordingId: activeRecordingId,
     scopedMeetingId: scopedMeetingId,
     useExplicitScope: useExplicitScope,
+    readOnly: readOnly,
   );
 
   Future<void> _ask(
@@ -2387,6 +2405,7 @@ class DesktopController extends ChangeNotifier {
     String? retryRunId,
     String? scopedMeetingId,
     bool useExplicitScope = false,
+    bool readOnly = false,
   }) async {
     if (question.trim().isEmpty || question.length > 4000) {
       throw ArgumentError('Enter a question of 1–4,000 characters.');
@@ -2644,7 +2663,7 @@ class DesktopController extends ChangeNotifier {
       final personal = personalTools = personalMemoryEnabled
           ? PersonalMemoryTools(
               personalMemory,
-              canSave: retryRunId == null,
+              canSave: retryRunId == null && !readOnly,
               sourceRunId: id,
             )
           : null;
@@ -2759,7 +2778,8 @@ class DesktopController extends ChangeNotifier {
             approveAction: agentActions.gateFor(id),
             asksBeforeActions: agentActions.mode == AgentActionMode.ask,
             onActionFinished: agentActions.finishedFor(id),
-            readOnly: retryRunId != null || config.provider.installed,
+            readOnly:
+                retryRunId != null || config.provider.installed || readOnly,
             enableReports: true,
           ).answer(
             run: run,
@@ -3124,6 +3144,8 @@ class DesktopController extends ChangeNotifier {
     _closing = true;
     cancelChatGptSignIn();
     final step = WorkspaceResources.step;
+    // Other apps stop reaching the workspace before anything else closes.
+    await step('close: mcp server', mcpServer.close);
     integrations.dispose();
     webSearch.dispose();
     _stopBackgroundSynthesis();

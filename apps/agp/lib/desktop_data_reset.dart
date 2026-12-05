@@ -8,6 +8,7 @@ import 'package:sqlite3/sqlite3.dart' show OpenMode, sqlite3;
 import 'desktop_agent_actions.dart';
 import 'desktop_heads_up.dart';
 import 'desktop_mcp.dart';
+import 'desktop_mcp_server.dart';
 import 'integrations/journal.dart';
 import 'desktop_notes.dart';
 import 'desktop_provider_profiles.dart';
@@ -199,6 +200,7 @@ final class DesktopDataReset {
         ? {
             ...IntegrationJournal.credentialSlots(workspace),
             ...mcpSecretSlots(workspace),
+            ...mcpServerSecretSlots(workspace),
           }
         : const <String>{};
     final deferred = <String>{};
@@ -553,7 +555,9 @@ final class DesktopDataReset {
     DataReset.integrations =>
       _db(name, 'integrations-v1.sqlite3') ||
           name == DesktopMcp.fileName ||
-          name == '${DesktopMcp.fileName}.tmp',
+          name == '${DesktopMcp.fileName}.tmp' ||
+          name == DesktopMcpServer.fileName ||
+          name == '${DesktopMcpServer.fileName}.tmp',
     DataReset.settings =>
       const {
             'ui-preferences.json',

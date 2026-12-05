@@ -1,0 +1,413 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:agp/desktop_controller.dart';
+import 'package:agp/desktop_mcp.dart';
+import 'package:agp/desktop_mcp_server.dart';
+import 'package:agp/ui/settings/mcp_server_settings.dart';
+import 'package:agp/ui/theme/agp_theme_tokens.dart';
+import 'package:agp/ui/theme/agp_palettes.dart';
+import 'package:agp_agent/agp_agent.dart';
+import 'package:agp_memory/agp_memory.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:path/path.dart' as p;
+
+import 'desktop_integration_test.dart'
+    show message, offlineProvider, openAiResponse;
+import 'desktop_provider_profiles_test.dart' show ControlledKeyring;
+
+const _screensEnv = 'AGP_MCP_SERVER_SCREENS';
+
+/// Saves the settings so the server starts on [port] (0: any free port).
+void _seedSettings(Directory dir, {required bool enabled, int port = 0}) =>
+    File(p.join(dir.path, DesktopMcpServer.fileName)).writeAsStringSync(
+      jsonEncode({'version': 1, 'enabled': enabled, 'port': port}),
+    );
+
+Future<McpConnection> _client(DesktopMcpServer server, String token) =>
+    connectMcpServer(McpServerConfig(name: 'test', url: server.url), const {}, {
+      'Authorization': 'Bearer $token',
+    });
+
+Map<String, dynamic> _json(String text) =>
+    jsonDecode(text) as Map<String, dynamic>;
+
+void main() {
+  group('Duo MCP server', () {
+    late Directory dir;
+    late DesktopController c;
+    late ControlledKeyring keyring;
+
+    setUp(() async {
+      // The widget test binding answers every HTTP request with 400; these
+      // tests talk to a real local server.
+      HttpOverrides.global = null;
+      dir = await Directory.systemTemp.createTemp('agp-mcp-server-');
+      keyring = ControlledKeyring();
+      _seedSettings(dir, enabled: false);
+      c = await DesktopController.open(dir, providerKeyring: keyring);
+      await c.seedSynthetic();
+      await c.importTranscript(
+        meeting: Meeting(
+          id: 'private-review',
+          title: 'Private salary review',
+          startedAt: DateTime.utc(2026, 11, 2, 9),
+          timezone: 'UTC',
+        ),
+        sourceId: 'private-review-transcript',
+        revision: 1,
+        text: 'Ana: The zeppelin bonus stays confidential.',
+      );
+      await c.deleteMeeting('private-review');
+    });
+    tearDown(() async {
+      await c.close();
+      await dir.delete(recursive: true);
+    });
+
+    test('is off by default and listens only after it is turned on', () async {
+      expect(c.mcpServer.enabled, isFalse);
+      expect(c.mcpServer.status, McpServerStatus.off);
+      expect(c.mcpServer.boundPort, isNull);
+      await c.mcpServer.setEnabled(true);
+      expect(c.mcpServer.status, McpServerStatus.running);
+      expect(c.mcpServer.boundPort, greaterThan(0));
+      // The token lives in the keyring, not in the settings file.
+      final token = await c.mcpServer.token();
+      expect(keyring.items.values, contains(token));
+      final saved = File(p.join(dir.path, DesktopMcpServer.fileName))
+          .readAsStringSync();
+      expect(saved, isNot(contains(token)));
+    });
+
+    test('every tool answers through the MCP client', () async {
+      await c.mcpServer.setEnabled(true);
+      final client = await _client(c.mcpServer, await c.mcpServer.token());
+      addTearDown(client.close);
+      final tools = await client.listTools();
+      expect(tools.map((t) => t.name), {
+        'list_meetings',
+        'search_meetings',
+        'get_transcript',
+        'get_summary',
+        'get_heads_up',
+        'ask',
+      });
+      expect(tools.every((t) => t.readOnly), isTrue);
+
+      final list = _json(await client.callTool('list_meetings', {}));
+      final meetings = list['meetings'] as List;
+      expect(meetings.single['id'], 'synthetic-planning');
+      expect(meetings.single['speakers'], containsAll(['Mira', 'Jon']));
+
+      final search = _json(
+        await client.callTool('search_meetings', {
+          'query': 'telescope room',
+          'limit': 3,
+        }),
+      );
+      final passage = (search['passages'] as List).first as Map;
+      expect(passage['meeting_id'], 'synthetic-planning');
+      expect(passage['text'], contains('telescope'));
+
+      // Small pages, followed by cursor, return the whole transcript.
+      final text = StringBuffer();
+      String? cursor;
+      var pages = 0;
+      do {
+        final page = _json(
+          await client.callTool('get_transcript', {
+            'meeting_id': 'synthetic-planning',
+            'max_chars': 200,
+            'cursor': ?cursor,
+          }),
+        );
+        for (final turn in page['turns'] as List) {
+          text.write(turn['text']);
+        }
+        cursor = page['next_cursor'] as String?;
+        pages++;
+      } while (cursor != null && pages < 10);
+      expect(pages, greaterThan(1));
+      expect(text.toString(), contains('300 dollars'));
+      expect(text.toString(), contains('observatory open evening'));
+
+      final summary = _json(
+        await client.callTool('get_summary', {
+          'meeting_id': 'synthetic-planning',
+        }),
+      );
+      expect(summary['available'], isFalse);
+
+      c.meetingTools.headsUpItems = (_) => const [];
+      final headsUp = _json(
+        await client.callTool('get_heads_up', {
+          'meeting_id': 'synthetic-planning',
+        }),
+      );
+      expect(headsUp['items'], isEmpty);
+
+      // Each call is in the access log, newest first, with the client name.
+      expect(c.mcpServer.log.first.tool, 'get_heads_up');
+      expect(c.mcpServer.log.first.client, isNot('Unknown app'));
+      expect(c.mcpServer.log.length, 4 + pages);
+    });
+
+    test('ask runs a read-only chat turn and counts its cost', () async {
+      c.configure(offlineProvider());
+      final seen = <http.Request>[];
+      c.defaultAskClient = MockClient((request) async {
+        seen.add(request);
+        return openAiResponse(
+          message('{"answer":"Jon books the room.","citations":[]}'),
+        );
+      });
+      await c.mcpServer.setEnabled(true);
+      final client = await _client(c.mcpServer, await c.mcpServer.token());
+      addTearDown(client.close);
+      final result = _json(
+        await client.callTool('ask', {
+          'question': 'Who books the room?',
+          'meeting_id': 'synthetic-planning',
+        }),
+      );
+      expect(result['answer'], contains('Jon books the room.'));
+      expect(c.turns.last.question, 'Who books the room?');
+      // Write tools are not offered to a turn another app started.
+      final offered = [
+        for (final t in (jsonDecode(seen.first.body) as Map)['tools'] as List)
+          (t as Map)['name'] as String,
+      ];
+      expect(offered, isNot(contains('agp_note_add')));
+      final usage = c.usage.report(
+        from: DateTime.now().subtract(const Duration(days: 1)),
+        through: DateTime.now().add(const Duration(days: 1)),
+      );
+      expect(usage.features[UsageFeature.chat]?.requests, greaterThan(0));
+    });
+
+    test('deleted meetings never come back', () async {
+      await c.mcpServer.setEnabled(true);
+      final client = await _client(c.mcpServer, await c.mcpServer.token());
+      addTearDown(client.close);
+      final list = _json(await client.callTool('list_meetings', {}));
+      expect(
+        (list['meetings'] as List).map((m) => m['id']),
+        isNot(contains('private-review')),
+      );
+      final search = _json(
+        await client.callTool('search_meetings', {'query': 'zeppelin bonus'}),
+      );
+      expect(search['passages'], isEmpty);
+      for (final tool in ['get_transcript', 'get_summary', 'get_heads_up']) {
+        await expectLater(
+          client.callTool(tool, {'meeting_id': 'private-review'}),
+          throwsA(
+            isA<HostToolException>().having(
+              (e) => e.message,
+              'message',
+              contains('No meeting'),
+            ),
+          ),
+        );
+      }
+    });
+
+    test('requests without the token are rejected and logged', () async {
+      await c.mcpServer.setEnabled(true);
+      final http.Response missing = await http.post(
+        c.mcpServer.url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json, text/event-stream',
+        },
+        body: jsonEncode({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}),
+      );
+      expect(missing.statusCode, anyOf(401, 403));
+      await expectLater(_client(c.mcpServer, 'wrong-token'), throwsA(anything));
+      expect(c.mcpServer.log.first.tool, 'rejected');
+      expect(c.mcpServer.log.first.ok, isFalse);
+
+      // A new token locks out the old one.
+      final old = await c.mcpServer.token();
+      await c.mcpServer.regenerateToken();
+      expect(await c.mcpServer.token(), isNot(old));
+      await expectLater(_client(c.mcpServer, old), throwsA(anything));
+      final fresh = await _client(c.mcpServer, await c.mcpServer.token());
+      await fresh.close();
+    });
+
+    test('binds to loopback only', () async {
+      await c.mcpServer.setEnabled(true);
+      final port = c.mcpServer.boundPort!;
+      expect(c.mcpServer.url.host, '127.0.0.1');
+      final outside = [
+        for (final nic in await NetworkInterface.list())
+          for (final address in nic.addresses)
+            if (!address.isLoopback && address.type == InternetAddressType.IPv4)
+              address,
+      ];
+      for (final address in outside) {
+        await expectLater(
+          Socket.connect(address, port, timeout: const Duration(seconds: 2)),
+          throwsA(isA<SocketException>()),
+          reason: 'Reachable on ${address.address}',
+        );
+      }
+      // Loopback itself works.
+      final socket = await Socket.connect(InternetAddress.loopbackIPv4, port);
+      socket.destroy();
+    });
+
+    test('stops when turned off and when Duo closes', () async {
+      await c.mcpServer.setEnabled(true);
+      final port = c.mcpServer.boundPort!;
+      await c.mcpServer.setEnabled(false);
+      expect(c.mcpServer.status, McpServerStatus.off);
+      await expectLater(
+        Socket.connect(InternetAddress.loopbackIPv4, port),
+        throwsA(isA<SocketException>()),
+      );
+      await c.mcpServer.setEnabled(true);
+      final again = c.mcpServer.boundPort!;
+      await c.close();
+      await expectLater(
+        Socket.connect(InternetAddress.loopbackIPv4, again),
+        throwsA(isA<SocketException>()),
+      );
+      // Remembered as on: it starts again with the workspace.
+      c = await DesktopController.open(dir, providerKeyring: keyring);
+      expect(c.mcpServer.enabled, isTrue);
+      expect(c.mcpServer.status, McpServerStatus.running);
+    });
+  });
+
+  group('Settings', () {
+    setUpAll(() async {
+      if (Platform.environment[_screensEnv] == null) return;
+      final lato = FontLoader('Lato');
+      for (final style in ['Regular', 'Semibold', 'Bold']) {
+        lato.addFont(rootBundle.load('assets/fonts/Lato-$style.ttf'));
+      }
+      await lato.load();
+      await (FontLoader(
+        'MaterialIcons',
+      )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+      // Screenshots only: a monospace face for the config and log.
+      const mono = '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf';
+      if (File(mono).existsSync()) {
+        await (FontLoader(
+          'monospace',
+        )..addFont(File(mono).readAsBytes().then(ByteData.sublistView))).load();
+      }
+    });
+
+    testWidgets('shows status, token actions, configs and the log', (
+      tester,
+    ) async {
+      final screens = Platform.environment[_screensEnv];
+      final dir = Directory.systemTemp.createTempSync('agp-mcp-settings-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final now = DateTime.now();
+      File(p.join(dir.path, DesktopMcpServer.fileName)).writeAsStringSync(
+        jsonEncode({
+          'version': 1,
+          'enabled': true,
+          'port': screens == null ? 0 : DesktopMcpServer.defaultPort,
+          'log': [
+            for (final (i, (tool, client, ok)) in [
+              ('list_meetings', 'claude-ai', true),
+              ('search_meetings', 'claude-ai', true),
+              ('rejected', 'No valid token', false),
+              ('get_transcript', 'cursor-vscode', true),
+              ('ask', 'claude-code', true),
+            ].indexed)
+              McpAccess(
+                tool: tool,
+                at: now.subtract(Duration(minutes: 40 - i * 9)),
+                client: client,
+                ok: ok,
+              ).toJson(),
+          ],
+        }),
+      );
+      // Built and started on the real clock: its futures and sockets
+      // never wait on the fake one.
+      final server = (await tester.runAsync(() async {
+        final server = DesktopMcpServer(
+          dir,
+          data: _NoData(),
+          keyring: ControlledKeyring(),
+        );
+        await server.load();
+        return server;
+      }))!;
+      addTearDown(() => tester.runAsync(server.close));
+      tester.view.physicalSize = const Size(760, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const surface = ValueKey('mcp-settings-surface');
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: surface,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: buildAgpThemeData(
+              tokens: AgpPalettes.warmEditorial.tokensFor(Brightness.light),
+            ),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(20),
+                child: McpServerSettings(server: server),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.textContaining('Running on port'), findsOneWidget);
+      expect(find.text('Copy config'), findsOneWidget);
+      expect(find.text('ask'), findsOneWidget);
+      expect(find.textContaining('Bearer ••••'), findsOneWidget);
+
+      await tester.tap(find.text('Cursor'));
+      await tester.pump();
+      expect(find.textContaining('.cursor/mcp.json'), findsOneWidget);
+      await tester.tap(find.text('Claude Desktop'));
+      await tester.pump();
+
+      if (screens != null) {
+        await tester.runAsync(() async {
+          final boundary =
+              tester.renderObject(find.byKey(surface)) as RenderRepaintBoundary;
+          final image = await boundary.toImage(pixelRatio: 1.5);
+          final bytes = (await image.toByteData(
+            format: ui.ImageByteFormat.png,
+          ))!;
+          File('$screens/mcp-server-settings.png')
+              .writeAsBytesSync(bytes.buffer.asUint8List());
+          image.dispose();
+        });
+      }
+
+      // Sockets close outside the fake clock.
+      expect(find.byKey(McpServerSettings.switchKey), findsOneWidget);
+      await tester.runAsync(() => server.setEnabled(false));
+      await tester.pump();
+      expect(find.textContaining('Off'), findsOneWidget);
+      expect(find.text('Copy config'), findsNothing);
+    });
+  });
+}
+
+class _NoData implements McpMeetingData {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
