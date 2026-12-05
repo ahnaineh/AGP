@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:agp_agent/agp_agent.dart' show SummarySection, SummaryTemplate;
 import 'package:agp_media/agp_media.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
@@ -38,6 +39,7 @@ import '../theme/agp_theme_tokens.dart';
 import 'meeting_facts.dart';
 import 'meeting_import_sheet.dart';
 import 'meeting_overflow_menu.dart';
+import 'summary_template_picker.dart';
 import '../duo/duo_loader.dart';
 import '../duo/duo_mark.dart';
 import '../heads_up/heads_up_card.dart';
@@ -227,6 +229,12 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   /// Whether [_synthesisOutcome] reports a failure (Duo shows the error pose).
   bool _synthesisFailed = false;
 
+  /// The template picked next to "Build summary"; null means the one this
+  /// meeting last used, or the default.
+  String? _templateId;
+  String get _pickedTemplateId =>
+      _templateId ?? c.summaryTemplates.templateFor(widget.meeting.id).id;
+
   // Inline Notes composer state.
   final TextEditingController _noteEditor = TextEditingController();
   final FocusNode _noteFocus = FocusNode();
@@ -353,6 +361,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       _synthesizing = false;
       _synthesisNeedsMore = false;
       _synthesisOutcome = null;
+      _templateId = null;
       _resetNoteDraft();
       _focusedNoteId = null;
       _highlightedSourceId = widget.highlightedSourceId;
@@ -778,7 +787,11 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     var failed = false;
     var needsMore = false;
     try {
-      final attempt = await c.synthesizeMeeting(meetingId, windowed: windowed);
+      final attempt = await c.synthesizeMeeting(
+        meetingId,
+        windowed: windowed,
+        templateId: _pickedTemplateId,
+      );
       needsMore = attempt.status == 'in_progress';
       result = switch (attempt.status) {
         'committed' =>
@@ -1139,6 +1152,33 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
     if (submitted case final link?) {
       c.noteSuggestions.submitted(link);
     }
+  }
+
+  /// Starts a new note with [template]'s section headings, cursor after the
+  /// first heading. Text already typed is kept below the headings.
+  void _startNoteFromTemplate(SummaryTemplate template) {
+    final scaffold = template.noteScaffold;
+    if (scaffold.isEmpty) return;
+    final typed = _noteEditor.text.trim();
+    var text = typed.isEmpty ? scaffold : '$scaffold\n$typed';
+    if (text.length > maxMeetingNoteLength) {
+      text = text.substring(0, maxMeetingNoteLength);
+    }
+    final firstLineEnd = text.indexOf('\n');
+    setState(() {
+      _noteEditor.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(
+          offset: firstLineEnd < 0 ? text.length : firstLineEnd + 1,
+        ),
+      );
+      _noteError = null;
+      if (!_draftStarted) {
+        _draftStarted = true;
+        _draftAnchor = widget.capture?.markNow(widget.meeting.id);
+      }
+    });
+    _noteFocus.requestFocus();
   }
 
   Future<void> _deleteNote(MeetingNote note) async {
@@ -2499,6 +2539,13 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
           alignment: hasAccount ? WrapAlignment.start : WrapAlignment.center,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            SummaryTemplatePicker(
+              templates: c.summaryTemplates,
+              value: _pickedTemplateId,
+              onChanged: _synthesizing
+                  ? null
+                  : (id) => setState(() => _templateId = id),
+            ),
             if (hasAccount)
               FilledButton.tonal(
                 onPressed: _canSynthesize ? () => _synthesize() : null,
@@ -2726,6 +2773,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         'This account is unavailable because its evidence is unavailable.',
       );
     }
+    final template = _accountTemplate(page);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: tokens.surface,
@@ -2737,25 +2785,102 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final (index, block) in page.blocks.indexed) ...[
+            for (final (index, entry) in _accountEntries(
+              page,
+              template,
+            ).indexed) ...[
               if (index > 0) SizedBox(height: tokens.spaceMd),
-              Text(
-                block.heading,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              SizedBox(height: tokens.spaceXs),
-              SelectableText(
-                block.body,
-                textDirection: paragraphDirection(block.body),
-                style: theme.textTheme.bodyLarge?.copyWith(height: 1.5),
-              ),
+              ...switch (entry) {
+                final MemoryBlock block => _accountBlock(context, block),
+                final SummarySection section => _emptySection(context, section),
+                _ => const <Widget>[],
+              },
             ],
           ],
         ),
       ),
     );
+  }
+
+  /// The template a stored account was built with: the one named in its
+  /// reason, else the one remembered for this meeting.
+  SummaryTemplate _accountTemplate(PageDraft page) {
+    final templates = c.summaryTemplates;
+    final named = RegExp(r'template ([a-z0-9-]+)\)$').firstMatch(page.reason);
+    if (named != null && templates.contains(named.group(1))) {
+      return templates.byId(named.group(1));
+    }
+    if (named == null && page.reason.startsWith('Model synthesis')) {
+      return SummaryTemplate.general;
+    }
+    return templates.byId(templates.usedFor(widget.meeting.id));
+  }
+
+  /// Blocks in template order. A section with no cited block appears as a
+  /// [SummarySection] so it can say "Nothing discussed". Blocks that fit no
+  /// section follow the sections.
+  static List<Object> _accountEntries(
+    PageDraft page,
+    SummaryTemplate template,
+  ) {
+    if (template.sections.isEmpty) return page.blocks;
+    final bySection = <SummarySection, List<MemoryBlock>>{};
+    final other = <MemoryBlock>[];
+    for (final block in page.blocks) {
+      final section = template.sectionFor(block.heading);
+      if (section == null) {
+        other.add(block);
+      } else {
+        (bySection[section] ??= []).add(block);
+      }
+    }
+    return [
+      for (final section in template.sections)
+        ...(bySection[section] ?? [section]),
+      ...other,
+    ];
+  }
+
+  List<Widget> _emptySection(BuildContext context, SummarySection section) {
+    final theme = Theme.of(context);
+    final tokens = AgpThemeTokens.of(context);
+    return [
+      Text(
+        section.name,
+        style: theme.textTheme.titleMedium?.copyWith(
+          fontWeight: FontWeight.w700,
+          color: tokens.textSecondary,
+        ),
+      ),
+      SizedBox(height: tokens.spaceXs),
+      Text(
+        'Nothing discussed',
+        key: ValueKey('summary-nothing-${section.name}'),
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: tokens.textMuted,
+          fontStyle: FontStyle.italic,
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _accountBlock(BuildContext context, MemoryBlock block) {
+    final theme = Theme.of(context);
+    final tokens = AgpThemeTokens.of(context);
+    return [
+      Text(
+        block.heading,
+        style: theme.textTheme.titleMedium?.copyWith(
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      SizedBox(height: tokens.spaceXs),
+      SelectableText(
+        block.body,
+        textDirection: paragraphDirection(block.body),
+        style: theme.textTheme.bodyLarge?.copyWith(height: 1.5),
+      ),
+    ];
   }
 
   Widget _buildJobs(BuildContext context, List<MeetingSynthesisJob> jobs) {
@@ -3117,6 +3242,11 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
                   alignment: WrapAlignment.end,
                   spacing: tokens.spaceSm,
                   children: [
+                    if (_editingNoteId == null)
+                      NoteTemplateButton(
+                        templates: c.summaryTemplates,
+                        onSelected: _startNoteFromTemplate,
+                      ),
                     if (_editingNoteId != null)
                       TextButton(
                         onPressed: () => setState(_resetNoteDraft),

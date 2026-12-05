@@ -34,3 +34,4 @@ export 'src/query_translation.dart';
 export 'src/live_provider.dart';
 export 'src/meeting_synthesis.dart';
 export 'src/report.dart';
+export 'src/summary_template.dart';

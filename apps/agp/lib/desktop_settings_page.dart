@@ -31,6 +31,7 @@ import 'ui/theme/agp_theme_tokens.dart';
 import 'ui/settings/agent_tools_settings.dart';
 import 'updater/desktop_updater.dart';
 import 'updater/update_widgets.dart';
+import 'ui/settings/summary_templates_settings.dart';
 
 enum _Section {
   appearance('Appearance', Icons.palette_outlined),
@@ -209,7 +210,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
       children: [
         const SettingsPageHeader(
           title: 'Recording & transcription',
-          subtitle: 'How Duo records meetings and turns speech into text.',
+          subtitle: 'How Duo records, transcribes and summarizes meetings.',
         ),
         if (widget.capture case final host?) ...[
           const SettingsGroupTitle('Recording controls'),
@@ -280,6 +281,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
               ),
             ],
           ),
+        SummaryTemplatesSettings(templates: c.summaryTemplates),
       ],
     );
   }

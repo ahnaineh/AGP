@@ -614,6 +614,35 @@ class MemoryStore {
     }
   }
 
+  /// Queues one fresh pass over a meeting's existing account, for example
+  /// when the user picks another summary template. The pass still runs only
+  /// when the user or background synthesis claims it, under the usual lease
+  /// and citation checks. Returns false when the meeting has no account yet:
+  /// its source jobs already cover the first build.
+  Future<bool> requestAccountRebuild(String meetingId) => _write(() async {
+    if (await isMeetingDeleted(meetingId)) return false;
+    final id = 'meeting-account:$meetingId';
+    final heads = await _rows('SELECT revision FROM page_heads WHERE id=?', [
+      id,
+    ]);
+    if (heads.isEmpty) return false;
+    final revision = heads.single.read<int>('revision');
+    final waiting = await _rows(
+      "SELECT 1 FROM outbox_jobs WHERE kind='repair_page' AND target_id=? "
+      "AND target_revision=? AND status='pending' AND attempts=0",
+      [id, revision],
+    );
+    if (waiting.isNotEmpty) return true;
+    // A pass already leased by background synthesis keeps running.
+    await _sql(
+      "UPDATE outbox_jobs SET status='cancelled',lease_until=NULL "
+      "WHERE target_id=? AND kind='repair_page' AND status='pending'",
+      [id],
+    );
+    await _enqueue('repair_page', id, revision, await _advance());
+    return true;
+  });
+
   Future<void> deleteMeeting(
     String id, {
     bool byRetention = false,
