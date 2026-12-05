@@ -20,6 +20,7 @@ import 'desktop_retention_clock.dart';
 import 'desktop_speech_profiles.dart';
 import 'desktop_speech_provider.dart';
 import 'desktop_speech_scratch.dart';
+import 'desktop_transcription_vocabulary.dart';
 import 'desktop_transcription_identity.dart'
     show TranscriptionFileIdentity, transcriptionDigest;
 
@@ -323,6 +324,7 @@ class DesktopSpeechRun extends ChangeNotifier {
         wavId,
         config!,
         profiles.cloud,
+        vocabulary: () => profiles.vocabulary.terms,
         beginUsage,
         wavId == null ? null : _liveSpeakers.putIfAbsent(track, () => {}),
         (gap) {
@@ -949,6 +951,7 @@ class DesktopSpeechRun extends ChangeNotifier {
           continue;
         }
         if (routed) checkRoute();
+        final vocabulary = profiles.vocabulary.terms;
         final words = routed
             ? await transcribeOpenRouter(
                 approvedRouter!,
@@ -957,6 +960,7 @@ class DesktopSpeechRun extends ChangeNotifier {
                 beginUsage: beginUsage,
                 audioSeconds: entry.frames! / rate,
                 beforeDispatch: checkRoute,
+                vocabulary: vocabulary,
               )
             : profile.provider.cloud
             ? await profiles.cloud.batch(
@@ -965,12 +969,14 @@ class DesktopSpeechRun extends ChangeNotifier {
                 wav,
                 beginUsage: beginUsage,
                 sampleRate: route.format.sampleRate,
+                vocabulary: vocabulary,
               )
             : await localSpeech(
                 profiles.workspace,
                 profile,
                 wav: wav,
                 captureBreaks: captureBreaks,
+                vocabulary: vocabulary,
               );
         final offset = spec.startFrame / rate;
         final duration = entry.frames! / rate;
@@ -1149,9 +1155,13 @@ class _LiveTrack {
     this.beginUsage,
     this.sessionSpeakers,
     this.changed,
-    this.spoken,
-  );
+    this.spoken, {
+    this.vocabulary,
+  });
   final String? wavId;
+
+  /// The current vocabulary, read again on every reconnect.
+  final List<VocabularyTerm> Function()? vocabulary;
   final SpeechTrack route;
   final SpeechRun config;
   final SpeechCloud cloud;
@@ -1225,6 +1235,7 @@ class _LiveTrack {
         config.profile,
         config.key!,
         route.format.sampleRate,
+        vocabulary: vocabulary?.call() ?? const [],
         (words, finalResult, until) {
           if (_aborted || _scope != scope || _socket == null) return;
           final rate = route.format.sampleRate;
