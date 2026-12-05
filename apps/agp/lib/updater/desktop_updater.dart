@@ -65,9 +65,10 @@ class DesktopUpdater extends ChangeNotifier {
            platform ?? (usePlatformDefault ? UpdatePlatform.current : null),
        current = current ?? currentAppVersion,
        installable = installable ?? isReleaseBuild,
+       // Private per-user folder in app support, never a shared temp path.
        workDirectory =
            workDirectory ??
-           Directory(p.join(Directory.systemTemp.path, 'duo-update')),
+           Directory(p.join(settingsDirectory.path, 'downloads')),
        _now = now ?? DateTime.now,
        _openFolder = openFolder ?? openUpdateFolder,
        _startHelper = startHelper ?? _startDetached;
@@ -131,6 +132,17 @@ class DesktopUpdater extends ChangeNotifier {
     UpdateStatus.downloading ||
     UpdateStatus.verifying ||
     UpdateStatus.installing => true,
+    _ => false,
+  };
+
+  /// Whether there's a release to offer or an update in progress, regardless
+  /// of "Later" and "Skip". Settings shows it inline.
+  bool get hasOffer => switch (_status) {
+    UpdateStatus.available ||
+    UpdateStatus.downloading ||
+    UpdateStatus.verifying ||
+    UpdateStatus.installing ||
+    UpdateStatus.manualInstall => _release != null,
     _ => false,
   };
 
@@ -386,7 +398,9 @@ class DesktopUpdater extends ChangeNotifier {
       _status = UpdateStatus.downloading;
       _progress = 0;
       _notify();
-      await folder.create(recursive: true);
+      await _preparePrivateFolder(folder);
+      await refuseLinkedPath(file.path, within: workDirectory.path);
+      if (await file.exists()) await file.delete();
       final digest = await _download(asset, file);
 
       _status = UpdateStatus.verifying;
@@ -416,7 +430,7 @@ class DesktopUpdater extends ChangeNotifier {
 
       _status = UpdateStatus.installing;
       _notify();
-      await _install(release, file);
+      await _install(release, file, digest);
     } on UpdateFailure catch (failure) {
       _fail(failure.message);
     } on FileSystemException catch (error) {
@@ -476,13 +490,32 @@ class DesktopUpdater extends ChangeNotifier {
     return digestSink.value.toString();
   }
 
-  Future<void> _install(UpdateRelease release, File archive) async {
+  /// Creates [folder] inside [workDirectory], private to this user, and
+  /// refuses links anywhere from [workDirectory] down.
+  Future<void> _preparePrivateFolder(Directory folder) async {
+    await refuseLinkedPath(workDirectory.path);
+    await workDirectory.create(recursive: true);
+    await restrictToOwner(workDirectory);
+    await refuseLinkedPath(folder.path, within: workDirectory.path);
+    await folder.create(recursive: true);
+    await restrictToOwner(folder);
+  }
+
+  Future<void> _install(
+    UpdateRelease release,
+    File archive,
+    String verifiedSha256,
+  ) async {
     final platform = this.platform!;
     final layout = this.layout;
+    // Hash and unpack through one open handle, so nothing can swap the file
+    // between the checksum and the install.
     final staged = await extractUpdateArchive(
       archive,
       layout.stagingDir,
       executableName: platform.executableName,
+      expectedSha256: verifiedSha256,
+      scratch: workDirectory,
     );
     // The archive is unpacked; free the space before the swap.
     await archive.delete();

@@ -1,7 +1,9 @@
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import 'update_release.dart';
@@ -65,43 +67,74 @@ final class InstallLayout {
 /// Unpacks a release archive into [target] and returns the folder that holds
 /// [executableName] (the archive root, or its single top-level folder).
 ///
+/// When [expectedSha256] is given, the archive is opened once, hashed through
+/// that handle, and unpacked from the same handle, so the bytes that were
+/// checked are the bytes that are used. A link at [archive] is refused.
+///
 /// Refuses entries that would land outside [target], absolute paths and
 /// links that point outside the archive.
 Future<Directory> extractUpdateArchive(
   File archive,
   Directory target, {
   required String executableName,
+  String? expectedSha256,
+  Directory? scratch,
 }) async {
-  if (await target.exists()) await target.delete(recursive: true);
-  await target.create(recursive: true);
   final name = archive.path.toLowerCase();
-  if (name.endsWith('.zip')) {
-    final input = InputFileStream(archive.path);
-    try {
-      await _writeEntries(ZipDecoder().decodeStream(input), target);
-    } finally {
-      await input.close();
-    }
-  } else if (name.endsWith('.tar.gz') || name.endsWith('.tgz')) {
-    final tar = File(
-      p.join(target.parent.path, '${p.basename(target.path)}.tar'),
-    );
-    try {
-      await archive.openRead().transform(gzip.decoder).pipe(tar.openWrite());
-      final input = InputFileStream(tar.path);
-      try {
-        await _writeEntries(TarDecoder().decodeStream(input), target);
-      } finally {
-        await input.close();
-      }
-    } finally {
-      if (await tar.exists()) await tar.delete();
-    }
-  } else {
+  final isZip = name.endsWith('.zip');
+  final isTarGz = name.endsWith('.tar.gz') || name.endsWith('.tgz');
+  if (!isZip && !isTarGz) {
     throw const UpdateFailure(
       UpdateFailureKind.invalid,
       'The update is not a .zip or .tar.gz file.',
     );
+  }
+  await refuseLinkedPath(archive.path, within: scratch?.path);
+  final handle = await archive.open();
+  try {
+    if (expectedSha256 != null) {
+      final actual = await _hashHandle(handle);
+      if (actual != expectedSha256.toLowerCase()) {
+        throw const UpdateFailure(
+          UpdateFailureKind.checksum,
+          'The update changed after it was checked, so Duo did not install '
+          'it.',
+        );
+      }
+    }
+    if (await target.exists()) await target.delete(recursive: true);
+    await target.create(recursive: true);
+    if (isZip) {
+      await handle.setPosition(0);
+      final input = InputFileStream.withFileHandle(_OpenFileHandle(handle));
+      await _writeEntries(ZipDecoder().decodeStream(input), target);
+    } else {
+      // Gunzip into a fresh private file and read it back through the same
+      // handle, never by path.
+      final temp = await (scratch ?? Directory.systemTemp).createTemp(
+        'duo-tar-',
+      );
+      await restrictToOwner(temp);
+      final tar = await File(p.join(temp.path, 'update.tar'))
+          .open(mode: FileMode.write);
+      try {
+        await handle.setPosition(0);
+        final sink = _HandleSink(tar);
+        final inflate = gzip.decoder.startChunkedConversion(sink);
+        await for (final chunk in _readChunks(handle)) {
+          inflate.add(chunk);
+        }
+        inflate.close();
+        await tar.setPosition(0);
+        final input = InputFileStream.withFileHandle(_OpenFileHandle(tar));
+        await _writeEntries(TarDecoder().decodeStream(input), target);
+      } finally {
+        await tar.close();
+        await temp.delete(recursive: true);
+      }
+    }
+  } finally {
+    await handle.close();
   }
   if (await File(p.join(target.path, executableName)).exists()) return target;
   final children = await target.list().toList();
@@ -113,6 +146,125 @@ Future<Directory> extractUpdateArchive(
     UpdateFailureKind.invalid,
     "The update doesn't contain $executableName.",
   );
+}
+
+/// SHA-256 of everything readable from [handle], from the start.
+Future<String> _hashHandle(RandomAccessFile handle) async {
+  await handle.setPosition(0);
+  final out = _DigestCapture();
+  final hasher = sha256.startChunkedConversion(out);
+  await for (final chunk in _readChunks(handle)) {
+    hasher.add(chunk);
+  }
+  hasher.close();
+  return out.value.toString();
+}
+
+Stream<Uint8List> _readChunks(RandomAccessFile handle) async* {
+  while (true) {
+    final chunk = await handle.read(1 << 20);
+    if (chunk.isEmpty) return;
+    yield chunk;
+  }
+}
+
+/// Throws when [path], or any folder between it and [within] (inclusive),
+/// is a symbolic link. Update files only live in Duo's own folders, so a
+/// link there means something redirected them. Folders above [within] belong
+/// to the system (some distributions link /home) and aren't checked.
+Future<void> refuseLinkedPath(String path, {String? within}) async {
+  var current = p.normalize(p.absolute(path));
+  final root = within == null ? null : p.normalize(p.absolute(within));
+  while (true) {
+    if (await FileSystemEntity.isLink(current)) {
+      throw UpdateFailure(
+        UpdateFailureKind.invalid,
+        'An update file or folder is a link ($current), so Duo refused to '
+        'use it.',
+      );
+    }
+    if (root == null || current == root || !p.isWithin(root, current)) return;
+    current = p.dirname(current);
+  }
+}
+
+/// Makes [dir] private to the current user on Linux (0700). Windows folders
+/// under the user profile are already private.
+Future<void> restrictToOwner(Directory dir) async {
+  if (Platform.isWindows) return;
+  final result = await Process.run('chmod', ['700', dir.path]);
+  if (result.exitCode != 0) {
+    throw UpdateFailure(
+      UpdateFailureKind.invalid,
+      "Duo couldn't make ${dir.path} private, so it stopped the update.",
+    );
+  }
+}
+
+/// Lets the archive package read from a file Duo already opened.
+class _OpenFileHandle extends AbstractFileHandle {
+  _OpenFileHandle(this._file) : _length = _file.lengthSync();
+
+  final RandomAccessFile _file;
+  final int _length;
+  int _position = 0;
+
+  @override
+  int get position => _position;
+
+  @override
+  set position(int value) {
+    if (value == _position) return;
+    _position = value;
+    _file.setPositionSync(value);
+  }
+
+  @override
+  int get length => _length;
+
+  @override
+  bool get isOpen => true;
+
+  // The caller owns the file and closes it.
+  @override
+  Future<void> close() async {}
+
+  @override
+  void closeSync() {}
+
+  @override
+  int readInto(Uint8List buffer, [int? length]) {
+    if (_file.positionSync() != _position) _file.setPositionSync(_position);
+    final size = _file.readIntoSync(buffer, 0, length);
+    _position += size;
+    return size;
+  }
+
+  @override
+  void writeFromSync(List<int> buffer, [int start = 0, int? end]) =>
+      throw UnsupportedError('Update archives are read-only.');
+}
+
+class _HandleSink implements Sink<List<int>> {
+  _HandleSink(this._file);
+
+  final RandomAccessFile _file;
+
+  @override
+  void add(List<int> data) => _file.writeFromSync(data);
+
+  @override
+  void close() {}
+}
+
+class _DigestCapture implements Sink<Digest> {
+  late Digest value;
+
+  @override
+  void add(Digest data) => value = data;
+
+  @override
+  void close() {}
 }
 
 Future<void> _writeEntries(Archive archive, Directory target) async {
@@ -190,7 +342,9 @@ final class UpdateHelperCommand {
 /// that runs it.
 ///
 /// The helper waits for [appPid] to exit, renames the install folder to its
-/// backup, renames [staged] into place, and starts the app. On failure it
+/// backup, renames [staged] into place, and starts the app. If the new app
+/// can't start or exits within [healthSeconds], it puts the backup back and
+/// starts the old version. On failure it
 /// renames the backup back and starts the old version. It writes one line to
 /// [result]: `ok <version>`, `rolled-back <reason>`, `cancelled <reason>` or
 /// `failed <reason>`.
@@ -203,6 +357,7 @@ Future<UpdateHelperCommand> writeUpdateHelper({
   required int appPid,
   bool windows = false,
   int timeoutSeconds = 600,
+  int healthSeconds = 15,
 }) async {
   await workDir.create(recursive: true);
   if (windows) {
@@ -224,6 +379,7 @@ Future<UpdateHelperCommand> writeUpdateHelper({
         version: version,
         result: result,
         timeoutSeconds: timeoutSeconds,
+        healthSeconds: healthSeconds,
       ),
     ], workingDirectory: workDir.path);
   }
@@ -238,6 +394,7 @@ Future<UpdateHelperCommand> writeUpdateHelper({
       version: version,
       result: result,
       timeoutSeconds: timeoutSeconds,
+      healthSeconds: healthSeconds,
     ),
   ], workingDirectory: workDir.path);
 }
@@ -249,6 +406,7 @@ List<String> windowsUpdateHelperArguments({
   required String version,
   required File result,
   int timeoutSeconds = 600,
+  int healthSeconds = 15,
 }) => [
   '-AppPid',
   '$appPid',
@@ -264,6 +422,8 @@ List<String> windowsUpdateHelperArguments({
   result.path,
   '-TimeoutSeconds',
   '$timeoutSeconds',
+  '-HealthSeconds',
+  '$healthSeconds',
 ];
 
 List<String> linuxUpdateHelperArguments({
@@ -273,6 +433,7 @@ List<String> linuxUpdateHelperArguments({
   required String version,
   required File result,
   int timeoutSeconds = 600,
+  int healthSeconds = 15,
 }) => [
   '$appPid',
   layout.installDir.path,
@@ -281,6 +442,7 @@ List<String> linuxUpdateHelperArguments({
   version,
   result.path,
   '$timeoutSeconds',
+  '$healthSeconds',
 ];
 
 /// Windows PowerShell 5.1 helper. ASCII only, so it reads the same with or
@@ -293,7 +455,8 @@ param(
   [Parameter(Mandatory = $true)][string]$Exe,
   [Parameter(Mandatory = $true)][string]$Version,
   [Parameter(Mandatory = $true)][string]$Result,
-  [int]$TimeoutSeconds = 600
+  [int]$TimeoutSeconds = 600,
+  [int]$HealthSeconds = 15
 )
 $ErrorActionPreference = 'Stop'
 
@@ -365,13 +528,31 @@ if (-not (Move-WithRetry $Staged $Install) -or -not (Test-Path -LiteralPath $Exe
   exit 4
 }
 
+# Start the new version and make sure it keeps running. One that can't start
+# or exits straight away (a crash, a missing DLL) is rolled back.
+$started = $false
+try {
+  $app = Start-Process -FilePath $Exe -WorkingDirectory (Split-Path -Parent $Exe) -PassThru
+  $started = ($HealthSeconds -le 0) -or -not $app.WaitForExit($HealthSeconds * 1000)
+} catch { }
+if (-not $started) {
+  Remove-Item -LiteralPath "$Staged.failed" -Recurse -Force -ErrorAction SilentlyContinue
+  Move-WithRetry $Install "$Staged.failed" | Out-Null
+  if (Move-WithRetry $Backup $Install) {
+    Write-Result 'rolled-back The new version did not start, so Duo went back to the old one.'
+  } else {
+    Write-Result "failed The new version did not start. The old version is in $Backup."
+  }
+  Start-Duo
+  exit 5
+}
+
 Write-Result "ok $Version"
-Start-Duo
 exit 0
 ''';
 
 /// Linux helper for the tarball install. Bash, because every desktop
-/// distribution ships it and `kill -0` with sub-second sleeps is simple.
+/// distribution ships it and `kill -0` and /proc make the checks simple.
 const String linuxUpdateHelper = r'''#!/bin/bash
 set -u
 pid=$1
@@ -381,18 +562,33 @@ exe=$4
 version=$5
 result=$6
 timeout=${7:-600}
+health=${8:-15}
 
 write_result() { printf '%s\n' "$1" > "$result" 2>/dev/null || true; }
 
 start_duo() {
   (
     cd "$(dirname "$exe")" || exit 0
-    if command -v setsid >/dev/null 2>&1; then
-      setsid "$exe" </dev/null >/dev/null 2>&1 &
-    else
-      nohup "$exe" </dev/null >/dev/null 2>&1 &
-    fi
+    nohup "$exe" </dev/null >/dev/null 2>&1 &
   )
+}
+
+# Starts the new version and checks it is still running after $health
+# seconds. A zombie counts as exited.
+launch_new() {
+  [ -x "$exe" ] || return 1
+  cd "$(dirname "$exe")" || return 1
+  nohup "$exe" </dev/null >/dev/null 2>&1 &
+  child=$!
+  cd / || true
+  [ "$health" -le 0 ] && return 0
+  end=$((SECONDS + health))
+  while [ "$SECONDS" -lt "$end" ]; do
+    state=$(awk '{print $3}' "/proc/$child/stat" 2>/dev/null)
+    if [ -z "$state" ] || [ "$state" = Z ]; then return 1; fi
+    sleep 0.2
+  done
+  return 0
 }
 
 move_with_retry() {
@@ -440,7 +636,18 @@ if ! move_with_retry "$staged" "$install" || [ ! -f "$exe" ]; then
   exit 4
 fi
 
+if ! launch_new; then
+  rm -rf -- "$staged.failed" 2>/dev/null
+  move_with_retry "$install" "$staged.failed" || true
+  if move_with_retry "$backup" "$install"; then
+    write_result 'rolled-back The new version did not start, so Duo went back to the old one.'
+  else
+    write_result "failed The new version did not start. The old version is in $backup."
+  fi
+  start_duo
+  exit 5
+fi
+
 write_result "ok $version"
-start_duo
 exit 0
 ''';

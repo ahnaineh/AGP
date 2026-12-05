@@ -16,6 +16,9 @@ class UpdateSettingsGroup extends StatelessWidget {
 
   static const Key checkButtonKey = ValueKey('update-check-button');
 
+  /// The inline offer: notes, progress, errors and install choices.
+  static const Key offerKey = ValueKey('update-settings-offer');
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: updater,
@@ -65,6 +68,14 @@ class UpdateSettingsGroup extends StatelessWidget {
                         child: const Text('Check for updates'),
                       ),
               ),
+              // Download progress, errors and the install choices also show
+              // here, because the Settings overlay covers the main window's
+              // banner.
+              if (u.release != null && u.hasOffer)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  child: _UpdateCard(u, inline: true),
+                ),
               SettingsSwitchRow(
                 label: 'Automatically check for updates',
                 helper: 'At most once a day, when Duo starts.',
@@ -94,15 +105,19 @@ class UpdateBanner extends StatelessWidget {
     listenable: updater,
     builder: (context, _) {
       if (!updater.bannerVisible) return const SizedBox.shrink();
-      return _UpdateCard(updater);
+      return _UpdateCard(updater, inline: false);
     },
   );
 }
 
 class _UpdateCard extends StatelessWidget {
-  const _UpdateCard(this.u);
+  const _UpdateCard(this.u, {required this.inline});
 
   final DesktopUpdater u;
+
+  /// Inside Settings: no shadow or border of its own, and no "Later",
+  /// which only hides the floating card.
+  final bool inline;
 
   @override
   Widget build(BuildContext context) {
@@ -151,7 +166,8 @@ class _UpdateCard extends StatelessWidget {
             alignment: WrapAlignment.end,
             spacing: 8,
             children: [
-              TextButton(onPressed: u.later, child: const Text('Close')),
+              if (!inline)
+                TextButton(onPressed: u.later, child: const Text('Close')),
               FilledButton.tonal(
                 onPressed: () => unawaited(u.openDownloadFolder()),
                 child: const Text('Open folder'),
@@ -169,7 +185,8 @@ class _UpdateCard extends StatelessWidget {
             onPressed: () => unawaited(u.skip()),
             child: const Text('Skip this version'),
           ),
-          TextButton(onPressed: u.later, child: const Text('Later')),
+          if (!inline)
+            TextButton(onPressed: u.later, child: const Text('Later')),
           FilledButton(
             onPressed: release.asset == null
                 ? null
@@ -181,21 +198,25 @@ class _UpdateCard extends StatelessWidget {
     };
     return Semantics(
       container: true,
-      liveRegion: true,
+      liveRegion: !inline,
       label: 'Duo ${release.version} is available',
       child: ConstrainedBox(
-        key: UpdateBanner.cardKey,
-        constraints: const BoxConstraints(maxWidth: 400),
+        key: inline ? UpdateSettingsGroup.offerKey : UpdateBanner.cardKey,
+        constraints: BoxConstraints(maxWidth: inline ? double.infinity : 400),
         child: Material(
-          color: tokens.surfaceElevated,
-          elevation: 6,
+          color: inline ? Colors.transparent : tokens.surfaceElevated,
+          elevation: inline ? 0 : 6,
           shadowColor: Colors.black26,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(tokens.radiusLg),
-            side: BorderSide(color: tokens.borderSubtle),
+            side: inline
+                ? BorderSide.none
+                : BorderSide(color: tokens.borderSubtle),
           ),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+            padding: inline
+                ? EdgeInsets.zero
+                : const EdgeInsets.fromLTRB(14, 12, 14, 10),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,

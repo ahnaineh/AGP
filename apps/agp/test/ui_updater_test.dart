@@ -193,7 +193,7 @@ void main() {
   );
 
   void size(WidgetTester tester) {
-    tester.view.physicalSize = const Size(1040, 460);
+    tester.view.physicalSize = const Size(1040, 760);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -219,11 +219,14 @@ void main() {
 
     expect(requested.first.host, 'api.github.com');
     expect(find.byKey(UpdateBanner.cardKey), findsOneWidget);
-    expect(find.text('Duo 0.2.0 is ready'), findsOneWidget);
-    expect(find.textContaining('Ctrl+K finds meetings'), findsOneWidget);
-    expect(find.text('Download & restart'), findsOneWidget);
+    expect(find.text('Duo 0.2.0 is ready'), findsNWidgets(2));
+    expect(find.textContaining('Ctrl+K finds meetings'), findsNWidgets(2));
+    // The banner and the Settings group both offer it; only the banner has
+    // "Later", because Later only hides the banner.
+    expect(find.byKey(UpdateSettingsGroup.offerKey), findsOneWidget);
+    expect(find.text('Download & restart'), findsNWidgets(2));
     expect(find.text('Later'), findsOneWidget);
-    expect(find.text('Skip this version'), findsOneWidget);
+    expect(find.text('Skip this version'), findsNWidgets(2));
     expect(find.text('Duo 0.2.0 is available.'), findsOneWidget);
     expect(find.textContaining('## '), findsNothing);
     await _capture(tester, 'update-available');
@@ -233,9 +236,10 @@ void main() {
     expect(find.byKey(UpdateBanner.cardKey), findsNothing);
     // Settings still offers it after "Later".
     expect(find.text('Duo 0.2.0 is available.'), findsOneWidget);
+    expect(find.byKey(UpdateSettingsGroup.offerKey), findsOneWidget);
   });
 
-  testWidgets('A download that fails its checksum is refused in the banner', (
+  testWidgets('A download started in Settings shows its refusal there', (
     tester,
   ) async {
     size(tester);
@@ -248,14 +252,26 @@ void main() {
       () => updater.status == UpdateStatus.available,
     );
 
+    // The Settings overlay covers the banner, so Settings must show the
+    // whole flow on its own.
+    await tester.tap(find.text('Later'));
+    await tester.pump();
+    expect(find.byKey(UpdateBanner.cardKey), findsNothing);
+    final inSettings = find.byKey(UpdateSettingsGroup.offerKey);
     await _tapAndWait(
       tester,
-      find.text('Download & restart'),
+      find.descendant(
+        of: inSettings,
+        matching: find.text('Download & restart'),
+      ),
       () => updater.error != null && !updater.busy,
     );
 
     expect(
-      find.textContaining("didn't match its published checksum"),
+      find.descendant(
+        of: inSettings,
+        matching: find.textContaining("didn't match its published checksum"),
+      ),
       findsOneWidget,
     );
     expect(updater.status, UpdateStatus.available);
@@ -278,7 +294,10 @@ void main() {
 
     await _tapAndWait(
       tester,
-      find.text('Skip this version'),
+      find.descendant(
+        of: find.byKey(UpdateBanner.cardKey),
+        matching: find.text('Skip this version'),
+      ),
       () => updater.skippedVersion == '0.2.0',
     );
     expect(find.byKey(UpdateBanner.cardKey), findsNothing);
