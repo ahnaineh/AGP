@@ -10,7 +10,7 @@ Everything you need to paste is in grey boxes. Sample meetings are in the repo, 
 
 | Need | For | How to get it |
 |---|---|---|
-| **Duo** for Linux or Windows | Everything | A build from the [Desktop validation workflow](https://github.com/ahnaineh/AGP/actions/workflows/desktop.yml) (see Part 1), or build from source as in the [README](../../README.md#2-download-and-run-the-app) |
+| **Duo** for Linux or Windows | Everything | The [latest release](https://github.com/ahnaineh/AGP/releases/latest): `duo-windows-x64.zip` or `duo-linux-x64.tar.gz` (see Part 1), or build from source as in the [README](../../README.md#2-download-and-run-the-app) |
 | **A chat model** (pick one) | Asking questions, summaries, Heads Up | An OpenRouter key, a ChatGPT plan (sign in, no key), an OpenAI, Gemini or Anthropic key, or a local model through Ollama or LM Studio |
 | **A copy of this repo** | The sample meetings | `git clone https://github.com/ahnaineh/AGP` or **Code → Download ZIP** on GitHub |
 | Speechmatics or Deepgram key *(optional)* | Recording with live transcript (Part 8) | Free trial keys on their sites |
@@ -23,7 +23,7 @@ We suggest `anthropic/claude-haiku-5.5` on OpenRouter. It is the model behind ou
 
 ## Part 1 · Install and open Duo (5 min)
 
-1. Sign in to GitHub, open the [Desktop validation workflow](https://github.com/ahnaineh/AGP/actions/workflows/desktop.yml), pick the newest green run on **main**, and download the artifact under **Artifacts**: **agp-windows-x64** or **agp-linux-x64**.
+1. Download `duo-windows-x64.zip` or `duo-linux-x64.tar.gz` from the [latest release](https://github.com/ahnaineh/AGP/releases/latest). If the release isn't there yet, sign in to GitHub, open the [Desktop validation workflow](https://github.com/ahnaineh/AGP/actions/workflows/desktop.yml), pick the newest green run on **main**, and download **agp-windows-x64** or **agp-linux-x64** under **Artifacts**.
    - **Linux:** extract it and run `./agp` from the extracted folder.
    - **Windows:** unzip the whole folder and run `agp.exe`. If SmartScreen appears, click **More info** → **Run anyway**. The build is not code-signed.
 2. Duo opens on **Ask**. You should see three setup cards: **Connect an AI model**, **Record a meeting** and **Or import a transcript**.

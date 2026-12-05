@@ -120,7 +120,7 @@ This page goes through the 13 criteria of the EECE 503P Application path. For ea
 | What a 5 asks for | Evidence | |
 |---|---|:---:|
 | A document showing the user's route through the main task | The [test walkthrough](../guide/test-walkthrough.md), from install to every feature, with prompts to paste and the answers to expect | ✅ |
-| A targeted test shown to catch a broken contract | Strict replay fails on any changed input. Deliberate mutation tests (a key check broken on purpose, the test going red, then green after revert) are being added ⏳ | ◐ |
+| A targeted test shown to catch a broken contract | Strict replay fails on any changed input. Three key checks were broken on purpose, and each time a targeted test went red, then green after revert. One backup check isn't caught on its own yet, and that is stated. [Mutation tests](../../eval/results/2026-12-05-mutation-tests/README.md) | ✅ |
 | Valid workflows still pass after a change; naming cleaned up | The regenerated recordings replay exactly on all six runs. CI covers every package. The product is named Duo, while the code still uses `agp`, as the README says. | ✅ |
 
 ## 13. Reproducibility and report
