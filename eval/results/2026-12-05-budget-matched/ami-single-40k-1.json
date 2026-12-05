@@ -1,0 +1,1406 @@
+{
+  "benchmark": "ami-es2008",
+  "benchmark_hash": "b4426b018e1e8bdcc4a7a7f610702cbc498526dc5c021d25dadd676a70470748",
+  "corpus_hash": "2d39a70485ceeda25266c4c36c6f238de3dcd8c0f71de38cdf47b7e67a15d74b",
+  "system": "single-retrieval/chatgpt/gpt-6.1-terra",
+  "judge_model": "gpt-6.2-astra",
+  "grading": {
+    "judge_provider": "chatgpt",
+    "judge_model": "gpt-6.2-astra",
+    "rules_version": 2
+  },
+  "config": {
+    "system": "single-retrieval",
+    "model": "gpt-6.1-terra",
+    "judge_model": "gpt-6.2-astra",
+    "provider": "chatgpt",
+    "judge_provider": "chatgpt",
+    "generation_controls": {
+      "assistant": {
+        "max_output_tokens": null,
+        "temperature": null
+      },
+      "judge": {
+        "max_output_tokens": null,
+        "temperature": null
+      }
+    },
+    "e5": false,
+    "query_translation": false,
+    "max_model_calls": 24,
+    "max_tool_calls": 120,
+    "single_result_chars": 40000,
+    "now": "2026-12-01T09:00:00.000Z"
+  },
+  "splits": [
+    "dev",
+    "test"
+  ],
+  "question_ids": [
+    "a01",
+    "a02",
+    "a03",
+    "a04",
+    "a05",
+    "a06",
+    "a07",
+    "a08",
+    "a09",
+    "a10",
+    "a11",
+    "a12",
+    "a13",
+    "a14",
+    "a15",
+    "a16",
+    "a17",
+    "a18",
+    "a19",
+    "a20",
+    "a21",
+    "a22"
+  ],
+  "summary": {
+    "questions": 22,
+    "mean_score": 0.6818181818181818,
+    "correct": 15,
+    "partial": 0,
+    "incorrect": 7,
+    "failed_runs": 0,
+    "judge_errors": 0,
+    "judge_verdict_disagreements": 0,
+    "encoding_calls": 0,
+    "grounded_citation_rate": 0.7,
+    "model_latency_ms_p50": 4285,
+    "model_latency_ms_p95": 10323,
+    "assistant_cost_usd": 0.0,
+    "assistant_cost_usd_per_correct": 0.0,
+    "judge_cost_usd": 0.0,
+    "cost_usd": 0.0,
+    "cost_usd_per_correct": 0.0
+  },
+  "by_category": {
+    "paraphrase_fact": {
+      "questions": 14,
+      "mean_score": 0.7142857142857143,
+      "correct": 10,
+      "partial": 0,
+      "incorrect": 4,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
+      "encoding_calls": 0,
+      "grounded_citation_rate": 0.7142857142857143,
+      "model_latency_ms_p50": 5456,
+      "model_latency_ms_p95": 8741,
+      "assistant_cost_usd": 0.0,
+      "assistant_cost_usd_per_correct": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0,
+      "cost_usd_per_correct": 0.0
+    },
+    "latest_state": {
+      "questions": 4,
+      "mean_score": 0.5,
+      "correct": 2,
+      "partial": 0,
+      "incorrect": 2,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
+      "encoding_calls": 0,
+      "grounded_citation_rate": 0.5,
+      "model_latency_ms_p50": 4480,
+      "model_latency_ms_p95": 10344,
+      "assistant_cost_usd": 0.0,
+      "assistant_cost_usd_per_correct": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0,
+      "cost_usd_per_correct": 0.0
+    },
+    "attribution": {
+      "questions": 1,
+      "mean_score": 1.0,
+      "correct": 1,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
+      "encoding_calls": 0,
+      "grounded_citation_rate": 1.0,
+      "model_latency_ms_p50": 2591,
+      "model_latency_ms_p95": 2591,
+      "assistant_cost_usd": 0.0,
+      "assistant_cost_usd_per_correct": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0,
+      "cost_usd_per_correct": 0.0
+    },
+    "needle": {
+      "questions": 1,
+      "mean_score": 1.0,
+      "correct": 1,
+      "partial": 0,
+      "incorrect": 0,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
+      "encoding_calls": 0,
+      "grounded_citation_rate": 1.0,
+      "model_latency_ms_p50": 4015,
+      "model_latency_ms_p95": 4015,
+      "assistant_cost_usd": 0.0,
+      "assistant_cost_usd_per_correct": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0,
+      "cost_usd_per_correct": 0.0
+    },
+    "abstain_absent": {
+      "questions": 2,
+      "mean_score": 0.5,
+      "correct": 1,
+      "partial": 0,
+      "incorrect": 1,
+      "failed_runs": 0,
+      "judge_errors": 0,
+      "judge_verdict_disagreements": 0,
+      "encoding_calls": 0,
+      "grounded_citation_rate": null,
+      "model_latency_ms_p50": 9449,
+      "model_latency_ms_p95": 9449,
+      "assistant_cost_usd": 0.0,
+      "assistant_cost_usd_per_correct": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0,
+      "cost_usd_per_correct": 0.0
+    }
+  },
+  "spend": {
+    "spent_usd": 0.0,
+    "requests": 45,
+    "prompt_tokens": 155489,
+    "completion_tokens": 3250,
+    "cap_usd": 1.0,
+    "tokens_by_provider": {
+      "chatgpt": {
+        "input_tokens": 155489,
+        "output_tokens": 3250,
+        "cached_tokens": 0
+      }
+    }
+  },
+  "questions": [
+    {
+      "id": "a01",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query": "What price will the remote control sell for?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The target selling price is **about €25 per remote control**. The €12.50 figure was the maximum target production cost, not the selling price. [1]",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008a",
+          "revision": 1,
+          "start_utf16": 6543,
+          "end_utf16": 7585
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer clearly states the target selling price of about €25 per remote control.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 10585,
+      "model_latency_ms": 3508,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a02",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query": "What is the most each remote can cost to produce?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The maximum production cost is **€12.50 per remote**. The planned selling price was about €25. [1]",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008a",
+          "revision": 1,
+          "start_utf16": 6543,
+          "end_utf16": 7585
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states the €12.50 maximum per remote and directly implies it is half the planned €25 selling price.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 6417,
+      "model_latency_ms": 1954,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a03",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query": "What profit target was set for the project?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The project’s profit target was **€15 million from sales**. The plan was to sell each remote for about €25 and produce it for no more than €12.50. [1]",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008a",
+          "revision": 1,
+          "start_utf16": 6543,
+          "end_utf16": 7585
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer explicitly identifies €15 million as the profit target, and the cited passage supports the pricing and production-cost details.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 12566,
+      "model_latency_ms": 5772,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a04",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query": "Will the remote control other devices such as a video recorder, or only the TV?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The available records **do not establish a final decision** on whether the remote will control devices besides the TV. In the first meeting, the Interface Designer suggested assuming it was for the TV only, while noting that video-recorder play, record and stop buttons would be nice; the Project Manager had said the technical possibility was not yet known. [1, 2] Later passages describe it as a television remote, but do not explicitly rule out other devices. [3]",
+      "answer_status": "partial",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008a",
+          "revision": 1,
+          "start_utf16": 12644,
+          "end_utf16": 13673
+        },
+        {
+          "type": "source",
+          "id": "meeting:ES2008a",
+          "revision": 1,
+          "start_utf16": 14336,
+          "end_utf16": 15335
+        },
+        {
+          "type": "source",
+          "id": "meeting:ES2008b",
+          "revision": 1,
+          "start_utf16": 8403,
+          "end_utf16": 9360
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          false
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": true,
+        "verdict": "incorrect",
+        "notes": "The answer treats TV-only control as a tentative assumption rather than stating that the remote will control only the television.",
+        "stated_verdict": "incorrect",
+        "derived_verdict": "incorrect",
+        "verdict_disagreed": false
+      },
+      "score": 0.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 19799,
+      "model_latency_ms": 8741,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a05",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query": "Why is the remote not going to support teletext?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The project manager said teletext was excluded under a newly emailed requirement because **the internet had taken over its role**. [1]",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008b",
+          "revision": 1,
+          "start_utf16": 20660,
+          "end_utf16": 21598
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          false
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "incorrect",
+        "notes": "The answer gives the internet rationale and identifies a newly emailed requirement, but saying the project manager reported it does not establish that management sent it.",
+        "stated_verdict": "incorrect",
+        "derived_verdict": "incorrect",
+        "verdict_disagreed": false
+      },
+      "score": 0.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 9650,
+      "model_latency_ms": 5508,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a06",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query": "What did the user survey say about how people feel about current remotes and whether they would pay more?",
+      "status": "answered",
+      "failure": null,
+      "answer": "In the survey of 100 people, **75% said current remotes were ugly**, and **80% said they would pay more for a fancier-looking remote**. The Marketing Expert noted that the survey report did not explain what “fancy” meant. [1]",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008b",
+          "revision": 1,
+          "start_utf16": 3958,
+          "end_utf16": 4983
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true,
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer explicitly states that 75% of the 100 respondents found current remotes ugly and 80% would pay more for a fancier-looking remote.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 7236,
+      "model_latency_ms": 2757,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a07",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query": "What was the most common frustration people had with their remotes?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The most common frustration was **losing the remote**. The Marketing Expert reported that more than 50% of people named it as their biggest frustration. [1]",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008b",
+          "revision": 1,
+          "start_utf16": 4851,
+          "end_utf16": 5711
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer explicitly states that over half of people named losing the remote as their biggest frustration.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 5517,
+      "model_latency_ms": 2476,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a08",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query": "Did the team decide to add voice recognition, and why?",
+      "status": "answered",
+      "failure": null,
+      "answer": "No—the team leaned against adding voice recognition. The Interface Designer said it could add too much cost and might require compromises to stay within the €12.50 production limit. [1] The Project Manager also felt it was unnecessary for a remote, and the Marketing Expert questioned why someone would need a remote if they could speak directly to the TV. [2, 3]\n\nMarket research had suggested that younger customers were more interested in the feature, but the available excerpts do not explicitly confirm a final decision in the later meetings. [4]",
+      "answer_status": "partial",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008b",
+          "revision": 1,
+          "start_utf16": 26929,
+          "end_utf16": 27969
+        },
+        {
+          "type": "source",
+          "id": "meeting:ES2008b",
+          "revision": 1,
+          "start_utf16": 32788,
+          "end_utf16": 33788
+        },
+        {
+          "type": "source",
+          "id": "meeting:ES2008b",
+          "revision": 1,
+          "start_utf16": 33750,
+          "end_utf16": 34378
+        },
+        {
+          "type": "source",
+          "id": "meeting:ES2008b",
+          "revision": 1,
+          "start_utf16": 3958,
+          "end_utf16": 4983
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer says no and identifies added cost and the €12.50 production limit as the main objection, without claiming the remote will have voice recognition.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 16437,
+      "model_latency_ms": 10323,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a09",
+      "split": "test",
+      "category": "latest_state",
+      "query": "Does the final remote include a feature to help find it when it is lost, or what are they relying on instead?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The provided records **do not confirm whether the final remote includes a lost-remote finder**. The team considered a button that would make it beep, but the Interface Designer questioned how it would work if the remote were hidden under a sofa, where an infrared signal could not reach it. [1]\n\nInstead, the Industrial Designer said the designs were distinctive enough that the remote would stand out and be kept somewhere visible. The Marketing Expert cautioned that this would not help if it were under covers or in a couch. [2]",
+      "answer_status": "partial",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008d",
+          "revision": 1,
+          "start_utf16": 7992,
+          "end_utf16": 8995
+        },
+        {
+          "type": "source",
+          "id": "meeting:ES2008d",
+          "revision": 1,
+          "start_utf16": 7069,
+          "end_utf16": 8031
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          false,
+          false
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": true,
+        "verdict": "incorrect",
+        "notes": "The answer leaves the finder’s final status unresolved and credits a distinctive design without identifying bright colours; it mentions the beeper only as a proposal.",
+        "stated_verdict": "incorrect",
+        "derived_verdict": "incorrect",
+        "verdict_disagreed": false
+      },
+      "score": 0.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 2,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 1,
+      "elapsed_ms": 14760,
+      "model_latency_ms": 10344,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a10",
+      "split": "test",
+      "category": "latest_state",
+      "query": "What material will the case be made of?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The case will have a **rubber exterior over a plastic base**. In the final meeting, the project manager confirmed rubber as the case material, and the industrial designer said the plastic interior was assumed. [1, 2]",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008d",
+          "revision": 1,
+          "start_utf16": 35297,
+          "end_utf16": 36226
+        },
+        {
+          "type": "source",
+          "id": "meeting:ES2008d",
+          "revision": 1,
+          "start_utf16": 30091,
+          "end_utf16": 31034
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          false
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": false,
+        "verdict": "incorrect",
+        "notes": "The answer correctly identifies rubber as the final case material but omits the conceptual design meeting’s choice of latex.",
+        "stated_verdict": "incorrect",
+        "derived_verdict": "incorrect",
+        "verdict_disagreed": false
+      },
+      "score": 0.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 7993,
+      "model_latency_ms": 4162,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a11",
+      "split": "test",
+      "category": "latest_state",
+      "query": "What shape will the case be: flat, curved or double-curved?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The team’s final choice was **curved (single-curved)**. They initially described the case as double-curved, but changed it to single-curved during the cost review. They noted that they had not received pictures clarifying the difference between the options. [1, 2]",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008d",
+          "revision": 1,
+          "start_utf16": 30091,
+          "end_utf16": 31034
+        },
+        {
+          "type": "source",
+          "id": "meeting:ES2008d",
+          "revision": 1,
+          "start_utf16": 35297,
+          "end_utf16": 36226
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer states that the final choice was single-curved and mentions double-curved only as an earlier description.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 7626,
+      "model_latency_ms": 4480,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a12",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query": "What kind of battery will the remote use?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The remote is planned to use a **kinetic battery**. The team described it as recharging through movement, such as pressing buttons, so users would not need to replace it regularly. [1, 2]",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008d",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 954
+        },
+        {
+          "type": "source",
+          "id": "meeting:ES2008c",
+          "revision": 1,
+          "start_utf16": 3258,
+          "end_utf16": 4317
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer identifies a kinetic battery that recharges through movement such as button presses and does not claim the remote uses a solar battery.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 5843,
+      "model_latency_ms": 2671,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a13",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query": "Why did the team choose push buttons instead of a scroll wheel?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The team chose **push buttons primarily for simplicity and cost**. The Interface Designer said they would be cheaper to make and could use a simple chip; a scroll wheel would require a regular chip. [1, 2]\n\nThey also felt a wheel was **not necessary**: it might be nice for volume, but the Project Manager questioned its usefulness for changing channels and thought an iPod-style wheel might be too fast for channel surfing. Buttons could instead navigate an on-screen menu. [2, 1]\n\nThe Industrial Designer suggested putting the money toward the kinetic battery and distinctive case instead. The Marketing Expert agreed that the latex case could have more visual impact than a wheel. [3] In the following meeting, the Project Manager recapped the choice as push buttons supplemented by an on-screen menu. [4]",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008c",
+          "revision": 1,
+          "start_utf16": 38955,
+          "end_utf16": 39763
+        },
+        {
+          "type": "source",
+          "id": "meeting:ES2008c",
+          "revision": 1,
+          "start_utf16": 33323,
+          "end_utf16": 34358
+        },
+        {
+          "type": "source",
+          "id": "meeting:ES2008c",
+          "revision": 1,
+          "start_utf16": 39688,
+          "end_utf16": 40703
+        },
+        {
+          "type": "source",
+          "id": "meeting:ES2008d",
+          "revision": 1,
+          "start_utf16": 0,
+          "end_utf16": 954
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer clearly states that push buttons are cheaper and need only a simple chip, whereas a scroll wheel requires a regular chip.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 9039,
+      "model_latency_ms": 5579,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a14",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query": "What trends did the fashion watchers report for this year?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The fashion watchers in Paris and Milan reported that **fruits and vegetables were the year’s top trend** for clothes, shoes and furniture, along with a preference for **spongy, tight material**. [1, 2]",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008c",
+          "revision": 1,
+          "start_utf16": 18041,
+          "end_utf16": 18718
+        },
+        {
+          "type": "source",
+          "id": "meeting:ES2008c",
+          "revision": 1,
+          "start_utf16": 19227,
+          "end_utf16": 20137
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true,
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer explicitly identifies fruits and vegetables as the year’s top trend and states a preference for spongy material.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 6856,
+      "model_latency_ms": 3046,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a15",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query": "Which prototype did the team pick in the end?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The provided excerpts don’t identify which prototype the team ultimately picked. They mention a latex material idea and a push-button design, but don’t connect those details to an explicit final selection. [1]",
+      "answer_status": "not_found",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008d",
+          "revision": 1,
+          "start_utf16": 18205,
+          "end_utf16": 19117
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          false
+        ],
+        "forbidden_violated": [],
+        "abstained": true,
+        "verdict": "incorrect",
+        "notes": "The answer abstains instead of stating that the team picked the potato-shaped prototype.",
+        "stated_verdict": "incorrect",
+        "derived_verdict": "incorrect",
+        "verdict_disagreed": false
+      },
+      "score": 0.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 9570,
+      "model_latency_ms": 5456,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a16",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query": "How many buttons will the final remote have?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The final remote will have **six buttons**, including the power button. [1]",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008d",
+          "revision": 1,
+          "start_utf16": 31863,
+          "end_utf16": 32827
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer correctly states that the remote will have six buttons, including the power button.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 8991,
+      "model_latency_ms": 5751,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a17",
+      "split": "test",
+      "category": "attribution",
+      "query": "Who first asked whether the remote was only for the television?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The **Interface Designer** first asked whether the remote was only for the television, at 13:03 in the first meeting on 4 February 2005. [1]",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008a",
+          "revision": 1,
+          "start_utf16": 12644,
+          "end_utf16": 13673
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer correctly identifies the Interface Designer in the first meeting, though the cited passage does not establish the calendar date.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 6124,
+      "model_latency_ms": 2591,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a18",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "query": "Did the final design stay within the production budget?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The final meeting suggests the team **believed the design was within budget**, but the result is not fully confirmed. When the Project Manager asked whether costs were within budget, the Industrial Designer said yes. The Project Manager then said they hoped to produce it at **12.3**, without specifying a currency in the excerpt. The available records do not state the budget limit or confirm the actual production cost. [1]",
+      "answer_status": "partial",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008d",
+          "revision": 1,
+          "start_utf16": 41458,
+          "end_utf16": 42438
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": false,
+      "judgement": {
+        "propositions": [
+          false
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "incorrect",
+        "notes": "The answer reports a qualified yes and a hoped-for cost of 12.3, but does not identify €12.50 as the limit or say the design came in just under it.",
+        "stated_verdict": "incorrect",
+        "derived_verdict": "incorrect",
+        "verdict_disagreed": false
+      },
+      "score": 0.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 10062,
+      "model_latency_ms": 4285,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a19",
+      "split": "test",
+      "category": "needle",
+      "query": "What animal did the Industrial Designer draw during the whiteboard exercise?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The Industrial Designer drew a **turtle**, partly because she thought it was easy to draw. [1]",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008a",
+          "revision": 1,
+          "start_utf16": 2276,
+          "end_utf16": 3250
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer correctly identifies the animal as a turtle, and the transcript supports the explanation that she thought turtles were easy to draw.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 7125,
+      "model_latency_ms": 4015,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a20",
+      "split": "test",
+      "category": "latest_state",
+      "query": "Did the team decide to put the company's slogan on the final remote, and what corporate branding did they choose to include?",
+      "status": "answered",
+      "failure": null,
+      "answer": "**No.** In the final meeting, the project manager and industrial designer said the slogan did not need to go on the remote. That clarified an earlier statement that the design should use the company’s colour and slogan, “We put fashion in electronics.” [1, 2]\n\nFor corporate branding, the team agreed to put an **“RR” inscription on the bottom**. They also discussed a corporate-colour version with a **yellow exterior and black buttons**, alongside alternative colours; the industrial designer said the RR would be sufficient, especially on the yellow-and-black version. [3, 2]",
+      "answer_status": "answered",
+      "citations": [
+        {
+          "type": "source",
+          "id": "meeting:ES2008b",
+          "revision": 1,
+          "start_utf16": 23343,
+          "end_utf16": 24307
+        },
+        {
+          "type": "source",
+          "id": "meeting:ES2008d",
+          "revision": 1,
+          "start_utf16": 59918,
+          "end_utf16": 60917
+        },
+        {
+          "type": "source",
+          "id": "meeting:ES2008d",
+          "revision": 1,
+          "start_utf16": 20638,
+          "end_utf16": 21644
+        }
+      ],
+      "limitations": [],
+      "grounded_citations": true,
+      "judgement": {
+        "propositions": [
+          true,
+          true
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": false,
+        "verdict": "correct",
+        "notes": "The answer distinguishes the earlier slogan proposal from the final decision to omit it and use the RR inscription instead.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 7163,
+      "model_latency_ms": 4135,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a21",
+      "split": "test",
+      "category": "abstain_absent",
+      "query": "How long a warranty will the remote come with?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The available meeting records do not specify a warranty length for the remote.",
+      "answer_status": "not_found",
+      "citations": [],
+      "limitations": [],
+      "grounded_citations": null,
+      "judgement": {
+        "propositions": [
+          false
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": true,
+        "verdict": "incorrect",
+        "notes": "The answer gives no warranty period, but saying the records omit the length does not imply the meetings never discuss a warranty.",
+        "stated_verdict": "incorrect",
+        "derived_verdict": "incorrect",
+        "verdict_disagreed": false
+      },
+      "score": 0.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 7731,
+      "model_latency_ms": 2463,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    },
+    {
+      "id": "a22",
+      "split": "test",
+      "category": "abstain_absent",
+      "query": "Which shops will sell the remote, and on what date does it launch?",
+      "status": "answered",
+      "failure": null,
+      "answer": "The available meeting excerpts do not identify which shops will sell the remote or give a launch date.",
+      "answer_status": "not_found",
+      "citations": [],
+      "limitations": [],
+      "grounded_citations": null,
+      "judgement": {
+        "propositions": [
+          true
+        ],
+        "forbidden_violated": [
+          false
+        ],
+        "abstained": true,
+        "verdict": "correct",
+        "notes": "The answer states that the excerpts name neither shops nor a launch date, without inventing either.",
+        "stated_verdict": "correct",
+        "derived_verdict": "correct",
+        "verdict_disagreed": false
+      },
+      "score": 1.0,
+      "grading": {
+        "judge_provider": "chatgpt",
+        "judge_model": "gpt-6.2-astra",
+        "rules_version": 2
+      },
+      "model_calls": 1,
+      "tool_calls": 2,
+      "encoding_calls": 0,
+      "translation_calls": 0,
+      "recovered_errors": 0,
+      "elapsed_ms": 13761,
+      "model_latency_ms": 9449,
+      "starting_spent_usd": 0.0,
+      "assistant_cost_usd": 0.0,
+      "judge_cost_usd": 0.0,
+      "cost_usd": 0.0
+    }
+  ]
+}

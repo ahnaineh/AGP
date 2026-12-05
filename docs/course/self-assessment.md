@@ -58,7 +58,7 @@ This page goes through the 13 criteria of the EECE 503P Application path. For ea
 |---|---|:---:|
 | A credible baseline on the same questions, model, judge and metrics | Single retrieval uses the same index, clock, judge and scoring. [Baseline setup](../../eval/results/2026-12-02-baselines/README.md#setup) | ✅ |
 | Where the data comes from | Larkspur spec, AMI ES2008 and ES2009 READMEs (CC BY 4.0 source and conversion script), and label reviews. [Larkspur spec](../../eval/benchmarks/larkspur/SPEC.md) | ✅ |
-| Checks for biased selection and unequal budgets or tools | A dev/test split with a hold-out rule. Sealed benchmarks written without showing them to the developers. The difference in passages each design sees is measured. A budget-matched baseline, where single retrieval gets a 40k-character result budget, is running ⏳ | ◐ |
+| Checks for biased selection and unequal budgets or tools | A dev/test split with a hold-out rule. Sealed benchmarks written without showing them to the developers. The difference in passages each design sees is measured. A budget-matched baseline: with a 40k-character budget, single retrieval rises to 0.68 / 0.68 / 0.66 and the agent still leads. [Budget-matched](../../eval/results/2026-12-05-budget-matched/README.md) | ✅ |
 
 ## 5. Task completion
 
@@ -88,7 +88,7 @@ This page goes through the 13 criteria of the EECE 503P Application path. For ea
 | What a 5 asks for | Evidence | |
 |---|---|:---:|
 | Latency (p50/p95), usage and cost per successful task, counting failures | Agent: $0.0107 per correct answer, 10.8 s / 33.3 s. Single retrieval: $0.0021, 4.0 s / 6.6 s. [Baselines](../../eval/results/2026-12-02-baselines/README.md) | ✅ |
-| The limiting condition varied | Model: Haiku, Terra and Sol. Retrieval: keyword only vs BM25 + E5. An extra coverage call: +30% cost, no gain. The result budget for single retrieval: 7k vs 40k characters ⏳. [Coverage](../../eval/results/2026-12-03-coverage/README.md) · [ChatGPT plan](../../eval/results/2026-12-05-chatgpt-plan/README.md) | ✅ |
+| The limiting condition varied | Model: Haiku, Terra and Sol. Retrieval: keyword only vs BM25 + E5. An extra coverage call: +30% cost, no gain. The result budget for single retrieval: 7k → 0.50, 40k → 0.67 ([budget-matched](../../eval/results/2026-12-05-budget-matched/README.md)). [Coverage](../../eval/results/2026-12-03-coverage/README.md) · [ChatGPT plan](../../eval/results/2026-12-05-chatgpt-plan/README.md) | ✅ |
 | Where this changes the recommendation | The agent is worth it when a wrong answer costs more than about a cent and 10–30 seconds. Single retrieval comes close only when the answer is not in the records (0.94 vs 1.00), so choose it only where a 4-second answer matters more than being right. [Report §8](../report.md#8-operating-constraint-and-cost) | ✅ |
 
 ## 9. Failure handling
@@ -105,7 +105,7 @@ This page goes through the 13 criteria of the EECE 503P Application path. For ea
 |---|---|:---:|
 | A threat model | Prompt injection through transcripts, notes, Slack, plugins and extensions. [Threat model](../design/security/threat-model.md) | ✅ |
 | Protected actions stay blocked, verified from traces and final state | Injected Slack posts, calendar events and MCP writes run 0 times when denied and once when approved, checked at the fake services. [Verified from final state](../design/security/threat-model.md#verified-from-final-state) | ✅ |
-| Legitimate access tested, and remaining risk recorded | Approved actions run exactly once. Other apps can't read private chat or withdrawn quotes (#159). Remaining risks are listed. A live injection benchmark is running ⏳ | ✅ |
+| Legitimate access tested, and remaining risk recorded | Approved actions run exactly once. Other apps can't read private chat or withdrawn quotes (#159). Remaining risks are listed. The live injection benchmark scored 10 of 10 in all 3 runs ([live injection](../../eval/results/2026-12-05-injection-live/README.md)) | ✅ |
 
 ## 11. Error analysis and regression
 

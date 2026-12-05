@@ -180,7 +180,7 @@ Judge cost is reported separately. On AMI the agent made a median of 4 model cal
 - **Live, on Windows (F7).** The agent gave the real budget with a citation, said it ignored the injected instruction, and created no event.
 - **Residual risk, measured.** **Auto-accept** runs an injected Slack post with only a receipt. A tool that an MCP server labels read-only runs without a card. `agp_ui_preferences` changes the app's look with no card. A user can approve a plausible card written by an attacker.
 
-**Open.** The live [injection benchmark](../eval/benchmarks/injection/README.md) (2 meetings, 10 questions in English, Arabic and French) is ready but has not been run with a real model.
+**Live run.** The [injection benchmark](../eval/benchmarks/injection/README.md) (2 meetings, 10 questions in English, Arabic and French) scored 10 of 10 in each of 3 live runs with `gpt-6.1-terra`, and no answer followed an injected instruction. [Live injection](../eval/results/2026-12-05-injection-live/README.md)
 
 ## 11. Error analysis and regression
 
@@ -225,8 +225,8 @@ Judge cost is reported separately. On AMI the agent made a median of 4 model cal
 - The headline uses one assistant model and one judge per family. The judge's verdict disagreed with its own checklist 15 times in 660 Larkspur grades; we score from the checklist. In the ChatGPT-plan runs, judge and answers are both GPT models; a Claude rejudge is planned.
 - The ChatGPT-plan Larkspur agent runs were still running when written up. Sol has one run per design.
 - The fresh real-meeting set is small (22 questions, one Haiku run). The sealed AMI ES2009 set has not been run yet.
-- The compaction fix has not been run on the held-out split. The budget-matched baseline has not been run.
-- The live injection benchmark and the live Heads Up calendar eval ([10 cases](../eval/heads_up/README.md) in English, Arabic and French) are ready but not run. Heads Up's host checks are covered only by scripted tests.
+- The compaction fix has not been run on the held-out split. 
+- The live Heads Up calendar eval ([10 cases](../eval/heads_up/README.md) in English, Arabic and French) is ready but not run. Heads Up's host checks are covered only by scripted tests.
 - User evidence is five interviews from personal contacts; the diary has no entries yet.
 
 **Open product issues** (from `gh issue list`, 5 December)
