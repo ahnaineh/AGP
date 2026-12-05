@@ -101,6 +101,11 @@ class ChatView extends StatefulWidget {
     'chat-stream-column',
   );
 
+  /// The Ask header's "New question" button.
+  static const ValueKey<String> newQuestionKey = ValueKey<String>(
+    'chat-new-question',
+  );
+
   @override
   State<ChatView> createState() => ChatViewState();
 }
@@ -689,6 +694,10 @@ class ChatViewState extends State<ChatView> {
     final theme = Theme.of(context);
     final horizontalPad = MediaQuery.sizeOf(context).width < 480 ? 14.0 : 24.0;
     final hasMorePages = !_bookmarksOnly && totalTurnCount > _visibleTurnCount;
+    // New question has something to clear once there is a conversation, a
+    // meeting scope or the saved-answers view.
+    final canStartOver =
+        totalTurnCount > 0 || _scopedMeetingId != null || _bookmarksOnly;
 
     return Material(
       color: tokens.canvas,
@@ -702,7 +711,7 @@ class ChatViewState extends State<ChatView> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // Minimal header: only when it has something to show.
-                if (_bookmarksOnly ||
+                if (canStartOver ||
                     _readingRunIds != null ||
                     (_inspector != null && !desk) ||
                     bookmarkCount > 0) ...[
@@ -775,6 +784,19 @@ class ChatViewState extends State<ChatView> {
                                 });
                                 widget.onEvidenceOpenChanged?.call(false);
                               },
+                            ),
+                          ),
+                        if (canStartOver)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: TextButton.icon(
+                              key: ChatView.newQuestionKey,
+                              style: TextButton.styleFrom(
+                                foregroundColor: tokens.textSecondary,
+                              ),
+                              icon: const Icon(Icons.add_rounded, size: 16),
+                              label: const Text('New question'),
+                              onPressed: startNewChat,
                             ),
                           ),
                       ],
@@ -2004,7 +2026,6 @@ class _ReplyModelButtonState extends State<_ReplyModelButton> {
   @override
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
-    final theme = Theme.of(context);
     final answer = widget.answer;
     final id = answer['model'] as String;
     final agent = LiveProvider.values
@@ -2032,15 +2053,18 @@ class _ReplyModelButtonState extends State<_ReplyModelButton> {
         ?count('recoveredErrors', 'recovered mistake'),
       ].join('\n'),
       constraints: const BoxConstraints(maxWidth: 320),
-      child: TextButton(
-        onPressed: () => _tooltip.currentState?.ensureTooltipVisible(),
-        style: TextButton.styleFrom(
-          foregroundColor: tokens.textMuted,
-          textStyle: theme.textTheme.labelMedium,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-          minimumSize: const Size(0, 32),
+      // The raw model id stays out of the footer: it shows on hover, and a
+      // click or Enter pins the same details open.
+      child: Semantics(
+        button: true,
+        label: 'Model details: $model',
+        excludeSemantics: true,
+        child: IconButton(
+          onPressed: () => _tooltip.currentState?.ensureTooltipVisible(),
+          icon: const Icon(Icons.info_outline_rounded, size: 18),
+          color: tokens.textMuted,
+          visualDensity: VisualDensity.compact,
         ),
-        child: Text(model, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
     );
   }

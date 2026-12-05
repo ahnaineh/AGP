@@ -893,7 +893,10 @@ class _DesktopShellState extends State<DesktopShell>
           openMemory: () => _selectDestination(AgpDestination.memory),
           openSettings: _openSettings,
           openConnections: _openConnections,
-          showBookmarks: () => _openBookmarkFromSidebar(''),
+          showBookmarks: _showSavedAnswers,
+          themeMode: widget.uiPreferences.preferences.themeMode,
+          setThemeMode: (mode) =>
+              unawaited(widget.uiPreferences.setThemeMode(mode)),
           startRecording: controls == null || controls.canStop
               ? null
               : _startRecordingFromFind,
@@ -1041,7 +1044,7 @@ class _DesktopShellState extends State<DesktopShell>
     });
   }
 
-  void _openBookmarkFromSidebar(String turnId) {
+  void _showSavedAnswers() {
     _selectDestination(AgpDestination.chat);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -1273,32 +1276,17 @@ class _DesktopShellState extends State<DesktopShell>
     return meetings.values.toList();
   }
 
-  List<AgpBookmarkItem> _sidebarBookmarks() {
-    final timelineTurns = c.timeline.whereType<SavedTurn>().toList();
-    final turns = timelineTurns.length > c.turns.length
-        ? timelineTurns
-        : c.turns;
-    return turns
-        .where((turn) => turn.bookmarked)
-        .toList()
-        .reversed
-        .take(5)
-        .map(
-          (turn) => AgpBookmarkItem(
-            turnId: turn.runId,
-            title: turn.question.trim().isEmpty
-                ? 'Saved answer'
-                : turn.question.trim(),
-          ),
-        )
-        .toList();
-  }
-
   List<AgpRecentMeetingItem> _sidebarRecentMeetings() {
     final capture = widget.capture;
     final activeId = capture?.activeMeetingId;
     final transcribingId = _speech?.jobRecording;
-    return _libraryMeetings.take(5).map((meeting) {
+    // Newest first, the same order as the Meetings list.
+    final newest = _libraryMeetings
+      ..sort((a, b) {
+        final date = b.startedAt.compareTo(a.startedAt);
+        return date == 0 ? a.id.compareTo(b.id) : date;
+      });
+    return newest.take(5).map((meeting) {
       final state = activeId == recordingIdForMeeting(meeting)
           ? capture?.controls.state
           : null;
@@ -1413,17 +1401,11 @@ class _DesktopShellState extends State<DesktopShell>
                       collapsed: prefs.sidebarCollapsed,
                       onToggleCollapsed: () =>
                           unawaited(widget.uiPreferences.toggleSidebar()),
-                      bookmarks: _sidebarBookmarks(),
-                      onOpenBookmark: _openBookmarkFromSidebar,
                       recentMeetings: _sidebarRecentMeetings(),
                       onOpenMeeting: (id) =>
                           unawaited(_openMeetingFromSidebar(id)),
-                      onImportText: c.busy ? null : _import,
                       onAskOrFind: () => unawaited(_openFind()),
                       capture: widget.capture,
-                      themeMode: prefs.themeMode,
-                      onThemeModeChanged: (mode) =>
-                          unawaited(widget.uiPreferences.setThemeMode(mode)),
                     ),
                     bottomBar: widget.capture == null
                         ? null
@@ -1524,7 +1506,6 @@ class _DesktopShellState extends State<DesktopShell>
                                             ? null
                                             : _recordMeeting,
                                         onAct: act,
-                                        showImportButton: false,
                                         highlightedSourceId:
                                             _highlightedSourceId,
                                         highlightedRevision:

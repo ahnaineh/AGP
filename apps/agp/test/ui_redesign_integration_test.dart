@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:agp/ui/shell/agp_sidebar.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/main.dart';
+import 'package:agp/ui/chat/chat_view.dart';
 import 'package:agp/ui/preferences/ui_preferences.dart';
 import 'package:agp/ui/preferences/ui_preferences_store.dart';
+import 'package:agp/ui/settings/privacy_data_section.dart';
 import 'package:agp/ui/settings/settings_overlay.dart';
 import 'package:agp/ui/theme/agp_palettes.dart';
 import 'package:agp/ui/theme/agp_theme_tokens.dart';
@@ -160,9 +162,9 @@ void main() {
         tester.view.physicalSize = size;
         await tester.pumpAndSettle();
 
-        // Chat destination
+        // Chat destination. Import moved out of the sidebar to Meetings.
         await tapNav('Ask');
-        expect(find.text('Import text'), findsOneWidget);
+        expect(find.text('Import text'), findsNothing);
         expect(find.byType(AlertDialog), findsNothing);
 
         // Meetings destination
@@ -171,6 +173,7 @@ void main() {
           find.text('Find exact words across transcripts'),
           findsOneWidget,
         );
+        // The Meetings header now carries Import at every width.
         expect(find.text('Import text'), findsOneWidget);
         expect(find.byType(AlertDialog), findsNothing);
 
@@ -209,6 +212,87 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.widgetWithText(TextField, 'Ask a question or follow up'),
+        findsOneWidget,
+      );
+
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'items moved out of the sidebar stay reachable from their new homes',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 900);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final env = await openWorkspace(tester);
+      await tester.runAsync<void>(() => env.controller.seedSynthetic());
+      final prefs = UiPreferencesStore.inMemory();
+      addTearDown(prefs.dispose);
+      await tester.pumpWidget(
+        AgpApp(controller: env.controller, uiPreferences: prefs),
+      );
+      await tester.pumpAndSettle();
+
+      Finder inSidebar(Finder finder) =>
+          find.descendant(of: find.byType(AgpSidebar), matching: finder);
+      Future<void> ctrlK(String query) async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).last, query);
+        await tester.pumpAndSettle();
+      }
+
+      // The sidebar is Record/Ask or find, the three destinations, recent
+      // meetings and Settings: nothing else.
+      expect(inSidebar(find.text('Import text')), findsNothing);
+      expect(inSidebar(find.text('Saved answers')), findsNothing);
+      expect(inSidebar(find.text('On this device')), findsNothing);
+      expect(inSidebar(find.byIcon(Icons.lock_outline_rounded)), findsNothing);
+      expect(
+        inSidebar(find.byIcon(Icons.brightness_auto_outlined)),
+        findsNothing,
+      );
+
+      // Import: the Meetings header and Ctrl+K.
+      await tester.tap(inSidebar(find.text('Meetings')));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextButton, 'Import text'), findsOneWidget);
+      await ctrlK('import');
+      expect(find.text('Import a meeting'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      // Saved answers: Ctrl+K opens the saved view in Ask.
+      await ctrlK('bookmarked');
+      await tester.tap(find.text('Show bookmarked answers'));
+      await tester.pumpAndSettle();
+      expect(find.text('Saved answers'), findsOneWidget);
+
+      // New question: visible in the Ask header and leaves the saved view.
+      await tester.tap(find.byKey(ChatView.newQuestionKey));
+      await tester.pumpAndSettle();
+      expect(find.text('Saved answers'), findsNothing);
+
+      // Theme: Ctrl+K Switch theme.
+      await ctrlK('theme');
+      await tester.tap(find.text('Switch theme'));
+      await tester.pumpAndSettle();
+      expect(prefs.preferences.themeMode, ThemeMode.light);
+
+      // "On this device": the top of Settings › Privacy & data.
+      await tester.tap(inSidebar(find.text('Settings')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Privacy & data').first);
+      await tester.pumpAndSettle();
+      expect(find.byType(OnThisDeviceNote), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp(r'^On this device\. Recordings')),
         findsOneWidget,
       );
 

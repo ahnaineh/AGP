@@ -1711,14 +1711,20 @@ void main() {
     await tester.tap(copy);
     expect(copied, 'Example reply');
 
-    final earlier = find.text('earlier-model');
-    final current = find.text('current-offline-model-with-a-long-identifier');
-    expect(Theme.of(tester.element(earlier)).brightness, Brightness.dark);
     const earlierDetails =
         'openai / earlier-model\n2 model calls\n11 tool calls';
     const currentDetails =
         'openai / current-offline-model-with-a-long-identifier'
         '\n2 model calls\n3 tool calls\n1 recovered mistake';
+    // The raw model id lives only in the details tooltip now.
+    expect(find.text('earlier-model'), findsNothing);
+    Finder detailsIcon(String details) => find.descendant(
+      of: find.byTooltip(details),
+      matching: find.byIcon(Icons.info_outline_rounded),
+    );
+    final earlier = detailsIcon(earlierDetails);
+    final current = detailsIcon(currentDetails);
+    expect(Theme.of(tester.element(earlier)).brightness, Brightness.dark);
     expect(find.text(earlierDetails), findsNothing);
     await tester.ensureVisible(earlier);
     await tester.tap(earlier);

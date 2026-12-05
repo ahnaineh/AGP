@@ -13,20 +13,6 @@ import '../theme/agp_theme_tokens.dart';
 /// Top-level workspace destinations presented in [AgpSidebar].
 enum AgpDestination { chat, meetings, memory, settings }
 
-/// Lightweight summary of a bookmarked chat turn shown in the sidebar.
-@immutable
-class AgpBookmarkItem {
-  const AgpBookmarkItem({
-    required this.turnId,
-    required this.title,
-    this.subtitle,
-  });
-
-  final String turnId;
-  final String title;
-  final String? subtitle;
-}
-
 /// Lightweight summary of a recent meeting shown in the sidebar.
 @immutable
 class AgpRecentMeetingItem {
@@ -61,18 +47,13 @@ class AgpSidebar extends StatefulWidget {
     this.collapsed = false,
     this.onToggleCollapsed,
     this.compact,
-    this.bookmarks = const <AgpBookmarkItem>[],
-    this.onOpenBookmark,
     this.recentMeetings = const <AgpRecentMeetingItem>[],
     this.onOpenMeeting,
-    this.onImportText,
     this.onAskOrFind,
     this.capture,
     this.captureController,
     this.audioPopoverOpen,
     this.onToggleAudioPopover,
-    this.themeMode = ThemeMode.system,
-    this.onThemeModeChanged,
   });
 
   static const double expandedWidth = 248.0;
@@ -87,12 +68,8 @@ class AgpSidebar extends StatefulWidget {
   /// Overrides responsive narrow/desktop layout detection when non-null.
   final bool? compact;
 
-  final List<AgpBookmarkItem> bookmarks;
-  final ValueChanged<String>? onOpenBookmark;
-
   final List<AgpRecentMeetingItem> recentMeetings;
   final ValueChanged<String>? onOpenMeeting;
-  final VoidCallback? onImportText;
 
   /// Opens the find palette (same as Ctrl+K, or ⌘K on macOS). Hidden when
   /// null.
@@ -110,9 +87,6 @@ class AgpSidebar extends StatefulWidget {
   /// [AudioPopover] automatically via [OverlayPortal].
   final bool? audioPopoverOpen;
   final VoidCallback? onToggleAudioPopover;
-
-  final ThemeMode themeMode;
-  final ValueChanged<ThemeMode>? onThemeModeChanged;
 
   @override
   State<AgpSidebar> createState() => _AgpSidebarState();
@@ -176,24 +150,6 @@ class _AgpSidebarState extends State<AgpSidebar> {
       });
     }
   }
-
-  ThemeMode _nextThemeMode(ThemeMode current) => switch (current) {
-    ThemeMode.system => ThemeMode.light,
-    ThemeMode.light => ThemeMode.dark,
-    ThemeMode.dark => ThemeMode.system,
-  };
-
-  IconData _themeModeIcon(ThemeMode mode) => switch (mode) {
-    ThemeMode.system => Icons.brightness_auto_outlined,
-    ThemeMode.light => Icons.light_mode_outlined,
-    ThemeMode.dark => Icons.dark_mode_outlined,
-  };
-
-  String _themeModeTooltip(ThemeMode mode) => switch (mode) {
-    ThemeMode.system => 'Theme: System (click to switch to Light)',
-    ThemeMode.light => 'Theme: Light (click to switch to Dark)',
-    ThemeMode.dark => 'Theme: Dark (click to switch to System)',
-  };
 
   @override
   Widget build(BuildContext context) {
@@ -339,8 +295,6 @@ class _AgpSidebarState extends State<AgpSidebar> {
                         ),
                       ),
                     ),
-                  if (widget.onThemeModeChanged != null)
-                    _buildThemeCycleButton(tokens, compact: true),
                   if (_hasCapture) ...[
                     const SizedBox(width: 6),
                     CompositedTransformTarget(
@@ -377,19 +331,6 @@ class _AgpSidebarState extends State<AgpSidebar> {
                         selected: widget.selected == destination,
                         shortcut: _shortcuts[destination],
                         onTap: () => widget.onSelectDestination(destination),
-                      ),
-                    ],
-                    if (widget.onImportText != null) ...[
-                      const SizedBox(width: 4),
-                      _buildCompactNavChip(
-                        context,
-                        tokens: tokens,
-                        order: 5.0,
-                        label: 'Import text',
-                        icon: Icons.note_add_outlined,
-                        selectedIcon: Icons.note_add_outlined,
-                        selected: false,
-                        onTap: widget.onImportText!,
                       ),
                     ],
                   ],
@@ -498,47 +439,20 @@ class _AgpSidebarState extends State<AgpSidebar> {
               ),
             ),
 
-            if (collapsed) ...[
-              if (widget.onImportText != null) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  child: Divider(height: 1, color: tokens.borderSubtle),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: _buildDesktopNavItem(
-                    context,
-                    tokens: tokens,
-                    order: 5.0,
-                    label: 'Import text',
-                    icon: Icons.note_add_outlined,
-                    selectedIcon: Icons.note_add_outlined,
-                    selected: false,
-                    collapsed: true,
-                    onTap: widget.onImportText!,
-                  ),
-                ),
-              ],
-              const Spacer(),
-            ] else
+            if (collapsed)
+              const Spacer()
+            else
               Expanded(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _buildRecentMeetingsSection(context, tokens),
-                      const SizedBox(height: 14),
-                      _buildBookmarksSection(context, tokens),
-                    ],
+                    children: [_buildRecentMeetingsSection(context, tokens)],
                   ),
                 ),
               ),
 
-            // Pinned bottom: Settings, theme, and where data lives.
+            // Pinned bottom: Settings.
             Container(
               decoration: BoxDecoration(
                 border: Border(
@@ -546,75 +460,9 @@ class _AgpSidebarState extends State<AgpSidebar> {
                 ),
               ),
               padding: EdgeInsets.fromLTRB(pad, 8, pad, 8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (collapsed) ...[
-                    navItem(AgpDestination.settings, 4.0),
-                    if (widget.onThemeModeChanged != null) ...[
-                      const SizedBox(height: 4),
-                      _buildThemeCycleButton(tokens, compact: false),
-                    ],
-                  ] else
-                    Row(
-                      children: [
-                        Expanded(child: navItem(AgpDestination.settings, 4.0)),
-                        if (widget.onThemeModeChanged != null) ...[
-                          const SizedBox(width: 4),
-                          _buildThemeCycleButton(tokens, compact: false),
-                        ],
-                      ],
-                    ),
-                  const SizedBox(height: 4),
-                  _buildOnDeviceNote(context, tokens, collapsed: collapsed),
-                ],
-              ),
+              child: navItem(AgpDestination.settings, 4.0),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildOnDeviceNote(
-    BuildContext context,
-    AgpThemeTokens tokens, {
-    required bool collapsed,
-  }) {
-    final theme = Theme.of(context);
-    const message =
-        'Recordings, transcripts, notes and memory are stored on this '
-        'computer. Text is sent to your AI provider only when a feature needs '
-        'it, such as answering a question.';
-    return Tooltip(
-      message: message,
-      child: Semantics(
-        label: 'On this device. $message',
-        excludeSemantics: true,
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: collapsed ? 0 : 10,
-            vertical: 4,
-          ),
-          child: Row(
-            mainAxisAlignment: collapsed
-                ? MainAxisAlignment.center
-                : MainAxisAlignment.start,
-            children: [
-              Icon(Icons.lock_outline_rounded, size: 14, color: tokens.success),
-              if (!collapsed) ...[
-                const SizedBox(width: 7),
-                Text(
-                  'On this device',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: tokens.textSecondary,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ],
-          ),
         ),
       ),
     );
@@ -725,30 +573,6 @@ class _AgpSidebarState extends State<AgpSidebar> {
               : Icons.keyboard_double_arrow_left_rounded,
           size: 16,
           color: tokens.textMuted,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildThemeCycleButton(
-    AgpThemeTokens tokens, {
-    required bool compact,
-  }) {
-    return ExcludeFocus(
-      child: IconButton(
-        tooltip: _themeModeTooltip(widget.themeMode),
-        onPressed: () =>
-            widget.onThemeModeChanged?.call(_nextThemeMode(widget.themeMode)),
-        visualDensity: VisualDensity.compact,
-        constraints: BoxConstraints.tightFor(
-          width: compact ? 30 : 34,
-          height: compact ? 30 : 34,
-        ),
-        padding: EdgeInsets.zero,
-        icon: Icon(
-          _themeModeIcon(widget.themeMode),
-          size: 17,
-          color: tokens.textSecondary,
         ),
       ),
     );
@@ -902,62 +726,6 @@ class _AgpSidebarState extends State<AgpSidebar> {
     return tile;
   }
 
-  Widget _buildBookmarksSection(BuildContext context, AgpThemeTokens tokens) {
-    final theme = Theme.of(context);
-    final items = widget.bookmarks;
-    if (items.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Saved answers',
-                  style: _sectionStyle(theme, tokens),
-                ),
-              ),
-              if (items.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 1,
-                  ),
-                  decoration: BoxDecoration(
-                    color: tokens.surfaceSubtle,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    '${items.length}',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: tokens.textSecondary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        for (var i = 0; i < items.length; i++)
-          FocusTraversalOrder(
-            order: NumericFocusOrder(10.0 + i),
-            child: _buildQuickAccessRow(
-              context,
-              tokens: tokens,
-              icon: Icons.bookmark_outline_rounded,
-              title: items[i].title,
-              subtitle: items[i].subtitle,
-              onTap: widget.onOpenBookmark == null
-                  ? null
-                  : () => widget.onOpenBookmark!(items[i].turnId),
-            ),
-          ),
-      ],
-    );
-  }
-
   Widget _buildRecentMeetingsSection(
     BuildContext context,
     AgpThemeTokens tokens,
@@ -1015,48 +783,6 @@ class _AgpSidebarState extends State<AgpSidebar> {
                     : () => widget.onOpenMeeting!(recent[i].meetingId),
               ),
             ),
-        if (widget.onImportText != null) ...[
-          const SizedBox(height: 6),
-          FocusTraversalOrder(
-            order: const NumericFocusOrder(5.0),
-            child: Material(
-              color: Colors.transparent,
-              borderRadius: BorderRadius.circular(tokens.radiusSm),
-              child: InkWell(
-                onTap: widget.onImportText,
-                borderRadius: BorderRadius.circular(tokens.radiusSm),
-                hoverColor: tokens.surfaceHover,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 7,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.note_add_outlined,
-                        size: 15,
-                        color: tokens.accent,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Import text',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: tokens.accent,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
       ],
     );
   }
