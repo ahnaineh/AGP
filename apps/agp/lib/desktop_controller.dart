@@ -31,6 +31,7 @@ import 'desktop_route_consent.dart';
 import 'desktop_synthesis.dart';
 import 'desktop_usage.dart';
 import 'export/desktop_report.dart';
+import 'subtitle_import.dart';
 import 'transcript_limits.dart';
 import 'ui/preferences/ui_preferences_store.dart';
 import 'ui/preferences/ui_preferences_tool.dart';
@@ -1923,6 +1924,69 @@ class DesktopController extends ChangeNotifier {
       revision == 1
           ? MeetingActivityKind.transcriptImported
           : MeetingActivityKind.transcriptRevised,
+    );
+    await refresh();
+    await selectMeeting(meeting);
+  });
+
+  /// Saves subtitle turns as a new meeting, one timed transcript passage per
+  /// turn, with each cue's time kept for citations.
+  Future<void> importSubtitles({
+    required Meeting meeting,
+    required List<SubtitleTurn> turns,
+  }) => withFinalizedSourceBatch(() async {
+    if (busy || deletingMeeting) {
+      throw StateError('Wait for current workspace work to finish.');
+    }
+    if (turns.isEmpty) throw ArgumentError('The subtitle file has no text.');
+    if (await memory.hasMeetingId(meeting.id)) {
+      throw ArgumentError('This meeting already exists.');
+    }
+    final now = DateTime.now().toUtc();
+    final inputs = <SourceInput>[];
+    for (final (index, turn) in turns.indexed) {
+      if (!transcriptFits(turn.text)) {
+        throw ArgumentError(transcriptAdmissionMessage);
+      }
+      // Zero-padded so passages sharing a start time keep file order.
+      final sourceId =
+          'subtitles/${meeting.id}/${(index + 1).toString().padLeft(6, '0')}';
+      inputs.add(
+        SourceInput(
+          eventId: 'ingest/$sourceId',
+          sourceId: sourceId,
+          revision: 1,
+          kind: SourceKind.transcript,
+          content: turn.text,
+          recordedAt: meeting.startedAt.add(
+            Duration(milliseconds: turn.startMs),
+          ),
+          ingestedAt: now,
+          finalized: true,
+          meetingId: meeting.id,
+          speakerLabel: turn.speaker,
+          attribution: turn.speaker == null ? 'unknown' : 'provider_attributed',
+          startMs: turn.startMs,
+          endMs: turn.endMs,
+          wordTimings: [
+            for (final cue in turn.cues)
+              (
+                startChar: cue.startChar,
+                endChar: cue.endChar,
+                startMs: cue.startMs,
+                endMs: cue.endMs,
+              ),
+          ],
+        ),
+      );
+    }
+    await memory.ingestMeetingSource(meeting, inputs.first);
+    for (final input in inputs.skip(1)) {
+      await memory.ingest(input);
+    }
+    await _recordTranscriptActivity(
+      inputs.first,
+      MeetingActivityKind.transcriptImported,
     );
     await refresh();
     await selectMeeting(meeting);

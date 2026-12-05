@@ -873,6 +873,7 @@ final class _DesktopMeetingRecordsPageState
 String _audioTrackName(RecordingAudioTrack track) {
   final name = switch (track.run.trackId) {
     'microphone' => 'Microphone',
+    'imported' => 'Imported file',
     'playbackStream' =>
       defaultTargetPlatform == TargetPlatform.windows
           ? 'System audio'

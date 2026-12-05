@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show min;
 
 import 'package:agp_agent/agp_agent.dart';
 import 'package:crypto/crypto.dart';
@@ -287,6 +288,33 @@ class DesktopHeadsUp extends ChangeNotifier {
     } catch (_) {
       issue = 'Heads-up storage is unavailable. Recording can continue.';
       notifyListeners();
+    }
+  }
+
+  /// Reviews an imported transcript as if it had just been spoken, feeding
+  /// [turns] in order as the queue drains so none are dropped. Stops when
+  /// Heads Up is off, has no model connection, or another meeting starts.
+  Future<void> reviewTranscript(
+    List<FinalizedSpeechTurn> turns, {
+    DateTime? frameZeroAt,
+  }) async {
+    if (turns.isEmpty) return;
+    final meeting = turns.first.meetingId;
+    var next = 0;
+    while (next < turns.length && !_closed) {
+      if (!enabled || connection() == null) return;
+      final room = _pendingCap - _pending.length;
+      if (room > 0) {
+        final end = min(turns.length, next + room);
+        acceptFinalizedTurns(
+          turns.sublist(next, end),
+          frameZeroAt: next == 0 ? frameZeroAt : null,
+        );
+        next = end;
+      }
+      if (_meeting != meeting || _routeChanged) return;
+      await drain();
+      if (_meeting != meeting || _routeChanged || issue != null) return;
     }
   }
 
