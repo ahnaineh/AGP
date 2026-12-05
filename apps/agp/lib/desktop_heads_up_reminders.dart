@@ -163,12 +163,28 @@ extension HeadsUpReminders on DesktopHeadsUp {
   /// Items that came back while the app was open, oldest first.
   List<HeadsUpReminder> get reminders => List.unmodifiable(_resurfaced);
 
+  /// The reminders nobody has shown yet, oldest first. Each is returned
+  /// once, so a pop-up mounted after a reminder fired still shows it, and a
+  /// remounted one does not repeat it.
+  List<HeadsUpReminder> takeReminders() {
+    final fresh = [
+      for (final reminder in _resurfaced)
+        if (reminder.seq > _reminderDelivered) reminder,
+    ];
+    if (fresh.isNotEmpty) _reminderDelivered = fresh.last.seq;
+    return fresh;
+  }
+
   /// Checks reminders every [every] while the app is open, with or without
   /// a recording. Safe to call more than once.
+  ///
+  /// The first pass runs after the current event, never inside the caller's
+  /// build or initState. Reminders it finds wait in [takeReminders] until a
+  /// pop-up shows them.
   void startReminders({Duration every = const Duration(minutes: 1)}) {
     if (_closed || _reminderTimer != null) return;
     _reminderTimer = Timer.periodic(every, (_) => unawaited(checkReminders()));
-    unawaited(checkReminders());
+    Timer.run(() => unawaited(checkReminders()));
   }
 
   void _stopReminders() {
@@ -216,6 +232,11 @@ extension HeadsUpReminders on DesktopHeadsUp {
         )) {
           final item = DesktopHeadsUp._read(row['payload'] as String);
           if (item.dismissed || isResting(item)) continue;
+          // Marking the action itself done stops its deadline too.
+          if (headsUpFacts(item)?['item'] case final String source) {
+            final action = _item(source);
+            if (action != null && itemState(action).done) continue;
+          }
           final times = headsUpDeadlineTimes(headsUpFacts(item) ?? const {});
           if (times == null) continue;
           final stage = !at.isBefore(times.overdue)

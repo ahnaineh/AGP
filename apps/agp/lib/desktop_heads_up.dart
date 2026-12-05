@@ -149,6 +149,8 @@ class DesktopHeadsUp extends ChangeNotifier {
     try {
       db.execute('''
         PRAGMA busy_timeout = 1000;
+        -- Deleted meetings are overwritten on disk, not just unlinked.
+        PRAGMA secure_delete = ON;
         CREATE TABLE IF NOT EXISTS options (id INTEGER PRIMARY KEY, enabled INTEGER);
         CREATE TABLE IF NOT EXISTS calendar_options (
           id INTEGER PRIMARY KEY, timezone TEXT NOT NULL
@@ -294,6 +296,7 @@ class DesktopHeadsUp extends ChangeNotifier {
   bool _checkingReminders = false;
   final _resurfaced = <HeadsUpReminder>[];
   int _reminderSeq = 0;
+  int _reminderDelivered = 0;
 
   void acceptFinalizedTurns(
     List<FinalizedSpeechTurn> turns, {

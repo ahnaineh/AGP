@@ -66,8 +66,9 @@ class HeadsUpPopupStack extends StatefulWidget {
   });
 
   /// Items that came back (deadline, reminder, snooze, upcoming meeting).
-  /// They pop up whether or not a meeting is recording. Only ones that
-  /// arrive after the stack is built show.
+  /// They pop up whether or not a meeting is recording. Pass
+  /// `DesktopHeadsUp.takeReminders` so each shows once, including ones that
+  /// fired before the stack was built.
   final List<HeadsUpReminder> Function()? reminders;
 
   /// Marks a resurfaced item done. Null hides the button.
@@ -107,7 +108,7 @@ class _HeadsUpPopupStackState extends State<HeadsUpPopupStack> {
 
   /// Why each resurfaced card is showing, by item ID.
   final _reasons = <String, HeadsUpResurface>{};
-  int _reminderSeq = -1;
+  int _reminderSeq = 0;
 
   @override
   void initState() {
@@ -143,18 +144,14 @@ class _HeadsUpPopupStackState extends State<HeadsUpPopupStack> {
     final current = {for (final item in items) item.id: item};
     final returned = <HeadsUpChange>[];
     try {
-      final reminders = widget.reminders?.call() ?? const [];
-      final last = reminders.lastOrNull?.seq ?? 0;
-      if (_reminderSeq < 0) {
-        _reminderSeq = last;
-      } else {
-        for (final reminder in reminders) {
-          if (reminder.seq <= _reminderSeq) continue;
-          _reasons[reminder.item.id] = reminder.reason;
-          returned.removeWhere((r) => r.item.id == reminder.item.id);
-          returned.add((item: reminder.item, updated: false));
-        }
-        _reminderSeq = last > _reminderSeq ? last : _reminderSeq;
+      // Reminders that fired before this stack was built still show.
+      for (final reminder
+          in widget.reminders?.call() ?? const <HeadsUpReminder>[]) {
+        if (reminder.seq <= _reminderSeq) continue;
+        _reminderSeq = reminder.seq;
+        _reasons[reminder.item.id] = reminder.reason;
+        returned.removeWhere((r) => r.item.id == reminder.item.id);
+        returned.add((item: reminder.item, updated: false));
       }
     } catch (_) {
       // Reminders are best effort.

@@ -437,7 +437,10 @@ class _DesktopShellState extends State<DesktopShell>
     _headsUp.addListener(_refreshHeadsUpOverlay);
     // Deadline nudges, reminders and "Before your meeting" run whenever the
     // app is open, with or without a recording.
-    _headsUp.startReminders();
+    // After the first frame, so the pop-up stack is mounted first.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _headsUp.startReminders();
+    });
     c.addListener(_headsUp.providerChanged);
     if (widget.reopenWorkspace != null) {
       _retention = DesktopRetention(
@@ -1089,7 +1092,7 @@ class _DesktopShellState extends State<DesktopShell>
         unawaited(_openHeadsUp(item.meetingId, calendarItemId: item.id)),
     onDismiss: (item) => _changeHeadsUp(() => _headsUp.dismiss(item, true)),
     onHide: (item) => _changeHeadsUp(() => _headsUp.markSeen([item])),
-    reminders: () => _headsUp.reminders,
+    reminders: _headsUp.takeReminders,
     onDone: (item) => _changeHeadsUp(() => _headsUp.markDone(item, true)),
     onSnooze: (item) => _changeHeadsUp(
       () => _headsUp.snooze(item, DateTime.now().add(const Duration(hours: 1))),
@@ -1138,7 +1141,14 @@ class _DesktopShellState extends State<DesktopShell>
     });
     if (ended != null) {
       // Deadlines and unanswered questions, once the last turns are in.
-      unawaited(_headsUp.finishMeeting(ended));
+      // The capture host starts speech finalization right after this
+      // notification; finishMeeting waits for it before wrapping up.
+      unawaited(
+        _headsUp.finishMeeting(
+          ended,
+          untilTranscribed: () async => _speech?.wait(),
+        ),
+      );
       final messenger = ScaffoldMessenger.of(context);
       messenger.showSnackBar(
         SnackBar(

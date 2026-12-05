@@ -295,7 +295,7 @@ void main() {
           listenable: detector,
           meeting: () => null,
           items: detector.items,
-          reminders: () => detector.reminders,
+          reminders: detector.takeReminders,
           onOpen: (_) {},
           onDone: finished.add,
           onSnooze: (_) {},
@@ -314,6 +314,44 @@ void main() {
     await tester.pump();
     expect(finished.single.id, item.id);
     expect(find.byType(HeadsUpPopupCard), findsNothing);
+  });
+
+  testWidgets('reminders found before the pop-ups mount still show once', (
+    tester,
+  ) async {
+    var now = DateTime.utc(2026, 12, 8, 9);
+    final detector = DesktopHeadsUp(
+      workspace,
+      connection: () => null,
+      clock: () => now,
+    );
+    final item = detector.debugInsert(_newKinds[2]);
+    detector.remindAt(item, now.subtract(const Duration(minutes: 1)));
+    // The scheduler's first pass never runs inside the caller's frame.
+    detector.startReminders(every: const Duration(hours: 1));
+    expect(detector.reminders, isEmpty);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.runAsync(detector.checkReminders);
+    expect(detector.reminders, hasLength(1));
+
+    Widget stack(Key key) => _app(
+      HeadsUpPopupStack(
+        key: key,
+        listenable: detector,
+        meeting: () => null,
+        items: detector.items,
+        reminders: detector.takeReminders,
+        onOpen: (_) {},
+      ),
+    );
+    await tester.pumpWidget(stack(const ValueKey(1)));
+    expect(find.text('HEADS UP · REMINDER · DEADLINE'), findsOneWidget);
+    // A remounted stack does not repeat it.
+    await tester.pumpWidget(stack(const ValueKey(2)));
+    expect(find.byType(HeadsUpPopupCard), findsNothing);
+    await tester.pump(const Duration(seconds: 9));
+    // Stops the scheduler timer before the test ends.
+    detector.dispose();
   });
 
   group('Slack follow-up', () {

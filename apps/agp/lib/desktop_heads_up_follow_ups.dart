@@ -196,10 +196,92 @@ extension _FollowUpChecks on DesktopHeadsUp {
     return item;
   }
 
+  /// Deletes [meeting]'s follow-up state and every copy of its speech in
+  /// other meetings' items. Runs inside [deleteMeeting]'s transaction, after
+  /// the meeting's own items are gone, so retention and reset are covered.
   void _deleteFollowUpState(String meeting) {
     _db.execute('DELETE FROM item_state WHERE meeting=?', [meeting]);
     _db.execute('DELETE FROM nudges WHERE meeting=?', [meeting]);
     _db.execute('DELETE FROM follow_up_checks WHERE meeting=?', [meeting]);
+    for (final row in _db.select('SELECT payload FROM items')) {
+      final item = DesktopHeadsUp._read(row['payload'] as String);
+      if (headsUpDetectedKinds.contains(item.history.last.kind)) continue;
+      final facts = headsUpFacts(item) ?? const <String, Object?>{};
+      final quoted = item.history.any(
+        (revision) => revision.evidence.any((e) => e.turn.meetingId == meeting),
+      );
+      final mentioned = facts['earlier_meeting'] == meeting;
+      final listed = facts['items'] is List && _hasGone(facts['items']);
+      if (!quoted && !mentioned && !listed) continue;
+      final kept = [
+        for (final e in item.history.last.evidence)
+          if (e.turn.meetingId != meeting) e,
+      ];
+      if (item.history.last.kind != HeadsUpKind.prep || kept.isEmpty) {
+        // A conflict with a deleted meeting has nothing left to compare.
+        _removeItem(item.id);
+        continue;
+      }
+      // Prep keeps what is left from other meetings, without the deleted
+      // meeting's quotes, item IDs or titles.
+      final ids = (facts['items'] as List?)?.cast<String>() ?? const [];
+      final titles = (facts['titles'] as List?)?.cast<String>() ?? const [];
+      final live = [
+        for (final (i, id) in ids.indexed)
+          if (_item(id) != null) (id, i < titles.length ? titles[i] : ''),
+      ];
+      if (live.isEmpty) {
+        _removeItem(item.id);
+        continue;
+      }
+      final last = item.history.last;
+      _write((
+        id: item.id,
+        meetingId: item.meetingId,
+        editedTitle: item.editedTitle,
+        dismissed: item.dismissed,
+        history: [
+          (
+            kind: last.kind,
+            title:
+                '${live.length} open ${live.length == 1 ? 'item' : 'items'} '
+                'for “${facts['event_title']}”',
+            evidence: kept,
+            action: (
+              name: last.action!.name,
+              args: {
+                ...facts,
+                'items': [for (final (id, _) in live) id],
+                'titles': [for (final (_, title) in live) title],
+              },
+            ),
+          ),
+        ],
+      ));
+    }
+    _resurfaced.removeWhere(
+      (reminder) =>
+          reminder.item.meetingId == meeting ||
+          reminder.item.history.any(
+            (revision) =>
+                revision.evidence.any((e) => e.turn.meetingId == meeting),
+          ),
+    );
+    if (_transcriptMeeting == meeting) {
+      _transcriptMeeting = null;
+      _transcript.clear();
+      _transcriptBytes = 0;
+    }
+  }
+
+  bool _hasGone(Object? ids) =>
+      (ids as List).any((id) => id is String && _item(id) == null);
+
+  void _removeItem(String id) {
+    _db.execute('DELETE FROM items WHERE id=?', [id]);
+    _db.execute('DELETE FROM seen WHERE id=?', [id]);
+    _db.execute('DELETE FROM item_state WHERE id=?', [id]);
+    _db.execute('DELETE FROM nudges WHERE id=?', [id]);
   }
 
   /// One JSON request to the Heads Up model, journaled and metered like the
@@ -530,8 +612,24 @@ final _pastConflictSchema = <String, dynamic>{
 extension HeadsUpWrapUp on DesktopHeadsUp {
   /// Runs the end-of-meeting checks once per meeting: due dates for actions
   /// and questions nobody answered. Call it when a recording ends.
-  Future<void> finishMeeting(String meeting) async {
+  ///
+  /// [untilTranscribed] completes once speech finalization has delivered the
+  /// meeting's last turns. It is called after the current event, because
+  /// the capture host starts finalization right after it reports the end.
+  Future<void> finishMeeting(
+    String meeting, {
+    Future<void> Function()? untilTranscribed,
+  }) async {
     if (_closed) return;
+    if (untilTranscribed != null) {
+      await Future<void>(() {});
+      try {
+        await untilTranscribed();
+      } catch (_) {
+        // Finalization reports its own errors; wrap up what arrived.
+      }
+      if (_closed) return;
+    }
     // The last live checks finish first, so their actions are included.
     await drain();
     if (_closed) return;
@@ -547,7 +645,10 @@ extension HeadsUpWrapUp on DesktopHeadsUp {
     if (_checked(key)) return;
     final actions = [
       for (final item in items(meeting))
-        if (item.history.last.kind == HeadsUpKind.action && !item.dismissed)
+        if (item.history.last.kind == HeadsUpKind.action &&
+            !item.dismissed &&
+            // A finished action needs no deadline.
+            !itemState(item).done)
           item,
     ].take(12).toList();
     final turns = <FinalizedSpeechTurn>{

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -579,6 +580,177 @@ void main() {
       detector.markDone(item, true);
       detector.deleteMeeting(_earlier);
       expect(detector.itemState(item).done, isFalse);
+    });
+  });
+
+  group('review fixes', () {
+    const friday = 'We agreed to launch the beta on Friday.';
+    const monday = 'Final call: we launch the beta on Monday instead.';
+
+    test(
+      'deleting the earlier meeting removes its quotes everywhere',
+      () async {
+        final model =
+            _Model({
+                friday: ('agreed', 'Launch the beta on Friday'),
+                monday: ('agreed', 'Launch the beta on Monday'),
+              })
+              ..pastConflict = (_) => {
+                'results': [
+                  {
+                    'earlier': 0,
+                    'contradicts': true,
+                    'title': 'Beta launch day',
+                  },
+                ],
+              };
+        final detector = open(model);
+        await say(detector, _turn(_earlier, friday, 0));
+        await say(detector, _turn(_later, monday, 0));
+        final conflict = only(detector, _later, HeadsUpKind.pastConflict);
+        detector.markDone(conflict, true);
+
+        detector.deleteMeeting(_earlier);
+        final left = [for (final m in detector.meetings) ...detector.items(m)];
+        expect(left.map((item) => item.history.last.kind), [
+          HeadsUpKind.agreed,
+        ]);
+        expect(
+          left.expand((item) => item.history).expand((r) => r.evidence),
+          everyElement(
+            predicate<HeadsUpEvidence>((e) => e.turn.meetingId != _earlier),
+          ),
+        );
+        expect(detector.itemState(conflict).done, isFalse);
+        // Nothing of the deleted meeting stays in the store file.
+        final bytes = File('${workspace.path}/heads-up-v1.sqlite')
+            .readAsBytesSync();
+        expect(
+          utf8.decode(bytes, allowMalformed: true),
+          isNot(contains(friday)),
+        );
+      },
+    );
+
+    test('deleting one source meeting redacts it from a prep card', () async {
+      const budget = 'Sam will send the budget numbers.';
+      const slides = 'Sam will share the planning slides.';
+      final model = _Model({
+        budget: ('action', 'Send the budget numbers'),
+        slides: ('action', 'Share the planning slides'),
+      });
+      final calendar = _Calendar()
+        ..scheduled.add(
+          _event(
+            'Quarterly planning',
+            DateTime.utc(2026, 12, 8, 10),
+            DateTime.utc(2026, 12, 8, 11),
+            attendees: ['sam@example.test'],
+          ),
+        );
+      final detector = open(
+        model,
+        calendar: calendar,
+        clock: () => DateTime.utc(2026, 12, 8, 9, 52),
+      );
+      await say(detector, _turn(_earlier, budget, 0));
+      await say(detector, _turn(_later, slides, 0));
+      await detector.checkReminders();
+      HeadsUpItem prep() => [
+        for (final m in detector.meetings) ...detector.items(m),
+      ].singleWhere((item) => item.history.last.kind == HeadsUpKind.prep);
+      final owner = prep().meetingId;
+      final other = owner == _earlier ? _later : _earlier;
+      expect(prep().history.last.evidence, hasLength(2));
+
+      detector.deleteMeeting(other);
+      final redacted = prep();
+      expect(redacted.history.last.evidence.map((e) => e.turn.meetingId), [
+        owner,
+      ]);
+      expect(headsUpTitle(redacted), '1 open item for “Quarterly planning”');
+      expect(headsUpFacts(redacted)!['titles'], [
+        owner == _earlier
+            ? 'Send the budget numbers'
+            : 'Share the planning slides',
+      ]);
+      expect(
+        detector.reminders.where((r) => r.item.meetingId == other),
+        isEmpty,
+      );
+    });
+
+    test('the wrap-up waits until speech finalization is done', () async {
+      const early = 'Who owns the vendor contract?';
+      const late = 'Pat owns the vendor contract.';
+      final seen = <String>[];
+      final model = _Model({})
+        ..wrapUp = (input) {
+          seen.addAll([
+            for (final t in input['turns'] as List) t['text'] as String,
+          ]);
+          return {'deadlines': <Object?>[], 'questions': <Object?>[]};
+        };
+      final detector = open(model);
+      await say(detector, _turn(_earlier, early, 0));
+      final transcribed = Completer<void>();
+      final done = detector.finishMeeting(
+        _earlier,
+        untilTranscribed: () => transcribed.future,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(model.requests, isNot(contains('wrap')));
+      // The final turn arrives while finalization runs.
+      detector.acceptFinalizedTurns([_turn(_earlier, late, 1)]);
+      transcribed.complete();
+      await done;
+      expect(seen, [early, late]);
+    });
+
+    test('a done action gets no deadline and stops its nudges', () async {
+      const commit = "I'll send the agenda to Sam by Friday.";
+      const second = 'Pat will book the venue by Thursday.';
+      final model = _Model({
+        commit: ('action', 'Send the agenda'),
+        second: ('action', 'Book the venue'),
+      });
+      final offered = <List<Object?>>[];
+      model.wrapUp = (input) {
+        final actions = input['actions'] as List;
+        offered.add([for (final a in actions) a['title']]);
+        return {
+          'deadlines': [
+            for (final (i, _) in actions.indexed)
+              {'action': i, 'owner': 'Ali', 'due': '2026-12-04'},
+          ],
+          'questions': <Object?>[],
+        };
+      };
+      var now = DateTime.utc(2026, 12, 1, 8);
+      final detector = open(model, clock: () => now);
+      await say(detector, _turn(_earlier, commit, 0));
+      await say(detector, _turn(_earlier, second, 1));
+      final agenda = detector
+          .items(_earlier)
+          .singleWhere((item) => headsUpTitle(item) == 'Send the agenda');
+      detector.markDone(agenda, true);
+      await detector.finishMeeting(_earlier);
+      expect(offered.single, ['Book the venue']);
+      final deadline = only(detector, _earlier, HeadsUpKind.deadline);
+      expect(headsUpTitle(deadline), 'Book the venue');
+
+      // Finishing the action itself, not the deadline card, also stops it.
+      final venue = detector
+          .items(_earlier)
+          .singleWhere(
+            (item) =>
+                item.history.last.kind == HeadsUpKind.action &&
+                headsUpTitle(item) == 'Book the venue',
+          );
+      detector.markDone(venue, true);
+      now = DateTime.utc(2026, 12, 6);
+      await detector.checkReminders();
+      expect(detector.reminders, isEmpty);
     });
   });
 }
