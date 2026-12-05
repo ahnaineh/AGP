@@ -282,6 +282,18 @@ void main() {
       expect(outcome.encodingCalls, 2);
     });
 
+    for (final code in ['provider_auth', 'chatgpt_authorization']) {
+      test('$code during translation stops the turn', () async {
+        final (outcome, _, _) = await ask(
+          translator((_) => throw AgentFailure(code)),
+        );
+        expect(outcome.failure, code);
+        expect(outcome.answer, isNull);
+        expect(outcome.modelCalls, 1);
+        expect(outcome.translationCalls, 1);
+      });
+    }
+
     for (final (name, reply, code) in [
       ('a provider failure', null, 'translation_failed'),
       (

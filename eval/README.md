@@ -1,4 +1,27 @@
-# Retrieval benchmarks
+# Evaluation
+
+## Reproduce published results
+
+```bash
+eval/reproduce.sh
+```
+
+From the repository root on Linux or macOS, use Bash, Git, Dart 3.13.5,
+Python 3 and system SQLite (`libsqlite3-dev` on Debian/Ubuntu).
+Setup fetches any missing pinned commits from `origin` and installs locked
+Dart dependencies. The evaluations then run offline without an API key.
+The script checks individual questions and their comparison tables for
+Larkspur and AMI ES2008, replays the Larkspur compaction runs, and checks the
+`d017` failure trace and the acceptance table when published.
+A failed check stops the script with a nonzero exit code.
+
+Reports and logs go to a fresh directory under `TMPDIR` (default `/tmp`).
+Use `--out DIR` to choose a new or empty directory. Both locations must resolve
+outside the repository work tree. On Windows, the [PowerShell
+reproducer](results/2026-12-03-independent-rerun/reproduce.ps1) covers the
+Larkspur comparison and strict replay.
+
+## Retrieval benchmarks
 
 `benchmarks/` contains `qamar-pilot` and `qamar-pilot-long`. Each benchmark has two inputs.
 
@@ -61,4 +84,4 @@ dart run tool/eval_multilingual.dart ../../eval/benchmarks/cedar --split dev \
   --query-translation --replay ../../eval/results/RUN/cedar-dev-retrieval.json.cassette.jsonl.gz --output /tmp/replay.json
 ```
 
-Options: `--e5 DIR` adds local E5 semantic search; `--max-model-calls` and `--max-tool-calls` set the per-question budget (defaults 24 and 120, as in the app); `--now` pins the date the assistant sees (default 2026-12-01T09:00Z) so a recording replays on any day; `--only id,id` limits the questions. Replays with `--e5` need the same E5 model files, and assume E5 scores are identical on the replaying machine.
+Options: `--e5 DIR` adds local E5 semantic search; `--single-result-chars N` (single retrieval only) raises the character cap on its one search result from the app's 7,000, so the baseline can see all 15 passages for a budget-matched comparison; `--max-model-calls` and `--max-tool-calls` set the per-question budget (defaults 24 and 120, as in the app); `--now` pins the date the assistant sees (default 2026-12-01T09:00Z) so a recording replays on any day; `--only id,id` limits the questions. Replays with `--e5` need the same E5 model files, and assume E5 scores are identical on the replaying machine.

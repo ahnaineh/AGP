@@ -6,6 +6,7 @@ import 'package:genkit/genkit.dart';
 import 'package:schemantic/schemantic.dart';
 
 import 'core.dart';
+import 'live_provider.dart' show ProviderHttpFailure;
 import 'presentation.dart';
 import 'prompts.dart';
 import 'query_translation.dart';
@@ -308,6 +309,7 @@ class AssistantOutcome {
   AssistantOutcome({
     this.answer,
     this.failure,
+    this.providerRefusalMessage,
     required List<TurnUsage> usage,
     required this.modelCalls,
     required this.toolCalls,
@@ -334,6 +336,7 @@ class AssistantOutcome {
   /// Web searches that ran (approved or allowed).
   final int webSearches;
   final String? failure;
+  final String? providerRefusalMessage;
   final List<TurnUsage> usage;
   final int modelCalls, toolCalls, encodingCalls, recoveredErrors;
 
@@ -429,7 +432,7 @@ class AssistantAgent<C> {
 
   /// Translates each search query into the languages of the archive, so a
   /// question finds meetings held in another language. Null searches the
-  /// query as written. A failed translation searches it as written too.
+  /// query as written. A recoverable translation failure uses that query too.
   final QueryTranslator? queryTranslator;
   final UserNotesReader? userNotes;
   final void Function(List<UserNote> notes)? onUserNotesShown;
@@ -545,24 +548,28 @@ class AssistantAgent<C> {
         jsonEncode(messages.map((m) => m.toJson()).toList()).length +
         (withTools ? toolSize : 0);
 
-    AssistantOutcome outcome({AssistantAnswer? answer, String? failure}) =>
-        AssistantOutcome(
-          answer: answer,
-          usedPrivateEvidence: toolbox.usedPrivateEvidence,
-          usedWeb: toolbox.usedWeb,
-          webSearches: toolbox.webSearches,
-          failure: failure,
-          usage: usage,
-          modelCalls: models,
-          toolCalls: tools,
-          encodingCalls: toolbox.encodings,
-          translationCalls: toolbox.translations,
-          recoveredErrors: errors,
-          peakContextCharacters: peak,
-          saved: toolbox.saved,
-          forgotten: toolbox.forgotten,
-          notesWritten: toolbox.notesWritten,
-        );
+    AssistantOutcome outcome({
+      AssistantAnswer? answer,
+      String? failure,
+      String? providerRefusalMessage,
+    }) => AssistantOutcome(
+      answer: answer,
+      usedPrivateEvidence: toolbox.usedPrivateEvidence,
+      usedWeb: toolbox.usedWeb,
+      webSearches: toolbox.webSearches,
+      failure: failure,
+      providerRefusalMessage: providerRefusalMessage,
+      usage: usage,
+      modelCalls: models,
+      toolCalls: tools,
+      encodingCalls: toolbox.encodings,
+      translationCalls: toolbox.translations,
+      recoveredErrors: errors,
+      peakContextCharacters: peak,
+      saved: toolbox.saved,
+      forgotten: toolbox.forgotten,
+      notesWritten: toolbox.notesWritten,
+    );
 
     try {
       check();
@@ -1005,18 +1012,23 @@ class AssistantAgent<C> {
     } catch (error) {
       if (usage.length < models) usage.add(TurnUsage(models, null));
       run.cancel();
+      final failure = deadline != null && !DateTime.now().isBefore(deadline)
+          ? 'deadline'
+          : controller.token.isCancelled
+          ? 'cancelled'
+          : error is AgentFailure
+          ? error.code
+          : error is MemoryException
+          ? error.code
+          : error is CancelledException
+          ? 'cancelled'
+          : 'execution_failed';
       return outcome(
-        failure: deadline != null && !DateTime.now().isBefore(deadline)
-            ? 'deadline'
-            : controller.token.isCancelled
-            ? 'cancelled'
-            : error is AgentFailure
-            ? error.code
-            : error is MemoryException
-            ? error.code
-            : error is CancelledException
-            ? 'cancelled'
-            : 'execution_failed',
+        failure: failure,
+        providerRefusalMessage:
+            failure == 'provider_forbidden' && error is ProviderHttpFailure
+            ? error.refusalMessage
+            : null,
       );
     } finally {
       timer?.cancel();

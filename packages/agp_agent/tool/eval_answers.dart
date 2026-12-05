@@ -87,6 +87,10 @@ Future<int> runEvalAnswers(
     )
     ..addOption('max-model-calls', defaultsTo: '24')
     ..addOption('max-tool-calls', defaultsTo: '120')
+    // Single retrieval only: the character cap on the one search result.
+    // The default matches the app (7,000); raise it to give the baseline
+    // more passages, e.g. for a budget-matched comparison.
+    ..addOption('single-result-chars', defaultsTo: '7000')
     ..addOption('now', defaultsTo: '2026-12-01T09:00:00Z')
     ..addOption('replay')
     ..addFlag('reparse', negatable: false)
@@ -135,6 +139,13 @@ Future<int> runEvalAnswers(
   final now = DateTime.parse(o.option('now')!).toUtc();
   final maxModelCalls = int.parse(o.option('max-model-calls')!);
   final maxToolCalls = int.parse(o.option('max-tool-calls')!);
+  final singleResultChars = int.parse(o.option('single-result-chars')!);
+  if (singleResultChars < 1) {
+    errLog.writeln('--single-result-chars must be positive.');
+    return 64;
+  }
+  // The agent always uses the app's cap; only single retrieval can change it.
+  final resultChars = system == 'single-retrieval' ? singleResultChars : 7000;
   final out = File(o.option('output')!);
   if (out.existsSync()) {
     errLog.writeln('Refusing to overwrite ${out.path}');
@@ -233,6 +244,12 @@ Future<int> runEvalAnswers(
         'ExtraQuestion($id: present in benchmark selection, absent from recording)',
       );
     }
+    final recordedChars = replay.cassette.header?.singleResultChars ?? 7000;
+    if (recordedChars != resultChars) {
+      divergences.add(
+        'ConfigMismatch(single_result_chars: recorded $recordedChars, got $resultChars)',
+      );
+    }
     if (!reparse &&
         replay.benchmarkHash != null &&
         replay.benchmarkHash != benchmark.hash) {
@@ -309,6 +326,7 @@ Future<int> runEvalAnswers(
               model: model,
               clock: () => now,
               singleRetrieval: system == 'single-retrieval',
+              maxToolResultCharacters: resultChars,
               capabilities: ModelCapabilities(
                 modelName: model.name,
                 locality: ModelLocality.remote,
@@ -532,6 +550,7 @@ Future<int> runEvalAnswers(
           capUsd: ledger.capUsd,
           questionIds: [for (final r in rows) r['id']! as String],
           stopsOnUnknownCharge: ledger.stopOnUnknownCharge,
+          singleResultChars: resultChars == 7000 ? null : resultChars,
         ),
       )
       ..write();
@@ -558,6 +577,7 @@ Future<int> runEvalAnswers(
       if (translating) 'translation_targets': targets,
       'max_model_calls': maxModelCalls,
       'max_tool_calls': maxToolCalls,
+      if (resultChars != 7000) 'single_result_chars': resultChars,
       'now': now.toIso8601String(),
       'replay_of': ?replayPath,
       if (reparse) 'reparse': true,

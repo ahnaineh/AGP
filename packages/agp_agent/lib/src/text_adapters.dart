@@ -67,9 +67,57 @@ extension on LiveModelRegistration {
     );
   }
 
+  Future<String?> _bufferedRefusalMessage(Stream<List<int>> stream) async {
+    final bytes = BytesBuilder(copy: false);
+    final chunks = StreamIterator(stream);
+    Future<void> read() async {
+      try {
+        while (await chunks.moveNext()) {
+          final chunk = chunks.current;
+          if (bytes.length + chunk.length > 8192) {
+            bytes.clear();
+            return;
+          }
+          bytes.add(chunk);
+        }
+      } catch (_) {
+        bytes.clear();
+      }
+    }
+
+    await Future.any([read(), Future<void>.delayed(Duration.zero)]);
+    chunks.cancel().ignore();
+    if (bytes.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(utf8.decode(bytes.takeBytes()));
+      return decoded is Map ? _refusalMessage(decoded['error']) : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  String? _refusalMessage(Object? error) {
+    if (error case {'message': final String message}) {
+      final detail = _redactProviderText(
+        message,
+      ).replaceAll(RegExp(r'[\s\x00-\x1f\x7f-\x9f]+'), ' ').trim();
+      if (detail.isNotEmpty && detail.length <= 240) return detail;
+    }
+    return null;
+  }
+
   String _redactedErrorBody(http.Response response, String? planAccess) {
-    var body = utf8.decode(response.bodyBytes, allowMalformed: true);
-    body = body.replaceAllMapped(ProviderCredential._jsonEscape, (match) {
+    final body = _redactProviderText(
+      utf8.decode(response.bodyBytes, allowMalformed: true),
+      planAccess,
+    );
+    return body.length <= 500
+        ? body
+        : '${String.fromCharCodes(body.runes.take(499))}…';
+  }
+
+  String _redactProviderText(String text, [String? planAccess]) {
+    var body = text.replaceAllMapped(ProviderCredential._jsonEscape, (match) {
       return String.fromCharCode(int.parse(match[1]!, radix: 16));
     });
     const redacted = '[redacted]';
@@ -80,12 +128,9 @@ extension on LiveModelRegistration {
           .replaceAll(quoted.substring(1, quoted.length - 1), redacted)
           .replaceAll(key, redacted);
     }
-    body = body
+    return body
         .replaceAllMapped(_labelledSecret, (match) => '${match[1]}$redacted')
         .replaceAll(_secretToken, redacted);
-    return body.length <= 500
-        ? body
-        : '${String.fromCharCodes(body.runes.take(499))}…';
   }
 
   Map<String, Object?> _toolDefinition(ToolDefinition tool) => {

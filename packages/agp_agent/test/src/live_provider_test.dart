@@ -182,6 +182,96 @@ void main() {
     expect(requests, 1);
   });
 
+  for (final status in [401, 403]) {
+    test('OpenRouter HTTP $status fails without retrying', () async {
+      var requests = 0;
+      final message = status == 401
+          ? 'User not found.'
+          : 'Model unavailable to this key.';
+      final client = MockClient((_) async {
+        requests++;
+        return http.Response(
+          '{"error":{"message":"$message","code":$status}}',
+          status,
+        );
+      });
+      addTearDown(client.close);
+      final registration = LiveModelRegistration(
+        ai: ai,
+        provider: LiveProvider.openrouter,
+        credential: ProviderCredential(
+          LiveProvider.openrouter,
+          'fixture-invalid-router-key',
+        ),
+        journal: journal,
+        modelName: 'aion-labs/aion-3.5',
+        upstream: 'fixture',
+        client: client,
+      );
+      await expectLater(
+        registration.generate(structured),
+        throwsA(
+          isA<ProviderHttpFailure>()
+              .having((e) => e.statusCode, 'statusCode', status)
+              .having(
+                (e) => e.code,
+                'code',
+                status == 401 ? 'provider_auth' : 'provider_forbidden',
+              )
+              .having(
+                (e) => e.refusalMessage,
+                'refusalMessage',
+                status == 403 ? message : null,
+              ),
+        ),
+      );
+      expect(requests, 1);
+    });
+  }
+
+  for (final status in [401, 403]) {
+    test(
+      'OpenRouter HTTP $status fails before its error body completes',
+      () async {
+        final body = StreamController<List<int>>();
+        final client = MockClient.streaming((_, _) async {
+          body.add(utf8.encode('{"error":{"message":'));
+          return http.StreamedResponse(body.stream, status);
+        });
+        addTearDown(() {
+          client.close();
+          unawaited(body.close());
+        });
+        final registration = LiveModelRegistration(
+          ai: ai,
+          provider: LiveProvider.openrouter,
+          credential: ProviderCredential(
+            LiveProvider.openrouter,
+            'fixture-invalid-router-key',
+          ),
+          journal: journal,
+          modelName: 'aion-labs/aion-3.5',
+          upstream: 'fixture',
+          client: client,
+          limits: const ProviderLimits(timeout: Duration(milliseconds: 300)),
+        );
+        await expectLater(
+          registration.generate(structured).timeout(const Duration(seconds: 1)),
+          throwsA(
+            isA<ProviderHttpFailure>()
+                .having(
+                  (e) => e.code,
+                  'code',
+                  status == 401 ? 'provider_auth' : 'provider_forbidden',
+                )
+                .having((e) => e.refusalMessage, 'refusalMessage', isNull),
+          ),
+        );
+        expect(registration.attemptedRequests, 1);
+      },
+    );
+  }
+
   test('an OpenRouter 404 with a generation ID keeps its reservation', () async {
     var requests = 0;
     final client = MockClient((_) async {
@@ -619,9 +709,48 @@ void main() {
     },
   );
 
+  for (final (reason, code) in [
+    ('API_KEY_INVALID', 'provider_auth'),
+    ('OTHER_BAD_REQUEST', 'provider_http'),
+  ]) {
+    test('Gemini HTTP 400 with $reason returns $code', () async {
+      final client = MockClient((request) async {
+        expect(request.headers['x-goog-api-key'], 'TEST-SECRET');
+        return http.Response(
+          jsonEncode({
+            'error': {
+              'code': 400,
+              'status': 'INVALID_ARGUMENT',
+              'message': 'Invalid request.',
+              'details': [
+                {'@type': 'type.googleapis.com/google.rpc.LocalizedMessage'},
+                {
+                  '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
+                  'reason': reason,
+                },
+              ],
+            },
+          }),
+          400,
+        );
+      });
+      addTearDown(client.close);
+      final registration = register(client, provider: LiveProvider.gemini);
+      await expectLater(
+        registration.generate(ModelRequest(messages: [])),
+        throwsA(
+          isA<ProviderHttpFailure>()
+              .having((e) => e.statusCode, 'statusCode', 400)
+              .having((e) => e.code, 'code', code),
+        ),
+      );
+      expect(registration.attemptedRequests, 1);
+    });
+  }
+
   for (final entry in {
     401: 'provider_auth',
-    403: 'provider_auth',
+    403: 'provider_forbidden',
     429: 'provider_rate_limit',
     500: 'provider_http',
     302: 'provider_http',
