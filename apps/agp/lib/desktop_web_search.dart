@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:agp_agent/agp_agent.dart';
 import 'package:flutter/foundation.dart';
@@ -8,7 +7,11 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import 'desktop_provider_profiles.dart'
-    show ProviderKeyring, ProviderKeyringException;
+    show
+        ProviderKeyring,
+        ProviderKeyringException,
+        isProviderKeySlot,
+        newProviderKeySlot;
 import 'desktop_usage.dart';
 
 /// Whether the chat may search the web.
@@ -60,7 +63,10 @@ Set<String> webSearchKeySlots(Directory workspace) {
     final file = File(p.join(workspace.path, DesktopWebSearch.fileName));
     if (!file.existsSync()) return const {};
     final decoded = jsonDecode(file.readAsStringSync());
-    return {if (decoded case {'slot': final String slot}) slot};
+    return {
+      if (decoded case {'slot': final String slot} when isProviderKeySlot(slot))
+        slot,
+    };
   } on Object {
     return const {};
   }
@@ -118,7 +124,10 @@ class DesktopWebSearch extends ChangeNotifier {
         (s) => s.name == decoded['service'],
         orElse: () => WebSearchService.tavily,
       );
-      _slot = decoded['slot'] is String ? decoded['slot'] as String : null;
+      _slot = switch (decoded['slot']) {
+        final String slot when isProviderKeySlot(slot) => slot,
+        _ => null,
+      };
     } on Object {
       // An unreadable file falls back to Ask first with no key.
       _mode = WebSearchMode.ask;
@@ -162,7 +171,8 @@ class DesktopWebSearch extends ChangeNotifier {
     notice = null;
     final keyring = this.keyring;
     if (keyring != null) {
-      final slot = _newSlot();
+      // The native keyring accepts only provider-style slots.
+      final slot = newProviderKeySlot();
       try {
         await keyring.write(slot, value);
         _slot = slot;
@@ -225,11 +235,6 @@ class DesktopWebSearch extends ChangeNotifier {
   }
 
   static final _space = RegExp(r'\s');
-
-  static String _newSlot() {
-    final random = Random.secure();
-    return 'web-search-${List.generate(12, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
-  }
 
   @override
   void dispose() {

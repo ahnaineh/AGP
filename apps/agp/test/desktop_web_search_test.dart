@@ -3,7 +3,12 @@ import 'dart:io';
 
 import 'package:agp/desktop_agent_actions.dart';
 import 'package:agp/desktop_usage.dart';
-import 'package:agp/desktop_provider_profiles.dart' show KeyringProblem;
+import 'package:agp/desktop_provider_profiles.dart'
+    show
+        KeyringProblem,
+        ProviderKeyringException,
+        isProviderKeySlot,
+        newProviderKeySlot;
 import 'package:agp/desktop_web_search.dart';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -26,6 +31,40 @@ http.Client _tavily({int status = 200, double credits = 1}) =>
         status,
       );
     });
+
+/// The slot rule of windows/runner/provider_keyring.cpp (ValidSlot) and
+/// linux/runner/provider_keyring.cc: an optional `transcription-` prefix,
+/// then exactly 32 lowercase hex characters. Others fail as "unavailable".
+bool _nativeSlot(String slot) {
+  final hex = slot.startsWith('transcription-') ? slot.substring(14) : slot;
+  return RegExp(r'^[0-9a-f]{32}$').hasMatch(hex);
+}
+
+class _NativeRulesKeyring extends ControlledKeyring {
+  void _check(String id) {
+    if (!_nativeSlot(id)) {
+      throw ProviderKeyringException(KeyringProblem.unavailable);
+    }
+  }
+
+  @override
+  Future<String> read(String id) {
+    _check(id);
+    return super.read(id);
+  }
+
+  @override
+  Future<void> write(String id, String key) {
+    _check(id);
+    return super.write(id, key);
+  }
+
+  @override
+  Future<void> remove(String id) {
+    _check(id);
+    return super.remove(id);
+  }
+}
 
 void main() {
   late Directory dir;
@@ -69,6 +108,31 @@ void main() {
       await reopened.removeKey();
       expect(keyring.items, isEmpty);
       expect(await reopened.accessFor(), isNull);
+    });
+
+    test('the key persists in a keyring that enforces native slots', () async {
+      expect(_nativeSlot(newProviderKeySlot()), isTrue);
+      expect(isProviderKeySlot('web-search-${'a' * 24}'), isFalse);
+      final keyring = _NativeRulesKeyring();
+      final first = DesktopWebSearch(dir, keyring: keyring);
+      await first.saveKey('tvly-test');
+      expect(first.keyForSessionOnly, isFalse, reason: '${first.notice}');
+      expect(keyring.items.keys.single, predicate<String>(_nativeSlot));
+
+      final reopened = DesktopWebSearch(dir, keyring: keyring);
+      expect(reopened.hasKey, isTrue);
+      final access = await reopened.accessFor();
+      expect(access, isNotNull);
+      expect(reopened.notice, isNull);
+    });
+
+    test('a slot the keyring would reject is ignored on load', () async {
+      File(p.join(dir.path, DesktopWebSearch.fileName)).writeAsStringSync(
+        jsonEncode({'version': 1, 'mode': 'ask', 'slot': 'web-search-ab12'}),
+      );
+      final search = DesktopWebSearch(dir, keyring: _NativeRulesKeyring());
+      expect(search.hasKey, isFalse);
+      expect(webSearchKeySlots(dir), isEmpty);
     });
 
     test('a locked keyring keeps the key for this session only', () async {

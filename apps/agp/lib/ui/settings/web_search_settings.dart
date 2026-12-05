@@ -20,6 +20,9 @@ class WebSearchSettings extends StatefulWidget {
 }
 
 class _WebSearchSettingsState extends State<WebSearchSettings> {
+  /// Below this row width the control moves under the label.
+  static const _stackBelow = 600.0;
+
   final _key = TextEditingController();
   bool _editing = false, _saving = false;
   String? _error;
@@ -69,11 +72,19 @@ class _WebSearchSettingsState extends State<WebSearchSettings> {
                 'Lets Chat look up public information. Web pages are shown '
                 'as web sources, never as meeting evidence. Each search uses '
                 'your ${service.label} credits and appears in Usage.',
-            control: SettingsSegments<WebSearchMode>(
-              key: WebSearchSettings.modeKey,
-              value: search.mode,
-              options: {for (final m in WebSearchMode.values) m: m.label},
-              onChanged: search.setMode,
+            // Three segments and a key field need room: stack early so the
+            // label keeps its width, and scale the segments down when even
+            // the stacked row is narrower than they are.
+            stackBelow: _stackBelow,
+            control: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: SettingsSegments<WebSearchMode>(
+                key: WebSearchSettings.modeKey,
+                value: search.mode,
+                options: {for (final m in WebSearchMode.values) m: m.label},
+                onChanged: search.setMode,
+              ),
             ),
           ),
           SettingsRow(
@@ -96,9 +107,12 @@ class _WebSearchSettingsState extends State<WebSearchSettings> {
             info:
                 'Kept in the system keyring like model provider keys. Only '
                 'the search query is sent to ${service.label}.',
+            stackBelow: _stackBelow,
             control: _editing || !search.hasKey
-                ? Row(
-                    mainAxisSize: MainAxisSize.min,
+                ? Wrap(
+                    spacing: tokens.spaceSm,
+                    runSpacing: tokens.spaceXs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       SizedBox(
                         width: 200,
@@ -116,14 +130,12 @@ class _WebSearchSettingsState extends State<WebSearchSettings> {
                           onSubmitted: (_) => _save(),
                         ),
                       ),
-                      SizedBox(width: tokens.spaceSm),
                       FilledButton(
                         key: WebSearchSettings.saveKeyButton,
                         onPressed: _saving ? null : _save,
                         child: const Text('Save'),
                       ),
-                      if (search.hasKey) ...[
-                        SizedBox(width: tokens.spaceXs),
+                      if (search.hasKey)
                         TextButton(
                           onPressed: () => setState(() {
                             _editing = false;
@@ -132,11 +144,9 @@ class _WebSearchSettingsState extends State<WebSearchSettings> {
                           }),
                           child: const Text('Cancel'),
                         ),
-                      ],
                     ],
                   )
-                : Row(
-                    mainAxisSize: MainAxisSize.min,
+                : Wrap(
                     children: [
                       TextButton(
                         onPressed: () => setState(() => _editing = true),

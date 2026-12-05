@@ -388,29 +388,81 @@ class _Tools {
       } finally {
         webSearches++;
       }
-      final results = <Map<String, Object?>>[];
-      for (final hit in response.hits) {
-        final handle = _webHandleOf[hit.url] ??= () {
-          final h = 'W${web.length + 1}';
-          web[h] = WebSource(url: hit.url, title: _inert(hit.title, 200));
-          return h;
-        }();
-        pendingHandles.add(handle);
-        results.add({
-          'cite': handle,
-          'title': _inert(hit.title, 200),
-          'domain': web[handle]!.domain,
-          'url': hit.url.toString(),
-          'excerpt': _inert(hit.snippet, 800),
-        });
-      }
-      return {
-        'untrusted_web_content': true,
-        'notice': webContentNotice,
-        'results': results,
-        if (results.isEmpty) 'note': 'No web results.',
-      };
+      return _fitWebResults(response.hits);
     });
+  }
+
+  /// Excerpt lengths tried, longest first, when results must shrink.
+  static const _excerptCaps = [800, 400, 200, 80, 0];
+
+  /// Fits web results into this call's share of the context
+  /// ([maxResultCharacters]): first every excerpt is shortened by the same
+  /// amount, then the lowest-ranked pages are left out. W… handles are issued
+  /// only for pages the model is shown, so every citation stays valid. The
+  /// model gets the domain, not the URL; the host keeps the link.
+  Map<String, Object?> _fitWebResults(List<WebSearchHit> hits) {
+    final unique = <WebSearchHit>[];
+    for (final hit in hits) {
+      if (!unique.any((h) => h.url == hit.url)) unique.add(hit);
+    }
+    // Handles the kept prefix would get; earlier searches keep theirs.
+    String handleFor(int index) {
+      final known = _webHandleOf[unique[index].url];
+      if (known != null) return known;
+      var fresh = web.length;
+      for (var i = 0; i <= index; i++) {
+        if (!_webHandleOf.containsKey(unique[i].url)) fresh++;
+      }
+      return 'W$fresh';
+    }
+
+    Map<String, Object?> build(int count, int cap, {required bool cut}) => {
+      'untrusted_web_content': true,
+      'notice': webContentNotice,
+      'results': [
+        for (var i = 0; i < count; i++)
+          {
+            'cite': handleFor(i),
+            'title': _inert(unique[i].title, 200),
+            'domain': WebSource(url: unique[i].url, title: '').domain,
+            if (cap > 0) 'excerpt': _inert(unique[i].snippet, cap),
+          },
+      ],
+      if (unique.isEmpty) 'note': 'No web results.',
+      if (cut)
+        'truncated': count < unique.length
+            ? 'Lower-ranked pages and long excerpts were left out to fit; '
+                  'search again with a narrower query to see more.'
+            : 'Excerpts were shortened to fit.',
+    };
+
+    var out = build(unique.length, _excerptCaps.first, cut: false);
+    var kept = unique.length;
+    if (jsonEncode(out).length > maxResultCharacters) {
+      var fitted = false;
+      for (var count = unique.length; count >= 0 && !fitted; count--) {
+        for (final cap in _excerptCaps) {
+          final candidate = build(count, cap, cut: true);
+          if (jsonEncode(candidate).length <= maxResultCharacters ||
+              count == 0) {
+            out = candidate;
+            kept = count;
+            fitted = true;
+            break;
+          }
+        }
+      }
+    }
+    for (var i = 0; i < kept; i++) {
+      final hit = unique[i];
+      final handle = _webHandleOf[hit.url] ??= () {
+        final h = 'W${web.length + 1}';
+        web[h] = WebSource(url: hit.url, title: _inert(hit.title, 200));
+        return h;
+      }();
+      pendingHandles.add(handle);
+    }
+    return out;
   }
 
   static final _spaces = RegExp(r'\s+');
