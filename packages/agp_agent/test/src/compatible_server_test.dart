@@ -319,6 +319,46 @@ void main() {
       expect(usage.single.cost, 0);
     });
 
+    // Malformed or wrong-shaped arguments go to the tool loop as the original
+    // string, which answers invalid_arguments. The replay keeps that string.
+    for (final arguments in ['{"query": "bud', '[]', '42', 'null']) {
+      test('keeps tool arguments $arguments as the original text', () async {
+        server.onChat = (response, body) {
+          response.headers.contentType = ContentType.json;
+          response.write(
+            jsonEncode({
+              'choices': [
+                {
+                  'finish_reason': 'tool_calls',
+                  'message': {
+                    'role': 'assistant',
+                    'tool_calls': [
+                      {
+                        'id': 'call_a',
+                        'type': 'function',
+                        'function': {'name': 'search', 'arguments': arguments},
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+          );
+        };
+        final response = await register(
+          ProviderCredential.compatible(server.base, ''),
+          [],
+        ).generate(ask('Find the budget'));
+        final call = response.message!.toolRequests.single;
+        expect(call.name, 'search');
+        expect(call.input, arguments);
+        expect(
+          jsonEncode(response.message!.metadata),
+          contains('"arguments":${jsonEncode(arguments)}'),
+        );
+      });
+    }
+
     test('a server that ignores streaming still answers', () async {
       server.onChat = (response, body) {
         response.headers.contentType = ContentType.json;

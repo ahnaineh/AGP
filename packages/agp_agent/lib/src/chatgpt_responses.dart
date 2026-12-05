@@ -9,6 +9,16 @@ Future<Map<String, dynamic>> _readPlanResponse(Stream<List<int>> stream) async {
   final data = <String>[];
   final items = <int, Map<String, dynamic>>{};
 
+  Map<String, dynamic> withItems(Map<String, dynamic> result) {
+    if ((result['output'] as List?)?.isNotEmpty != true && items.isNotEmpty) {
+      result['output'] = [
+        for (var i = 0; i < items.length; i++)
+          items[i] ?? (throw const AgentFailure('provider_status')),
+      ];
+    }
+    return result;
+  }
+
   Map<String, dynamic>? event() {
     if (data.isEmpty) return null;
     final text = data.join('\n');
@@ -27,26 +37,30 @@ Future<Map<String, dynamic>> _readPlanResponse(Stream<List<int>> stream) async {
         if (result['status'] != 'completed') {
           throw const AgentFailure('provider_status');
         }
-        if ((result['output'] as List?)?.isNotEmpty != true &&
-            items.isNotEmpty) {
-          result['output'] = [
-            for (var i = 0; i < items.length; i++)
-              items[i] ?? (throw const AgentFailure('provider_status')),
-          ];
-        }
-        return result;
+        return withItems(result);
+      case 'response.incomplete' when _cutOffByOutputLimit(value['response']):
+        // The same reply the API key path gets. The tool loop asks the model
+        // to send it again, shorter.
+        return withItems(value['response'] as Map<String, dynamic>);
       case 'error' || 'response.failed' || 'response.incomplete':
         final response = value['response'];
         final error = response is Map ? response['error'] : value['error'];
         final code = error is Map ? error['code'] : value['code'];
-        throw AgentFailure(switch (code) {
+        throw switch (code) {
           'rate_limit_exceeded' ||
           'usage_limit_reached' ||
           'subscription_sharing_usage_limit_exceeded' ||
-          'subscription_sharing_usage_limit_reached' => 'chatgpt_limit',
-          'subscription_sharing_usage_unavailable' => 'chatgpt_authorization',
-          _ => 'provider_status',
-        });
+          'subscription_sharing_usage_limit_reached' => const AgentFailure(
+            'chatgpt_limit',
+          ),
+          'subscription_sharing_usage_unavailable' => const AgentFailure(
+            'chatgpt_authorization',
+          ),
+          // Incomplete for another reason: the model is asked once more.
+          _ when value['type'] == 'response.incomplete' =>
+            const RecoverableReplyFailure(),
+          _ => const AgentFailure('provider_status'),
+        };
     }
     return null;
   }
@@ -70,3 +84,14 @@ Future<Map<String, dynamic>> _readPlanResponse(Stream<List<int>> stream) async {
   }
   return event() ?? (throw const AgentFailure('provider_status'));
 }
+
+/// A plan response cut off by the output limit, like the API's
+/// `status: incomplete` with `max_output_tokens`.
+bool _cutOffByOutputLimit(Object? response) => switch (response) {
+  {
+    'status': 'incomplete',
+    'incomplete_details': {'reason': 'max_output_tokens'},
+  } =>
+    true,
+  _ => false,
+};

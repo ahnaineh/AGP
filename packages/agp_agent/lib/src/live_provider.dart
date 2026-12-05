@@ -426,15 +426,21 @@ class RequestJournal {
   }
 }
 
-/// Malformed argument JSON is the model's mistake, not a transport failure.
-/// Keeping the raw text lets the tool loop answer `invalid_arguments`, so the
-/// model can call the tool again.
-Object? _toolArguments(String raw) {
+/// Tool arguments a provider sends as a JSON string. Anything but a JSON
+/// object, malformed (`{"query": "tele`) or the wrong shape (`[]`, `42`,
+/// `null`), is the model's mistake, not a transport failure. The original
+/// string is kept, so the tool loop answers `invalid_arguments` ("Arguments
+/// must be an object.") and the model can call the tool again.
+///
+/// Only for string-encoded protocols. A native object, such as Anthropic's
+/// `tool_use.input`, must stay an object when replayed.
+Object _toolArguments(String raw) {
   try {
-    return jsonDecode(raw);
+    if (jsonDecode(raw) case final Map<dynamic, dynamic> object) return object;
   } on FormatException {
-    return raw;
+    // Malformed JSON: kept as the original string below.
   }
+  return raw;
 }
 
 /// A provider HTTP error with diagnostics safe for display.
@@ -1513,6 +1519,7 @@ class LiveModelRegistration {
     final finish = switch (c['finishReason']) {
       'STOP' => FinishReason.stop,
       'MAX_TOKENS' => FinishReason.length,
+      'MALFORMED_FUNCTION_CALL' => throw const RecoverableReplyFailure(),
       _ => throw const AgentFailure('provider_status'),
     };
     final content = c['content'] as Map;

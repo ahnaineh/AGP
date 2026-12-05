@@ -766,6 +766,106 @@ void main() {
     final response = await registration.generate(ModelRequest(messages: []));
     expect(response.message!.toolRequests.single.input, '{"q": "pe');
   });
+  for (final arguments in ['[]', '42', 'null']) {
+    test('tool arguments $arguments reach the tool loop as raw text', () async {
+      // Valid JSON, but not an object: the same invalid_arguments path as
+      // malformed JSON, not provider_unsupported_part.
+      final registration = register(
+        MockClient(
+          (r) async => http.Response(
+            jsonEncode(
+              openai([
+                {...call('lookup', {}, 'call-1'), 'arguments': arguments},
+              ]),
+            ),
+            200,
+          ),
+        ),
+      );
+      final response = await registration.generate(ModelRequest(messages: []));
+      expect(response.message!.toolRequests.single.input, arguments);
+    });
+  }
+  test('Gemini MALFORMED_FUNCTION_CALL can be asked again', () async {
+    final registration = register(
+      MockClient(
+        (r) async => http.Response(
+          jsonEncode({
+            'candidates': [
+              {'finishReason': 'MALFORMED_FUNCTION_CALL'},
+            ],
+          }),
+          200,
+        ),
+      ),
+      provider: LiveProvider.gemini,
+    );
+    await expectLater(
+      registration.generate(ModelRequest(messages: [])),
+      throwsA(
+        isA<RecoverableReplyFailure>().having(
+          (e) => e.code,
+          'code',
+          'model_protocol',
+        ),
+      ),
+    );
+  });
+  group('ChatGPT plan response.incomplete', () {
+    LiveModelRegistration plan(
+      Map<String, Object?> response,
+    ) => LiveModelRegistration(
+      ai: ai,
+      provider: LiveProvider.chatgpt,
+      credential: ProviderCredential.chatGpt(
+        'registration',
+        () async => 'PLAN-ACCESS',
+      ),
+      journal: journal,
+      modelName: 'gpt-6.1-terra',
+      client: MockClient(
+        (r) async => http.Response(
+          'data: ${jsonEncode({'type': 'response.incomplete', 'response': response})}\n\n',
+          200,
+          headers: {'content-type': 'text/event-stream'},
+        ),
+      ),
+    );
+
+    test('cut off by the output limit is a truncated reply', () async {
+      final response = await plan(
+        openai([
+          {...message('{"answer":"Jon'), 'status': 'incomplete'},
+        ], status: 'incomplete'),
+      ).generate(ModelRequest(messages: []));
+      expect(response.finishReason, FinishReason.length);
+      expect(response.message!.text, '{"answer":"Jon');
+    });
+
+    test('incomplete for another reason can be asked again', () async {
+      await expectLater(
+        plan({
+          ...openai([message('partial')], status: 'incomplete'),
+          'incomplete_details': {'reason': 'content_filter'},
+        }).generate(ModelRequest(messages: [])),
+        throwsA(isA<RecoverableReplyFailure>()),
+      );
+    });
+
+    test('a usage limit stays a usage limit', () async {
+      await expectLater(
+        plan({
+          'status': 'incomplete',
+          'error': {'code': 'usage_limit_reached'},
+        }).generate(ModelRequest(messages: [])),
+        throwsA(
+          isA<AgentFailure>()
+              .having((e) => e.code, 'code', 'chatgpt_limit')
+              .having((e) => e, 'type', isNot(isA<RecoverableReplyFailure>())),
+        ),
+      );
+    });
+  });
   test(
     'unverified transport failure retains reservation without retry',
     () async {

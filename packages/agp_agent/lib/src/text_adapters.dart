@@ -174,6 +174,7 @@ extension on LiveModelRegistration {
             call['id'],
             call['function']['name'],
             _toolArguments(call['function']['arguments'] as String),
+            encoded: true,
           )
         else
           throw const AgentFailure('provider_unsupported_part'),
@@ -279,16 +280,22 @@ extension on LiveModelRegistration {
     );
   }
 
-  Part _toolCall(Object? id, Object? name, Object? arguments) {
+  /// [encoded] protocols send arguments as a JSON string. One that is not a
+  /// JSON object arrives here as that string, and the tool loop rejects it as
+  /// invalid_arguments. Native arguments (Anthropic) must be an object.
+  Part _toolCall(
+    Object? id,
+    Object? name,
+    Object? arguments, {
+    bool encoded = false,
+  }) {
     if (id is! String ||
         id.isEmpty ||
         name is! String ||
-        (arguments is! Map && arguments is! String)) {
+        (arguments is! Map && !(encoded && arguments is String))) {
       throw const AgentFailure('provider_unsupported_part');
     }
     return ToolRequestPart(
-      // A String is undecodable JSON; the tool loop rejects it as
-      // invalid_arguments.
       toolRequest: ToolRequest(name: name, ref: id, input: arguments),
     );
   }

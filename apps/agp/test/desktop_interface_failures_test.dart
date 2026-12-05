@@ -3,6 +3,7 @@
 //
 // Set AGP_INTERFACE_FAILURE_SCREENS to a directory to also write the PNGs in
 // docs/evidence/interface-failures. Normal runs write nothing.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -180,11 +181,14 @@ void main() {
     WidgetTester tester,
     Future<http.Response> Function(int n, String body) model, {
     String question = _question,
+    bool allMeetings = false,
   }) async {
     final bodies = <String>[];
     await tester.runAsync(
       () => c.ask(
         question,
+        // "All meetings" in the chat's scope menu.
+        useExplicitScope: allMeetings,
         client: MockClient((r) async {
           bodies.add(r.body);
           return model(bodies.length, r.body);
@@ -360,6 +364,8 @@ void main() {
       expect(bodies.last, contains('citation handles you were not given'));
       final turn = c.turns.single;
       expect(turn.status, RunStatus.succeeded);
+      // The invented claim is no longer cited, so it is not a full answer.
+      expect(turn.answer!['status'], 'partial');
       // No saved citation points at a span the model was never shown.
       expect(turn.answer!['citationOrder'], [_bookingCite(bodies.last)]);
       expect(_evidence(turn).map((ref) => ref.sourceId), [planningSource]);
@@ -446,9 +452,9 @@ void main() {
       expect(turn.answer!['citationOrder'], isEmpty);
       const note = 'The reply had no verified structure or citations.';
       expect(turn.limitations, [note]);
-      // What the code does today: the cut-off text is kept, marked partial.
+      // Only the readable part of the answer is kept, not the raw JSON.
       expect(turn.status, RunStatus.succeeded);
-      expect(turn.answer!['text'], fragment);
+      expect(turn.answer!['text'], 'Jon will book the tele');
 
       // A second question whose replies are all empty fails instead.
       await send(
@@ -462,6 +468,8 @@ void main() {
 
       await showChat(tester);
       expect(find.text(note), findsOneWidget);
+      expect(find.textContaining('Jon will book the tele'), findsWidgets);
+      expect(find.textContaining('{"answer"'), findsNothing);
       expect(find.textContaining('Sources ('), findsNothing);
       expect(find.text(empty.failureDescription), findsOneWidget);
       expect(find.widgetWithText(OutlinedButton, 'Try again'), findsOneWidget);
@@ -533,6 +541,75 @@ void main() {
       expect(find.text('Sources (1)'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
+  });
+
+  group('4b. deletion and Stop race the answer', () {
+    testWidgets('a deletion while the answer commits withholds it', (
+      tester,
+    ) async {
+      final meeting = c.meetings.single;
+      Future<void>? deletion;
+      c.beforeAnswerCommit = () async {
+        c.beforeAnswerCommit = null;
+        // The publication holds the archive transaction. A deletion started
+        // outside it must still stop the answer before it commits.
+        deletion = Zone.root.run(() => c.deleteMeeting(meeting.id));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      };
+      // "All meetings": the answer depends on the meeting only through the
+      // passage it was shown.
+      await send(
+        tester,
+        (n, body) async => n == 1 ? _search() : _bookingReply(body),
+        allMeetings: true,
+      );
+      await tester.runAsync(() => deletion!);
+      expect(c.meetings, isEmpty);
+      final turn = c.turns.single;
+      expect(turn.status, RunStatus.cancelled);
+      expect(turn.reason, 'evidence_withdrawn');
+      // The chat saved no answer.
+      expect(turn.encodedAnswer, isEmpty);
+      expect(turn.answer, isNull);
+    });
+
+    for (final (first, then) in [
+      ('Stop', 'deletion'),
+      ('Stop', 'retention expiry'),
+      ('deletion', 'Stop'),
+    ]) {
+      testWidgets('$first, then $then, keeps the first reason', (tester) async {
+        final meeting = c.meetings.single;
+        Future<void>? deletion;
+        void act(String what) => switch (what) {
+          'Stop' => c.cancel(),
+          _ => deletion = c.deleteMeeting(
+            meeting.id,
+            byRetention: what == 'retention expiry',
+          ),
+        };
+        await send(tester, (n, body) async {
+          if (n == 1) return _search();
+          act(first);
+          act(then);
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          return _bookingReply(body);
+        });
+        await tester.runAsync(() => deletion!);
+        final turn = c.turns.single;
+        expect(turn.status, RunStatus.cancelled);
+        expect(turn.answer, isNull);
+        final stopped = first == 'Stop';
+        expect(turn.reason, stopped ? 'cancelled' : 'evidence_withdrawn');
+
+        await showChat(tester);
+        expect(
+          find.text('Answer cancelled.'),
+          stopped ? findsOneWidget : findsNothing,
+        );
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
   });
 
   group('5. stale state: transcript revised mid-answer', () {

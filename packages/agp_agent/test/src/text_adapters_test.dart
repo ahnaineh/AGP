@@ -8,33 +8,14 @@ import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
 void main() {
-  test('Chat Completions keeps undecodable tool arguments as text', () async {
+  /// One reply from [provider] whose body is [wire].
+  Future<ModelResponse> reply(LiveProvider provider, Object wire) async {
+    final anthropic = provider == LiveProvider.anthropic;
     final directory = Directory.systemTemp.createTempSync('agp-text-args-');
     final journal = RequestJournal.create('${directory.path}/journal');
     final ai = Genkit(isDevEnv: false, promptDir: null);
     final client = MockClient(
-      (_) async => http.Response(
-        jsonEncode({
-          'model': 'local:fixture',
-          'choices': [
-            {
-              'finish_reason': 'tool_calls',
-              'message': {
-                'role': 'assistant',
-                'content': null,
-                'tool_calls': [
-                  {
-                    'type': 'function',
-                    'id': 'call-1',
-                    'function': {'name': 'lookup', 'arguments': '{"name": '},
-                  },
-                ],
-              },
-            },
-          ],
-        }),
-        200,
-      ),
+      (_) async => http.Response(jsonEncode(wire), 200),
     );
     addTearDown(() async {
       client.close();
@@ -44,13 +25,13 @@ void main() {
     });
     final registration = LiveModelRegistration(
       ai: ai,
-      provider: LiveProvider.local,
-      credential: ProviderCredential(LiveProvider.local, ''),
+      provider: provider,
+      credential: ProviderCredential(provider, anthropic ? 'SYNTHETIC' : ''),
       journal: journal,
-      modelName: 'local:fixture',
+      modelName: anthropic ? 'claude-fixture' : 'local:fixture',
       client: client,
     );
-    final response = await registration.generate(
+    return registration.generate(
       ModelRequest(
         messages: [
           Message(
@@ -60,8 +41,65 @@ void main() {
         ],
       ),
     );
-    expect(response.message!.toolRequests.single.input, '{"name": ');
-  });
+  }
+
+  // Malformed JSON, and JSON that is not an object, both reach the tool loop
+  // as the original string, which answers invalid_arguments.
+  for (final arguments in ['{"name": ', '[]', '42', 'null']) {
+    test('Chat Completions keeps tool arguments $arguments as text', () async {
+      final response = await reply(LiveProvider.local, {
+        'model': 'local:fixture',
+        'choices': [
+          {
+            'finish_reason': 'tool_calls',
+            'message': {
+              'role': 'assistant',
+              'content': null,
+              'tool_calls': [
+                {
+                  'type': 'function',
+                  'id': 'call-1',
+                  'function': {'name': 'lookup', 'arguments': arguments},
+                },
+              ],
+            },
+          },
+        ],
+      });
+      expect(response.message!.toolRequests.single.input, arguments);
+    });
+  }
+
+  // Anthropic's tool_use.input is a native object, replayed as one. A string
+  // there is not a model mistake the tool loop can answer.
+  for (final input in ['{"name": "Pear"}', '[]']) {
+    test('Anthropic tool_use.input $input must be an object', () async {
+      final pending = reply(LiveProvider.anthropic, {
+        'type': 'message',
+        'role': 'assistant',
+        'model': 'claude-fixture',
+        'stop_reason': 'tool_use',
+        'content': [
+          {
+            'type': 'tool_use',
+            'id': 'call-1',
+            'name': 'lookup',
+            'input': input,
+          },
+        ],
+      });
+      await expectLater(
+        pending,
+        throwsA(
+          isA<AgentFailure>().having(
+            (e) => e.code,
+            'code',
+            'provider_unsupported_part',
+          ),
+        ),
+      );
+    });
+  }
 
   for (final provider in [LiveProvider.anthropic, LiveProvider.local]) {
     test(

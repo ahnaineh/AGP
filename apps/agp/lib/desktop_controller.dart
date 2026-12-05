@@ -906,8 +906,9 @@ class DesktopController extends ChangeNotifier {
   CancellationController? _cancellation;
   Completer<void>? _active;
   Future<bool> Function(String)? _activeUsesMeeting;
-  // Saved as the reason when something other than Stop cancels the answer.
-  String? _cancelledBecause;
+  // Why the active answer was cancelled. The first cause wins, so a deletion
+  // or retention expiry after Stop still reads "Answer cancelled".
+  Future<String>? _cancelCause;
   void Function(String)? _allowLateRetentionCitation;
   bool _closing = false;
   Future<void>? _closeFuture;
@@ -1708,16 +1709,25 @@ class DesktopController extends ChangeNotifier {
     meetingDeletionError = null;
     notifyListeners();
     try {
-      final usesMeeting = await _activeUsesMeeting?.call(id) ?? false;
-      final cancelAnswer = !byRetention || usesMeeting;
-      if (cancelAnswer) {
-        // The chat then says the meeting was deleted, not a plain cancel.
-        if (usesMeeting && _activeRunId != null) {
-          _cancelledBecause = 'evidence_withdrawn';
-        }
-        cancel();
+      final usesMeeting = _activeUsesMeeting;
+      final bool cancelAnswer;
+      if (!byRetention) {
+        // Cancel before any lookup. The lookup reads the archive, so it waits
+        // for an answer publication that holds the archive transaction. The
+        // cancellation makes that publication roll back instead of commit.
+        cancelAnswer = true;
+        final cause = Completer<String>();
+        _cancelFor(cause.future);
+        cause.complete(_deletionCause(usesMeeting, id));
+        // Decided before the meeting is gone, while the lookup still sees it.
+        await cause.future;
       } else {
-        _allowLateRetentionCitation?.call(id);
+        cancelAnswer = await usesMeeting?.call(id) ?? false;
+        if (cancelAnswer) {
+          _cancelFor(Future.value('evidence_withdrawn'));
+        } else {
+          _allowLateRetentionCitation?.call(id);
+        }
       }
       // This is the publication fence. Late transcription, synthesis, and
       // answer publication cannot put the retired archive evidence back.
@@ -2473,7 +2483,7 @@ class DesktopController extends ChangeNotifier {
     _active = Completer<void>();
     error = null;
     final cancellation = _cancellation = CancellationController();
-    _cancelledBecause = null;
+    _cancelCause = null;
     bool isCancelled() => _closing || cancellation.token.isCancelled;
     notifyListeners();
     final attemptId = newId();
@@ -2858,7 +2868,7 @@ class DesktopController extends ChangeNotifier {
           _writer,
           id,
           RunStatus.cancelled,
-          reason: _cancelledBecause ?? 'cancelled',
+          reason: await _cancelReason(),
         );
       } else if (released != null) {
         await memory.publishWithCitations(
@@ -3027,7 +3037,7 @@ class DesktopController extends ChangeNotifier {
           id,
           cancelled ? RunStatus.cancelled : RunStatus.failed,
           reason: cancelled
-              ? _cancelledBecause ?? 'cancelled'
+              ? await _cancelReason()
               : failure ?? 'host_execution_failed',
         );
       }
@@ -3041,7 +3051,7 @@ class DesktopController extends ChangeNotifier {
         _cancelWrite = null;
         _activeRunId = null;
         _activeUsesMeeting = null;
-        _cancelledBecause = null;
+        _cancelCause = null;
         _allowLateRetentionCitation = null;
         _cancellation = null;
         try {
@@ -3192,7 +3202,15 @@ class DesktopController extends ChangeNotifier {
 
   bool get canStopAnswer => busy && _cancellation != null;
 
-  void cancel() {
+  /// Stops the active answer. The chat says "Answer cancelled".
+  void cancel() => _cancelFor(null);
+
+  /// Cancels the active answer. [cause] is the saved reason, unless something
+  /// already cancelled this answer: the first cause is kept.
+  void _cancelFor(Future<String>? cause) {
+    if (_cancellation != null) {
+      _cancelCause ??= cause ?? Future.value('cancelled');
+    }
     _cancellation?.cancel();
     final id = _activeRunId;
     if (id != null) agentActions.cancelRun(id);
@@ -3201,6 +3219,27 @@ class DesktopController extends ChangeNotifier {
       // holds the transaction, its SQLite commit filter sees the token first.
       final write = _cancelWrite = chat.cancel(_writer, id);
       unawaited(write.catchError((Object _) {}));
+    }
+  }
+
+  /// The saved reason for the active answer's cancellation.
+  Future<String> _cancelReason() async {
+    final cause = _cancelCause;
+    return cause == null ? 'cancelled' : await cause;
+  }
+
+  /// Why a manual deletion cancelled the answer: the chat says the meeting
+  /// was deleted only if the answer relied on it.
+  static Future<String> _deletionCause(
+    Future<bool> Function(String)? usesMeeting,
+    String meeting,
+  ) async {
+    try {
+      return await usesMeeting?.call(meeting) == true
+          ? 'evidence_withdrawn'
+          : 'cancelled';
+    } catch (_) {
+      return 'cancelled';
     }
   }
 
