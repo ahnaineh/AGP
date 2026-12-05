@@ -74,6 +74,17 @@ Uint8List _zip(Map<String, String> files) {
   return Uint8List.fromList(ZipEncoder().encode(archive));
 }
 
+/// Whether [dir]'s file system keeps POSIX modes. NTFS and FAT mounts on
+/// Linux accept chmod but ignore it.
+bool _keepsPosixModes(Directory dir) {
+  if (Platform.isWindows) return false;
+  final probe = File(p.join(dir.path, '.mode-probe'))..writeAsStringSync('');
+  Process.runSync('chmod', ['600', probe.path]);
+  final kept = probe.statSync().mode & 0x1ff == 0x180;
+  probe.deleteSync();
+  return kept;
+}
+
 void main() {
   group('AppVersion', () {
     test('parses tags and compares by semver', () {
@@ -268,6 +279,75 @@ void main() {
       expect(File(p.join(temp.path, 'evil')).existsSync(), isFalse);
     });
 
+    test('re-hashes the exact file it unpacks and refuses a swap', () async {
+      final bytes = _zip({'agp.exe': 'exe'});
+      final zip = File(p.join(temp.path, 'duo.zip'))..writeAsBytesSync(bytes);
+      final verified = sha256.convert(bytes).toString();
+      final out = Directory(p.join(temp.path, 'out'));
+      // Swapped after the download was checked.
+      zip.writeAsBytesSync(_zip({'agp.exe': 'evil'}));
+      await expectLater(
+        extractUpdateArchive(
+          zip,
+          out,
+          executableName: 'agp.exe',
+          expectedSha256: verified,
+        ),
+        throwsA(
+          isA<UpdateFailure>().having(
+            (f) => f.kind,
+            'kind',
+            UpdateFailureKind.checksum,
+          ),
+        ),
+      );
+      expect(out.existsSync(), isFalse, reason: 'nothing unpacked');
+
+      zip.writeAsBytesSync(bytes);
+      final tar = File(p.join(temp.path, 'duo.tar.gz'))
+        ..writeAsBytesSync(_tarGz({'agp': 'ok'}));
+      final staged = await extractUpdateArchive(
+        tar,
+        out,
+        executableName: 'agp',
+        expectedSha256: sha256.convert(tar.readAsBytesSync()).toString(),
+        scratch: temp,
+      );
+      expect(File(p.join(staged.path, 'agp')).readAsStringSync(), 'ok');
+      expect(
+        temp.listSync().where((e) => p.basename(e.path).startsWith('duo-tar')),
+        isEmpty,
+        reason: 'scratch tar removed',
+      );
+    });
+
+    test('refuses an archive reached through a link', () async {
+      final real = Directory(p.join(temp.path, 'elsewhere'))..createSync();
+      File(p.join(real.path, 'duo.zip'))
+          .writeAsBytesSync(_zip({'agp.exe': 'x'}));
+      final work = Directory(p.join(temp.path, 'work'))..createSync();
+      Link(p.join(work.path, '0.2.0')).createSync(real.path);
+      await expectLater(
+        extractUpdateArchive(
+          File(p.join(work.path, '0.2.0', 'duo.zip')),
+          Directory(p.join(temp.path, 'out')),
+          executableName: 'agp.exe',
+          scratch: work,
+        ),
+        throwsA(isA<UpdateFailure>()),
+      );
+      await expectLater(
+        refuseLinkedPath(p.join(work.path, '0.2.0'), within: work.path),
+        throwsA(isA<UpdateFailure>()),
+      );
+      // Links above Duo's own folder (like a linked /home) are allowed.
+      final linkedHome = Link(p.join(temp.path, 'home'))..createSync(real.path);
+      await refuseLinkedPath(
+        p.join(linkedHome.path, 'duo.zip'),
+        within: p.join(linkedHome.path, 'duo.zip'),
+      );
+    }, skip: Platform.isWindows ? 'Symlinks need admin on Windows.' : null);
+
     test('refuses an archive without the app', () async {
       final zip = File(p.join(temp.path, 'empty.zip'))
         ..writeAsBytesSync(_zip({'readme.txt': 'x'}));
@@ -360,6 +440,47 @@ void main() {
       openFolder: (folder) async => opened?.add(folder),
       startupDelay: Duration.zero,
     );
+
+    test('keeps downloads in a private per-user folder', () async {
+      final defaults = DesktopUpdater(
+        settingsDirectory: Directory(p.join(temp.path, 'support')),
+        client: client(),
+      );
+      expect(
+        p.isWithin(temp.path, defaults.workDirectory.path),
+        isTrue,
+        reason: 'not a shared temp path',
+      );
+      defaults.dispose();
+
+      final opened = <Directory>[];
+      final u = updater(installable: false, opened: opened);
+      await u.check();
+      await u.downloadAndRestart();
+      expect(u.status, UpdateStatus.manualInstall);
+      if (_keepsPosixModes(temp)) {
+        for (final dir in [u.workDirectory, opened.single]) {
+          expect(
+            FileStat.statSync(dir.path).mode & 0x1ff,
+            0x1c0, // 0700
+            reason: dir.path,
+          );
+        }
+      }
+      u.dispose();
+    });
+
+    test('refuses a work folder that is a link', () async {
+      final elsewhere = Directory(p.join(temp.path, 'elsewhere'))..createSync();
+      Link(p.join(temp.path, 'work')).createSync(elsewhere.path);
+      final u = updater();
+      await u.check();
+      await u.downloadAndRestart();
+      expect(u.status, UpdateStatus.available);
+      expect(u.error, contains('link'));
+      expect(elsewhere.listSync(), isEmpty);
+      u.dispose();
+    }, skip: Platform.isWindows ? 'Symlinks need admin on Windows.' : null);
 
     test('finds a newer release and stays quiet when up to date', () async {
       final u = updater();
@@ -523,7 +644,17 @@ void main() {
       result = File(p.join(temp.path, 'work', 'result.txt'));
       marker = File(p.join(temp.path, 'launched.txt'));
     });
-    tearDown(() => temp.deleteSync(recursive: true));
+    // A stand-in app may still be running from the folder for a moment.
+    tearDown(() async {
+      for (var i = 0; i < 50; i++) {
+        try {
+          temp.deleteSync(recursive: true);
+          return;
+        } on FileSystemException {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+      }
+    });
 
     String readMarker() {
       final clock = Stopwatch()..start();
@@ -543,6 +674,7 @@ void main() {
         appPid: appPid,
         windows: Platform.isWindows,
         timeoutSeconds: 20,
+        healthSeconds: 1,
       );
       final run = await Process.run(
         command.executable,
@@ -552,15 +684,26 @@ void main() {
       return run.exitCode;
     }
 
-    /// An app stand-in that writes which version started.
-    void writeApp(Directory dir, String version) {
+    /// An app stand-in that writes which version started, then stays up
+    /// past the helper's 1 s health check. [crash] exits at once instead.
+    void writeApp(
+      Directory dir,
+      String version, {
+      bool crash = false,
+      bool executable = true,
+    }) {
       if (Platform.isWindows) {
-        File(p.join(dir.path, 'agp.cmd'))
-            .writeAsStringSync('@echo $version> "${marker.path}"\r\n');
+        File(p.join(dir.path, 'agp.cmd')).writeAsStringSync(
+          '@echo $version> "${marker.path}"\r\n'
+          '${crash ? 'exit /b 1' : 'ping -n 3 127.0.0.1 >nul'}\r\n',
+        );
       } else {
         final file = File(p.join(dir.path, 'agp'))
-          ..writeAsStringSync('#!/bin/sh\necho $version > "${marker.path}"\n');
-        Process.runSync('chmod', ['+x', file.path]);
+          ..writeAsStringSync(
+            '#!/bin/sh\necho $version > "${marker.path}"\n'
+            '${crash ? 'exit 1' : 'sleep 2'}\n',
+          );
+        if (executable) Process.runSync('chmod', ['+x', file.path]);
       }
     }
 
@@ -605,6 +748,44 @@ void main() {
         expect(readMarker(), 'new');
       },
     );
+
+    test('rolls back when the new version crashes on start', () async {
+      writeApp(install, 'old');
+      writeApp(staged, 'new', crash: true);
+      final code = await runHelper(
+        InstallLayout(install, exeName),
+        await exitedPid(),
+      );
+      expect(code, 5);
+      expect(result.readAsStringSync(), contains('did not start'));
+      expect(
+        File(p.join(install.path, exeName)).readAsStringSync(),
+        contains('old'),
+      );
+      expect(Directory('${staged.path}.failed').existsSync(), isTrue);
+      // The new one ran and wrote "new"; then the old one is relaunched.
+      final clock = Stopwatch()..start();
+      while (readMarker() != 'old' && clock.elapsed.inSeconds < 10) {
+        sleep(const Duration(milliseconds: 50));
+      }
+      expect(readMarker(), 'old');
+    });
+
+    test('rolls back when the new app is not executable', () async {
+      if (!_keepsPosixModes(temp)) {
+        markTestSkipped('This file system ignores the execute bit.');
+        return;
+      }
+      writeApp(install, 'old');
+      writeApp(staged, 'new', executable: false);
+      final code = await runHelper(
+        InstallLayout(install, exeName),
+        await exitedPid(),
+      );
+      expect(code, 5);
+      expect(result.readAsStringSync(), startsWith('rolled-back'));
+      expect(readMarker(), 'old');
+    }, skip: Platform.isWindows ? 'Windows has no execute bit.' : null);
 
     test('rolls back when the new folder has no app', () async {
       writeApp(install, 'old');

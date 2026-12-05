@@ -66,9 +66,13 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
     var updater = _desktopUpdater;
     if (updater == null) {
       // Update settings sit beside the workspace in app support, outside the
-      // install folder that an update replaces.
+      // install folder that an update replaces. Downloads go to this user's
+      // private cache folder (LocalAppData on Windows, ~/.cache on Linux),
+      // never a shared temp path.
+      final cache = await getApplicationCacheDirectory();
       updater = _desktopUpdater = DesktopUpdater(
         settingsDirectory: Directory(p.join(support.path, 'updates')),
+        workDirectory: Directory(p.join(cache.path, 'updates')),
       );
       await updater.load();
       updater.scheduleAutomaticCheck();
