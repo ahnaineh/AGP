@@ -201,9 +201,21 @@ List<FindItem> findActionItems({
     if (importText != null)
       FindItem(
         group: FindGroup.actions,
-        title: 'Import transcript text',
+        title: 'Import a meeting',
+        subtitle: 'Transcript, subtitles, audio or video',
         icon: Icons.upload_file_outlined,
-        keywords: const ['import', 'paste', 'transcript'],
+        keywords: const [
+          'import',
+          'paste',
+          'transcript',
+          'subtitles',
+          'srt',
+          'vtt',
+          'audio',
+          'video',
+          'mp3',
+          'mp4',
+        ],
         onSelected: importText,
       ),
     if (transcribe != null)

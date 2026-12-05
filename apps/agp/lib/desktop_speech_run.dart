@@ -65,6 +65,7 @@ const _legacyBatchRepairModePrefix = 'batch-repair-';
 /// The name of a capture route, as the user sees it.
 String speechRouteName(String track) => switch (track) {
   'microphone' => 'Microphone',
+  'imported' => 'Imported file',
   'playbackStream' =>
     defaultTargetPlatform == TargetPlatform.windows
         ? 'System audio'
@@ -686,6 +687,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     _jobDamaged = false;
     _jobRepair = false;
     _jobNoOp = false;
+    _jobTitle = null;
     final run = Future<void>.microtask(() async {
       try {
         onRecordingState?.call(id, RecordingTranscription.running);
@@ -758,6 +760,9 @@ class DesktopSpeechRun extends ChangeNotifier {
   bool _jobRepair = false;
   bool _jobNoOp = false;
 
+  /// The meeting title for an imported file; null keeps the generated one.
+  String? _jobTitle;
+
   void _recordRetry(
     String id, {
     bool damaged = false,
@@ -784,7 +789,9 @@ class DesktopSpeechRun extends ChangeNotifier {
     String? key,
     SessionProvider? approvedRouter,
     bool automatic = false,
+    String? title,
   }) => _startJob(id, () async {
+    _jobTitle = title;
     if (_config?.mode == SpeechDispatch.live) {
       throw const SpeechFailure(
         'Stop the live transcription before starting a batch.',
@@ -1088,12 +1095,19 @@ class DesktopSpeechRun extends ChangeNotifier {
     final started = _recordedAt(recordingId ?? id);
     sources.sort((a, b) => a.startMs!.compareTo(b.startMs!));
     String? first;
+    // An imported file keeps its title when it is transcribed again.
+    final title =
+        _jobTitle ??
+        switch (await memory.readMeeting(id)) {
+          final stored? when stored.startedAt == started => stored.title,
+          _ => null,
+        };
     await save(() async {
       _checkJob();
       final receipt = await memory.commitCaptureWindow(
         meeting: Meeting(
           id: id,
-          title: 'Recording • ${started.toIso8601String()}',
+          title: title ?? 'Recording • ${started.toIso8601String()}',
           startedAt: started,
           timezone: 'UTC',
           recordingId: recordingId == id ? null : recordingId,

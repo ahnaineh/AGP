@@ -1060,6 +1060,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
   String _audioTrackLabel(String trackId) => switch (trackId) {
     'playbackStream' => 'App playback',
     'microphone' => 'Microphone',
+    'imported' => 'Imported file',
     _ => trackId,
   };
 
@@ -3645,12 +3646,16 @@ class _TranscriptTurnCardState extends State<_TranscriptTurnCard> {
     final tokens = AgpThemeTokens.of(context);
     final source = widget.source;
     final speech = speechSource(source);
+    // Imported subtitles carry their own times and speakers.
     final timeLabel =
         speech?.time ??
-        MaterialLocalizations.of(context)
-            .formatMediumDate(source.recordedAt.toLocal());
+        (source.startMs != null && source.endMs != null
+            ? '${source.startMs! / 1000}–${source.endMs! / 1000} s'
+            : MaterialLocalizations.of(context)
+                  .formatMediumDate(source.recordedAt.toLocal()));
     final speakerLabel =
         speech?.speaker ??
+        source.speakerLabel ??
         (isGeneratedTranscript(source)
             ? 'Generated transcript'
             : 'Imported transcript');

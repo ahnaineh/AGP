@@ -79,7 +79,7 @@ void main() {
       expect(find.textContaining('not available on Windows'), findsNothing);
       await tester.tap(find.text('Import text'));
       await tester.pumpAndSettle();
-      expect(find.text('Import transcript text'), findsOneWidget);
+      expect(find.text('Import a meeting'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
