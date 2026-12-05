@@ -1,0 +1,14 @@
+diff --git a/packages/agp_memory/lib/src/answer_run.dart b/packages/agp_memory/lib/src/answer_run.dart
+index a29cd2a..a1383ea 100644
+--- a/packages/agp_memory/lib/src/answer_run.dart
++++ b/packages/agp_memory/lib/src/answer_run.dart
+@@ -92,7 +92,8 @@ class AnswerRun {
+       if (requireCurrent && report.superseded.isNotEmpty) {
+         _fail('context_conflict');
+       }
+-      if (report.withdrawn.isNotEmpty) {
++      // MUTATION: keep going after a delivered source was deleted or hidden.
++      if (false && report.withdrawn.isNotEmpty) {
+         _cancelled = true;
+         _fail('evidence_withdrawn');
+       }

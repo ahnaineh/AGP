@@ -1,0 +1,14 @@
+diff --git a/packages/agp_agent/lib/src/tools.dart b/packages/agp_agent/lib/src/tools.dart
+index 8d96bb3..39892bf 100644
+--- a/packages/agp_agent/lib/src/tools.dart
++++ b/packages/agp_agent/lib/src/tools.dart
+@@ -428,7 +428,8 @@ class _Tools {
+     }
+     if (agent.approveAction case final approve?) {
+       final allowed = await _withCancellation(approve(action), cancel);
+-      if (!allowed) {
++      // MUTATION: ignore the user's answer and run the action anyway.
++      if (false && !allowed) {
+         return {
+           'declined': true,
+           'message':
