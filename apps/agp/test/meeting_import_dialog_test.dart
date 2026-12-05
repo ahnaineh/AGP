@@ -8,12 +8,14 @@ import 'package:agp/desktop_media_import.dart';
 import 'package:agp/desktop_speech_profiles.dart';
 import 'package:agp/desktop_speech_provider.dart';
 import 'package:agp/desktop_speech_run.dart';
+import 'package:agp/desktop_transcription_vocabulary.dart' show VocabularyTerm;
 import 'package:agp/ui/meetings/meeting_import_sheet.dart';
 import 'package:agp/ui/theme/agp_palettes.dart';
 import 'package:agp/ui/theme/agp_theme_tokens.dart';
 import 'package:agp_agent/agp_agent.dart' show BeginProviderUsage;
 import 'package:agp_capture/agp_capture.dart';
 import 'package:agp_media/agp_media.dart';
+import 'package:agp_memory/agp_memory.dart' show Meeting;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -64,6 +66,7 @@ class _GatedTranscriber extends SpeechCloud {
     BeginProviderUsage? beginUsage,
     int? sampleRate,
     void Function()? beforeDispatch,
+    List<VocabularyTerm> vocabulary = const [],
   }) async {
     if (!started.isCompleted) started.complete();
     await gate.future;
@@ -162,6 +165,7 @@ void main() {
     required String file,
     List<String>? imported,
     List<List<XTypeGroup>>? asked,
+    String? headsUpRoute = 'OpenAI / gpt-5-mini',
   }) => _app(
     Builder(
       builder: (context) => Center(
@@ -171,6 +175,7 @@ void main() {
             controller,
             media: media,
             onImported: imported?.add,
+            headsUpRoute: () => headsUpRoute,
             pickFile: (groups) async {
               asked?.add(groups);
               return XFile(file);
@@ -221,6 +226,21 @@ void main() {
       'Roadmap sync',
     );
     await _capture(tester, 'import-subtitles');
+
+    // Heads Up review is off until approved, and names where it sends.
+    expect(
+      find.text(
+        'Sends the transcript and speaker names to OpenAI / gpt-5-mini.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Times and speakers come from the file. Stays on this device.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('import-heads-up-consent')));
+    await tester.pump();
+    expect(find.text('Times and speakers come from the file.'), findsOneWidget);
 
     await _press(tester, find.widgetWithText(FilledButton, 'Import'));
     await tester.pump(const Duration(milliseconds: 400));
@@ -311,6 +331,8 @@ void main() {
       'webm',
       'mp4',
     ]);
+    await tester.tap(find.byKey(const ValueKey('import-heads-up-consent')));
+    await tester.pump();
     expect(find.byKey(const ValueKey('media-import-summary')), findsOne);
     expect(
       find.text('Audio · 44 KB · Transcribed by Deepgram'),
@@ -355,6 +377,113 @@ void main() {
     expect(meeting.title, 'Customer call');
     expect(imported, [meeting.id]);
     expect(meeting.id, startsWith('capture-'));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('keeps an import local unless Heads Up review is approved', (
+    tester,
+  ) async {
+    size(tester);
+    final srt = File(p.join(workspace.path, 'Board.vtt'))
+      ..writeAsStringSync(
+        'WEBVTT\n\n00:00.000 --> 00:02.000\n<v Ana>Revenue is confidential.\n',
+      );
+    final imported = <String>[];
+    await tester.pumpWidget(launcher(file: srt.path, imported: imported));
+    await tester.tap(find.text('Open import'));
+    await tester.pumpAndSettle();
+    await _press(tester, find.widgetWithText(OutlinedButton, 'Choose file…'));
+    expect(
+      tester
+          .widget<CheckboxListTile>(
+            find.byKey(const ValueKey('import-heads-up-consent')),
+          )
+          .value,
+      isFalse,
+    );
+    await _press(tester, find.widgetWithText(FilledButton, 'Import'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(controller.meetings, hasLength(1));
+    expect(imported, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('offers no Heads Up review when Heads Up would not run', (
+    tester,
+  ) async {
+    size(tester);
+    final srt = File(p.join(workspace.path, 'Board.srt'))
+      ..writeAsStringSync('1\n00:00:00,000 --> 00:00:02,000\nAna: Hi.\n');
+    await tester.pumpWidget(
+      launcher(file: srt.path, imported: <String>[], headsUpRoute: null),
+    );
+    await tester.tap(find.text('Open import'));
+    await tester.pumpAndSettle();
+    await _press(tester, find.widgetWithText(OutlinedButton, 'Choose file…'));
+    expect(find.byKey(const ValueKey('import-heads-up-consent')), findsNothing);
+    expect(
+      find.text('Times and speakers come from the file. Stays on this device.'),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('choosing a file leaves "Add to current meeting" completely', (
+    tester,
+  ) async {
+    size(tester);
+    final existing = Meeting(
+      id: 'existing-meeting',
+      title: 'Existing',
+      startedAt: DateTime.utc(2026, 11, 2, 9),
+      timezone: 'UTC',
+    );
+    await tester.runAsync(() async {
+      await controller.importTranscript(
+        meeting: existing,
+        sourceId: 'existing-source',
+        revision: 1,
+        text: 'Original notes.',
+      );
+    });
+    expect(controller.selectedMeeting?.id, existing.id);
+    final srt = File(p.join(workspace.path, 'Other.srt'))
+      ..writeAsStringSync('1\n00:00:00,000 --> 00:00:02,000\nAna: Hi.\n');
+    await tester.pumpWidget(launcher(file: srt.path));
+    await tester.tap(find.text('Open import'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Add to current meeting'));
+    await tester.pump();
+    await _press(tester, find.widgetWithText(OutlinedButton, 'Choose file…'));
+    // Remove the subtitles and paste text instead.
+    await tester.tap(find.byTooltip('Remove file'));
+    await tester.pump();
+    expect(find.text('Add to current meeting'), findsOneWidget);
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      isFalse,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Meeting title'),
+      'Pasted later',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Transcript text'),
+      'A different meeting.',
+    );
+    await _press(tester, find.widgetWithText(FilledButton, 'Import'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Import a meeting'), findsNothing);
+
+    final sources = await tester.runAsync(
+      () => controller.memory.listSources(meetingId: existing.id),
+    );
+    expect(sources!.map((s) => s.input.content), ['Original notes.']);
+    expect(
+      controller.meetings.map((m) => m.title),
+      containsAll(['Existing', 'Pasted later']),
+    );
     await tester.pumpWidget(const SizedBox());
   });
 

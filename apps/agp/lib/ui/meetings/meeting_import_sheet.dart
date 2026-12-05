@@ -25,6 +25,7 @@ Future<bool?> showMeetingImportDialog(
   DesktopController controller, {
   MeetingMediaImport? media,
   ValueChanged<String>? onImported,
+  String? Function()? headsUpRoute,
   Future<XFile?> Function(List<XTypeGroup> groups)? pickFile,
 }) => showDialog<bool>(
   context: context,
@@ -33,6 +34,7 @@ Future<bool?> showMeetingImportDialog(
     controller: controller,
     media: media,
     onImported: onImported,
+    headsUpRoute: headsUpRoute,
     pickFile: pickFile,
   ),
 );
@@ -132,6 +134,7 @@ class MeetingImportDialog extends StatefulWidget {
     required this.controller,
     this.media,
     this.onImported,
+    this.headsUpRoute,
     this.pickFile,
   });
 
@@ -141,8 +144,13 @@ class MeetingImportDialog extends StatefulWidget {
   final MeetingMediaImport? media;
 
   /// Called with the meeting ID after a subtitle or audio import, to start
-  /// Heads Up on the new transcript.
+  /// Heads Up on the new transcript. Only called when the person ticks
+  /// "Check for Heads Up", which names where the transcript is sent.
   final ValueChanged<String>? onImported;
+
+  /// Where Heads Up would send the transcript (a model route), or null when
+  /// Heads Up is off or has no connection. Read when the dialog builds.
+  final String? Function()? headsUpRoute;
 
   /// Replaces the system file picker in tests.
   final Future<XFile?> Function(List<XTypeGroup> groups)? pickFile;
@@ -183,6 +191,16 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
   MediaImportStage? _stage;
 
   bool get _fromFile => _subtitles != null || _media != null;
+
+  /// Whether the person approved sending this import to Heads Up's model.
+  bool _reviewHeadsUp = false;
+
+  String? get _headsUpRoute =>
+      widget.onImported == null ? null : widget.headsUpRoute?.call();
+
+  void _reviewIfApproved(String id) {
+    if (_reviewHeadsUp && _headsUpRoute != null) widget.onImported?.call(id);
+  }
 
   /// Once the audio is saved, transcription runs on without this dialog.
   bool get _backgroundable =>
@@ -233,14 +251,21 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
         _startedAt.text = _selectedDateUtc.toIso8601String();
         _timezone.text = current.timezone;
       } else {
-        _meetingId.text = newId();
-        _attachedMeeting = null;
-        _title.clear();
-        _selectedDateUtc = DateTime.now().toUtc();
-        _startedAt.text = _selectedDateUtc.toIso8601String();
-        _timezone.text = 'UTC';
+        _resetAttachment();
       }
     });
+  }
+
+  /// Leaves "Add to current meeting": a new meeting with fresh identities.
+  /// Call inside setState.
+  void _resetAttachment() {
+    _attachToCurrent = false;
+    _meetingId.text = newId();
+    _attachedMeeting = null;
+    _title.clear();
+    _selectedDateUtc = DateTime.now().toUtc();
+    _startedAt.text = _selectedDateUtc.toIso8601String();
+    _timezone.text = 'UTC';
   }
 
   Future<void> _pickDate() async {
@@ -312,7 +337,7 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
           setState(() {
             _media = null;
             _subtitles = turns;
-            _attachToCurrent = false;
+            if (_attachToCurrent) _resetAttachment();
           });
         case MeetingImportKind.media when media != null:
           final size = await file.length();
@@ -321,7 +346,7 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
             _subtitles = null;
             _media = File(file.path);
             _mediaBytes = size;
-            _attachToCurrent = false;
+            if (_attachToCurrent) _resetAttachment();
           });
         case _:
           throw const FormatException('Duo cannot import this kind of file.');
@@ -370,7 +395,7 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
       ),
       turns: turns,
     );
-    widget.onImported?.call(id);
+    _reviewIfApproved(id);
   }
 
   Future<void> _importMedia(MeetingMediaImport media, File file) async {
@@ -389,7 +414,7 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
     await controller.refresh();
     final meeting = controller.meetings.where((m) => m.id == id).firstOrNull;
     if (meeting != null) await controller.selectMeeting(meeting);
-    widget.onImported?.call(id);
+    _reviewIfApproved(id);
   }
 
   Future<void> _submit() async {
@@ -593,7 +618,10 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
                 ),
                 SizedBox(height: tokens.spaceMd),
                 if (_subtitles case final turns?)
-                  _SubtitleSummary(turns: turns)
+                  _SubtitleSummary(
+                    turns: turns,
+                    local: !(_reviewHeadsUp && _headsUpRoute != null),
+                  )
                 else if ((_media, media) case (final file?, final media?))
                   _MediaSummary(
                     file: file,
@@ -703,6 +731,28 @@ class _MeetingImportDialogState extends State<MeetingImportDialog> {
                     ),
                   ),
                 ],
+                if (_fromFile && _headsUpRoute != null) ...[
+                  SizedBox(height: tokens.spaceSm),
+                  CheckboxListTile(
+                    key: const ValueKey('import-heads-up-consent'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: _reviewHeadsUp,
+                    onChanged: _saving
+                        ? null
+                        : (value) =>
+                              setState(() => _reviewHeadsUp = value ?? false),
+                    title: Text(
+                      'Check for Heads Up',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    subtitle: Text(
+                      'Sends the transcript and speaker names to '
+                      '${_headsUpRoute!}.',
+                    ),
+                  ),
+                ],
                 if (_error case final message?) ...[
                   SizedBox(height: tokens.spaceMd),
                   DecoratedBox(
@@ -791,9 +841,12 @@ class _Panel extends StatelessWidget {
 /// What a subtitle file will become: passages, speakers, length and the
 /// first few lines.
 class _SubtitleSummary extends StatelessWidget {
-  const _SubtitleSummary({required this.turns});
+  const _SubtitleSummary({required this.turns, required this.local});
 
   final List<SubtitleTurn> turns;
+
+  /// Whether the import stays on this device (no Heads Up review approved).
+  final bool local;
 
   @override
   Widget build(BuildContext context) {
@@ -870,7 +923,9 @@ class _SubtitleSummary extends StatelessWidget {
             ),
           SizedBox(height: tokens.spaceSm),
           Text(
-            'Times and speakers come from the file. Stays on this device.',
+            local
+                ? 'Times and speakers come from the file. Stays on this device.'
+                : 'Times and speakers come from the file.',
             style: muted,
           ),
         ],

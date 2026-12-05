@@ -316,6 +316,10 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
         ),
         null => null,
       },
+      headsUpRoute: switch (widget.headsUp) {
+        final headsUp? => () => headsUpReviewRoute(headsUp),
+        null => null,
+      },
       media: capture == null || speech == null
           ? null
           : MeetingMediaImport(

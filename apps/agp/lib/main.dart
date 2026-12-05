@@ -890,6 +890,7 @@ class _DesktopShellState extends State<DesktopShell>
           recording: capture?.activeMeetingId != null,
         ),
       ),
+      headsUpRoute: () => headsUpReviewRoute(_headsUp),
       media: capture == null || speech == null
           ? null
           : MeetingMediaImport(

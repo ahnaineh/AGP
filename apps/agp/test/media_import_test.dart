@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:agp/desktop_capture_host.dart';
@@ -10,6 +11,7 @@ import 'package:agp/desktop_saved_recordings.dart';
 import 'package:agp/desktop_speech_profiles.dart';
 import 'package:agp/desktop_speech_provider.dart';
 import 'package:agp/desktop_speech_run.dart';
+import 'package:agp/desktop_transcription_vocabulary.dart' show VocabularyTerm;
 import 'package:agp_agent/agp_agent.dart' show BeginProviderUsage;
 import 'package:agp_capture/agp_capture.dart';
 import 'package:agp_media/agp_media.dart';
@@ -41,6 +43,7 @@ class _NoCapture implements CaptureBackend {
 /// Answers every batch with two speakers and records what it was sent.
 class _FakeTranscriber extends SpeechCloud {
   final sent = <({int bytes, int? sampleRate})>[];
+  void Function()? onBatch;
 
   @override
   Future<void> validate(SpeechProfile profile, String key) async {}
@@ -53,8 +56,10 @@ class _FakeTranscriber extends SpeechCloud {
     BeginProviderUsage? beginUsage,
     int? sampleRate,
     void Function()? beforeDispatch,
+    List<VocabularyTerm> vocabulary = const [],
   }) async {
     sent.add((bytes: await wav.length(), sampleRate: sampleRate));
+    onBatch?.call();
     return [
       (
         start: 0.0,
@@ -127,6 +132,27 @@ void main() {
       expect(pcm.length ~/ 2, inInclusiveRange(7999, 8001));
       final samples = Int16List.sublistView(pcm);
       expect(samples.any((s) => s.abs() > 1000), isTrue);
+    });
+
+    test('downsampling keeps exact length across read boundaries', () async {
+      // 96 kHz reads in 8192-frame chunks: each boundary used to shift the
+      // next chunk's position, stretching long audio.
+      const seconds = 10;
+      final samples = List.generate(
+        96000 * seconds,
+        (i) => (8000 * math.sin(i * 2 * math.pi * 440 / 96000)).round(),
+      );
+      final file = File(p.join(dir.path, 'hi-rate.wav'))
+        ..writeAsBytesSync(pcm16Wav(samples, sampleRate: 96000));
+      final pcm = await normalize(file);
+      expect(pcm.length ~/ 2, importSampleRate * seconds);
+      // The tone stays in phase at the end: compare against a fresh 16 kHz
+      // rendering of the same sine.
+      final out = Int16List.sublistView(pcm);
+      final last = out.length - 10;
+      final expected = (8000 * math.sin(last * 6 * 2 * math.pi * 440 / 96000))
+          .round();
+      expect((out[last] - expected).abs(), lessThan(1200));
     });
 
     test('passes 16 kHz mono PCM through unchanged', () async {
@@ -389,6 +415,48 @@ void main() {
       // A later retry from Saved recordings has no title of its own.
       await speech.batch(id, speech.profiles.profile(SpeechProvider.deepgram));
       expect((await controller.memory.readMeeting(id))?.title, 'Standup');
+    });
+
+    test(
+      'an imported title belongs only to its own transcription job',
+      () async {
+        final id = await importer().run(
+          File(fixture),
+          title: 'Design review',
+          onStage: (_, _) {},
+        );
+        expect(
+          (await controller.memory.readMeeting(id))?.title,
+          'Design review',
+        );
+        // Nothing is left for a later recording's commits to pick up.
+        expect(speech.importedTitleFor(id), isNull);
+
+        // A recording transcribed after it keeps its generated title.
+        final later = await capture.importAudio((write) async {
+          await write(Uint8List(importSampleRate * 2));
+          return importSampleRate;
+        });
+        await speech.batch(
+          later,
+          speech.profiles.profile(SpeechProvider.deepgram),
+        );
+        expect(
+          (await controller.memory.readMeeting(later))?.title,
+          startsWith('Recording • '),
+        );
+      },
+    );
+
+    test('the title is scoped to the recording while its job runs', () async {
+      String? own, other;
+      transcriber.onBatch = () {
+        own = speech.importedTitleFor(speech.jobRecordingForTest!);
+        other = speech.importedTitleFor('capture-1-live');
+      };
+      await importer().run(File(fixture), title: 'Scoped', onStage: (_, _) {});
+      expect(own, 'Scoped');
+      expect(other, isNull);
     });
 
     test('removes every saved file when decoding fails part way', () async {

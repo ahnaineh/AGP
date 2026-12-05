@@ -750,6 +750,7 @@ class DesktopSpeechRun extends ChangeNotifier {
       } finally {
         _job = null;
         _jobRecording = null;
+        _jobTitle = null;
         _notify();
       }
     });
@@ -763,7 +764,19 @@ class DesktopSpeechRun extends ChangeNotifier {
   bool _jobNoOp = false;
 
   /// The meeting title for an imported file; null keeps the generated one.
-  String? _jobTitle;
+  ///
+  /// Scoped to the job's recording: commits for any other recording (a live
+  /// capture that starts later) never use it, and it is cleared when the job
+  /// ends.
+  ({String recording, String title})? _jobTitle;
+
+  /// The imported title for commits of [recording], or null.
+  @visibleForTesting
+  String? importedTitleFor(String recording) =>
+      _jobTitle?.recording == recording ? _jobTitle?.title : null;
+
+  @visibleForTesting
+  String? get jobRecordingForTest => _jobRecording;
 
   void _recordRetry(
     String id, {
@@ -793,7 +806,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     bool automatic = false,
     String? title,
   }) => _startJob(id, () async {
-    _jobTitle = title;
+    _jobTitle = title == null ? null : (recording: id, title: title);
     if (_config?.mode == SpeechDispatch.live) {
       throw const SpeechFailure(
         'Stop the live transcription before starting a batch.',
@@ -1103,7 +1116,7 @@ class DesktopSpeechRun extends ChangeNotifier {
     String? first;
     // An imported file keeps its title when it is transcribed again.
     final title =
-        _jobTitle ??
+        importedTitleFor(recordingId ?? id) ??
         switch (await memory.readMeeting(id)) {
           final stored? when stored.startedAt == started => stored.title,
           _ => null,

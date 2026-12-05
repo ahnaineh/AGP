@@ -381,7 +381,11 @@ final class _Resampler {
   // Filtered samples not yet consumed, and the absolute index of the first.
   var _buffer = Float64List(0);
   var _base = 0;
-  double _position = 0;
+
+  // Output samples so far. The next one is read at absolute input position
+  // `_produced * _step`, computed fresh so rounding never accumulates.
+  var _produced = 0;
+  double get _position => _produced * _step;
 
   Float64List add(Float64List samples) {
     final filtered = Float64List(samples.length);
@@ -410,7 +414,7 @@ final class _Resampler {
       if (index + 1 >= end) {
         if (last && index < end && index >= _base) {
           out.add(_buffer[index - _base]);
-          _position += _step;
+          _produced++;
           continue;
         }
         break;
@@ -418,15 +422,14 @@ final class _Resampler {
       final fraction = _position - index;
       final a = _buffer[index - _base], b = _buffer[index + 1 - _base];
       out.add(a + (b - a) * fraction);
-      _position += _step;
+      _produced++;
     }
-    final keep = math.max(_base, _position.floor());
-    _buffer = Float64List.sublistView(
-      _buffer,
-      math.min(keep - _base, _buffer.length),
-    );
-    _buffer = Float64List.fromList(_buffer);
-    _base = keep;
+    // Drop only input before the next read position, and advance the base by
+    // exactly the frames dropped. The next position may lie past this chunk;
+    // it stays absolute, so the next chunk is read from the right place.
+    final drop = (_position.floor() - _base).clamp(0, _buffer.length);
+    _buffer = Float64List.fromList(Float64List.sublistView(_buffer, drop));
+    _base += drop;
     return Float64List.fromList(out);
   }
 }
@@ -780,6 +783,11 @@ List<FinalizedSpeechTurn> importedHeadsUpTurns(
 
 /// Runs Heads Up over an imported meeting's transcript. Skipped while a
 /// recording is live, so the live meeting keeps Heads Up's attention.
+/// Where Heads Up would send an imported transcript, or null when it would
+/// not run. The import dialog names this route and asks before sending.
+String? headsUpReviewRoute(DesktopHeadsUp headsUp) =>
+    headsUp.enabled ? headsUp.connection()?.routeLabel : null;
+
 Future<void> reviewImportedMeeting(
   DesktopHeadsUp headsUp,
   MemoryStore memory,
