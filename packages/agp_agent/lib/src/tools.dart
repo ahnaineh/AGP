@@ -16,11 +16,13 @@ const _descriptions = {
       'several wordings. Filters: meeting_ids, speakers, kinds, from/before (ISO dates), at_from/at_to ("mm:ss"). '
       'order: relevance (default), newest or oldest; with an empty query, newest/oldest browse by time. '
       'exact: true matches the query as a phrase (names, identifiers).',
-  'agp_list_meetings': 'List meetings, newest first, with id, title, start time, speakers and duration. Optional from/before ISO dates.',
+  'agp_list_meetings':
+      'List meetings, newest first, with id, title, start time, speakers and duration. Optional from/before ISO dates.',
   'agp_read_source':
       'Read a contiguous excerpt of a source with a citation handle: around a chunk (chunk + radius 0..3), '
       'over a time range (at_from/at_to, "mm:ss"), or from the start.',
-  'agp_find_summaries': 'Search machine-written meeting summaries. Use them to find where to look; confirm claims in transcripts.',
+  'agp_find_summaries':
+      'Search machine-written meeting summaries. Use them to find where to look; confirm claims in transcripts.',
   'agp_read_summary': 'Read a machine-written meeting summary page by page_id.',
   'agp_user_notes':
       'Read meeting notes (meeting_id). Each note has an author and a citation handle (N…). '
@@ -31,7 +33,8 @@ const _descriptions = {
   'agp_note_revise':
       'Change the text of one of the user\'s notes: note is its N… handle from agp_user_notes or agp_note_add; '
       'text is the full new text.',
-  'agp_personal_search': 'Search what the user has told you about themselves. Each entry has an id and a citation handle (P…).',
+  'agp_personal_search':
+      'Search what the user has told you about themselves. Each entry has an id and a citation handle (P…).',
   'agp_personal_save':
       'Save one lasting preference or fact the user stated about themselves. statement: short, in the user\'s '
       'words; topic: the project or topic it applies to, if any; replaces: id of an earlier entry it updates.',
@@ -652,7 +655,8 @@ class _Tools {
       Map<(String, int, int), double>? vectorScores;
       if (query.isNotEmpty && !exact && semantic != null) {
         if (!encodingAllowed) {
-          note = 'Semantic search is not allowed by policy; results are keyword-only.';
+          note =
+              'Semantic search is not allowed by policy; results are keyword-only.';
         } else if (budget.tryReserveEncoding()) {
           encodings++;
           try {
@@ -752,7 +756,8 @@ class _Tools {
             'No matches. Try other keywords or synonyms, or remove filters.',
       'semantic_note': ?note,
       if (wordings.length == 1 && _translationFailed.contains(query))
-        'translation_note': 'Translating the query failed; only its original wording was searched.',
+        'translation_note':
+            'Translating the query failed; only its original wording was searched.',
     };
     bool fits() =>
         jsonEncode(out).length <= maxResultCharacters &&
