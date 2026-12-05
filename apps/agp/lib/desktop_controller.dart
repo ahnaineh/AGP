@@ -2388,15 +2388,19 @@ class DesktopController extends ChangeNotifier {
     String? activeRecordingId,
     String? scopedMeetingId,
     bool useExplicitScope = false,
-    bool readOnly = false,
+    bool fromOtherApp = false,
   }) => _ask(
     question,
     client: client,
     activeRecordingId: activeRecordingId,
     scopedMeetingId: scopedMeetingId,
     useExplicitScope: useExplicitScope,
-    readOnly: readOnly,
+    fromOtherApp: fromOtherApp,
   );
+
+  /// Submission ids of questions another app asked through the MCP server.
+  /// Kept in the chat journal, so learning skips them after a restart too.
+  static const otherAppSubmissionPrefix = 'mcp-submission-';
 
   Future<void> _ask(
     String question, {
@@ -2405,8 +2409,11 @@ class DesktopController extends ChangeNotifier {
     String? retryRunId,
     String? scopedMeetingId,
     bool useExplicitScope = false,
-    bool readOnly = false,
+    bool fromOtherApp = false,
   }) async {
+    // Another app's question changes nothing and teaches Duo nothing about
+    // the user.
+    final readOnly = fromOtherApp;
     if (question.trim().isEmpty || question.length > 4000) {
       throw ArgumentError('Enter a question of 1–4,000 characters.');
     }
@@ -2444,7 +2451,9 @@ class DesktopController extends ChangeNotifier {
           _writer,
           branchId: branch,
           expectedVersion: (await chat.branchHead(branch)).version,
-          submissionId: 'submission-$id',
+          submissionId: fromOtherApp
+              ? '$otherAppSubmissionPrefix$id'
+              : 'submission-$id',
           runId: id,
           text: question,
         );
@@ -3002,7 +3011,9 @@ class DesktopController extends ChangeNotifier {
           embeddings.wake();
           if (!_closing) notifyListeners();
         }
-        if (started && !_closing) await _exchangeCompleted(id, client);
+        if (started && !_closing && !fromOtherApp) {
+          await _exchangeCompleted(id, client);
+        }
       }
     }
   }
@@ -3056,6 +3067,11 @@ class DesktopController extends ChangeNotifier {
         if (!_closing) notifyListeners();
       });
 
+  /// The turns background learning would read, for tests.
+  @visibleForTesting
+  Future<List<LearnerTurn>> learnerTurnsForTesting() =>
+      _learnerTurns(branch, 0);
+
   /// Raw stored turns after [after], read from the chat journal rather than
   /// the compacted context, with whether each one is finished.
   Future<List<LearnerTurn>> _learnerTurns(String branchId, int after) async {
@@ -3073,6 +3089,10 @@ class DesktopController extends ChangeNotifier {
       );
       for (final event in page) {
         switch (event.data) {
+          case UserSubmitted(:final submissionId)
+              when submissionId.startsWith(otherAppSubmissionPrefix):
+            // Another app's question is not the user's own words.
+            break;
           case UserSubmitted(:final runId, :final text):
             byRun[runId] = (
               sequence: event.sequence,

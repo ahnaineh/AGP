@@ -8,7 +8,11 @@ import 'package:mcp_dart/mcp_dart.dart' as mcp;
 import 'package:path/path.dart' as p;
 
 import 'desktop_provider_profiles.dart'
-    show ProviderKeyring, ProviderKeyringException;
+    show
+        ProviderKeyring,
+        ProviderKeyringException,
+        isProviderKeySlot,
+        newProviderKeySlot;
 
 /// What the MCP tools read. [DesktopMeetingTools] answers from the open
 /// workspace; tests may pass their own.
@@ -164,7 +168,10 @@ class DesktopMcpServer extends ChangeNotifier {
           final int port when port >= 0 && port <= 65535 => port,
           _ => defaultPort,
         };
-        _slot = saved['slot'] as String?;
+        _slot = switch (saved['slot']) {
+          final String slot when isProviderKeySlot(slot) => slot,
+          _ => null,
+        };
         for (final row in saved['log'] as List? ?? const []) {
           if (McpAccess.fromJson(row) case final entry?) _log.add(entry);
         }
@@ -228,7 +235,8 @@ class DesktopMcpServer extends ChangeNotifier {
     final keyring = this.keyring;
     if (keyring != null) {
       final old = _slot;
-      final slot = _slot = _newSlot();
+      // The native keyrings accept only provider-style slots.
+      final slot = _slot = newProviderKeySlot();
       try {
         await keyring.write(slot, token);
         notice = null;
@@ -248,11 +256,6 @@ class DesktopMcpServer extends ChangeNotifier {
       }
     }
     return token;
-  }
-
-  static String _newSlot() {
-    final random = Random.secure();
-    return 'duo-mcp-server-${List.generate(12, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
   }
 
   /// A ready-to-paste `mcpServers` entry for [app], token included.
@@ -649,7 +652,10 @@ Set<String> mcpServerSecretSlots(Directory workspace) {
     final file = File(p.join(workspace.path, DesktopMcpServer.fileName));
     if (!file.existsSync()) return const {};
     final decoded = jsonDecode(file.readAsStringSync()) as Map;
-    return {if (decoded['slot'] case final String slot) slot};
+    return {
+      if (decoded['slot'] case final String slot when isProviderKeySlot(slot))
+        slot,
+    };
   } on Object {
     return const {};
   }

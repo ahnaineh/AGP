@@ -341,7 +341,7 @@ class DesktopMeetingTools implements McpMeetingData {
         question,
         scopedMeetingId: meetingId,
         useExplicitScope: true,
-        readOnly: true,
+        fromOtherApp: true,
       );
     } on StateError {
       throw const McpToolFailure(

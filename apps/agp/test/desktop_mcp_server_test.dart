@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_mcp.dart';
 import 'package:agp/desktop_mcp_server.dart';
+import 'package:agp/desktop_provider_profiles.dart';
 import 'package:agp/ui/settings/mcp_server_settings.dart';
 import 'package:agp/ui/theme/agp_theme_tokens.dart';
 import 'package:agp/ui/theme/agp_palettes.dart';
@@ -21,6 +22,36 @@ import 'package:path/path.dart' as p;
 import 'desktop_integration_test.dart'
     show message, offlineProvider, openAiResponse;
 import 'desktop_provider_profiles_test.dart' show ControlledKeyring;
+
+/// The slot rule of windows/runner/provider_keyring.cpp (ValidSlot) and
+/// linux/runner/provider_keyring.cc: an optional `transcription-` prefix,
+/// then exactly 32 lowercase hex characters. Others fail as "unavailable".
+class _NativeRulesKeyring extends ControlledKeyring {
+  void _check(String id) {
+    final hex = id.startsWith('transcription-') ? id.substring(14) : id;
+    if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(hex)) {
+      throw ProviderKeyringException(KeyringProblem.unavailable);
+    }
+  }
+
+  @override
+  Future<String> read(String id) {
+    _check(id);
+    return super.read(id);
+  }
+
+  @override
+  Future<void> write(String id, String key) {
+    _check(id);
+    return super.write(id, key);
+  }
+
+  @override
+  Future<void> remove(String id) {
+    _check(id);
+    return super.remove(id);
+  }
+}
 
 const _screensEnv = 'AGP_MCP_SERVER_SCREENS';
 
@@ -42,14 +73,14 @@ void main() {
   group('Duo MCP server', () {
     late Directory dir;
     late DesktopController c;
-    late ControlledKeyring keyring;
+    late _NativeRulesKeyring keyring;
 
     setUp(() async {
       // The widget test binding answers every HTTP request with 400; these
       // tests talk to a real local server.
       HttpOverrides.global = null;
       dir = await Directory.systemTemp.createTemp('agp-mcp-server-');
-      keyring = ControlledKeyring();
+      keyring = _NativeRulesKeyring();
       _seedSettings(dir, enabled: false);
       c = await DesktopController.open(dir, providerKeyring: keyring);
       await c.seedSynthetic();
@@ -84,6 +115,23 @@ void main() {
       final saved = File(p.join(dir.path, DesktopMcpServer.fileName))
           .readAsStringSync();
       expect(saved, isNot(contains(token)));
+      expect(c.mcpServer.notice, isNull);
+    });
+
+    test('the token survives a restart under the native slot rule', () async {
+      await c.mcpServer.setEnabled(true);
+      final token = await c.mcpServer.token();
+      expect(c.mcpServer.notice, isNull);
+      final slot = keyring.items.entries
+          .singleWhere((e) => e.value == token)
+          .key;
+      expect(isProviderKeySlot(slot), isTrue);
+      expect(mcpServerSecretSlots(dir), {slot});
+      await c.close();
+      c = await DesktopController.open(dir, providerKeyring: keyring);
+      expect(await c.mcpServer.token(), token);
+      final client = await _client(c.mcpServer, token);
+      await client.close();
     });
 
     test('every tool answers through the MCP client', () async {
@@ -190,6 +238,14 @@ void main() {
         through: DateTime.now().add(const Duration(days: 1)),
       );
       expect(usage.features[UsageFeature.chat]?.requests, greaterThan(0));
+
+      // Another app's question never feeds personal memory learning; the
+      // user's own question does.
+      await c.ask('I prefer morning meetings.');
+      final learned = [
+        for (final turn in await c.learnerTurnsForTesting()) turn.user,
+      ];
+      expect(learned, ['I prefer morning meetings.']);
     });
 
     test('deleted meetings never come back', () async {
