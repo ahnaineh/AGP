@@ -131,7 +131,12 @@ class _AppearanceSettingsSectionState extends State<AppearanceSettingsSection> {
     return ValueListenableBuilder<UiPreferences>(
       valueListenable: widget.store,
       builder: (context, prefs, _) {
-        final isDefaults = prefs == UiPreferences.defaults;
+        // Reset leaves the screen sharing choice alone, so it is ignored here.
+        final isDefaults =
+            prefs ==
+            UiPreferences.defaults.copyWith(
+              hideFromScreenShare: prefs.hideFromScreenShare,
+            );
         final lightPreviewTokens = prefs.tokensFor(Brightness.light);
         final darkPreviewTokens = prefs.tokensFor(Brightness.dark);
         final contrastPercent = (prefs.contrast * 100).round();

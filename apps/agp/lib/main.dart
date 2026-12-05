@@ -22,6 +22,7 @@ import 'desktop_note_suggestion_dialog.dart';
 import 'desktop_notes.dart';
 import 'desktop_notes_dialog.dart';
 import 'desktop_retention.dart';
+import 'desktop_screen_privacy.dart';
 import 'desktop_saved_recordings.dart';
 import 'desktop_call_detection.dart';
 import 'desktop_call_detector.dart';
@@ -66,6 +67,10 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
       await controller.close();
       rethrow;
     }
+    // The runner hid every window before the first frame. Apply the saved
+    // choice now, still before the first frame.
+    final screenPrivacy = ScreenSharePrivacy();
+    await screenPrivacy.follow(uiPreferences);
     await initializeExportCleanup(workspaceDir);
     final DesktopCaptureHost? capture;
     try {
@@ -114,6 +119,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
         capture: capture,
         speech: speech,
         uiPreferences: uiPreferences,
+        screenPrivacy: screenPrivacy,
         reopenWorkspace: () => launchDesktop(speechCloud: speechCloud),
         watchCalls: switch (CallDetector.probeForPlatform()) {
           final probe? => CallDetector(probe).watch,
@@ -231,6 +237,7 @@ class AgpApp extends StatefulWidget {
     this.headsUp,
     this.onCalendarDraft,
     this.uiPreferences,
+    this.screenPrivacy,
     this.reopenWorkspace,
     this.watchCalls,
   });
@@ -241,6 +248,7 @@ class AgpApp extends StatefulWidget {
   final DesktopHeadsUp? headsUp;
   final CalendarDraftHandoff? onCalendarDraft;
   final UiPreferencesStore? uiPreferences;
+  final ScreenSharePrivacy? screenPrivacy;
   final Future<void> Function()? reopenWorkspace;
 
   /// Call apps using the mic, polled. Null where Duo cannot detect calls.
@@ -317,6 +325,7 @@ class _AgpAppState extends State<AgpApp> {
         home: DesktopShell(
           controller: widget.controller,
           uiPreferences: _store,
+          screenPrivacy: widget.screenPrivacy,
           capture: widget.capture,
           speech: widget.speech,
           headsUp: widget.headsUp,
@@ -334,6 +343,7 @@ class DesktopShell extends StatefulWidget {
     super.key,
     required this.controller,
     required this.uiPreferences,
+    this.screenPrivacy,
     this.capture,
     this.speech,
     this.headsUp,
@@ -344,6 +354,9 @@ class DesktopShell extends StatefulWidget {
 
   final DesktopController controller;
   final UiPreferencesStore uiPreferences;
+
+  /// Hides Duo from screen sharing. Without one, the shell makes its own.
+  final ScreenSharePrivacy? screenPrivacy;
   final DesktopCaptureHost? capture;
   final DesktopSpeechProfiles? speech;
   final DesktopHeadsUp? headsUp;
@@ -388,6 +401,8 @@ class _DesktopShellState extends State<DesktopShell>
   Set<NoteLink> _overlaySuggestions = {};
   Map<String, dynamic>? _lastSyncedTrayPalette;
 
+  late ScreenSharePrivacy _screenPrivacy;
+
   DesktopController get c => widget.controller;
 
   @override
@@ -395,6 +410,8 @@ class _DesktopShellState extends State<DesktopShell>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.uiPreferences.addListener(_onPreferencesChanged);
+    _screenPrivacy = widget.screenPrivacy ?? ScreenSharePrivacy();
+    unawaited(_screenPrivacy.follow(widget.uiPreferences));
     c.noteSuggestions.addListener(_onNoteSuggestions);
     _headsUp =
         widget.headsUp ??
@@ -564,6 +581,21 @@ class _DesktopShellState extends State<DesktopShell>
       widget.uiPreferences.addListener(_onPreferencesChanged);
       _syncCompanionPalette();
     }
+    if (oldWidget.screenPrivacy != widget.screenPrivacy) {
+      _disposeScreenPrivacy(oldWidget);
+      _screenPrivacy = widget.screenPrivacy ?? ScreenSharePrivacy();
+    }
+    unawaited(_screenPrivacy.follow(widget.uiPreferences));
+  }
+
+  /// Stops [_screenPrivacy] following the store, and disposes it when the
+  /// shell made it.
+  void _disposeScreenPrivacy(DesktopShell owner) {
+    if (owner.screenPrivacy == null) {
+      _screenPrivacy.dispose();
+    } else {
+      _screenPrivacy.unfollow();
+    }
   }
 
   @override
@@ -635,6 +667,7 @@ class _DesktopShellState extends State<DesktopShell>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.uiPreferences.removeListener(_onPreferencesChanged);
+    _disposeScreenPrivacy(widget);
     c.noteSuggestions.removeListener(_onNoteSuggestions);
     c.removeListener(_headsUp.providerChanged);
     _headsUp.removeListener(_refreshHeadsUpOverlay);
@@ -1431,6 +1464,7 @@ class _DesktopShellState extends State<DesktopShell>
                             null => null,
                           },
                           uiPreferences: widget.uiPreferences,
+                          screenPrivacy: _screenPrivacy,
                           retention: _retention,
                           resetWorkspace: widget.reopenWorkspace == null
                               ? null

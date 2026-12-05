@@ -12,6 +12,7 @@ add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "main.cpp"
   "provider_keyring.cpp"
+  "screen_privacy_win.cpp"
   "utils.cpp"
   "visual_webview_win.cpp"
   "win32_window.cpp"
