@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:agp_agent/agp_agent.dart' show LiveProvider;
 import 'package:flutter/material.dart';
 
@@ -11,6 +13,7 @@ import 'desktop_integration_settings.dart';
 import 'desktop_note_suggestion_dialog.dart';
 import 'desktop_provider_dialog.dart';
 import 'desktop_provider_profiles.dart';
+import 'desktop_screen_privacy.dart';
 import 'desktop_settings_form.dart';
 import 'desktop_speech_dialog.dart';
 import 'desktop_speech_profiles.dart';
@@ -19,6 +22,7 @@ import 'ui/settings/appearance_settings_section.dart';
 import 'ui/settings/embedding_model_panel.dart';
 import 'ui/settings/models_and_keys_section.dart';
 import 'ui/settings/privacy_data_section.dart';
+import 'ui/settings/screen_share_settings.dart';
 import 'ui/settings/settings_kit.dart';
 import 'ui/settings/usage_page.dart';
 import 'ui/theme/agp_theme_tokens.dart';
@@ -45,6 +49,7 @@ class DesktopSettingsPage extends StatefulWidget {
     required this.capture,
     this.headsUpSetting,
     this.uiPreferences,
+    this.screenPrivacy,
     this.retention,
     this.resetWorkspace,
     this.onOpenMemory,
@@ -56,6 +61,9 @@ class DesktopSettingsPage extends StatefulWidget {
   final DesktopCaptureHost? capture;
   final Widget? headsUpSetting;
   final UiPreferencesStore? uiPreferences;
+
+  /// Hides Duo from screen sharing. Without one, the page makes its own.
+  final ScreenSharePrivacy? screenPrivacy;
   final DesktopRetention? retention;
   final Future<void> Function(DataReset)? resetWorkspace;
 
@@ -101,8 +109,18 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
     return _fallbackPreferences ??= UiPreferencesStore.inMemory();
   }
 
+  ScreenSharePrivacy? _fallbackPrivacy;
+
+  ScreenSharePrivacy get _screenPrivacy {
+    if (widget.screenPrivacy case final privacy?) return privacy;
+    final privacy = _fallbackPrivacy ??= ScreenSharePrivacy();
+    unawaited(privacy.follow(_preferencesStore));
+    return privacy;
+  }
+
   @override
   void dispose() {
+    _fallbackPrivacy?.dispose();
     _fallbackPreferences?.dispose();
     super.dispose();
   }
@@ -141,6 +159,10 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
       _Section.recording => _recording(context),
       _Section.privacy => _PrivacyPage(
         controller: c,
+        screenShare: ScreenShareSettings(
+          privacy: _screenPrivacy,
+          store: _preferencesStore,
+        ),
         retention: widget.retention,
         resetWorkspace: widget.resetWorkspace,
         onOpenMemory: widget.onOpenMemory,
@@ -695,12 +717,14 @@ enum _PrivacyTab { data, usage }
 class _PrivacyPage extends StatefulWidget {
   const _PrivacyPage({
     required this.controller,
+    required this.screenShare,
     required this.retention,
     required this.resetWorkspace,
     required this.onOpenMemory,
   });
 
   final DesktopController controller;
+  final Widget screenShare;
   final DesktopRetention? retention;
   final Future<void> Function(DataReset)? resetWorkspace;
   final VoidCallback? onOpenMemory;
@@ -771,8 +795,12 @@ class _PrivacyPageState extends State<_PrivacyPage> {
                   retention: retention,
                   resetWorkspace: widget.resetWorkspace!,
                   sharing: sharing,
+                  screenShare: widget.screenShare,
                 ),
-                null => sharing,
+                null => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [widget.screenShare, sharing],
+                ),
               },
             ),
           )
