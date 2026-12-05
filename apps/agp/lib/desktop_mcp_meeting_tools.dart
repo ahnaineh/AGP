@@ -218,12 +218,13 @@ class DesktopMeetingTools implements McpMeetingData {
     }
     final page = <Map<String, Object?>>[];
     var budget = maxChars;
+    var clippedLastTurn = false;
     while (index < parts.length && budget > 0) {
       final part = parts[index];
       var end = min(part.text.length, start + budget);
       if (end < part.text.length) {
         // Break at a space when one is near, and never inside a pair.
-        final space = part.text.lastIndexOf(' ', end);
+        final space = part.text.lastIndexOf(' ', end - 1);
         if (space > start + budget ~/ 2) end = space + 1;
         final unit = part.text.codeUnitAt(end - 1);
         if (unit >= 0xd800 && unit <= 0xdbff) end--;
@@ -246,15 +247,18 @@ class DesktopMeetingTools implements McpMeetingData {
         index++;
         start = 0;
       } else {
+        clippedLastTurn = true;
         start = end;
         break;
       }
     }
+    final omitted = parts.length - index - (clippedLastTurn ? 1 : 0);
     return {
       'meeting_id': meeting.id,
       'title': meeting.title,
       'turns': page,
       if (index < parts.length) 'next_cursor': '$index:$start',
+      if (omitted > 0) 'omitted_count': omitted,
       if (parts.isEmpty)
         'note': fromMs == null && toMs == null
             ? 'This meeting has no transcript yet.'

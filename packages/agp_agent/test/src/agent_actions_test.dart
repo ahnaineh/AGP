@@ -181,6 +181,103 @@ void main() {
   });
 
   test(
+    'compaction replaces an old MCP reply with the original placeholder',
+    () async {
+      final reply = {'result': 'x' * 6000};
+      const plugin = 'mcp__demo__read';
+      late Object? initial, compacted;
+      final outcome = await ask(
+        scriptedAgent(
+          ai,
+          (request) {
+            final outputs = toolOutputs(request);
+            if (outputs.isEmpty) return toolCall(plugin, {}, 'original');
+            if (outputs.length == 1) {
+              initial = outputs.single;
+              return ModelResponse(
+                finishReason: FinishReason.stop,
+                message: Message(
+                  role: Role.model,
+                  content: [
+                    for (var i = 0; i < 3; i++)
+                      ...toolCall(plugin, {}, 'detail-$i').message!.content,
+                  ],
+                ),
+              );
+            }
+            compacted = outputs.first;
+            return answer('Read the details.');
+          },
+          name: 'm${n++}',
+          maxContextCharacters: 16000,
+          hostTools: [
+            HostTool(
+              name: plugin,
+              description: 'Read details.',
+              inputSchema: const {'type': 'object'},
+              call: (_) async => reply,
+            ),
+          ],
+        ),
+      );
+      expect(outcome.failure, isNull);
+      expect(initial, reply);
+      expect(compacted, {
+        'elided':
+            'Earlier result removed to save space. Its citation handles still work; re-run the tool to see the text.',
+      });
+    },
+  );
+
+  test('compaction preserves a declined built-in action', () async {
+    final notes = _Notes();
+    late List<Object?> shown;
+    final outcome = await ask(
+      scriptedAgent(
+        ai,
+        (request) {
+          final outputs = toolOutputs(request);
+          if (outputs.isNotEmpty) {
+            shown = outputs;
+            return answer('The note was declined.');
+          }
+          return ModelResponse(
+            finishReason: FinishReason.stop,
+            message: Message(
+              role: Role.model,
+              content: [
+                ...toolCall('demo_read', {}, 'large').message!.content,
+                ...toolCall('agp_note_add', {
+                  'meeting_id': 'm1',
+                  'text': 'The fee is two dollars.',
+                }, 'write').message!.content,
+              ],
+            ),
+          );
+        },
+        name: 'm${n++}',
+        maxContextCharacters: 16000,
+        notesWriter: notes,
+        approveAction: (_) async => false,
+        hostTools: [
+          HostTool(
+            name: 'demo_read',
+            description: 'Read planning notes.',
+            inputSchema: const {'type': 'object'},
+            call: (_) async => {'text': 'z' * 22000},
+          ),
+        ],
+      ),
+    );
+    expect(outcome.failure, isNull);
+    expect(shown, [
+      contains('elided'),
+      {'declined': true, 'message': contains('do not try it again')},
+    ]);
+    expect(notes.added, isEmpty);
+  });
+
+  test(
     'approval guidance appears only when asking with a write tool',
     () async {
       Future<String> systemFor({

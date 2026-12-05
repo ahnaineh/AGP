@@ -3,10 +3,14 @@ import 'dart:io';
 
 import 'package:agp/desktop_agent_actions.dart';
 import 'package:agp/desktop_controller.dart';
+import 'package:agp/desktop_evidence.dart';
 import 'package:agp/main.dart';
+import 'package:agp/ui/theme/agp_palettes.dart';
+import 'package:agp/ui/theme/agp_theme_tokens.dart';
+import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_chat/agp_chat.dart';
 import 'package:agp_memory/agp_memory.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -311,6 +315,95 @@ void main() {
       },
     );
   }
+
+  testWidgets('note citations display the matched revision’s stored author', (
+    tester,
+  ) async {
+    late String meetingId;
+    const userText = 'Reserve the projector.';
+    const duoText = 'Confirm the attendees.';
+    late List<NoteCitation> citations;
+    await tester.runAsync(() async {
+      await c.seedSynthetic();
+      meetingId = c.meetings.single.id;
+      c.notes.addUser(meetingId, 'user-note', userText);
+      final duoLink = c.notes.applyCorrection(
+        runId: 'legacy-chat',
+        meetingId: meetingId,
+        text: duoText,
+      );
+      final user = c.notes.readNote((
+        meetingId: meetingId,
+        noteId: 'user-note',
+      ))!;
+      final duo = c.notes.readNote(duoLink)!;
+      citations = [
+        for (final note in [user, duo])
+          NoteCitation(
+            meetingId: note.meetingId,
+            noteId: note.id,
+            revision: note.revision,
+            author: 'user',
+          ),
+      ];
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAgpThemeData(
+          tokens: AgpPalettes.warmEditorial.tokensFor(Brightness.light),
+        ),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              child: const Text('Open sources'),
+              onPressed: () async {
+                final selected = await showReplySources(
+                  context,
+                  controller: c,
+                  evidence: const [],
+                  notes: citations,
+                );
+                if (context.mounted && selected is NoteCitation) {
+                  await showSavedNoteEvidence(context, c.notes, selected);
+                }
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open sources'));
+    await tester.pumpAndSettle();
+    expect(find.text('User note 1'), findsOneWidget);
+    await tester.tap(find.text('Duo note 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('Duo note citation'), findsOneWidget);
+    expect(find.text(duoText), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Open sources'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('User note 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('User note citation'), findsOneWidget);
+    expect(find.text(userText), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    c.notes.edit(meetingId, citations.last.noteId, 'A different revision.');
+    await tester.tap(find.text('Open sources'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Meeting note 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('Meeting note citation'), findsOneWidget);
+    expect(
+      find.text('The note was edited. The cited revision is unavailable.'),
+      findsOneWidget,
+    );
+    expect(find.text('A different revision.'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('saved personal evidence cannot resolve to a later edit', (
     tester,

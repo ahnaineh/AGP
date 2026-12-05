@@ -1474,7 +1474,7 @@ void main() {
         expect(desktop.requests.first.body, contains('Currently open meeting'));
         expect(desktop.requests.first.body, contains(meeting.title));
         expect(desktop.outputs['notes']?['notes'], [
-          {'cite': 'N1', 'text': original},
+          {'cite': 'N1', 'author': 'user', 'text': original},
         ]);
         final desktopTurn = c.turns.last;
         expect(

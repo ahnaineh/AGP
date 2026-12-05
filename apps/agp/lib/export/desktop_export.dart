@@ -31,6 +31,7 @@ Future<ExportDocument> loadGeneratedReport(
           _personalCitation(controller, (
             id: ref.personalId!,
             fingerprint: ref.fingerprint,
+            endUtf16: ref.endUtf16,
           ), label),
         );
       }
@@ -157,16 +158,16 @@ Future<ExportFootnote> _noteCitation(
   final visible =
       meeting != null ||
       await controller.memory.meetingDeletedByRetention(note.meetingId);
-  final quote = visible ? readSavedNote(controller.notes, note).text : null;
-  if (quote == null) {
+  final saved = visible ? readSavedNote(controller.notes, note).note : null;
+  if (saved == null) {
     return ExportFootnote(label, 'Cited note unavailable.', null);
   }
   return ExportFootnote(
     label,
     '${meeting?.title ?? 'Meeting note'}'
     '${meeting == null ? '' : ' · ${exportLocalDate(meeting.startedAt)}'}'
-    ' · User note',
-    _passageQuote(quote, 0, note.endUtf16),
+    ' · ${noteEvidenceLabel(saved)}',
+    _passageQuote(saved.text, 0, note.endUtf16),
   );
 }
 
@@ -225,7 +226,7 @@ ExportFootnote _personalCitation(
   return ExportFootnote(
     label,
     'Personal memory · ${exportLocalDate(entry.recordedAt)} · User',
-    _passageQuote(entry.statement, 0, entry.statement.length),
+    _passageQuote(entry.statement, 0, ref.endUtf16 ?? entry.statement.length),
   );
 }
 
