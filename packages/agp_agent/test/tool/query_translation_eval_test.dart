@@ -41,7 +41,7 @@ ChatTransport _transport({bool translationFails = false}) => (body) async {
       body: _completion(
         jsonEncode({
           'propositions': [true],
-          'forbidden_violated': [false],
+          'forbidden_violated': <bool>[],
           'abstained': false,
           'verdict': 'correct',
           'notes': 'ok',
@@ -238,6 +238,85 @@ started_at: 2026-11-02T10:00:00Z
     expect(replayed.divergences, isEmpty);
     expect(replayed.wordings, recorded.wordings);
   });
+
+  test(
+    'quota interruption aggregates only translated questions, including on replay',
+    () async {
+      final questions = File('${bench.path}/questions.json');
+      final data =
+          jsonDecode(questions.readAsStringSync()) as Map<String, dynamic>;
+      final rows = data['questions'] as List;
+      final first = (rows.single as Map).cast<String, Object?>();
+      rows.addAll([
+        {...first, 'id': 'd002'},
+        {...first, 'id': 'd003'},
+      ]);
+      questions.writeAsStringSync(jsonEncode(data));
+      final out = '${dir.path}/partial.json';
+      final args = [
+        bench.path,
+        '--split',
+        'dev',
+        '--query-translation',
+        '--provider',
+        'chatgpt',
+        '--model',
+        'gpt-fixture',
+      ];
+      var requests = 0;
+      final err = StringBuffer();
+      expect(
+        await runEvalMultilingual(
+          [...args, '--output', out],
+          environment: {},
+          liveTransport: (_) async => ++requests == 1
+              ? (status: 200, body: _completion(_translation))
+              : (status: 429, body: '{}'),
+          outSink: StringBuffer(),
+          errSink: err,
+        ),
+        1,
+      );
+      expect(err.toString(), contains('ChatGPT usage limit reached'));
+      expect(
+        requests,
+        4,
+        reason: 'one successful translation and three attempts on d002',
+      );
+
+      void check(String path) {
+        final report = jsonDecode(File(path).readAsStringSync()) as Map;
+        expect(report['translation_partial'], isTrue);
+        final translation = report['query_translation'] as Map;
+        expect(translation['translated_question_ids'], ['d001']);
+        expect(translation['untranslated_question_ids'], ['d002', 'd003']);
+        final conditions = (report['conditions'] as List)
+            .cast<Map<String, dynamic>>();
+        expect(
+          (conditions.firstWhere((c) => c['adapter'] == 'bm25')['questions']
+              as List),
+          hasLength(3),
+        );
+        final translated = conditions.firstWhere(
+          (c) => c['adapter'] == 'bm25+translation',
+        );
+        expect(((translated['questions'] as List).single as Map)['id'], 'd001');
+      }
+
+      check(out);
+      final replay = '${dir.path}/partial-replay.json';
+      expect(
+        await runEvalMultilingual(
+          [...args, '--output', replay, '--replay', '$out.cassette.jsonl.gz'],
+          environment: {},
+          outSink: StringBuffer(),
+          errSink: StringBuffer(),
+        ),
+        0,
+      );
+      check(replay);
+    },
+  );
 
   test('a translation the encoder rejects is dropped, not fatal', () async {
     final benchmark = await Benchmark.load(bench);

@@ -995,6 +995,81 @@ void main() {
       );
     });
   });
+  for (final padding in [100, 81000]) {
+    test('ChatGPT budgets tool arguments with $padding spaces as sent', () async {
+      final item = {
+        ...call('agp_search', {'query': 'prices'}, 'call_one'),
+        'arguments': '{${' ' * padding}"query":"prices"}',
+      };
+      final inputs = <Object?>[];
+      final client = MockClient((request) async {
+        inputs.add(jsonDecode(request.body)['input']);
+        final output = inputs.length == 1 ? [item] : [message(finalText)];
+        return http.Response(
+          'data: ${jsonEncode({'type': 'response.completed', 'response': openai(output)})}\n\n',
+          200,
+          headers: {'content-type': 'text/event-stream'},
+        );
+      });
+      addTearDown(client.close);
+      final plan = LiveModelRegistration(
+        ai: ai,
+        provider: LiveProvider.chatgpt,
+        credential: ProviderCredential.chatGpt(
+          'registration',
+          () async => 'PLAN-ACCESS',
+        ),
+        journal: journal,
+        modelName: 'gpt-6.1-terra',
+        client: client,
+      );
+      final first = await plan.generate(ModelRequest(messages: []));
+      final continuation = first.message!;
+      expect(continuation.content.single.toolRequest!.input, {
+        'query': 'prices',
+      });
+      final followUp = plan.generate(
+        ModelRequest(
+          messages: [
+            continuation,
+            Message(
+              role: Role.tool,
+              content: [
+                ToolResponsePart(
+                  toolResponse: ToolResponse(
+                    name: 'agp_search',
+                    ref: 'call_one',
+                    output: const {'fee': 2},
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      final encodedBudget = jsonEncode(messageForContextBudget(continuation));
+      expect(encodedBudget, jsonEncode([item]));
+      if (padding > 80000) {
+        expect(encodedBudget.length, greaterThan(80000));
+        await expectLater(
+          followUp,
+          throwsA(
+            isA<AgentFailure>().having(
+              (e) => e.code,
+              'code',
+              'provider_input_budget',
+            ),
+          ),
+        );
+        expect(inputs, hasLength(1));
+      } else {
+        await followUp;
+        final resent = (inputs.last as List).take(1).toList();
+        expect(resent, [item]);
+        expect(encodedBudget, jsonEncode(resent));
+      }
+    });
+  }
   test(
     'unverified transport failure retains reservation without retry',
     () async {

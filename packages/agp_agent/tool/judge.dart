@@ -1,10 +1,12 @@
 // The LLM judge and report summary shared by the evaluation tools.
 import 'dart:convert';
+import 'dart:io';
 
-import 'package:agp_agent/agp_agent.dart' show ProviderCredential;
 import 'package:agp_memory/agp_memory.dart';
 import 'package:crypto/crypto.dart';
 import 'package:genkit/genkit.dart';
+
+import 'openrouter_model.dart';
 
 /// Version of the grading rules: the judge prompt, the reply validation and
 /// the verdict derivation below, and [scoreForVerdict]. Bump it whenever any
@@ -13,7 +15,11 @@ import 'package:genkit/genkit.dart';
 const judgeRulesVersion = 2;
 
 /// Who graded a row and under which rules; recorded with every grade.
-Map<String, Object?> gradingFor(String judgeModel) => {
+Map<String, Object?> gradingFor(
+  String judgeModel, {
+  String provider = 'openrouter',
+}) => {
+  if (provider != 'openrouter') 'judge_provider': provider,
   'judge_model': judgeModel,
   'rules_version': judgeRulesVersion,
 };
@@ -35,24 +41,58 @@ String corpusHash(Benchmark benchmark) {
       .toString();
 }
 
-// Report rows and traces include benchmark content outside the transport.
-bool benchmarkContainsCredential(
+// Benchmark data also reaches the logs and artifacts outside the transport.
+Future<Benchmark> loadEvalBenchmark(
+  Directory directory,
+  bool Function(Object?) containsCredential,
+) async {
+  final Benchmark benchmark;
+  try {
+    benchmark = await Benchmark.load(
+      directory,
+      inspectSource: (value) {
+        if (containsCredential(value)) {
+          throw OpenRouterFailure(credentialInRequest);
+        }
+      },
+    );
+  } on FormatException catch (error) {
+    if (containsCredential([error.message, error.source])) {
+      throw OpenRouterFailure(credentialInRequest);
+    }
+    rethrow;
+  }
+  if (benchmarkHasCredential(benchmark, containsCredential)) {
+    throw OpenRouterFailure(credentialInRequest);
+  }
+  return benchmark;
+}
+
+bool benchmarkHasCredential(
   Benchmark benchmark,
-  ProviderCredential? credential,
-) =>
-    credential?.containsOpenRouterCredential([
-      benchmark.id,
-      for (final m in benchmark.meetings) ...[m.meeting.toJson(), m.transcript],
-      for (final q in benchmark.questions) ...[
-        q.id,
-        q.query,
-        q.category,
-        q.evidence,
-        q.requiredPropositions,
-        q.forbiddenClaims,
-      ],
-    ]) ??
-    false;
+  bool Function(Object?) containsCredential,
+) => containsCredential([
+  benchmark.id,
+  for (final m in benchmark.meetings) ...[
+    m.meeting.toJson(),
+    m.transcript,
+    m.languages,
+  ],
+  for (final q in benchmark.questions) ...[
+    q.id,
+    q.query,
+    q.category,
+    q.split,
+    q.evidence,
+    q.requiredPropositions,
+    q.forbiddenClaims,
+    q.meetingIds?.toList(),
+    q.queryLanguage,
+    q.evidenceLanguages.toList(),
+  ],
+]);
+
+const judgeErrorExitCode = 2;
 
 double scoreForVerdict(String? verdict) => switch (verdict) {
   'correct' => 1.0,
@@ -60,7 +100,18 @@ double scoreForVerdict(String? verdict) => switch (verdict) {
   _ => 0.0,
 };
 
-Map<String, Object?> summarizeRows(List<Map<String, Object?>> rs) {
+Map<String, Object?> summarizeRows(
+  List<Map<String, Object?>> rs, {
+  bool legacyJudgeScores = false,
+}) {
+  final scores = [
+    for (final row in rs)
+      if (legacyJudgeScores)
+        (row['score'] as num?)?.toDouble() ?? 0.0
+      else if (row['score'] case final num score
+          when !row.containsKey('judge_error'))
+        score.toDouble(),
+  ];
   int count(String v) =>
       rs.where((r) => (r['judgement'] as Map?)?['verdict'] == v).length;
   final g = rs.where((r) => r['grounded_citations'] != null).toList();
@@ -78,12 +129,11 @@ Map<String, Object?> summarizeRows(List<Map<String, Object?>> rs) {
   }).length;
   return {
     'questions': rs.length,
-    'mean_score': rs.isEmpty
-        ? 0.0
-        : rs
-                  .map((r) => (r['score'] as num).toDouble())
-                  .reduce((a, b) => a + b) /
-              rs.length,
+    if (!legacyJudgeScores && scores.length != rs.length)
+      'scored_questions': scores.length,
+    'mean_score': scores.isEmpty
+        ? (legacyJudgeScores || rs.isEmpty ? 0.0 : null)
+        : scores.reduce((a, b) => a + b) / scores.length,
     'correct': correct,
     'partial': count('partial'),
     'incorrect': count('incorrect'),

@@ -30,7 +30,10 @@ class Benchmark {
   final List<BenchmarkQuestion> questions;
   final String hash;
 
-  static Future<Benchmark> load(Directory dir) async {
+  static Future<Benchmark> load(
+    Directory dir, {
+    void Function(Object?)? inspectSource,
+  }) async {
     final digest = <int>[];
     final meetingDir = Directory('${dir.path}/meetings');
     final files =
@@ -42,6 +45,7 @@ class Benchmark {
     final meetings = <BenchmarkMeeting>[];
     for (final file in files) {
       final raw = await file.readAsString();
+      inspectSource?.call([file.uri.pathSegments.last, raw]);
       digest.addAll(utf8.encode(raw));
       final name = file.uri.pathSegments.last.replaceAll('.txt', '');
       meetings.add(BenchmarkMeeting.parse(name, raw));
@@ -51,11 +55,12 @@ class Benchmark {
     // the benchmark hash, which covers transcripts and questions.
     final story = File('${dir.path}/story.json');
     if (story.existsSync()) {
+      final raw = await story.readAsString();
+      inspectSource?.call(raw);
+      final metadata = jsonDecode(raw) as Map;
+      inspectSource?.call(metadata);
       final spoken = {
-        for (final m
-            in (jsonDecode(await story.readAsString()) as Map)['meetings']
-                    as List? ??
-                const [])
+        for (final m in metadata['meetings'] as List? ?? const [])
           if (m case {
             'id': final String id,
             'spoken_languages': final List<Object?> l,
@@ -75,8 +80,10 @@ class Benchmark {
     final questionsRaw = await File(
       '${dir.path}/questions.json',
     ).readAsString();
+    inspectSource?.call(questionsRaw);
     digest.addAll(utf8.encode(questionsRaw));
     final json = jsonDecode(questionsRaw) as Map<String, dynamic>;
+    inspectSource?.call(json);
     final ids = meetings.map((m) => m.meeting.id).toSet();
     final questions = [
       for (final q in json['questions'] as List)
@@ -357,12 +364,17 @@ Future<Map<String, Object?>> evaluateRetrieval(
   required RetrievalAdapter adapter,
   required String adapterId,
   Set<String> splits = const {'test'},
+  Set<String>? only,
   int k = 10,
   String? defaultLanguage,
 }) async {
   final rows = <Map<String, Object?>>[];
   for (final q in benchmark.questions) {
-    if (!splits.contains(q.split) || q.expectAbstain) continue;
+    if (!splits.contains(q.split) ||
+        q.expectAbstain ||
+        (only != null && !only.contains(q.id))) {
+      continue;
+    }
     final run = await AnswerRun.start(store, runId: 'eval-${q.id}');
     final watch = Stopwatch()..start();
     final passages = await adapter(q, run, k);
