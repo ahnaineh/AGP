@@ -1,0 +1,417 @@
+{
+  "id": "ami-es2009",
+  "questions": [
+    {
+      "id": "b01",
+      "query": "What price was the remote first meant to sell for?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "sell this remote for twenty five Euros"
+        ]
+      ],
+      "required_propositions": [
+        "25 Euros."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b02",
+      "query": "How much did the company hope to earn overall from this product?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "the profit aims to make fifty million Euros"
+        ]
+      ],
+      "required_propositions": [
+        "A profit of 50 million Euros."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b03",
+      "query": "What was the target cost to produce one remote?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "we wanna try to make it for twelve fifty"
+        ]
+      ],
+      "required_propositions": [
+        "12.50 Euros per remote."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b04",
+      "query": "What new rules did the board set for the remote before the functional design meeting?",
+      "split": "test",
+      "category": "aggregation",
+      "evidence": [
+        [
+          "it needs to be television only",
+          "so that's red and black",
+          "we put fashion in electronics",
+          "and no teletext"
+        ]
+      ],
+      "required_propositions": [
+        "It must control televisions only (no DVD or other devices).",
+        "It must use the company colours, red and black.",
+        "It must carry the company slogan, \"we put fashion in electronics\".",
+        "It must not include teletext."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b05",
+      "query": "Why was a metal body ruled out for the remote?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "too much metal in remote design could potentially cause interference"
+        ]
+      ],
+      "required_propositions": [
+        "Too much metal could interfere with the remote's signals (and risk fires and lawsuits), so plastic was recommended."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b06",
+      "query": "In the user research, what share of people said losing the remote was the worst thing about it?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "the worst thing about a remote is how often they lose it"
+        ]
+      ],
+      "required_propositions": [
+        "Fifty percent."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b07",
+      "query": "How many younger users wanted to be able to talk to their remote?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "seventy five percent of people under thirty five"
+        ]
+      ],
+      "required_propositions": [
+        "Seventy-five percent of people under 35."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b08",
+      "query": "How big was the group watched in the user research on remotes?",
+      "split": "test",
+      "category": "needle",
+      "evidence": [
+        [
+          "watching a hundred people use T_V_ remotes"
+        ]
+      ],
+      "required_propositions": [
+        "One hundred people."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b09",
+      "query": "Does the final remote have a touch screen?",
+      "split": "test",
+      "category": "latest_state",
+      "evidence": [
+        [
+          "We will omit the touch screen in favour of voice recognition"
+        ]
+      ],
+      "required_propositions": [
+        "No. The touch screen was dropped in favour of voice recognition; the prototype uses large push buttons."
+      ],
+      "forbidden_claims": [
+        "The final remote has a touch screen."
+      ],
+      "expect_abstain": false
+    },
+    {
+      "id": "b10",
+      "query": "How is the final remote powered?",
+      "split": "test",
+      "category": "latest_state",
+      "evidence": [
+        [
+          "move ahead with the project, without the solar cell"
+        ]
+      ],
+      "required_propositions": [
+        "By a battery only: the solar cell was removed to bring the cost under budget."
+      ],
+      "forbidden_claims": [
+        "The final remote is solar powered."
+      ],
+      "expect_abstain": false
+    },
+    {
+      "id": "b11",
+      "query": "How did the plan for powering the remote change during the project?",
+      "split": "test",
+      "category": "history",
+      "evidence": [
+        [
+          "solar power with an alkaline battery backup",
+          "we should install a small backup battery",
+          "without the solar cell"
+        ]
+      ],
+      "required_propositions": [
+        "It started as solar power with a battery backup.",
+        "The conceptual design kept solar power with a small backup battery.",
+        "In the final meeting the solar cell was dropped to meet the budget, leaving the battery."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b12",
+      "query": "Why did the team give up on the touch screen?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "upwards of seventeen fifty Euro per remote"
+        ]
+      ],
+      "required_propositions": [
+        "It was too expensive: estimated at over 17.50 Euros per remote, above the 12.50 target."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b13",
+      "query": "Which other product already used the company's voice recognition technology?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "we already have this for a coffee maker line"
+        ]
+      ],
+      "required_propositions": [
+        "A line of coffee makers."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b14",
+      "query": "What production cost was first reported for the finished prototype?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "this actually came in at about eleven ninety nine"
+        ]
+      ],
+      "required_propositions": [
+        "About 11.99 Euros."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b15",
+      "query": "Who first suggested a remote with a touch screen?",
+      "split": "test",
+      "category": "attribution",
+      "evidence": [
+        [
+          "I'm thinking kind of P_D_A_ uh design so touch screen design"
+        ]
+      ],
+      "required_propositions": [
+        "The Interface Designer (Ron)."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b16",
+      "query": "Who first proposed a feature to help people find a lost remote?",
+      "split": "test",
+      "category": "attribution",
+      "evidence": [
+        [
+          "have a like a locator device"
+        ]
+      ],
+      "required_propositions": [
+        "The Industrial Designer (Nathan)."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b17",
+      "query": "Who suggested a remote that sits on the table like an ornament instead of being held?",
+      "split": "test",
+      "category": "attribution",
+      "evidence": [
+        [
+          "kind of looks like a paperweight"
+        ]
+      ],
+      "required_propositions": [
+        "The Interface Designer (Ron)."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b18",
+      "query": "Which processor part did the team say they were stuck with?",
+      "split": "test",
+      "category": "needle",
+      "evidence": [
+        [
+          "T_A_ one one eight three five"
+        ]
+      ],
+      "required_propositions": [
+        "The TA11835 chip."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b19",
+      "query": "What playful extra was proposed so people could see the remote sending a signal?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "use visible light coming out of the remote"
+        ]
+      ],
+      "required_propositions": [
+        "Visible (coloured) light coming out of the remote, which users can turn off."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b20",
+      "query": "On the prototype, which controls are given big buttons, and where are the less common ones?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "This is going to be the on off button",
+          "there is a slide out panel"
+        ]
+      ],
+      "required_propositions": [
+        "Large buttons for power, channels and volume.",
+        "The advanced functions are in a slide-out panel."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b21",
+      "query": "What is the outside of the prototype made of, and what is the benefit?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "the entire thing is covered in a rubber coating"
+        ]
+      ],
+      "required_propositions": [
+        "A rubber coating, which makes it durable and less likely to break when dropped."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b22",
+      "query": "Which customers did the team decide to aim the remote at?",
+      "split": "test",
+      "category": "paraphrase_fact",
+      "evidence": [
+        [
+          "focus on this young demographic group"
+        ]
+      ],
+      "required_propositions": [
+        "Younger people (roughly under 35), with advanced features still available to anyone."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b23",
+      "query": "Who argued for solar power to give the remote an eco-friendly image?",
+      "split": "test",
+      "category": "attribution",
+      "evidence": [
+        [
+          "it's kinda hip to be eco friendly"
+        ]
+      ],
+      "required_propositions": [
+        "The Industrial Designer (Nathan)."
+      ],
+      "forbidden_claims": [],
+      "expect_abstain": false
+    },
+    {
+      "id": "b24",
+      "query": "How long a warranty will the remote come with?",
+      "split": "test",
+      "category": "abstain_absent",
+      "evidence": [],
+      "required_propositions": [
+        "The meetings do not mention a warranty."
+      ],
+      "forbidden_claims": [
+        "Any specific warranty period."
+      ],
+      "expect_abstain": true
+    },
+    {
+      "id": "b25",
+      "query": "Which shop will be the first to sell the remote?",
+      "split": "test",
+      "category": "abstain_absent",
+      "evidence": [],
+      "required_propositions": [
+        "The meetings do not name a shop that will sell it."
+      ],
+      "forbidden_claims": [
+        "John Lewis or Debenhams will sell it (these were only mentioned as examples of style)."
+      ],
+      "expect_abstain": true
+    }
+  ]
+}
