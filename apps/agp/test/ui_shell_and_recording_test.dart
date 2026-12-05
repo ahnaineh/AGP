@@ -658,7 +658,11 @@ void main() {
         // Toggle auto-detect preference (multi-step atomic file write).
         await tester.tap(find.byType(Switch));
         await tester.pump();
-        for (var i = 0; i < 50 && controller.savingPreference; i++) {
+        for (
+          var i = 0;
+          i < 200 && (controller.savingPreference || !controller.autoStart);
+          i++
+        ) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 10)),
           );
