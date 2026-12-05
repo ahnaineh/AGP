@@ -7,6 +7,7 @@ enum UsageFeature {
   translation,
   transcription,
   personalMemory,
+  webSearch,
 }
 
 typedef OpenRouterGenerationResult = ({
@@ -52,6 +53,7 @@ class ProviderUsage {
     this.cost,
     this.cacheSavings,
     this.audioSeconds,
+    this.searchCredits,
     this.rateLimits,
     this.unconfirmedCharge = false,
     this.reconciliation,
@@ -63,6 +65,9 @@ class ProviderUsage {
   final int? inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens;
   final int? totalTokens;
   final double? cost, cacheSavings, audioSeconds;
+
+  /// Web search provider credits, priced by the desktop ledger.
+  final double? searchCredits;
   final ProviderRateLimits? rateLimits;
   final bool unconfirmedCharge;
   final Future<ProviderUsage?> Function()? reconciliation;
@@ -123,6 +128,7 @@ class ProviderUsage {
     cost: cost,
     cacheSavings: cacheSavings,
     audioSeconds: audioSeconds,
+    searchCredits: searchCredits,
     rateLimits: rateLimits,
     unconfirmedCharge: unconfirmed,
     reconciliation: lookup,
@@ -174,7 +180,8 @@ class ProviderUsage {
       (inputTokens ?? 0) > 0 ||
       (outputTokens ?? 0) > 0 ||
       (cacheReadTokens ?? 0) > 0 ||
-      (cacheWriteTokens ?? 0) > 0;
+      (cacheWriteTokens ?? 0) > 0 ||
+      (searchCredits ?? 0) > 0;
 
   factory ProviderUsage.fromResponse(
     LiveProvider provider,

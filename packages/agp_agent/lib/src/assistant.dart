@@ -10,6 +10,7 @@ import 'presentation.dart';
 import 'prompts.dart';
 import 'query_translation.dart';
 import 'report.dart';
+import 'web_search.dart';
 
 part 'tools.dart';
 
@@ -90,6 +91,7 @@ class AgentAction {
     required this.title,
     this.details = const [],
     this.meetingId,
+    this.ask,
   });
 
   /// The tool that makes it, for example `agp_note_add`.
@@ -103,6 +105,20 @@ class AgentAction {
 
   /// The meeting it changes, when there is one; the host shows its title.
   final String? meetingId;
+
+  /// Overrides the host's Agent actions setting for this action: true always
+  /// waits for the user, false runs at once with a receipt. Null follows the
+  /// setting. Web search uses its own setting this way.
+  final bool? ask;
+}
+
+/// The chat's web search: the service, and whether each search waits for the
+/// user to approve its exact query. Leave it null on [AssistantAgent] when
+/// web search is disabled; the tool is then not offered at all.
+class WebSearchAccess {
+  const WebSearchAccess({required this.provider, this.askFirst = true});
+  final WebSearchProvider provider;
+  final bool askFirst;
 }
 
 /// What a host write tool returns when the provider did not confirm it.
@@ -158,7 +174,9 @@ class AssistantAnswer {
     this.citationSpans = const [],
     this.presentation,
     this.reports = const [],
+    List<WebSource> web = const [],
   }) : sources = List.unmodifiable(sources),
+       web = List.unmodifiable(web),
        notes = List.unmodifiable(notes),
        personal = List.unmodifiable(personal),
        limitations = List.unmodifiable(limitations);
@@ -170,6 +188,11 @@ class AssistantAnswer {
   final List<NoteCitation> notes;
   final List<PersonalMemoryItem> personal;
   final List<AssistantReport> reports;
+
+  /// Web pages the answer cites (W… handles). Never meeting evidence: they
+  /// are not released through the archive and cannot anchor notes, reports
+  /// or presentations.
+  final List<WebSource> web;
 
   /// Tool handles in the order of the host-numbered inline citations.
   final List<String> citationOrder;
@@ -219,6 +242,7 @@ class AssistantAnswer {
       ],
       notes: notes,
       personal: personal,
+      web: web,
       limitations: [
         ...limitations,
         if (report.superseded.isNotEmpty)
@@ -292,6 +316,8 @@ class AssistantOutcome {
     required this.recoveredErrors,
     required this.peakContextCharacters,
     this.usedPrivateEvidence = false,
+    this.usedWeb = false,
+    this.webSearches = 0,
     List<PersonalMemoryItem> saved = const [],
     List<int> forgotten = const [],
     List<UserNote> notesWritten = const [],
@@ -301,6 +327,12 @@ class AssistantOutcome {
        forgotten = List.unmodifiable(forgotten);
   final AssistantAnswer? answer;
   final bool usedPrivateEvidence;
+
+  /// Whether web search results were shown to the model in this answer.
+  final bool usedWeb;
+
+  /// Web searches that ran (approved or allowed).
+  final int webSearches;
   final String? failure;
   final List<TurnUsage> usage;
   final int modelCalls, toolCalls, encodingCalls, recoveredErrors;
@@ -327,6 +359,7 @@ class AssistantOutcome {
     'personal': answer?.personal.length,
     'model_calls': modelCalls,
     'tool_calls': toolCalls,
+    'web_searches': webSearches,
     'encoding_calls': encodingCalls,
     'translation_calls': translationCalls,
     'recovered_errors': recoveredErrors,
@@ -369,6 +402,7 @@ class AssistantAgent<C> {
     this.personalMemory,
     this.learnsPersonalMemory = false,
     this.hostTools = const [],
+    this.webSearch,
     this.approveAction,
     this.onActionFinished,
     this.asksBeforeActions = true,
@@ -406,6 +440,9 @@ class AssistantAgent<C> {
   /// model saves only on explicit request.
   final bool learnsPersonalMemory;
   final List<HostTool> hostTools;
+
+  /// Web search, when the user allows it. Null leaves the tool out.
+  final WebSearchAccess? webSearch;
 
   /// Asked before every write or send: notes, explicit personal-memory saves
   /// and forgets, and host tools with [HostTool.describeAction]. Null runs
@@ -512,6 +549,8 @@ class AssistantAgent<C> {
         AssistantOutcome(
           answer: answer,
           usedPrivateEvidence: toolbox.usedPrivateEvidence,
+          usedWeb: toolbox.usedWeb,
+          webSearches: toolbox.webSearches,
           failure: failure,
           usage: usage,
           modelCalls: models,
@@ -564,6 +603,9 @@ class AssistantAgent<C> {
                 selectedMeeting: selectedMeeting,
                 createReports:
                     names.contains('create_report') && !singleRetrieval,
+                webSearch: singleRetrieval || webSearch == null
+                    ? null
+                    : (askFirst: webSearch!.askFirst),
                 extraGuidance: singleRetrieval
                     ? const []
                     : [
@@ -840,7 +882,7 @@ class AssistantAgent<C> {
                   TextPart(
                     text:
                         'Your reply included citation handles you were not given. '
-                        'Cite only handles shown next to evidence (S…, N…, P…), or remove them. '
+                        'Cite only handles shown next to evidence (S…, N…, P…, W…), or remove them. '
                         'Reply again with only the JSON object.',
                   ),
                 ],
@@ -999,7 +1041,8 @@ class AssistantAgent<C> {
           (handle) =>
               tools.sources.containsKey(handle) ||
               tools.shownNotes.containsKey(handle) ||
-              tools.personal.containsKey(handle),
+              tools.personal.containsKey(handle) ||
+              tools.web.containsKey(handle),
         )
         .toSet();
     final labels = <String, int>{};
@@ -1047,6 +1090,7 @@ class AssistantAgent<C> {
       ],
       notes: [for (final h in ordered) ?tools.shownNotes[h]],
       personal: [for (final h in ordered) ?tools.personal[h]],
+      web: [for (final h in ordered) ?tools.web[h]],
       limitations: limitations,
       presentation: _presentation(presentation, tools, handles.toSet()),
     ).withCheckedSources(report);
@@ -1092,7 +1136,7 @@ class AssistantAgent<C> {
           final resolved = citationHandles(group, eligible).map(cite).toSet()
             ..remove(unverified);
           if (resolved.isEmpty) {
-            return RegExp(r'[SNP][0-9]').hasMatch(group) ? unverified : null;
+            return RegExp(r'[SNPW][0-9]').hasMatch(group) ? unverified : null;
           }
           return '[${resolved.map((label) => label.substring(1, label.length - 1)).join(', ')}]';
         });

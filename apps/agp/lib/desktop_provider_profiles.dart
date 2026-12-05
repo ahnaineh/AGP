@@ -24,6 +24,7 @@ String providerName(LiveProvider provider) => switch (provider) {
   LiveProvider.openaiCompatible => 'OpenAI-compatible server',
   LiveProvider.speechmatics => 'Speechmatics',
   LiveProvider.deepgram => 'Deepgram',
+  LiveProvider.tavily => 'Tavily · web search',
 };
 
 /// The credential in use belongs to this connection and is never serialized.
@@ -190,6 +191,22 @@ class ProviderKeyringException extends ProviderProfileException {
       });
 
   final KeyringProblem problem;
+}
+
+/// Whether [slot] is a keyring slot the native keyring accepts: 32 lowercase
+/// hex characters, the rule in windows/runner/provider_keyring.cpp and
+/// linux/runner/provider_keyring.cc (which also allow a `transcription-`
+/// prefix for speech profiles).
+bool isProviderKeySlot(String slot) =>
+    slot.length == 32 && slot.codeUnits.every(_isLowerHexDigit);
+
+/// A fresh keyring slot that [isProviderKeySlot] accepts.
+String newProviderKeySlot() {
+  final random = Random.secure();
+  return List.generate(
+    16,
+    (_) => random.nextInt(256),
+  ).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
 }
 
 abstract interface class ProviderKeyring {

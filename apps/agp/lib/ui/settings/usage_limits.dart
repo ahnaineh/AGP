@@ -141,6 +141,16 @@ class _UsageLimitsState extends State<_UsageLimits> {
         ];
       }
     }
+    if (provider.searchOnly) {
+      final usage = widget.report?.providers[provider];
+      return [
+        _muted(
+          widget.report == null
+              ? 'Loading search credits…'
+              : '${_credits(usage?.searchCredits ?? 0)} used in this period',
+        ),
+      ];
+    }
     if (provider.speechOnly) {
       final usage = widget.report?.providers[provider];
       return [

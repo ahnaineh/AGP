@@ -163,6 +163,60 @@ ExportMeeting _fixture() {
 }
 
 void main() {
+  test('an answer citing a web page exports its title and link', () async {
+    final directory = await Directory.systemTemp.createTemp('agp-web-export-');
+    addTearDown(() => directory.delete(recursive: true));
+    final controller = await DesktopController.open(directory);
+    addTearDown(controller.close);
+    const text = 'The ECB deposit rate is 2.00% [1].';
+    final start = text.indexOf('[1]');
+    const url = 'https://www.ecb.europa.eu/rates/key';
+    final turn = SavedTurn('web-export', 'What is the ECB rate?')
+      ..status = RunStatus.succeeded
+      ..encodedAnswer = jsonEncode({
+        'version': 2,
+        'text': text,
+        'provider': 'fixture',
+        'model': 'fixture',
+        'modelCalls': 2,
+        'toolCalls': 1,
+        'sourceSequence': 0,
+        'evidence': <Object>[],
+        'citationOrder': ['W1'],
+        'citationSpans': [
+          {
+            'start': start,
+            'end': start + 3,
+            'numbers': [1],
+          },
+        ],
+        'webEvidence': [
+          WebSource(
+            url: Uri.parse(url),
+            title: 'Key ECB interest rates',
+          ).toJson(),
+        ],
+      });
+    final report = await loadChatReport(controller, [turn]);
+    final font = ByteData.sublistView(
+      File('assets/fonts/DejaVuSans.ttf').readAsBytesSync(),
+    );
+    final markdown = renderMarkdown(report);
+    expect(markdown, contains('Key ECB interest rates'));
+    expect(markdown, contains('ecb.europa.eu/rates/key'));
+    expect(markdown, contains('not meeting evidence'));
+    final archive = ZipDecoder().decodeBytes(renderDocx(report, font));
+    final word = XmlDocument.parse(
+      utf8.decode(archive.findFile('word/document.xml')!.content),
+    ).innerText;
+    expect(word, contains('Key ECB interest rates'));
+    expect(word, contains(url));
+    if (await _extractPdfText(await renderPdf(report, font)) case final pdf?) {
+      expect(pdf, contains('Key ECB interest rates'));
+      expect(pdf.replaceAll(RegExp(r'\s'), ''), contains(url));
+    }
+  });
+
   test('long notes export only the passage delivered to the model', () async {
     final directory = await Directory.systemTemp.createTemp('agp-long-note-');
     addTearDown(() => directory.delete(recursive: true));
