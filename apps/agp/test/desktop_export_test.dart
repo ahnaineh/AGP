@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_heads_up.dart';
+import 'package:agp/desktop_mcp.dart';
 import 'package:agp/export/desktop_export.dart';
 import 'package:agp/export/desktop_report.dart';
 import 'package:agp/export/export_content.dart';
@@ -24,6 +25,20 @@ import 'package:sqlite3/sqlite3.dart';
 import 'package:xml/xml.dart';
 
 import 'desktop_integration_test.dart' show call, message, offlineProvider;
+
+class _LongMcpReply implements McpConnection {
+  @override
+  Future<List<McpToolInfo>> listTools() async => const [
+    McpToolInfo(name: 'read_detail', readOnly: true),
+  ];
+
+  @override
+  Future<Object?> callTool(String name, Map<String, dynamic> arguments) async =>
+      {'text': 'Detail ' * 5000};
+
+  @override
+  Future<void> close() async {}
+}
 
 http.Response _response(
   Map<String, Object?> item, {
@@ -274,6 +289,78 @@ void main() {
       expect(text.contains(appendix), isFalse);
     }
   });
+
+  test(
+    'a compacted note exports only its delivered prefix after reopening',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'agp-compact-note-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      Future<DesktopController> open() => DesktopController.open(
+        directory,
+        mcpConnector: (_, _, _) async => _LongMcpReply(),
+      );
+      var controller = await open();
+      addTearDown(() => controller.close());
+      await controller.memory.ingestMeetingSource(_meeting, _source());
+      await controller.refresh();
+      controller.configure(offlineProvider());
+      await controller.mcp.addFromJson(
+        '{"mcpServers":{"fixture":{"command":"fixture"}}}',
+      );
+      await controller.mcp.reconnect('fixture');
+      final prefix = 'Budget notes ' * 23 + '.';
+      final body =
+          '${prefix}The rest of these notes follows below. ${'detail ' * 16}';
+      controller.notes.addUser(_meeting.id, 'snippet', body);
+      final saved = controller.notes.list(_meeting.id).single;
+      Map<String, dynamic>? delivered;
+      var step = 0;
+      await controller.ask(
+        'What does my note say?',
+        client: MockClient((request) async {
+          if (step++ == 0) {
+            final page = call('agp_user_notes', {
+              'meeting_id': _meeting.id,
+            }, 'note');
+            return _response(
+              page,
+              more: [call('mcp__fixture__read_detail', {}, 'detail')],
+            );
+          }
+          final input = (jsonDecode(request.body) as Map)['input'] as List;
+          final reply = input.singleWhere(
+            (item) =>
+                item['type'] == 'function_call_output' &&
+                item['call_id'] == 'note',
+          );
+          final output = jsonDecode(reply['output'] as String) as Map;
+          delivered = (output['notes'] as List)
+              .cast<Map<String, dynamic>>()
+              .single;
+          return _response(
+            message(
+              '{"answer":"The note discusses the budget [N1].","citations":["N1"]}',
+            ),
+          );
+        }),
+      );
+      expect(controller.turns.single.status, RunStatus.succeeded);
+      expect(delivered, containsPair('text', '$prefix…'));
+
+      await controller.close();
+      controller = await open();
+      final cite = controller.turns.single.noteCitations.single;
+      expect((cite.noteId, cite.revision), ('snippet', saved.revision));
+      final report = await loadChatReport(
+        controller,
+        controller.turns,
+        answerOnly: true,
+      );
+      expect(report.blocks.whereType<ExportFootnote>().single.quote, prefix);
+    },
+  );
 
   test('exports keep retained notes and label retention tombstones', () async {
     final directory = await Directory.systemTemp.createTemp(

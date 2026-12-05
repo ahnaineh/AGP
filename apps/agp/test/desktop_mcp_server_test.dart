@@ -19,10 +19,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:genkit/genkit.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:mcp_dart/mcp_dart.dart' as mcp;
 import 'package:path/path.dart' as p;
 
 import 'desktop_integration_test.dart'
-    show message, offlineProvider, openAiResponse;
+    show call, message, offlineProvider, openAiResponse;
 import 'desktop_provider_profiles_test.dart' show ControlledKeyring;
 
 /// The slot rule of windows/runner/provider_keyring.cpp (ValidSlot) and
@@ -158,6 +159,74 @@ void main() {
         (tool) => tool.name == 'mcp__duo__get_transcript',
       );
     }
+
+    test(
+      'a compacted MCP reply preserves text alongside structured data',
+      () async {
+        final prefix = 'Plugin text ' * 25;
+        const metadata = {'status': 'ready', 'cursor': 'next-page'};
+        final server = mcp.StreamableMcpServer(
+          host: '127.0.0.1',
+          port: 0,
+          path: '/mcp',
+          serverFactory: (_) =>
+              mcp.McpServer(
+                const mcp.Implementation(name: 'mixed-plugin', version: '1'),
+              )..registerTool(
+                'read_detail',
+                description: 'Read details alongside status metadata.',
+                inputSchema: mcp.JsonSchema.object(),
+                annotations: const mcp.ToolAnnotations(readOnlyHint: true),
+                callback: (_, _) async => mcp.CallToolResult(
+                  content: [
+                    mcp.TextContent(text: jsonEncode(metadata)),
+                    mcp.TextContent(text: '$prefix${'overflow ' * 4000}'),
+                  ],
+                  structuredContent: metadata,
+                ),
+              ),
+        );
+        await server.start();
+        addTearDown(server.stop);
+        await c.mcp.addFromJson(
+          jsonEncode({
+            'mcpServers': {
+              'mixed': {'url': 'http://127.0.0.1:${server.boundPort}/mcp'},
+            },
+          }),
+        );
+        await c.mcp.reconnect('mixed');
+        expect(c.mcp.servers.single.status, McpStatus.connected);
+
+        c.configure(offlineProvider());
+        Map<String, dynamic>? delivered;
+        var step = 0;
+        await c.ask(
+          'Read the plugin details.',
+          client: MockClient((request) async {
+            if (step++ == 0) {
+              return openAiResponse(
+                call('mcp__mixed__read_detail', {}, 'detail'),
+              );
+            }
+            final input = _json(jsonDecode(request.body))['input'] as List;
+            final output = input.singleWhere(
+              (item) => item['type'] == 'function_call_output',
+            );
+            delivered = _json(jsonDecode(output['output'] as String));
+            return openAiResponse(
+              message('{"answer":"Details read.","citations":[]}'),
+            );
+          }),
+        );
+        expect(c.turns.single.status.name, 'succeeded');
+        expect(delivered, contains('shortened'));
+        expect(delivered!['result'], {
+          'text': '$prefix…',
+          'structuredContent': metadata,
+        });
+      },
+    );
 
     test('a compacted MCP transcript page keeps a usable cursor', () async {
       await c.importTranscript(

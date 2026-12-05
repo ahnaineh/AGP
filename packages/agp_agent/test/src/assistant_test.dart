@@ -1190,6 +1190,98 @@ void main() {
     expect(outcome.answer!.notes.single.toJson()['author'], 'user');
   });
 
+  for (final showFullFirst in [false, true]) {
+    test(
+      showFullFirst
+          ? 'a later shortened note keeps the longer delivered span'
+          : 'a shortened first note delivery cites only the visible prefix',
+      () async {
+        final prefix = '📌 ${'Budget notes. ' * 21}xxx';
+        expect(prefix.length, 300);
+        final original =
+            '${prefix}The remaining notes are below. ${'detail ' * 30}';
+        const args = {'meeting_id': 'm1'};
+        final firstBatch = showFullFirst ? 2 : 1;
+        var calls = 0;
+        Object? initialNote, compactedNote;
+        Object? noteFrom(Object? output) => switch (output) {
+          {'notes': [final note]} => note,
+          _ => null,
+        };
+        final outcome = await ask(
+          scriptedAgent(
+            ai,
+            (request) {
+              final outputs = toolOutputs(request);
+              calls++;
+              if (showFullFirst && calls == 1) {
+                return toolCall('agp_user_notes', args, 'initial');
+              }
+              if (calls == firstBatch) {
+                if (showFullFirst) initialNote = noteFrom(outputs.single);
+                return ModelResponse(
+                  finishReason: FinishReason.stop,
+                  message: Message(
+                    role: Role.model,
+                    content: [
+                      ToolRequestPart(
+                        toolRequest: ToolRequest(
+                          name: 'agp_user_notes',
+                          ref: 'notes',
+                          input: args,
+                        ),
+                      ),
+                      ToolRequestPart(
+                        toolRequest: ToolRequest(
+                          name: 'read_detail',
+                          ref: 'detail',
+                          input: const {},
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              compactedNote = noteFrom(outputs[showFullFirst ? 1 : 0]);
+              return answer('Budget notes [N1].', citations: ['N1']);
+            },
+            name: 'm${n++}',
+            maxContextCharacters: 16000,
+            userNotes: (_) async => [
+              UserNote(
+                meetingId: 'm1',
+                noteId: 'note-1',
+                revision: 'r1',
+                text: original,
+              ),
+            ],
+            hostTools: [
+              HostTool(
+                name: 'read_detail',
+                description: 'Read the accompanying document.',
+                inputSchema: const {'type': 'object'},
+                call: (_) async => {'text': 'detail ' * 3000},
+              ),
+            ],
+          ),
+        );
+        expect(outcome.failure, isNull);
+        if (showFullFirst) expect(initialNote, containsPair('text', original));
+        expect(compactedNote, containsPair('cite', 'N1'));
+        expect(compactedNote, containsPair('text', '$prefix…'));
+        final citation = outcome.answer!.notes.single;
+        expect(
+          (citation.meetingId, citation.noteId, citation.revision),
+          ('m1', 'note-1', 'r1'),
+        );
+        expect(
+          citation.endUtf16,
+          showFullFirst ? original.length : prefix.length,
+        );
+      },
+    );
+  }
+
   test(
     'a correction is recorded as a note anchored to the cited span',
     () async {

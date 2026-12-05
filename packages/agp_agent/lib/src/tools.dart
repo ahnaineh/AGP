@@ -267,18 +267,23 @@ class _Tools {
           }
         } else if (noteEvidence[h] case final note?) {
           final prior = shownNotes[h];
-          if (prior?.revision != note.revision) {
-            shownNotes[h] = note;
-            _shownQuotes.remove(h);
-          } else if ((note.endUtf16 ?? 0) > (prior?.endUtf16 ?? 0)) {
-            shownNotes[h] = note;
-          }
+          final sameRevision = prior?.revision == note.revision;
+          if (!sameRevision) _shownQuotes.remove(h);
           final original = userNotes[h]?.text;
           if (excerpt != null && original != null) {
             final text = _evidencePrefix(excerpt, original);
-            if (text.length >= (_shownQuotes[h]?.length ?? 0)) {
-              _shownQuotes[h] = text;
+            final end = text.length.clamp(0, note.endUtf16 ?? original.length);
+            if (!sameRevision || end > (prior?.endUtf16 ?? -1)) {
+              shownNotes[h] = NoteCitation(
+                meetingId: note.meetingId,
+                noteId: note.noteId,
+                revision: note.revision,
+                endUtf16: end,
+              );
+              _shownQuotes[h] = text.substring(0, end);
             }
+          } else if (!sameRevision) {
+            shownNotes[h] = note;
           }
         } else if (personal[h] case final item?) {
           if (excerpt == null) continue;
@@ -949,7 +954,7 @@ class _Tools {
         'cite': handle,
         if (n.offsetMs != null) 'at': _offset(n.offsetMs!),
         'text': text,
-        if (text.length != n.text.length) 'shortened': true,
+        if (end < n.text.length) 'shortened': true,
       });
       used += cost;
       next++;

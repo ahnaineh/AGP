@@ -712,21 +712,30 @@ class _McpDartConnection implements McpConnection {
     final result = await _client.callTool(
       mcp.CallToolRequest(name: name, arguments: arguments),
     );
-    final text = [
+    final blocks = [
       for (final c in result.content)
-        if (c is mcp.TextContent) c.text else '[${c.runtimeType}]',
-    ].join('\n');
+        c is mcp.TextContent ? c.text : '[${c.runtimeType}]',
+    ];
     if (result.isError) {
+      final text = blocks.join('\n');
       throw HostToolException(
         'mcp_tool_error',
         text.isEmpty ? 'The tool failed.' : text,
       );
     }
     if (result.hasStructuredContent) {
-      return result.structuredContentJson?.toJson();
+      final structured = result.structuredContentJson?.toJson();
+      // MCP servers can mirror structured data as JSON text for older
+      // clients. Keep that data once so large pages retain room for turns.
+      final mirror = jsonEncode(structured);
+      final text = blocks.where((block) => block.trim() != mirror).join('\n');
+      return text.isEmpty
+          ? structured
+          : {'text': text, 'structuredContent': structured};
     }
     // Older servers return JSON in a text block. Keep its fields addressable
     // so transcript extracts can be shortened independently of page cursors.
+    final text = blocks.join('\n');
     final start = text.trimLeft();
     if (start.startsWith('{') || start.startsWith('[')) {
       try {
