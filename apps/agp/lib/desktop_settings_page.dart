@@ -44,6 +44,7 @@ class DesktopSettingsPage extends StatefulWidget {
     required this.profiles,
     required this.capture,
     this.headsUpSetting,
+    this.callDetectionSetting,
     this.uiPreferences,
     this.retention,
     this.resetWorkspace,
@@ -55,6 +56,9 @@ class DesktopSettingsPage extends StatefulWidget {
   final DesktopSpeechProfiles? profiles;
   final DesktopCaptureHost? capture;
   final Widget? headsUpSetting;
+
+  /// The Call detection group, shown under Recording controls.
+  final Widget? callDetectionSetting;
   final UiPreferencesStore? uiPreferences;
   final DesktopRetention? retention;
   final Future<void> Function(DataReset)? resetWorkspace;
@@ -177,6 +181,7 @@ class DesktopSettingsPageState extends State<DesktopSettingsPage> {
           const SettingsGroupTitle('Recording controls'),
           DesktopCapturePanel(controller: host.controls, host: host),
         ],
+        ?widget.callDetectionSetting,
         if (widget.headsUpSetting case final setting?) ...[
           const SettingsGroupTitle('While you record'),
           SettingsGroup(

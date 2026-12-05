@@ -23,6 +23,8 @@ import 'desktop_notes.dart';
 import 'desktop_notes_dialog.dart';
 import 'desktop_retention.dart';
 import 'desktop_saved_recordings.dart';
+import 'desktop_call_detection.dart';
+import 'desktop_call_detector.dart';
 import 'desktop_settings_page.dart';
 import 'desktop_speech_dialog.dart' show showSpeechBatch;
 import 'desktop_speech_profiles.dart';
@@ -32,6 +34,8 @@ import 'export/export_staging.dart';
 import 'ui/chat/chat_view.dart';
 import 'ui/find/find_palette.dart';
 import 'ui/heads_up/heads_up_popups.dart';
+import 'ui/recording/call_prompt_card.dart';
+import 'ui/settings/call_detection_settings.dart';
 import 'ui/heads_up/heads_up_style.dart';
 import 'ui/meetings/meeting_import_sheet.dart';
 import 'ui/meetings/meetings_workspace.dart';
@@ -111,6 +115,10 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
         speech: speech,
         uiPreferences: uiPreferences,
         reopenWorkspace: () => launchDesktop(speechCloud: speechCloud),
+        watchCalls: switch (CallDetector.probeForPlatform()) {
+          final probe? => CallDetector(probe).watch,
+          null => null,
+        },
       ),
     );
   } catch (error) {
@@ -224,6 +232,7 @@ class AgpApp extends StatefulWidget {
     this.onCalendarDraft,
     this.uiPreferences,
     this.reopenWorkspace,
+    this.watchCalls,
   });
 
   final DesktopController controller;
@@ -233,6 +242,9 @@ class AgpApp extends StatefulWidget {
   final CalendarDraftHandoff? onCalendarDraft;
   final UiPreferencesStore? uiPreferences;
   final Future<void> Function()? reopenWorkspace;
+
+  /// Call apps using the mic, polled. Null where Duo cannot detect calls.
+  final Stream<List<CallApp>> Function()? watchCalls;
 
   @override
   State<AgpApp> createState() => _AgpAppState();
@@ -310,6 +322,7 @@ class _AgpAppState extends State<AgpApp> {
           headsUp: widget.headsUp,
           onCalendarDraft: widget.onCalendarDraft,
           reopenWorkspace: widget.reopenWorkspace,
+          watchCalls: widget.watchCalls,
         ),
       );
     },
@@ -326,6 +339,7 @@ class DesktopShell extends StatefulWidget {
     this.headsUp,
     this.onCalendarDraft,
     this.reopenWorkspace,
+    this.watchCalls,
   });
 
   final DesktopController controller;
@@ -335,6 +349,7 @@ class DesktopShell extends StatefulWidget {
   final DesktopHeadsUp? headsUp;
   final CalendarDraftHandoff? onCalendarDraft;
   final Future<void> Function()? reopenWorkspace;
+  final Stream<List<CallApp>> Function()? watchCalls;
 
   @override
   State<DesktopShell> createState() => _DesktopShellState();
@@ -366,6 +381,7 @@ class _DesktopShellState extends State<DesktopShell>
   bool _liveTranscriptOpen = true;
   late final DesktopHeadsUp _headsUp;
   DesktopRetention? _retention;
+  CallDetection? _callDetection;
   bool _resetting = false;
   bool _headsUpReviewOpen = false;
   final _seenNoteSuggestions = <String>{};
@@ -453,6 +469,32 @@ class _DesktopShellState extends State<DesktopShell>
   Future<void> _startWorkspace() async {
     await _retention?.start();
     if (mounted) await widget.capture?.connect();
+    if (widget.capture case final capture? when mounted) {
+      await _startCallDetection(capture);
+    }
+  }
+
+  Future<void> _startCallDetection(DesktopCaptureHost capture) async {
+    final settings = await CallDetectionSettings.open(c.directory);
+    if (!mounted || _exitAttempt != null || _resetting) {
+      settings.dispose();
+      return;
+    }
+    setState(() {
+      _callDetection = CallDetection(
+        settings: settings,
+        capture: capture.controls,
+        watch: widget.watchCalls,
+        onNeedsAudioSetup: _askForAudioRoutes,
+      );
+    });
+  }
+
+  void _stopCallDetection() {
+    final detection = _callDetection;
+    _callDetection = null;
+    detection?.dispose();
+    detection?.settings.dispose();
   }
 
   bool _wasTranscribing = false;
@@ -499,6 +541,8 @@ class _DesktopShellState extends State<DesktopShell>
       await controller.integrations.disconnectAll();
     }
     await _headsUp.drain();
+    await _callDetection?.settings.flush();
+    _stopCallDetection();
     await preferences.flush();
     runApp(
       const MaterialApp(
@@ -575,6 +619,7 @@ class _DesktopShellState extends State<DesktopShell>
         _exitAttempt = null;
         return AppExitResponse.cancel;
       }
+      _stopCallDetection();
       await _retention?.stop();
       await _speech?.wait();
       await _headsUp.drain();
@@ -598,6 +643,7 @@ class _DesktopShellState extends State<DesktopShell>
       unawaited(retention.stop().whenComplete(retention.dispose));
     }
     if (widget.headsUp == null) _headsUp.dispose();
+    _stopCallDetection();
     widget.capture?.removeListener(_captureChanged);
     widget.capture?.controls.removeListener(_captureChanged);
     widget.capture?.controls.onReviewHeadsUp = null;
@@ -685,14 +731,19 @@ class _DesktopShellState extends State<DesktopShell>
     if (controls.canStart) {
       unawaited(act(controls.startManual));
     } else {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Choose which audio to record from the arrow next to Record.',
-          ),
-        ),
-      );
+      _askForAudioRoutes();
     }
+  }
+
+  void _askForAudioRoutes() {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Choose which audio to record from the arrow next to Record.',
+        ),
+      ),
+    );
   }
 
   List<SavedTurn> get _chatTurns {
@@ -1333,7 +1384,26 @@ class _DesktopShellState extends State<DesktopShell>
                                   bottom: 12,
                                   child: Align(
                                     alignment: Alignment.topRight,
-                                    child: _headsUpPopups(capture),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: [
+                                        if (_callDetection
+                                            case final detection?)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              bottom: 8,
+                                            ),
+                                            child: CallPromptHost(
+                                              detection: detection,
+                                            ),
+                                          ),
+                                        Flexible(
+                                          child: _headsUpPopups(capture),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                             ],
@@ -1354,6 +1424,12 @@ class _DesktopShellState extends State<DesktopShell>
                           profiles: _speech?.profiles,
                           capture: widget.capture,
                           headsUpSetting: _headsUpSetting(),
+                          callDetectionSetting: switch (_callDetection) {
+                            final detection? => CallDetectionSettingsSection(
+                              detection: detection,
+                            ),
+                            null => null,
+                          },
                           uiPreferences: widget.uiPreferences,
                           retention: _retention,
                           resetWorkspace: widget.reopenWorkspace == null

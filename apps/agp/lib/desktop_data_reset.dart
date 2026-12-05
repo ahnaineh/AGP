@@ -561,6 +561,7 @@ final class DesktopDataReset {
             'retention.json',
             'capture-routes-v1.json',
             'capture-preferences',
+            'call-detection-v1.json',
             DesktopAgentActions.fileName,
             ..._settingsConsents,
           }.any((file) => name == file || name == '$file.tmp') ||
