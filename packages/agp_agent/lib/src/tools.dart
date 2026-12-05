@@ -627,7 +627,7 @@ class _Tools {
           'when': p.spokenAt.toUtc().toIso8601String(),
           if (p.offsetStartMs != null) 'at': _offset(p.offsetStartMs!),
           if (p.speakers.isNotEmpty) 'speakers': p.speakers,
-          'text': p.text,
+          'text': p.displayText,
         },
     ];
     final out = <String, Object?>{
@@ -778,6 +778,10 @@ class _Tools {
       );
     }
     final input = window.input;
+    final names = input.kind == SourceKind.transcript
+        ? await run.store.speakerNames(input.meetingId)
+        : const SpeakerNames.empty();
+    final originalSpeaker = input.speakerLabel;
     return {
       'cite': _sourceHandle(window.ref, window.text, input.meetingId),
       'source_id': id,
@@ -790,7 +794,11 @@ class _Tools {
       if (window.offsetStartMs != null) 'from': _offset(window.offsetStartMs!),
       if (window.offsetEndMs != null) 'to': _offset(window.offsetEndMs!),
       'truncated': window.truncated,
-      'text': window.text,
+      if (names.nameFor(originalSpeaker) != null)
+        'speaker': names.label(originalSpeaker!),
+      'text': originalSpeaker == null
+          ? names.transcript(window.text)
+          : window.text,
     };
   }
 

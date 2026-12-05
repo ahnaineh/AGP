@@ -1894,6 +1894,13 @@ class DesktopController extends ChangeNotifier {
     if (!_closing) notifyListeners();
   }
 
+  SpeakerNames _selectedSpeakerNames = const SpeakerNames.empty();
+
+  SpeakerNames selectedSpeakerNames(String meetingId) =>
+      sourcesMeetingId == meetingId
+      ? _selectedSpeakerNames
+      : const SpeakerNames.empty();
+
   Future<void> selectMeeting(Meeting meeting) async {
     if (_deletedMeetings.contains(meeting.id)) return;
     final switching = selectedMeeting?.id != meeting.id;
@@ -1919,8 +1926,10 @@ class DesktopController extends ChangeNotifier {
     } catch (_) {
       // Only chooses the opening tab; the Summary tab reports read errors.
     }
+    final names = await memory.speakerNames(meeting.id);
     if (selectedMeeting?.id != meeting.id) return;
     sources = all;
+    _selectedSpeakerNames = names;
     sourcesMeetingId = meeting.id;
     sourcesMeetingHasAccount = hasAccount;
     selectedSource = sources.firstOrNull;
@@ -1980,6 +1989,22 @@ class DesktopController extends ChangeNotifier {
       throw unavailable();
     }
   }
+
+  bool get transcriptMutationBusy => _answering || deletingMeeting;
+
+  Future<void> renameSpeaker(String meetingId, String label, String? name) =>
+      withFinalizedSourceBatch(() async {
+        if (transcriptMutationBusy) {
+          throw ArgumentError('Wait for current workspace work to finish.');
+        }
+        requireUnlinkedWorkspaceStores(directory, const ['memory.sqlite']);
+        await memory.setSpeakerName(meetingId, label, name);
+        if (selectedMeeting?.id == meetingId) {
+          final names = await memory.speakerNames(meetingId);
+          if (selectedMeeting?.id == meetingId) _selectedSpeakerNames = names;
+        }
+        if (!_closing) notifyListeners();
+      });
 
   Future<void> changeTranscript(
     SourceInput source, {

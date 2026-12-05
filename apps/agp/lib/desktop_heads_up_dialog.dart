@@ -284,6 +284,7 @@ class _HeadsUpReviewState extends State<_HeadsUpReview> {
                       agentActions: widget.agentActions,
                     );
                     return HeadsUpItemCard(
+                      speakerNames: detector.evidenceSpeakerNames,
                       state: followUp.state,
                       onToggleDone: followUp.onToggleDone,
                       onSnooze: followUp.onSnooze,

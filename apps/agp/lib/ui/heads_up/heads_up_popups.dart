@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
 
 import '../../desktop_heads_up.dart';
@@ -52,6 +53,7 @@ class HeadsUpPopupStack extends StatefulWidget {
     required this.listenable,
     required this.meeting,
     required this.items,
+    this.speakerNames,
     required this.onOpen,
     this.onDismiss,
     this.onCalendarDraft,
@@ -83,6 +85,7 @@ class HeadsUpPopupStack extends StatefulWidget {
   /// The meeting being recorded, or null when nothing is recording.
   final String? Function() meeting;
   final List<HeadsUpItem> Function(String meeting) items;
+  final Future<Map<String, SpeakerNames>> Function(HeadsUpItem)? speakerNames;
   final ValueChanged<HeadsUpItem> onOpen;
   final ValueChanged<HeadsUpItem>? onDismiss;
 
@@ -237,6 +240,7 @@ class _HeadsUpPopupStackState extends State<HeadsUpPopupStack> {
                 ),
                 padding: EdgeInsets.only(bottom: tokens.spaceSm),
                 child: HeadsUpPopupCard(
+                  speakerNames: widget.speakerNames,
                   change: popup,
                   reason: _reasons[popup.item.id]?.label,
                   onDone:
@@ -328,6 +332,7 @@ class HeadsUpPopupCard extends StatefulWidget {
     required this.onOpen,
     required this.onHide,
     required this.onTimeout,
+    this.speakerNames,
     this.onDismiss,
     this.onCalendarDraft,
     this.reason,
@@ -341,6 +346,7 @@ class HeadsUpPopupCard extends StatefulWidget {
   final VoidCallback? onDone;
   final VoidCallback? onSnooze;
   final HeadsUpChange change;
+  final Future<Map<String, SpeakerNames>> Function(HeadsUpItem)? speakerNames;
   final VoidCallback onOpen;
   final VoidCallback onHide;
   final VoidCallback onTimeout;
@@ -359,6 +365,7 @@ class HeadsUpPopupCard extends StatefulWidget {
 
 class _HeadsUpPopupCardState extends State<HeadsUpPopupCard> {
   Timer? _timer;
+  late final _names = widget.speakerNames?.call(widget.change.item);
 
   @override
   void initState() {
@@ -383,7 +390,14 @@ class _HeadsUpPopupCardState extends State<HeadsUpPopupCard> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      FutureBuilder<Map<String, SpeakerNames>>(
+        future: _names,
+        builder: (context, snapshot) =>
+            _buildCard(context, snapshot.data ?? const {}),
+      );
+
+  Widget _buildCard(BuildContext context, Map<String, SpeakerNames> names) {
     final theme = Theme.of(context);
     final tokens = AgpThemeTokens.of(context);
     final item = widget.change.item;
@@ -397,7 +411,10 @@ class _HeadsUpPopupCardState extends State<HeadsUpPopupCard> {
         : widget.change.updated
         ? 'Updated · ${style.label}'
         : style.label;
-    final facts = headsUpFactLine(item);
+    final facts = headsUpFactLine(
+      item,
+      speakerLabel: names[item.meetingId]?.label,
+    );
 
     final card = Semantics(
       liveRegion: true,
@@ -515,7 +532,7 @@ class _HeadsUpPopupCardState extends State<HeadsUpPopupCard> {
                               ),
                               TextSpan(
                                 text:
-                                    '  ${quote.turn.speaker} · '
+                                    '  ${names[quote.turn.meetingId]?.label(quote.turn.speaker) ?? quote.turn.speaker} · '
                                     '${headsUpOffset(quote.turn.startMs)}',
                                 style: TextStyle(color: tokens.textMuted),
                               ),

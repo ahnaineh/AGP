@@ -46,8 +46,12 @@ Future<SynthesisOutcome> runDesktopSynthesis({
       String promptVersion,
       Future<T> Function(MeetingSynthesisExecutor executor) run, {
       String? meetingId,
-    }) {
-      final choice = meetingId == null ? null : templateFor?.call(meetingId);
+      bool window = false,
+    }) async {
+      final names = await store.speakerNames(meetingId);
+      final choice = meetingId == null || window
+          ? null
+          : templateFor?.call(meetingId);
       final ledger = journal = RequestJournal.create(
         journalPath(promptVersion),
       );
@@ -69,6 +73,7 @@ Future<SynthesisOutcome> runDesktopSynthesis({
         cancel: transport.token,
         template: choice?.template ?? SummaryTemplate.general,
         reusePrevious: choice?.reusePrevious ?? true,
+        speakerNames: names,
       );
       final result = run(executor);
       pending = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
@@ -99,6 +104,8 @@ Future<SynthesisOutcome> runDesktopSynthesis({
               executeWindow: (window) => execute(
                 MeetingSynthesisExecutor.windowPromptVersion,
                 (executor) => executor.executeWindow(window),
+                meetingId: window.spans.first.source.meetingId,
+                window: true,
               ),
               reconcile: (meeting, evidence) => execute(
                 MeetingSynthesisExecutor.windowPromptVersion,

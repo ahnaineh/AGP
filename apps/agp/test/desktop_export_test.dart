@@ -163,6 +163,49 @@ ExportMeeting _fixture() {
 }
 
 void main() {
+  test(
+    'renamed speaker appears in transcript and saved answer exports',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('agp-speaker-export-');
+      addTearDown(() => dir.delete(recursive: true));
+      final c = await DesktopController.open(dir);
+      addTearDown(c.close);
+      final original = _source();
+      await c.memory.ingestMeetingSource(_meeting, original);
+      final ref = SourceRef(
+        sourceId: original.sourceId,
+        revision: original.revision,
+        startUtf16: 0,
+        endUtf16: _quote.length,
+      );
+      final saved = _turn(ref);
+      final before = saved.encodedAnswer;
+      await c.renameSpeaker(_meeting.id, original.speakerLabel!, 'Sara');
+      final transcript = await loadTranscript(c, _meeting);
+      final answer = await loadChatReport(c, [saved]);
+      expect(renderTranscriptText(transcript), contains('Sara (ليلى)'));
+      final footnote = answer.blocks.whereType<ExportFootnote>().single;
+      expect(footnote.attribution, contains('Sara (ليلى)'));
+      expect(footnote.quote, _quote);
+      expect(saved.encodedAnswer, before);
+      final font = ByteData.sublistView(
+        File('assets/fonts/DejaVuSans.ttf').readAsBytesSync(),
+      );
+      for (final document in [transcript, answer]) {
+        expect(renderMarkdown(document), contains('Sara'));
+        final zip = ZipDecoder().decodeBytes(renderDocx(document, font));
+        expect(
+          utf8.decode(zip.findFile('word/document.xml')!.content),
+          contains('Sara'),
+        );
+        if (await _extractPdfText(await renderPdf(document, font))
+            case final text?) {
+          expect(text, contains('Sara'));
+        }
+      }
+    },
+  );
+
   test('an answer citing a web page exports its title and link', () async {
     final directory = await Directory.systemTemp.createTemp('agp-web-export-');
     addTearDown(() => directory.delete(recursive: true));

@@ -69,10 +69,15 @@ class _CitationQuotePreviewState extends State<CitationQuotePreview> {
           : widget.controller.meetings
                 .where((m) => m.id == input.meetingId)
                 .firstOrNull;
+      final names = input?.kind == SourceKind.transcript
+          ? await memory.speakerNames(input?.meetingId)
+          : const SpeakerNames.empty();
+      final original = input?.speakerLabel;
+      final text = result.excerpt.text.trim();
       return _Quote(
         ref: ref,
-        text: result.excerpt.text.trim(),
-        speaker: input?.speakerLabel,
+        text: original == null ? names.transcript(text) : text,
+        speaker: original == null ? null : names.label(original),
         meetingTitle: meeting == null || !mounted
             ? null
             : meetingDisplayTitle(context, meeting),

@@ -1,3 +1,4 @@
+import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
 
 import '../../desktop_heads_up.dart';
@@ -32,9 +33,13 @@ class HeadsUpItemCard extends StatefulWidget {
     this.onRemind,
     this.onSlackDraft,
     this.onOpenMeeting,
+    this.speakerNames,
+    this.meetingNames,
   });
 
   final HeadsUpItem item;
+  final Future<Map<String, SpeakerNames>> Function(HeadsUpItem)? speakerNames;
+  final SpeakerNames? meetingNames;
   final HeadsUpStatus status;
   final HeadsUpCalendarFields draft;
   final IntegrationReceipt? calendarReceipt;
@@ -74,6 +79,19 @@ class HeadsUpItemCard extends StatefulWidget {
 
 class _HeadsUpItemCardState extends State<HeadsUpItemCard> {
   late bool _expanded = widget.initiallyExpanded;
+  late Future<Map<String, SpeakerNames>>? _names = widget.speakerNames?.call(
+    widget.item,
+  );
+
+  @override
+  void didUpdateWidget(covariant HeadsUpItemCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.item.id != oldWidget.item.id ||
+        widget.item.history.length != oldWidget.item.history.length ||
+        widget.speakerNames != oldWidget.speakerNames) {
+      _names = widget.speakerNames?.call(widget.item);
+    }
+  }
 
   void _toggle() {
     setState(() => _expanded = !_expanded);
@@ -81,7 +99,22 @@ class _HeadsUpItemCardState extends State<HeadsUpItemCard> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      FutureBuilder<Map<String, SpeakerNames>>(
+        future: _names,
+        builder: (context, snapshot) =>
+            _buildCard(context, snapshot.data ?? const {}),
+      );
+
+  Widget _buildCard(BuildContext context, Map<String, SpeakerNames> names) {
+    String speakerLabel(FinalizedSpeechTurn turn) {
+      final current = turn.meetingId == widget.item.meetingId
+          ? widget.meetingNames
+          : null;
+      return (current ?? names[turn.meetingId])?.label(turn.speaker) ??
+          turn.speaker;
+    }
+
     final theme = Theme.of(context);
     final tokens = AgpThemeTokens.of(context);
     final item = widget.item;
@@ -89,7 +122,10 @@ class _HeadsUpItemCardState extends State<HeadsUpItemCard> {
     final style = HeadsUpKindStyle.of(latest.kind, tokens);
     final dismissed = item.dismissed;
     final actionLine = headsUpActionLine(latest, widget.draft);
-    final factLine = headsUpFactLine(item);
+    final factLine = headsUpFactLine(
+      item,
+      speakerLabel: (widget.meetingNames ?? names[item.meetingId])?.label,
+    );
     final state = widget.state;
     final done = state?.done ?? false;
     final snoozed = state?.snoozedUntil?.isAfter(DateTime.now()) ?? false;
@@ -267,6 +303,7 @@ class _HeadsUpItemCardState extends State<HeadsUpItemCard> {
                           children: [
                             HeadsUpQuote(
                               source: source,
+                              speaker: speakerLabel(source.turn),
                               accent: dismissed
                                   ? tokens.borderStrong
                                   : style.foreground,
@@ -400,7 +437,8 @@ class _HeadsUpItemCardState extends State<HeadsUpItemCard> {
                         ),
                       ],
                     ),
-                    if (_expanded) _details(context, tokens, theme),
+                    if (_expanded)
+                      _details(context, tokens, theme, speakerLabel),
                   ],
                 ),
               ),
@@ -415,6 +453,7 @@ class _HeadsUpItemCardState extends State<HeadsUpItemCard> {
     BuildContext context,
     AgpThemeTokens tokens,
     ThemeData theme,
+    String Function(FinalizedSpeechTurn) speakerLabel,
   ) {
     final item = widget.item;
     final latest = item.history.last;
@@ -432,7 +471,7 @@ class _HeadsUpItemCardState extends State<HeadsUpItemCard> {
             ),
           for (final source in latest.evidence) ...[
             Text(
-              '${source.turn.speaker} · ${speechRouteName(source.turn.track)} · '
+              '${speakerLabel(source.turn)} · ${speechRouteName(source.turn.track)} · '
               '${_seconds(source.turn.startMs)}–${_seconds(source.turn.endMs)} s · '
               '${speechEpochName(source.turn.epoch)} · '
               'Connection ${source.turn.connection}',
@@ -463,7 +502,7 @@ class _HeadsUpItemCardState extends State<HeadsUpItemCard> {
             for (final revision in item.history.reversed.skip(1))
               Padding(
                 padding: EdgeInsets.only(top: tokens.spaceXs),
-                child: _EarlierVersion(revision),
+                child: _EarlierVersion(revision, speakerLabel),
               ),
           ],
         ],
@@ -482,12 +521,14 @@ class HeadsUpQuote extends StatelessWidget {
     required this.accent,
     this.onJump,
     this.maxLines,
+    this.speaker,
   });
 
   final HeadsUpEvidence source;
   final Color accent;
   final ValueChanged<FinalizedSpeechTurn>? onJump;
   final int? maxLines;
+  final String? speaker;
 
   @override
   Widget build(BuildContext context) {
@@ -530,7 +571,7 @@ class HeadsUpQuote extends StatelessWidget {
                 const SizedBox(width: 3),
                 Flexible(
                   child: Text(
-                    turn.speaker,
+                    speaker ?? turn.speaker,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: tokens.textSecondary,
@@ -587,9 +628,10 @@ class HeadsUpQuote extends StatelessWidget {
 }
 
 class _EarlierVersion extends StatelessWidget {
-  const _EarlierVersion(this.revision);
+  const _EarlierVersion(this.revision, this.speakerLabel);
 
   final HeadsUpRevision revision;
+  final String Function(FinalizedSpeechTurn) speakerLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -620,7 +662,7 @@ class _EarlierVersion extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(left: 8, top: 2),
             child: Text(
-              '${source.turn.speaker} · ${headsUpOffset(source.turn.startMs)} · '
+              '${speakerLabel(source.turn)} · ${headsUpOffset(source.turn.startMs)} · '
               '“${source.quote}”',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: tokens.textMuted,

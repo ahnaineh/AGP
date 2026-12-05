@@ -1,5 +1,6 @@
 import 'package:agp_capture/agp_capture.dart';
 import 'package:agp_media/agp_media.dart';
+import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +8,7 @@ import 'package:path/path.dart' as p;
 
 import 'desktop_capture.dart';
 import 'desktop_capture_host.dart';
+import 'desktop_speech_run.dart';
 import 'ui/theme/agp_theme_tokens.dart';
 import 'ui/duo/duo_loader.dart';
 
@@ -249,22 +251,10 @@ final class DesktopCapturePanel extends StatelessWidget {
                     ),
                   ),
                 ),
-              for (final text in host.speech?.liveText ?? const <String>[])
-                Padding(
-                  padding: EdgeInsets.only(top: tokens.spaceXs),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 112),
-                    child: SingleChildScrollView(
-                      primary: false,
-                      reverse: true,
-                      child: Text(
-                        text,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: tokens.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ),
+              if (host.speech case final speech?)
+                _LiveSpeechPreview(
+                  key: ValueKey((speech, speech.liveCaptionMeetingId)),
+                  speech: speech,
                 ),
               if (host.selectionError case final error?) _CaptureError(error),
             ] else ...[
@@ -755,6 +745,54 @@ final class _MediaDialogState extends State<_MediaDialog> {
               icon: const Icon(Icons.copy, size: 18),
             )
           : null,
+    );
+  }
+}
+
+class _LiveSpeechPreview extends StatefulWidget {
+  const _LiveSpeechPreview({super.key, required this.speech});
+
+  final DesktopSpeechRun speech;
+
+  @override
+  State<_LiveSpeechPreview> createState() => _LiveSpeechPreviewState();
+}
+
+class _LiveSpeechPreviewState extends State<_LiveSpeechPreview> {
+  late final _names = widget.speech.memory.speakerNames(
+    widget.speech.liveCaptionMeetingId,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    return FutureBuilder<SpeakerNames>(
+      future: _names,
+      builder: (context, snapshot) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final text in widget.speech.liveTextWithNames(
+            snapshot.data ?? const SpeakerNames.empty(),
+          ))
+            Padding(
+              padding: EdgeInsets.only(top: tokens.spaceXs),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 112),
+                child: SingleChildScrollView(
+                  primary: false,
+                  reverse: true,
+                  child: Text(
+                    text,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'memory_store.dart';
 import 'models.dart';
+import 'speaker_names.dart';
 
 /// A half-open UTF-16 interval in an exact source revision.
 class SynthesisSpan {
@@ -26,21 +27,30 @@ class SynthesisSpan {
     endUtf16: end,
   );
 
-  Map<String, Object> toJson() => {
+  Map<String, Object> toJson({
+    SpeakerNames names = const SpeakerNames.empty(),
+  }) => {
     'number': number,
     'source': sourceNumber,
     'start_utf16': start,
     'end_utf16': end,
-    'text': text,
+    'text': source.kind == SourceKind.transcript && source.speakerLabel == null
+        ? names.transcript(text)
+        : text,
   };
 
-  Map<String, Object> sourceMetadata() => {
+  Map<String, Object> sourceMetadata([
+    SpeakerNames names = const SpeakerNames.empty(),
+  ]) => {
     'number': sourceNumber,
     'source_id': source.sourceId,
     'revision': source.revision,
     'recorded_at': source.recordedAt.toUtc().toIso8601String(),
     'kind': source.kind.name,
-    'speaker_label': ?source.speakerLabel,
+    if (source.speakerLabel case final label?)
+      'speaker_label': source.kind == SourceKind.transcript
+          ? names.label(label)
+          : label,
     if (source.speakerLabel != null) 'attribution': source.attribution,
     'start_ms': ?source.startMs,
     'end_ms': ?source.endMs,
@@ -55,10 +65,12 @@ class SynthesisWindow {
   final int number;
   final List<SynthesisSpan> spans;
 
-  Map<String, Object> toJson() => {
+  Map<String, Object> toJson({
+    SpeakerNames names = const SpeakerNames.empty(),
+  }) => {
     'window': number,
-    'sources': spanSourceMetadata(spans),
-    'spans': [for (final span in spans) span.toJson()],
+    'sources': spanSourceMetadata(spans, names: names),
+    'spans': [for (final span in spans) span.toJson(names: names)],
   };
 
   void validateNotes(List<SynthesisTimelineNote> notes) {
@@ -219,9 +231,12 @@ class SynthesisWindowPlan {
   );
 }
 
-List<Map<String, Object>> spanSourceMetadata(Iterable<SynthesisSpan> spans) => [
+List<Map<String, Object>> spanSourceMetadata(
+  Iterable<SynthesisSpan> spans, {
+  SpeakerNames names = const SpeakerNames.empty(),
+}) => [
   ...{
-    for (final span in spans) span.sourceNumber: span.sourceMetadata(),
+    for (final span in spans) span.sourceNumber: span.sourceMetadata(names),
   }.values,
 ];
 

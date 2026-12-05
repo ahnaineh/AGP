@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 
@@ -30,9 +31,12 @@ TextDirection captionDirection(String text) {
 
 /// Who spoke [turn]. Speaker numbers restart for each route, resume and
 /// provider connection, so the label names all three.
-String liveCaptionSpeaker(FinalizedSpeechTurn turn) => [
+String liveCaptionSpeaker(
+  FinalizedSpeechTurn turn, {
+  SpeakerNames names = const SpeakerNames.empty(),
+}) => [
   speechRouteName(turn.track),
-  turn.speaker,
+  names.label(turn.speaker),
   if (turn.epoch != 'initial') speechEpochName(turn.epoch),
   if (turn.connection > 1) 'Connection ${turn.connection}',
 ].join(' · ');
@@ -47,10 +51,12 @@ class LiveCaptionAnnouncements extends StatefulWidget {
     super.key,
     required this.captions,
     required this.enabled,
+    this.speakerNames,
   });
 
   final LiveCaptions captions;
   final bool enabled;
+  final Future<SpeakerNames> Function(String)? speakerNames;
 
   @override
   State<LiveCaptionAnnouncements> createState() =>
@@ -84,17 +90,23 @@ class _LiveCaptionAnnouncementsState extends State<LiveCaptionAnnouncements> {
       return;
     }
     _heard = captions.finalCount;
-    unawaited(
-      SemanticsService.sendAnnouncement(
-        View.of(context),
-        '${liveCaptionSpeaker(line.turn)}: ${line.turn.text}',
-        captionDirection(line.turn.text),
-      ),
-    );
+    unawaited(_announceLine(line));
     _quiet = Timer(liveCaptionAnnounceInterval, () {
       _quiet = null;
       _announce();
     });
+  }
+
+  Future<void> _announceLine(LiveCaptionLine line) async {
+    final names =
+        await widget.speakerNames?.call(line.turn.meetingId) ??
+        const SpeakerNames.empty();
+    if (!mounted || !widget.enabled) return;
+    await SemanticsService.sendAnnouncement(
+      View.of(context),
+      '${liveCaptionSpeaker(line.turn, names: names)}: ${line.turn.text}',
+      captionDirection(line.turn.text),
+    );
   }
 
   @override
@@ -112,6 +124,7 @@ class LiveTranscriptPanel extends StatefulWidget {
   const LiveTranscriptPanel({
     super.key,
     required this.captions,
+    this.speakerNames = const SpeakerNames.empty(),
     this.status,
     this.announce = false,
     this.onAnnounceChanged,
@@ -121,6 +134,7 @@ class LiveTranscriptPanel extends StatefulWidget {
 
   final LiveCaptions captions;
   final String? status;
+  final SpeakerNames speakerNames;
   final bool announce;
   final ValueChanged<bool>? onAnnounceChanged;
   final bool open;
@@ -248,6 +262,7 @@ class _LiveTranscriptPanelState extends State<LiveTranscriptPanel> {
                           itemBuilder: (context, index) => _CaptionParagraph(
                             paragraphs[paragraphs.length - 1 - index],
                             showDetails: _details,
+                            names: widget.speakerNames,
                           ),
                         ),
                 ),
@@ -285,17 +300,24 @@ List<List<LiveCaptionLine>> _captionParagraphs(List<LiveCaptionLine> lines) {
 }
 
 class _CaptionParagraph extends StatelessWidget {
-  const _CaptionParagraph(this.lines, {required this.showDetails});
+  const _CaptionParagraph(
+    this.lines, {
+    required this.showDetails,
+    required this.names,
+  });
 
   final List<LiveCaptionLine> lines;
   final bool showDetails;
+  final SpeakerNames names;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
     final first = lines.first.turn;
-    final speaker = showDetails ? liveCaptionSpeaker(first) : first.speaker;
+    final speaker = showDetails
+        ? liveCaptionSpeaker(first, names: names)
+        : names.label(first.speaker);
     final text = lines.map((line) => line.turn.text).join(' ');
     final direction = captionDirection(text);
     return Semantics(

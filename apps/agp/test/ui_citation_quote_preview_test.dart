@@ -84,6 +84,29 @@ void main() {
     expect(find.text('Click to open the full source'), findsOneWidget);
   });
 
+  testWidgets('renamed speaker appears in the same verified quote', (
+    tester,
+  ) async {
+    final ref = await seedSpan(tester);
+    final citation = await tester.runAsync(
+      () => c.memory.readCitedPassage(ref),
+    );
+    await tester.runAsync(() => c.renameSpeaker('m1', 'Lina', 'Sara'));
+    await tester.pumpWidget(
+      wrap(CitationQuotePreview(controller: c, source: ref, number: 1)),
+    );
+    await settle(tester);
+    expect(
+      find.text('Sara (Lina): I will send the contract to legal by Thursday.'),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.verified_outlined), findsOneWidget);
+    final reopened = await tester.runAsync(
+      () => c.memory.readCitedPassage(ref),
+    );
+    expect(reopened?.toJson(), citation?.toJson());
+  });
+
   testWidgets('a passage that cannot be verified shows no text', (
     tester,
   ) async {

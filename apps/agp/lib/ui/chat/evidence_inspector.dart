@@ -131,6 +131,13 @@ Future<VerifiedEvidenceEntry> verifyTranscriptEvidence(
     throw StateError('Evidence view was closed before verification finished.');
   }
 
+  final names = input?.kind == SourceKind.transcript
+      ? await controller.memory.speakerNames(input?.meetingId)
+      : const SpeakerNames.empty();
+  if (!context.mounted) {
+    throw StateError('Evidence view was closed before verification finished.');
+  }
+
   String? meetingTitle;
   String? speaker;
   String? timeRange;
@@ -142,8 +149,10 @@ Future<VerifiedEvidenceEntry> verifyTranscriptEvidence(
         ? 'Transcript'
         : meetingDisplayTitle(context, meeting);
     final speech = speechSource(input);
+    final original = input.speakerLabel;
+    if (original != null) speaker = names.label(original);
     if (speech != null) {
-      speaker = speech.speaker;
+      speaker = names.label(speech.speaker);
       timeRange = speech.time;
     } else if (input.startMs != null && input.endMs != null) {
       timeRange = '${input.startMs! / 1000}–${input.endMs! / 1000} s';
@@ -153,8 +162,8 @@ Future<VerifiedEvidenceEntry> verifyTranscriptEvidence(
   return VerifiedEvidenceEntry(
     label: input == null
         ? 'Transcript passage'
-        : transcriptLabel(context, controller, input),
-    text: text,
+        : transcriptLabel(context, controller, input, names: names),
+    text: input?.speakerLabel == null ? names.transcript(text) : text,
     newerRevision: newerRevision,
     meetingId: input?.meetingId,
     meetingTitle: meetingTitle,

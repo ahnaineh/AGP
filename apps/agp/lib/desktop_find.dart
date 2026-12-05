@@ -38,6 +38,7 @@ List<FindItem> findTranscriptItems(
   Iterable<Meeting> meetings,
   String query, {
   required FutureOr<void> Function(String meetingId, SourceRef ref) onOpen,
+  Map<String, SpeakerNames> speakerNames = const {},
 }) {
   final byId = {for (final meeting in meetings) meeting.id: meeting};
   return [
@@ -49,10 +50,22 @@ List<FindItem> findTranscriptItems(
             final meeting? => meetingDisplayTitle(context, meeting),
             null => meetingId,
           },
-          subtitle: findExcerpt(hit.input.content, query),
+          subtitle: findExcerpt(
+            hit.input.speakerLabel == null
+                ? speakerNames[meetingId]?.transcript(hit.input.content) ??
+                      hit.input.content
+                : hit.input.content,
+            query,
+          ),
           detail: switch (speechSource(hit.input)) {
-            final speech? => '${speech.speaker} · ${speech.time}',
-            null => null,
+            final speech? =>
+              '${speakerNames[meetingId]?.label(speech.speaker) ?? speech.speaker} · ${speech.time}',
+            null => switch (hit.input.speakerLabel) {
+              final label?
+                  when speakerNames[meetingId]?.nameFor(label) != null =>
+                speakerNames[meetingId]!.label(label),
+              _ => null,
+            },
           },
           icon: Icons.format_quote_outlined,
           onSelected: () => onOpen(

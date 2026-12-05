@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_memory/agp_memory.dart';
+import 'package:crypto/crypto.dart';
 import 'package:drift/native.dart';
 import 'package:genkit/genkit.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -276,6 +277,69 @@ void main() {
     expect(system, contains('2026-11-30'));
     expect(system, contains('"id":"m1","date":"2026-10-05","title":"Kickoff"'));
   });
+
+  test('unrenamed transcript sends byte-identical prompts and tools', () async {
+    final packets = <Object?>[];
+    final outcome = await ask(
+      agent((request) {
+        packets.add(request.toJson());
+        final outputs = toolOutputs(request);
+        return switch (outputs.length) {
+          0 => toolCall('agp_list_meetings', {}),
+          1 => toolCall('agp_search', {'query': 'delivery fee'}),
+          2 => toolCall('agp_read_source', {'source_id': 'src-m1'}),
+          _ => answer(
+            'Two dollars.',
+            citations: [(outputs.last as Map)['cite'] as String],
+          ),
+        };
+      }),
+    );
+    expect(outcome.failure, isNull);
+    expect(packets, hasLength(4));
+    // Captured from origin/main a814c3b with this scripted conversation.
+    final bytes = utf8.encode(jsonEncode(packets));
+    expect(
+      sha256.convert(bytes).toString(),
+      '8089ce2720beb6255b6e11cb2ecaea5aaa69cee6a8ea02b04660d513a1a5e98f',
+    );
+  });
+
+  test(
+    'renamed speakers are named in tools while citations keep original evidence',
+    () async {
+      final baseline = (await store.searchChunks(
+        ChunkSearchRequest(query: 'delivery fee', speakers: {'Rania'}),
+      )).passages.first;
+      await store.setSpeakerName('m1', 'Rania', 'Sara');
+      final outcome = await ask(
+        agent((request) {
+          final outputs = toolOutputs(request);
+          if (outputs.isEmpty) {
+            return toolCall('agp_search', {
+              'query': 'what did Sara say about the delivery fee?',
+              'speakers': ['Sara'],
+            });
+          }
+          if (outputs.length == 1) {
+            final passage =
+                ((outputs.single as Map)['passages'] as List).first as Map;
+            expect(passage['speakers'], contains('Sara (Rania)'));
+            return toolCall('agp_read_source', {'source_id': 'src-m1'});
+          }
+          final read = outputs.last as Map;
+          expect(read['text'], contains('Sara (Rania):'));
+          return answer('Two dollars.', citations: [read['cite'] as String]);
+        }),
+      );
+      expect(outcome.failure, isNull);
+      expect((await store.readCitedPassage(baseline.ref))?.text, baseline.text);
+      expect(
+        (await store.readCitedPassage(outcome.answer!.sources.single))?.text,
+        startsWith('[00:00:04] Rania:'),
+      );
+    },
+  );
 
   Map<String, Object?> hostResults(ModelRequest r) {
     final text = r.messages.last.text;

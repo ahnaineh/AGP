@@ -130,6 +130,16 @@ CREATE TABLE archive_identity (
   identity TEXT NOT NULL
 );
 
+CREATE TABLE meeting_speaker_names (
+  meeting_id TEXT NOT NULL REFERENCES meeting_records(id) ON DELETE CASCADE,
+  speaker_key TEXT NOT NULL,
+  display_name TEXT,
+  revision INTEGER NOT NULL CHECK (revision > 0),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (meeting_id, speaker_key)
+) AS MeetingSpeakerNameRow;
+
 -- Derived indexes: everything below is rebuilt from `source_versions` and
 -- holds nothing canonical. Within the current archive format, missing markers
 -- or a stale format marker in `derived_indexes` cause the store to recreate
@@ -152,6 +162,8 @@ CREATE TABLE retrieval_chunks (
   -- Known languages ("|ar|en|"): the provider-reported one, else the
   -- recording's configured ones. Null when unknown.
   languages TEXT,
+  -- Normalized names present in this current chunk, as a JSON list.
+  speaker_names TEXT,
   PRIMARY KEY (source_id, revision, chunk_index)
 ) AS SourceChunkRow;
 CREATE VIRTUAL TABLE retrieval_fts USING fts5(

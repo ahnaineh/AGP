@@ -478,6 +478,7 @@ class _DesktopShellState extends State<DesktopShell>
         DesktopHeadsUp(
           c.directory,
           connection: () => c.headsUpProvider,
+          speakerNamesForMeeting: c.memory.speakerNames,
           beginUsage: c.usage.begin,
           calendar: IntegrationsHeadsUpCalendar(c.integrations),
           notify: showDesktopNotification,
@@ -926,7 +927,15 @@ class _DesktopShellState extends State<DesktopShell>
         ),
         chats: findChatItems(_chatTurns, onOpen: _openChatTurn),
         transcripts: (query) async {
-          final hits = await c.memory.findSources(query, limit: 24);
+          final (hits, names) = (await c.memory.observeRun(() async {
+            final hits = await c.memory.findSources(query, limit: 24);
+            return (
+              hits,
+              await c.memory.speakerNamesFor(
+                hits.map((hit) => hit.input.meetingId),
+              ),
+            );
+          })).value;
           if (!mounted) return const [];
           return findTranscriptItems(
             context,
@@ -934,6 +943,7 @@ class _DesktopShellState extends State<DesktopShell>
             _libraryMeetings,
             query,
             onOpen: _openMeetingFromChat,
+            speakerNames: names,
           );
         },
         ask: (query) => FindItem(
@@ -1163,6 +1173,7 @@ class _DesktopShellState extends State<DesktopShell>
     listenable: Listenable.merge([_headsUp, capture]),
     meeting: () => _exitAttempt == null ? capture.activeMeetingId : null,
     items: _headsUp.items,
+    speakerNames: _headsUp.evidenceSpeakerNames,
     onOpen: (item) =>
         unawaited(_openHeadsUp(item.meetingId, focusItemId: item.id)),
     onCalendarDraft: (item) =>
@@ -1459,6 +1470,7 @@ class _DesktopShellState extends State<DesktopShell>
                           LiveCaptionAnnouncements(
                             key: ValueKey(speech.liveCaptionMeetingId),
                             captions: speech.liveCaptions,
+                            speakerNames: c.memory.speakerNames,
                             enabled: _announceCaptions && _liveTranscriptOpen,
                           ),
                         Expanded(

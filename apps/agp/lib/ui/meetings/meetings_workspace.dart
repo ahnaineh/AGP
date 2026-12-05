@@ -114,6 +114,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
   List<SourceSnapshot>? _factsSources;
   Timer? _searchDebounce;
   List<SourceSnapshot>? _searchHits;
+  Map<String, SpeakerNames> _searchNames = const {};
   bool _searching = false;
   int _searchGeneration = 0;
 
@@ -237,10 +238,19 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     }
     setState(() => _searching = true);
     await _act(() async {
-      final found = await c.memory.findSources(text, limit: 100);
+      final (found, names) = (await c.memory.observeRun(() async {
+        final hits = await c.memory.findSources(text, limit: 100);
+        return (
+          hits,
+          await c.memory.speakerNamesFor(
+            hits.map((hit) => hit.input.meetingId),
+          ),
+        );
+      })).value;
       if (!mounted || generation != _searchGeneration) return;
       setState(() {
         _searchHits = found;
+        _searchNames = names;
         _searching = false;
       });
     });
@@ -979,7 +989,21 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
                           ? (source.meetingId ?? source.sourceId)
                           : meetingDisplayTitle(context, meeting);
                       final speech = speechSource(source);
-                      final snippet = _excerptSnippet(source.content, query);
+                      final names =
+                          _searchNames[source.meetingId] ??
+                          const SpeakerNames.empty();
+                      final snippet = _excerptSnippet(
+                        source.speakerLabel == null
+                            ? names.transcript(source.content)
+                            : source.content,
+                        query,
+                      );
+                      final label = source.speakerLabel;
+                      final speaker = speech != null
+                          ? '${names.label(speech.speaker)} · ${speech.time}'
+                          : names.nameFor(label) != null
+                          ? names.label(label!)
+                          : null;
 
                       return ListTile(
                         dense: true,
@@ -994,10 +1018,10 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            if (speech != null) ...[
+                            if (speaker != null) ...[
                               SizedBox(width: tokens.spaceSm),
                               Text(
-                                '${speech.speaker} · ${speech.time}',
+                                speaker,
                                 style: theme.textTheme.labelSmall?.copyWith(
                                   color: tokens.accent,
                                 ),

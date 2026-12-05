@@ -114,9 +114,11 @@ Widget _themedScaffold(
   Widget child, {
   Brightness brightness = Brightness.light,
   AgpPalette palette = AgpPalettes.warmEditorial,
+  TargetPlatform? platform,
 }) => MaterialApp(
   debugShowCheckedModeBanner: false,
-  theme: buildAgpThemeData(tokens: palette.tokensFor(brightness)),
+  theme: buildAgpThemeData(tokens: palette.tokensFor(brightness))
+      .copyWith(platform: platform),
   home: Scaffold(body: child),
 );
 
@@ -980,6 +982,189 @@ void main() {
       },
     );
 
+    testWidgets('renames every matching turn from an anchored popover', (
+      tester,
+    ) async {
+      final screens = Platform.environment['AGP_MEETING_SCREENS'];
+      if (screens != null) await _loadFonts(tester);
+      await tester.runAsync(() async {
+        await seedTwoMeetings();
+        final meeting = controller.meetings.firstWhere(
+          (m) => m.id == 'meeting-aurora',
+        );
+        await controller.memory.setSpeakerName(
+          'meeting-hiring',
+          'Speaker 1',
+          'Sara',
+        );
+        await controller.memory.ingest(
+          SourceInput(
+            eventId: 'same-speaker',
+            sourceId: 'asr/meeting-aurora/microphone/initial/batch/mono/3-0',
+            revision: 1,
+            kind: SourceKind.transcript,
+            meetingId: meeting.id,
+            recordedAt: meeting.startedAt,
+            ingestedAt: meeting.startedAt,
+            finalized: true,
+            startMs: 24000,
+            endMs: 30000,
+            speakerLabel: 'Speaker 1',
+            content: 'I will send the revised spreadsheet.',
+          ),
+        );
+        await controller.selectMeeting(meeting);
+      });
+      await _setSize(tester, const Size(1280, 900));
+      final boundary = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: boundary,
+          child: _themedScaffold(
+            MeetingsWorkspace(controller: controller),
+            platform: TargetPlatform.linux,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Speaker 1'), findsNWidgets(2));
+      await tester.tap(find.text('Speaker 1').first);
+      final field = find.widgetWithText(TextField, 'Speaker name');
+      await _waitFor(tester, () => find.text('Sara').evaluate().isNotEmpty);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(tester.widget<TextField>(field).controller!.text, 'Speaker 1');
+      await _capture(tester, boundary, 'rename-speaker-popover');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+
+      await tester.tap(find.text('Speaker 1').first);
+      await _waitFor(tester, () => find.text('Sara').evaluate().isNotEmpty);
+      await tester.tap(find.text('Sara'));
+      expect(tester.widget<TextField>(field).controller!.text, 'Sara');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _waitFor(
+        tester,
+        () => find.text('Sara (Speaker 1)').evaluate().length == 2,
+      );
+      expect(find.text('Speaker 2'), findsOneWidget);
+
+      await tester.tap(find.text('Sara (Speaker 1)').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use original label'));
+      await _waitFor(
+        tester,
+        () => find.text('Speaker 1').evaluate().length == 2,
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets(
+      'inline editing supports shortcuts, switching and a stale revision',
+      (tester) async {
+        if (Platform.environment['AGP_MEETING_SCREENS'] != null) {
+          await _loadFonts(tester);
+        }
+        await tester.runAsync(() async {
+          await seedTwoMeetings();
+          await controller.selectMeeting(
+            controller.meetings.firstWhere((m) => m.id == 'meeting-aurora'),
+          );
+        });
+        await _setSize(tester, const Size(1280, 900));
+        final boundary = GlobalKey();
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: boundary,
+            child: _themedScaffold(
+              MeetingsWorkspace(controller: controller),
+              platform: TargetPlatform.linux,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final field = find.widgetWithText(TextField, 'Transcript text');
+        final original = controller.sources.first.input;
+        final actions = find.byTooltip('Transcript segment actions');
+        Future<void> edit(int index) async {
+          await tester.tap(actions.at(index));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Edit text'));
+          await tester.pumpAndSettle();
+        }
+
+        await tester.tap(find.text(original.content));
+        await tester.pump(const Duration(milliseconds: 75));
+        await tester.tap(find.text(original.content));
+        await tester.pumpAndSettle();
+        expect(field, findsOneWidget);
+        await tester.enterText(field, 'Draft only');
+        await edit(1);
+        expect(find.text('Discard transcript changes?'), findsOneWidget);
+        await tester.tap(find.text('Keep editing'));
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(field).controller!.text, 'Draft only');
+        await tester.tap(field);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(field, findsNothing);
+        expect(find.text(original.content), findsOneWidget);
+
+        await edit(0);
+        await tester.enterText(field, 'Revised budget for the next quarter.');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        await _capture(tester, boundary, 'inline-transcript-edit');
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await _waitFor(
+          tester,
+          () =>
+              controller.selectedSource?.input.revision == 2 &&
+              field.evaluate().isEmpty,
+        );
+        expect(controller.selectedSource!.input.reason, 'Edited in transcript');
+        expect(find.text('Edited'), findsOneWidget);
+
+        await edit(0);
+        await tester.enterText(field, 'Keep my changes.');
+        await tester.runAsync(
+          () => controller.changeTranscript(
+            controller.selectedSource!.input,
+            text: 'A concurrent correction.',
+            reason: 'Corrected from another window.',
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await _waitFor(
+          tester,
+          () => find
+              .text('This transcript changed. Reopen the current revision.')
+              .evaluate()
+              .isNotEmpty,
+        );
+        expect(
+          tester.widget<TextField>(field).controller!.text,
+          'Keep my changes.',
+        );
+        await edit(1);
+        await tester.tap(find.text('Discard changes'));
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<TextField>(field).controller!.text,
+          contains('Design review'),
+        );
+        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+        await tester.pumpAndSettle();
+        expect(field, findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
     testWidgets(
       'transcript reader uses CustomScrollView, avoids cluttering unselected turns, edits/deletes text, scopes in chat, and deletes meeting',
       (tester) async {
@@ -1021,20 +1206,28 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Edit text'));
         await tester.pumpAndSettle();
-        expect(find.text('Edit transcript text'), findsOneWidget);
+        expect(
+          find.widgetWithText(TextField, 'Transcript text'),
+          findsOneWidget,
+        );
         await tester.enterText(
           find.widgetWithText(TextField, 'Transcript text'),
           'We approved the Project Aurora budget for Q2.',
         );
         await tester.enterText(
-          find.widgetWithText(TextField, 'Correction reason'),
+          find.widgetWithText(TextField, 'Reason (optional)'),
           'Updated quarter.',
         );
         await tester.pump();
-        await tester.tap(find.widgetWithText(FilledButton, 'Save revision'));
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
         await _waitFor(
           tester,
-          () => controller.selectedSource?.input.revision == 2,
+          () =>
+              controller.selectedSource?.input.revision == 2 &&
+              find
+                  .widgetWithText(TextField, 'Transcript text')
+                  .evaluate()
+                  .isEmpty,
         );
         await tester.pumpAndSettle();
         expect(
@@ -1045,8 +1238,17 @@ void main() {
         // Delete text flow
         await tester.tap(find.byTooltip('Transcript segment actions').first);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Delete text'));
+        final deleteEntry = find.widgetWithText(
+          PopupMenuItem<String>,
+          'Delete text',
+        );
+        expect(
+          tester.widget<PopupMenuItem<String>>(deleteEntry).enabled,
+          isTrue,
+        );
+        await tester.runAsync(() => tester.tap(deleteEntry));
         await tester.pumpAndSettle();
+        expect(find.text('Delete transcript text?'), findsOneWidget);
         await tester.tap(find.widgetWithText(FilledButton, 'Delete text'));
         await _waitFor(tester, () => controller.sources.length == 1);
         await tester.pumpAndSettle();

@@ -217,11 +217,16 @@ extension ChunkSearch on MemoryStore {
       args.add(r.recordedBefore!.microsecondsSinceEpoch);
     }
     if (r.speakers != null && r.speakers!.isNotEmpty) {
-      where.add(
-        '(${r.speakers!.map((_) => 'instr(lower(c.speakers), ?) > 0').join(' OR ')})',
-      );
-      // Both delimiters, so "Ann" does not match "Anna".
-      args.addAll(r.speakers!.map((s) => '|${s.trim().toLowerCase()}|'));
+      final requested = r.speakers!.map(SpeakerNames.key).toSet();
+      final criteria = [
+        // Both delimiters, so "Ann" does not match "Anna".
+        for (final _ in requested) 'instr(lower(c.speakers), ?) > 0',
+        'EXISTS (SELECT 1 FROM json_each(c.speaker_names) n '
+            'WHERE n.value IN (${List.filled(requested.length, '?').join(',')}))',
+      ];
+      where.add('(${criteria.join(' OR ')})');
+      args.addAll(requested.map((s) => '|$s|'));
+      args.addAll(requested);
     }
     if (r.offsetFromMs != null) {
       where.add('(c.offset_end_ms > ? OR c.open_end = 1)');
@@ -439,6 +444,7 @@ extension ChunkSearch on MemoryStore {
     // stored payload, so one odd revision cannot break a search.
     final chunk = (await _rows(
       'SELECT c.*, h.kind, h.meeting_id, v.recorded_at, '
+      "json_extract(v.payload,'\$.speaker_label') AS original_label, "
       '(SELECT count(*) FROM retrieval_chunks n '
       ' WHERE n.source_id = c.source_id AND n.revision = c.revision) AS n, '
       "(SELECT json_extract(m.payload, '\$.title') FROM meeting_records m "
@@ -455,6 +461,23 @@ extension ChunkSearch on MemoryStore {
       isUtc: true,
     );
     final start = chunk.readNullable<int>('offset_start_ms');
+    final kind = SourceKind.values.byName(chunk.read<String>('kind'));
+    final meetingId = chunk.readNullable<String>('meeting_id');
+    final text = chunk.read<String>('body');
+    final speakers = decodeSpeakers(chunk.read<String>('speakers'));
+    final names = chunk.readNullable<String>('speaker_names') == null
+        ? const SpeakerNames.empty()
+        : await speakerNames(meetingId);
+    final parseLabels = chunk.readNullable<String>('original_label') == null;
+    if (parseLabels && !names.isEmpty) {
+      for (final label in names.renamedLabelsIn(text)) {
+        if (!speakers.any(
+          (s) => SpeakerNames.key(s) == SpeakerNames.key(label),
+        )) {
+          speakers.add(label);
+        }
+      }
+    }
     return ChunkPassage(
       ref: SourceRef(
         sourceId: sourceId,
@@ -464,9 +487,10 @@ extension ChunkSearch on MemoryStore {
       ),
       chunkIndex: index,
       chunkCount: chunk.read<int>('n'),
-      text: chunk.read<String>('body'),
-      speakers: decodeSpeakers(chunk.read<String>('speakers')),
-      kind: SourceKind.values.byName(chunk.read<String>('kind')),
+      text: text,
+      displayText: parseLabels ? names.transcript(text) : text,
+      speakers: speakers.map(names.label).toList(),
+      kind: kind,
       // recordedAt is when the recording started; chunk offsets (which
       // already include the source's own startMs) count from there.
       spokenAt: start == null
@@ -474,7 +498,7 @@ extension ChunkSearch on MemoryStore {
           : recordedAt.add(Duration(milliseconds: start)),
       score: score,
       matchedBy: by,
-      meetingId: chunk.readNullable<String>('meeting_id'),
+      meetingId: meetingId,
       meetingTitle: chunk.readNullable<String>('meeting_title'),
       offsetStartMs: start,
       offsetEndMs: chunk.readNullable<int>('offset_end_ms'),
@@ -512,6 +536,7 @@ extension ChunkSearch on MemoryStore {
         [meeting.id],
       );
       if (chunks.isEmpty) continue;
+      final names = await speakerNames(meeting.id);
       final speakers = <String>[];
       int? duration;
       for (final c in chunks) {
@@ -532,7 +557,7 @@ extension ChunkSearch on MemoryStore {
               .map((c) => c.read<String>('source_id'))
               .toSet()
               .length,
-          speakers: speakers,
+          speakers: speakers.map(names.label).toList(),
           durationMs: duration,
         ),
       );

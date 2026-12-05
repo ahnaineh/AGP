@@ -142,7 +142,7 @@ class DesktopMeetingTools implements McpMeetingData {
               'timestamp': _clock(ms),
               'seconds': ms / 1000,
             },
-            'text': p.text,
+            'text': p.displayText,
           },
     ];
     return {
@@ -160,8 +160,9 @@ class DesktopMeetingTools implements McpMeetingData {
     int? toMs,
     String? cursor,
     int maxChars = 20000,
-  }) async {
+  }) async => (await _memory.observeRun(() async {
     final meeting = await _meeting(meetingId);
+    final names = await _memory.speakerNames(meeting.id);
     final inputs = <SourceInput>[];
     for (var offset = 0; ; offset += 100) {
       final page = await _memory.listSources(
@@ -178,8 +179,14 @@ class DesktopMeetingTools implements McpMeetingData {
     inputs.sort(compareTranscriptSources);
     final parts = <({SourceInput input, String text, int? startMs})>[];
     for (final input in inputs) {
+      String displayText(String text) =>
+          input.speakerLabel == null ? names.transcript(text) : text;
       if (fromMs == null && toMs == null) {
-        parts.add((input: input, text: input.content, startMs: input.startMs));
+        parts.add((
+          input: input,
+          text: displayText(input.content),
+          startMs: input.startMs,
+        ));
         continue;
       }
       // The same time-window reader the assistant uses.
@@ -192,7 +199,7 @@ class DesktopMeetingTools implements McpMeetingData {
       if (window != null) {
         parts.add((
           input: input,
-          text: window.text,
+          text: displayText(window.text),
           startMs: window.offsetStartMs ?? input.startMs,
         ));
       }
@@ -226,7 +233,9 @@ class DesktopMeetingTools implements McpMeetingData {
       if (end <= start) break;
       final speaker = part.input.speakerLabel?.trim();
       page.add({
-        'speaker': speaker == null || speaker.isEmpty ? null : speaker,
+        'speaker': speaker == null || speaker.isEmpty
+            ? null
+            : names.label(speaker),
         if (part.startMs case final ms? when start == 0) ...{
           'timestamp': _clock(ms),
           'seconds': ms / 1000,
@@ -253,7 +262,7 @@ class DesktopMeetingTools implements McpMeetingData {
             ? 'This meeting has no transcript yet.'
             : 'Nothing was said in that time range.',
     };
-  }
+  })).value;
 
   @override
   Future<Map<String, Object?>> summary(String meetingId) async {
@@ -294,6 +303,15 @@ class DesktopMeetingTools implements McpMeetingData {
       controller,
       read?.call(meetingId) ?? const <HeadsUpItem>[],
     );
+    final names = {
+      for (final id in {
+        for (final item in items) ...{
+          item.meetingId,
+          for (final e in item.history.last.evidence) e.turn.meetingId,
+        },
+      })
+        id: await _memory.speakerNames(id),
+    };
     return {
       'meeting_id': meeting.id,
       'title': meeting.title,
@@ -308,11 +326,22 @@ class DesktopMeetingTools implements McpMeetingData {
             'label': headsUpKindLabel(item.history.last.kind),
             'title': headsUpTitle(item),
             if (item.history.last.action case (:final name, :final args?))
-              'action': {'name': name, 'details': args},
+              'action': {
+                'name': name,
+                'details': args['asked_by'] is String
+                    ? {
+                        ...args,
+                        'asked_by':
+                            (names[item.meetingId] ??
+                                    const SpeakerNames.empty())
+                                .label(args['asked_by']! as String),
+                      }
+                    : args,
+              },
             'quotes': [
               for (final e in item.history.last.evidence)
                 {
-                  'speaker': e.turn.speaker,
+                  'speaker': names[e.turn.meetingId]!.label(e.turn.speaker),
                   'timestamp': _clock(e.turn.startMs),
                   'text': e.quote,
                 },

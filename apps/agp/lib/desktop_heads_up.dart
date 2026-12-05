@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:math' show min;
 
 import 'package:agp_agent/agp_agent.dart';
-import 'package:agp_memory/agp_memory.dart' show words;
+import 'package:agp_memory/agp_memory.dart' show SpeakerNames, words;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:genkit/genkit.dart';
@@ -109,6 +109,7 @@ class DesktopHeadsUp extends ChangeNotifier {
     this.beginUsage,
     this.calendar,
     this.notify,
+    this.speakerNamesForMeeting,
     @visibleForTesting this.interval = const Duration(seconds: 3),
     @visibleForTesting DateTime Function()? clock,
   }) : now = clock ?? DateTime.now,
@@ -138,6 +139,22 @@ class DesktopHeadsUp extends ChangeNotifier {
   /// Shows a desktop notification; null shows in-app pop-ups only.
   final HeadsUpNotify? notify;
   final DateTime Function() now;
+  final Future<SpeakerNames> Function(String)? speakerNamesForMeeting;
+
+  Future<SpeakerNames> speakerNames(String meetingId) async =>
+      await speakerNamesForMeeting?.call(meetingId) ??
+      const SpeakerNames.empty();
+
+  Future<Map<String, SpeakerNames>> evidenceSpeakerNames(
+    HeadsUpItem item,
+  ) async => {
+    for (final meeting in {
+      item.meetingId,
+      for (final revision in item.history)
+        for (final source in revision.evidence) source.turn.meetingId,
+    })
+      meeting: await speakerNames(meeting),
+  };
   Database? _database;
   Database get _db => _database ??= _open();
 
@@ -502,6 +519,7 @@ class DesktopHeadsUp extends ChangeNotifier {
         bytes += cost;
         turns.add(turn);
       }
+      final names = await speakerNames(meeting);
       final ordered = turns.toList()
         ..sort((a, b) => a.startMs.compareTo(b.startMs));
       final index = {for (final (i, turn) in ordered.indexed) turn: i};
@@ -565,7 +583,7 @@ class DesktopHeadsUp extends ChangeNotifier {
                         {
                           'id': i,
                           'speaker':
-                              '${turn.track}/${turn.epoch}/${turn.connection} ${turn.speaker}',
+                              '${turn.track}/${turn.epoch}/${turn.connection} ${names.label(turn.speaker)}',
                           'day': days[turn],
                           'text': turn.text,
                         },
