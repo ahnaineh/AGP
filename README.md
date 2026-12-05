@@ -12,7 +12,7 @@ EECE 503P project by Ali Hnaineh and Aseel Mousa. The code and package names sti
 | **Live transcript** | Speech streams to Speechmatics or Deepgram while you record and the transcript appears as people talk. Saved audio can also be transcribed later, or a local Whisper engine can be used. A shared vocabulary of names and jargon is sent to every speech engine. You can also import audio, video and subtitle files as meetings. |
 | **Ask** | An agent with 11 tools (search, list meetings, read the original text, summaries, notes, personal memory). It decides what to search, reads the source, searches again if needed, and every claim links back to the transcript. |
 | **Heads Up** | While you record, Duo checks each turn for proposals, agreements, corrections, conflicts and action items, and pops them up live with the exact quote. A calendar event is only a draft until a person approves it. |
-| **Meetings** | A library with summaries, notes, a Heads Up panel, filters and Ctrl+K find across every transcript. Export meetings, reports and chat answers. |
+| **Meetings** | A library with summaries, notes, a Heads Up panel, filters and Ctrl+K find across every transcript. Import up to 50 transcripts at once with their real dates and speakers, rename a speaker across a meeting, and fix transcript text in place (every revision is kept). Export meetings, reports and chat answers. |
 | **Integrations** | Google Calendar, Slack and MCP tools in chat, each behind an approval setting ("Ask me" or "Auto-accept"). |
 | **Models** | Any OpenRouter model, OpenAI, Anthropic, Gemini, Ollama, ChatGPT plans, installed agents, and local OpenAI-compatible servers (LM Studio, llama.cpp, vLLM). You choose a model per role (chat, memory, notes, compaction, Heads Up) in **Settings → AI models**. |
 | **Privacy and control** | Data retention and full reset, keys kept in the system credential store, dictation into the chat box, and four colour themes (Avocado, Figs, Sea, Sunflower). |
@@ -36,7 +36,9 @@ In short: **local like the privacy-first apps, but with an agent whose answers a
 
 ## Evaluating the project (start here)
 
-Follow these steps in order. Steps 1 and 3 need no API key.
+**Want to try every feature by hand?** Follow the [step-by-step test walkthrough](docs/guide/test-walkthrough.md). It has copy-paste prompts, sample meetings to import, the answer to expect for each question, and the full list of implemented and planned features.
+
+Otherwise, follow these steps in order. Steps 1 and 3 need no API key.
 
 The full write-up, with every claim linked to its data, is the [technical report](docs/report.md).
 
@@ -55,6 +57,7 @@ The paired difference is **+0.345 points per question (95% interval +0.271 to +0
 | --- | --- |
 | Agent vs. single retrieval (Larkspur, 3 × 110 questions) | [eval/results/2026-12-02-baselines](eval/results/2026-12-02-baselines/README.md) |
 | Real recorded meetings (AMI ES2008) | [eval/results/2026-12-02-ami](eval/results/2026-12-02-ami/README.md) |
+| Replication with a different model family (GPT on a ChatGPT plan): agent 0.75–0.82 vs single retrieval 0.50 on AMI | [eval/results/2026-12-05-chatgpt-plan](eval/results/2026-12-05-chatgpt-plan/README.md) |
 | Independent rerun by a team member who did not write the harness: 660/660 rows matched, $0 | [eval/results/2026-12-03-independent-rerun](eval/results/2026-12-03-independent-rerun/README.md) |
 | Failure Matrix: 7 real failures on the Windows build | [eval/results/2026-12-04-failure-matrix](eval/results/2026-12-04-failure-matrix/README.md) |
 | Prompt-injection threat model and tests | [docs/security/threat-model.md](docs/security/threat-model.md), [eval/benchmarks/injection](eval/benchmarks/injection) |
@@ -106,7 +109,9 @@ flutter run -d linux
 
 The first build downloads and verifies the local E5 model and native libraries.
 
-### 2b. Test the app (about 10 minutes)
+### 2b. Quick test (about 10 minutes)
+
+For the full A-to-Z walkthrough, see [docs/guide/test-walkthrough.md](docs/guide/test-walkthrough.md).
 
 You need one API key for chat, for example from [OpenRouter](https://openrouter.ai/keys). A live transcript also needs a Speechmatics or Deepgram key. Keys are stored in the system credential store, not in the workspace.
 
@@ -163,7 +168,6 @@ The agent decides when to list meetings, search transcripts, read original text,
 
 ## Known limits
 
-- A wrong API key shows up as a timeout after about 90 seconds instead of a clear key error (Failure Matrix F4).
 - A muted Windows microphone records silence without a warning (F8).
 - After a crash, recovered audio needs a manual Refresh in Meeting records (F2).
 - Answer quality depends on the chat model you pick; the published numbers use `anthropic/claude-haiku-5.5` with a `claude-sonnet-5.5` judge.

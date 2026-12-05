@@ -2,6 +2,8 @@
 
 Start with the [project README](../README.md) or the [desktop setup guide](../apps/agp/README.md).
 
+**Testing the app by hand?** Use the [test walkthrough](guide/test-walkthrough.md).
+
 ## Product and architecture
 
 - [Product overview](product/overview.md)
