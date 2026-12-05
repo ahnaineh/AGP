@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show AppExitResponse;
+import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
@@ -42,7 +42,13 @@ import 'ui/recording/floating_recording_pill.dart';
 import 'ui/settings/settings_overlay.dart';
 import 'ui/motion/destination_fade.dart';
 import 'ui/shell/agp_sidebar.dart';
+import 'updater/desktop_updater.dart';
+import 'updater/update_install.dart' show UpdateHelperCommand;
+import 'updater/update_widgets.dart';
 import 'workspace_store_paths.dart' show requireUnlinkedWorkspaceStores;
+
+/// One updater for the process, kept across workspace resets.
+DesktopUpdater? _desktopUpdater;
 
 Future<void> main() => launchDesktop();
 
@@ -51,6 +57,20 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
   try {
     final support = await getApplicationSupportDirectory();
     final workspaceDir = Directory(p.join(support.path, 'workspace-v1'));
+    var updater = _desktopUpdater;
+    if (updater == null) {
+      // Update settings sit beside the workspace in app support, outside the
+      // install folder that an update replaces. Downloads go to this user's
+      // private cache folder (LocalAppData on Windows, ~/.cache on Linux),
+      // never a shared temp path.
+      final cache = await getApplicationCacheDirectory();
+      updater = _desktopUpdater = DesktopUpdater(
+        settingsDirectory: Directory(p.join(support.path, 'updates')),
+        workDirectory: Directory(p.join(cache.path, 'updates')),
+      );
+      await updater.load();
+      updater.scheduleAutomaticCheck();
+    }
     final controller = await DesktopController.open(workspaceDir);
     late final UiPreferencesStore uiPreferences;
     try {
@@ -110,6 +130,7 @@ Future<void> launchDesktop({SpeechCloud? speechCloud}) async {
         capture: capture,
         speech: speech,
         uiPreferences: uiPreferences,
+        updater: updater,
         reopenWorkspace: () => launchDesktop(speechCloud: speechCloud),
       ),
     );
@@ -224,6 +245,7 @@ class AgpApp extends StatefulWidget {
     this.onCalendarDraft,
     this.uiPreferences,
     this.reopenWorkspace,
+    this.updater,
   });
 
   final DesktopController controller;
@@ -233,6 +255,7 @@ class AgpApp extends StatefulWidget {
   final CalendarDraftHandoff? onCalendarDraft;
   final UiPreferencesStore? uiPreferences;
   final Future<void> Function()? reopenWorkspace;
+  final DesktopUpdater? updater;
 
   @override
   State<AgpApp> createState() => _AgpAppState();
@@ -310,6 +333,7 @@ class _AgpAppState extends State<AgpApp> {
           headsUp: widget.headsUp,
           onCalendarDraft: widget.onCalendarDraft,
           reopenWorkspace: widget.reopenWorkspace,
+          updater: widget.updater,
         ),
       );
     },
@@ -326,6 +350,7 @@ class DesktopShell extends StatefulWidget {
     this.headsUp,
     this.onCalendarDraft,
     this.reopenWorkspace,
+    this.updater,
   });
 
   final DesktopController controller;
@@ -335,6 +360,7 @@ class DesktopShell extends StatefulWidget {
   final DesktopHeadsUp? headsUp;
   final CalendarDraftHandoff? onCalendarDraft;
   final Future<void> Function()? reopenWorkspace;
+  final DesktopUpdater? updater;
 
   @override
   State<DesktopShell> createState() => _DesktopShellState();
@@ -379,6 +405,7 @@ class _DesktopShellState extends State<DesktopShell>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.uiPreferences.addListener(_onPreferencesChanged);
+    widget.updater?.restart = _restartForUpdate;
     c.noteSuggestions.addListener(_onNoteSuggestions);
     _headsUp =
         widget.headsUp ??
@@ -552,6 +579,21 @@ class _DesktopShellState extends State<DesktopShell>
     return true;
   }
 
+  /// Starts the update helper, then closes Duo the normal way so recordings
+  /// and the workspace shut down cleanly. If Duo stays open (the person kept
+  /// a recording going), stops the helper so nothing changes.
+  Future<bool> _restartForUpdate(UpdateHelperCommand helper) async {
+    final updater = widget.updater;
+    if (updater == null || !mounted) return false;
+    final process = await updater.launchHelper(helper);
+    final response = await ServicesBinding.instance.exitApplication(
+      AppExitType.cancelable,
+    );
+    if (response == AppExitResponse.exit) return true;
+    Process.killPid(process.pid);
+    return false;
+  }
+
   @override
   Future<AppExitResponse> didRequestAppExit() =>
       _exitAttempt ??= _prepareExit();
@@ -590,6 +632,10 @@ class _DesktopShellState extends State<DesktopShell>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.uiPreferences.removeListener(_onPreferencesChanged);
+    if (widget.updater case final updater?
+        when updater.restart == _restartForUpdate) {
+      updater.restart = null;
+    }
     c.noteSuggestions.removeListener(_onNoteSuggestions);
     c.removeListener(_headsUp.providerChanged);
     _headsUp.removeListener(_refreshHeadsUpOverlay);
@@ -1325,6 +1371,16 @@ class _DesktopShellState extends State<DesktopShell>
                                   ],
                                 ),
                               ),
+                              if (widget.updater case final updater?)
+                                Positioned(
+                                  top: 12,
+                                  left: 16,
+                                  right: 16,
+                                  child: Align(
+                                    alignment: Alignment.topCenter,
+                                    child: UpdateBanner(updater),
+                                  ),
+                                ),
                               if (widget.capture case final capture?)
                                 Positioned(
                                   top: 12,
@@ -1361,6 +1417,7 @@ class _DesktopShellState extends State<DesktopShell>
                               : _resetWorkspace,
                           onOpenMemory: () =>
                               _selectDestination(AgpDestination.memory),
+                          updater: widget.updater,
                           leave: () => setState(() => _settingsOpen = false),
                         ),
                       ),
