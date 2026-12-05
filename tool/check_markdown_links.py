@@ -27,17 +27,20 @@ def markdown_files(root):
         ["git", "ls-files", "--cached", "--others", "--exclude-standard", "*.md"],
         cwd=root, capture_output=True, text=True, check=True,
     ).stdout
-    return [root / p for p in out.splitlines() if (root / p).is_file()]
+    return [root / p for p in sorted(set(out.splitlines())) if (root / p).is_file()]
 
 
-def strip_code(text):
+def strip_code(text, keep_inline=False):
     lines, fenced = [], False
     for line in text.splitlines():
         if FENCE.match(line):
             fenced = not fenced
             lines.append("")
             continue
-        lines.append("" if fenced else re.sub(r"`[^`]*`", "", line))
+        if fenced:
+            lines.append("")
+        else:
+            lines.append(line if keep_inline else re.sub(r"`[^`]*`", "", line))
     return "\n".join(lines)
 
 
@@ -54,7 +57,7 @@ def anchors(path):
     if path not in _anchor_cache:
         found, seen = set(), {}
         text = path.read_text(encoding="utf-8", errors="replace")
-        for line in strip_code(text).splitlines():
+        for line in strip_code(text, keep_inline=True).splitlines():
             m = re.match(r"^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$", line)
             if not m:
                 continue
