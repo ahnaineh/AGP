@@ -332,10 +332,30 @@ void main() {
     await tester.pumpAndSettle();
     await tester.runAsync(() => tester.tap(find.text('Delete meeting')));
     await tester.pumpAndSettle();
-    await commit(
-      find.widgetWithText(FilledButton, 'Delete meeting'),
-      () => c.deletedMeetings.contains(meeting.id) && !c.deletingMeeting,
-    );
+    await tester.runAsync(() async {
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete meeting'));
+      final limit = DateTime.now().add(const Duration(seconds: 5));
+      while (!(c.deletedMeetings.contains(meeting.id) && !c.deletingMeeting) &&
+          DateTime.now().isBefore(limit)) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    expect(c.deletedMeetings, contains(meeting.id));
+    // With the list in the sidebar there is no "choose a meeting" page, so
+    // the newest meeting opens. Its transcript loads on SQLite's isolate.
+    for (
+      var attempt = 0;
+      attempt < 200 &&
+          (c.selectedMeeting?.id != syntheticMeetingId ||
+              c.selectedSource == null);
+      attempt++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(c.selectedMeeting?.id, syntheticMeetingId);
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() async {
       await c.close();
