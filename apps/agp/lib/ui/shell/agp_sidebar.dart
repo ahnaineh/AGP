@@ -11,29 +11,13 @@ import '../duo/duo_mark.dart';
 import '../find/find_palette.dart' show findShortcutLabel;
 import '../recording/audio_popover.dart';
 import '../theme/agp_theme_tokens.dart';
+import 'sidebar_meeting_list.dart';
+
+export 'sidebar_meeting_list.dart'
+    show SidebarMeetingActions, SidebarMeetingItem, SidebarMeetingList;
 
 /// Top-level workspace destinations presented in [AgpSidebar].
 enum AgpDestination { chat, meetings, memory, settings }
-
-/// Lightweight summary of a recent meeting shown in the sidebar.
-@immutable
-class AgpRecentMeetingItem {
-  const AgpRecentMeetingItem({
-    required this.meetingId,
-    required this.title,
-    this.subtitle,
-    this.isRecording = false,
-    this.isPaused = false,
-    this.isTranscribing = false,
-  });
-
-  final String meetingId;
-  final String title;
-  final String? subtitle;
-  final bool isRecording;
-  final bool isPaused;
-  final bool isTranscribing;
-}
 
 /// Unified chat-first left sidebar (desktop `>= 760px`) and compact top
 /// navigation bar (narrow `< 760px`).
@@ -49,8 +33,10 @@ class AgpSidebar extends StatefulWidget {
     this.collapsed = false,
     this.onToggleCollapsed,
     this.compact,
-    this.recentMeetings = const <AgpRecentMeetingItem>[],
+    this.meetings = const <SidebarMeetingItem>[],
+    this.selectedMeetingId,
     this.onOpenMeeting,
+    this.meetingActions = const SidebarMeetingActions(),
     this.onAskOrFind,
     this.capture,
     this.captureController,
@@ -72,8 +58,16 @@ class AgpSidebar extends StatefulWidget {
   /// Overrides responsive narrow/desktop layout detection when non-null.
   final bool? compact;
 
-  final List<AgpRecentMeetingItem> recentMeetings;
+  /// Every meeting in the library, listed under the Meetings header when
+  /// the sidebar is expanded.
+  final List<SidebarMeetingItem> meetings;
+
+  /// The meeting open in the main area, highlighted in the list.
+  final String? selectedMeetingId;
   final ValueChanged<String>? onOpenMeeting;
+
+  /// Import, transcribe, search and manage actions for the Meetings menus.
+  final SidebarMeetingActions meetingActions;
 
   /// Opens the find palette (same as Ctrl+K, or ⌘K on macOS). Hidden when
   /// null.
@@ -408,94 +402,172 @@ class _AgpSidebarState extends State<AgpSidebar> {
         color: tokens.sidebarSurface,
         border: Border(right: BorderSide(color: tokens.borderSubtle, width: 1)),
       ),
-      child: Material(
-        color: Colors.transparent,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Brand & collapse toggle
-            Padding(
-              padding: EdgeInsets.fromLTRB(collapsed ? 10 : 14, 14, pad, 12),
-              child: collapsed
-                  ? Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _buildBrandMark(tokens, showWordmark: false),
-                        if (widget.onToggleCollapsed != null) ...[
-                          const SizedBox(height: 6),
-                          _buildCollapseButton(tokens, collapsed: true),
+      // Lay the content out at its final width and clip it while the width
+      // animates, so expanding from the rail never squeezes the rows.
+      clipBehavior: Clip.hardEdge,
+      child: OverflowBox(
+        alignment: AlignmentDirectional.topStart,
+        minWidth: targetWidth - 1,
+        maxWidth: targetWidth - 1,
+        child: Material(
+          color: Colors.transparent,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Brand & collapse toggle
+              Padding(
+                padding: EdgeInsets.fromLTRB(collapsed ? 10 : 14, 14, pad, 12),
+                child: collapsed
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _buildBrandMark(tokens, showWordmark: false),
+                          if (widget.onToggleCollapsed != null) ...[
+                            const SizedBox(height: 6),
+                            _buildCollapseButton(tokens, collapsed: true),
+                          ],
                         ],
-                      ],
-                    )
-                  : Row(
-                      children: [
-                        _buildBrandMark(tokens, showWordmark: true),
-                        const Spacer(),
-                        if (widget.onToggleCollapsed != null)
-                          _buildCollapseButton(tokens, collapsed: false),
-                      ],
-                    ),
-            ),
+                      )
+                    : Row(
+                        children: [
+                          _buildBrandMark(tokens, showWordmark: true),
+                          const Spacer(),
+                          if (widget.onToggleCollapsed != null)
+                            _buildCollapseButton(tokens, collapsed: false),
+                        ],
+                      ),
+              ),
 
-            // Primary actions: Record, then Ask or find.
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: pad),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (_hasCapture) ...[
-                    CompositedTransformTarget(
-                      link: _recordButtonLink,
-                      child: FocusTraversalOrder(
-                        order: const NumericFocusOrder(60.0),
-                        child: _buildRecordButton(
-                          context,
-                          tokens,
-                          compact: false,
-                          collapsedRail: collapsed,
+              // Primary actions: Record, then Ask or find.
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: pad),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_hasCapture) ...[
+                      CompositedTransformTarget(
+                        link: _recordButtonLink,
+                        child: FocusTraversalOrder(
+                          order: const NumericFocusOrder(60.0),
+                          child: _buildRecordButton(
+                            context,
+                            tokens,
+                            compact: false,
+                            collapsedRail: collapsed,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
+                      const SizedBox(height: 8),
+                    ],
+                    if (widget.onAskOrFind != null) ...[
+                      _buildAskOrFind(context, tokens, collapsed: collapsed),
+                      const SizedBox(height: 10),
+                    ],
+                    navItem(AgpDestination.chat, 1.0),
+                    if (collapsed) ...[
+                      const SizedBox(height: 2),
+                      navItem(AgpDestination.meetings, 2.0),
+                      const SizedBox(height: 2),
+                      navItem(AgpDestination.memory, 3.0),
+                    ],
                   ],
-                  if (widget.onAskOrFind != null) ...[
-                    _buildAskOrFind(context, tokens, collapsed: collapsed),
-                    const SizedBox(height: 10),
-                  ],
-                  navItem(AgpDestination.chat, 1.0),
-                  const SizedBox(height: 2),
-                  navItem(AgpDestination.meetings, 2.0),
-                  const SizedBox(height: 2),
-                  navItem(AgpDestination.memory, 3.0),
-                ],
+                ),
               ),
-            ),
 
-            if (collapsed)
-              const Spacer()
-            else
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [_buildRecentMeetingsSection(context, tokens)],
+              // Expanded: the Meetings header and every meeting, by date. The
+              // rail keeps a plain Meetings item; that page lists them itself.
+              if (collapsed)
+                const Spacer()
+              else
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(pad, 14, pad, 0),
+                    child: SidebarMeetingList(
+                      meetings: widget.meetings,
+                      selectedMeetingId:
+                          widget.selected == AgpDestination.meetings
+                          ? widget.selectedMeetingId
+                          : null,
+                      onOpenMeeting: widget.onOpenMeeting,
+                      actions: widget.meetingActions,
+                      header: _buildMeetingsHeader(context, tokens),
+                    ),
+                  ),
+                ),
+
+              // Pinned bottom: Memory (a Settings page) and Settings.
+              Container(
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(color: tokens.borderSubtle, width: 1),
+                  ),
+                ),
+                padding: EdgeInsets.fromLTRB(pad, 8, pad, 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!collapsed) ...[
+                      navItem(AgpDestination.memory, 3.0),
+                      const SizedBox(height: 2),
+                    ],
+                    navItem(AgpDestination.settings, 4.0),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The Meetings section header in the expanded sidebar. It is a quiet
+  /// label rather than a nav pill: the selected meeting row below carries the
+  /// highlight. It still opens the Meetings page (Ctrl+2).
+  Widget _buildMeetingsHeader(BuildContext context, AgpThemeTokens tokens) {
+    final theme = Theme.of(context);
+    final selected = widget.selected == AgpDestination.meetings;
+    final count = widget.meetings.length;
+    void open() => widget.onSelectDestination(AgpDestination.meetings);
+    return FocusTraversalOrder(
+      order: const NumericFocusOrder(2.0),
+      child: Tooltip(
+        message:
+            'Meetings (${_shortcuts[AgpDestination.meetings]}) · '
+            '${count == 1 ? '1 meeting' : '$count meetings'}',
+        waitDuration: const Duration(milliseconds: 500),
+        child: Semantics(
+          button: true,
+          selected: selected,
+          label: 'Meetings',
+          // The child's tap is excluded with its semantics, so the node
+          // carries it for screen readers.
+          onTap: open,
+          excludeSemantics: true,
+          child: InkWell(
+            onTap: open,
+            borderRadius: BorderRadius.circular(tokens.radiusSm),
+            hoverColor: tokens.surfaceHover,
+            child: SizedBox(
+              height: 30,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    'Meetings',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: selected ? tokens.textPrimary : tokens.textMuted,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.1,
+                    ),
                   ),
                 ),
               ),
-
-            // Pinned bottom: Settings.
-            Container(
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: tokens.borderSubtle, width: 1),
-                ),
-              ),
-              padding: EdgeInsets.fromLTRB(pad, 8, pad, 8),
-              child: navItem(AgpDestination.settings, 4.0),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -595,7 +667,9 @@ class _AgpSidebarState extends State<AgpSidebar> {
   }) {
     return ExcludeFocus(
       child: IconButton(
-        tooltip: collapsed ? 'Expand sidebar' : 'Collapse sidebar',
+        tooltip: collapsed
+            ? r'Expand sidebar (Ctrl+\)'
+            : r'Collapse sidebar (Ctrl+\)',
         onPressed: widget.onToggleCollapsed,
         visualDensity: VisualDensity.compact,
         constraints: const BoxConstraints.tightFor(width: 28, height: 28),
@@ -757,143 +831,6 @@ class _AgpSidebarState extends State<AgpSidebar> {
       return Tooltip(message: tooltipMessage, child: tile);
     }
     return tile;
-  }
-
-  Widget _buildRecentMeetingsSection(
-    BuildContext context,
-    AgpThemeTokens tokens,
-  ) {
-    final theme = Theme.of(context);
-    final recent = widget.recentMeetings.take(5).toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          child: Text('Recent meetings', style: _sectionStyle(theme, tokens)),
-        ),
-        if (recent.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: Row(
-              children: [
-                const DuoMark(
-                  key: ValueKey('duo-sidebar-empty'),
-                  size: 28,
-                  pose: DuoPose.waving,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'No meetings yet.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: tokens.textMuted,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          )
-        else
-          for (var i = 0; i < recent.length; i++)
-            FocusTraversalOrder(
-              order: NumericFocusOrder(30.0 + i),
-              child: _buildQuickAccessRow(
-                context,
-                tokens: tokens,
-                icon: Icons.description_outlined,
-                title: recent[i].title,
-                subtitle: recent[i].subtitle,
-                statusDotColor: recent[i].isRecording
-                    ? tokens.recording
-                    : recent[i].isPaused
-                    ? tokens.warning
-                    : recent[i].isTranscribing
-                    ? tokens.info
-                    : null,
-                onTap: widget.onOpenMeeting == null
-                    ? null
-                    : () => widget.onOpenMeeting!(recent[i].meetingId),
-              ),
-            ),
-      ],
-    );
-  }
-
-  TextStyle? _sectionStyle(ThemeData theme, AgpThemeTokens tokens) =>
-      theme.textTheme.labelMedium?.copyWith(
-        color: tokens.textMuted,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.1,
-      );
-
-  Widget _buildQuickAccessRow(
-    BuildContext context, {
-    required AgpThemeTokens tokens,
-    required IconData icon,
-    required String title,
-    String? subtitle,
-    Color? statusDotColor,
-    VoidCallback? onTap,
-  }) {
-    final theme = Theme.of(context);
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(tokens.radiusSm),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(tokens.radiusSm),
-        hoverColor: tokens.surfaceHover,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Row(
-            children: [
-              if (statusDotColor != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 3),
-                  child: Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: statusDotColor,
-                    ),
-                  ),
-                )
-              else
-                Icon(icon, size: 14, color: tokens.textMuted),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: tokens.textPrimary,
-                      ),
-                    ),
-                    if (subtitle case final sub? when sub.isNotEmpty)
-                      Text(
-                        sub,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: tokens.textMuted,
-                          fontWeight: FontWeight.w400,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   /// One click starts recording when audio is chosen; the first time it opens

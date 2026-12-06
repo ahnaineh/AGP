@@ -47,6 +47,7 @@ class MeetingsWorkspace extends StatefulWidget {
     this.onMeetingDeleted,
     this.onAct,
     this.showImportButton = true,
+    this.showList = true,
     this.highlightedSourceId,
     this.highlightedRevision,
     this.highlightNonce = 0,
@@ -77,6 +78,13 @@ class MeetingsWorkspace extends StatefulWidget {
   /// action in the shell chrome can pass `false` if needed to avoid duplicate
   /// buttons.
   final bool showImportButton;
+
+  /// Whether this page shows its own meeting list, filters and search.
+  ///
+  /// The shell passes false while the expanded sidebar lists the meetings,
+  /// so the open meeting fills the page. An empty library still shows the
+  /// full page, with Record, Import and the example meeting.
+  final bool showList;
 
   /// Optional externally requested transcript source highlight (e.g. when
   /// jumping from Chat's Evidence Inspector to a cited turn).
@@ -212,28 +220,16 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     return meetings.values.toList();
   }
 
-  String? _recordingState(Meeting meeting, Map<String, NotesCapture> captures) {
-    final id = recordingIdForMeeting(meeting);
-    final capture = captures[id];
-    if (capture == null && meeting.recordingId == null) return null;
-    final host = widget.capture;
-    if (host != null && host.activeMeetingId == id) {
-      final state = host.controls.state;
-      if (state != DesktopCaptureState.idle) return state.label;
-    }
-    if (capture?.open == true) return DesktopCaptureState.recording.label;
-    if (widget.speech?.jobRecording == id) return 'Transcribing';
-    return switch (c.notes.transcriptionState(id)) {
-      RecordingTranscription.complete => 'Transcript ready',
-      RecordingTranscription.completeWithGaps => 'Transcript ready with gaps',
-      RecordingTranscription.damaged => 'Missing or damaged audio · Retry',
-      RecordingTranscription.incomplete => 'Incomplete',
-      RecordingTranscription.incompleteDamaged => 'Incomplete — audio damaged',
-      RecordingTranscription.running ||
-      RecordingTranscription.retry => 'Transcription needs retry',
-      null => 'Recording saved',
-    };
-  }
+  String? _recordingState(
+    Meeting meeting,
+    Map<String, NotesCapture> captures,
+  ) => meetingRecordingStatus(
+    c,
+    meeting,
+    captures,
+    capture: widget.capture,
+    speech: widget.speech,
+  );
 
   void _onSearchChanged(String value) {
     _searchDebounce?.cancel();
@@ -412,6 +408,34 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     });
   }
 
+  /// Keeps the open meeting's page, and any unsaved transcript or note edit
+  /// in it, when the layout around it changes: toggling the sidebar moves
+  /// it between the full page and the list-and-detail split.
+  final GlobalKey _detailKey = GlobalKey(debugLabel: 'meeting-detail');
+
+  /// True while an automatic open is scheduled or running, so each empty
+  /// selection opens the newest meeting once. It clears when that open ends,
+  /// so a later empty selection (say, after deleting another meeting) opens
+  /// the newest meeting again.
+  bool _autoOpenPending = false;
+
+  /// With the list in the sidebar there is no "choose a meeting" page: the
+  /// newest meeting opens instead.
+  void _openNewest(List<Meeting> meetings) {
+    if (_autoOpenPending) return;
+    final newest = meetings.reduce(
+      (a, b) => b.startedAt.isAfter(a.startedAt) ? b : a,
+    );
+    _autoOpenPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        if (mounted && c.selectedMeeting == null) await _selectMeeting(newest);
+      } finally {
+        _autoOpenPending = false;
+      }
+    });
+  }
+
   bool _needsAttention(MeetingRowStatus? status) =>
       status == MeetingRowStatus.needsRetry;
 
@@ -462,6 +486,21 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
         final selected = c.selectedMeeting;
         _rememberFacts();
 
+        if (!widget.showList && meetings.isNotEmpty) {
+          if (selected == null) _openNewest(meetings);
+          return Material(
+            color: tokens.canvas,
+            child: LayoutBuilder(
+              builder: (context, constraints) => _buildDetail(
+                context,
+                selected,
+                captures,
+                pageWidth: constraints.maxWidth,
+              ),
+            ),
+          );
+        }
+
         return Material(
           color: tokens.canvas,
           child: LayoutBuilder(
@@ -510,43 +549,8 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     required double pageWidth,
   }) {
     final tokens = AgpThemeTokens.of(context);
-    final theme = Theme.of(context);
-    Widget detail() => selected == null
-        ? Center(
-            child: Padding(
-              padding: EdgeInsets.all(tokens.spaceLg),
-              child: Text(
-                'Choose a meeting to read its summary, transcript and notes.',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: tokens.textSecondary,
-                ),
-              ),
-            ),
-          )
-        : MeetingDetailWorkspace(
-            controller: c,
-            meeting: selected,
-            capture: widget.capture,
-            speech: widget.speech,
-            recordings: widget.recordings,
-            headsUp: widget.headsUp,
-            onCalendarDraft: widget.onCalendarDraft,
-            onScopeInChat: widget.onScopeInChat,
-            onOpenConnections: widget.onOpenConnections,
-            onDeleteMeeting: _handleDeleteMeeting,
-            onAct: _act,
-            recordingStatus: _recordingState(selected, captures),
-            highlightedSourceId: _highlightedSourceId,
-            highlightedRevision: _highlightedRevision,
-            highlightNonce: _highlightNonce,
-            uiPreferences: widget.uiPreferences,
-            announceCaptions: widget.announceCaptions,
-            onAnnounceCaptionsChanged: widget.onAnnounceCaptionsChanged,
-            liveTranscriptOpen: widget.liveTranscriptOpen,
-            onLiveTranscriptOpenChanged: widget.onLiveTranscriptOpenChanged,
-            pageWidth: pageWidth,
-          );
+    Widget detail() =>
+        _buildDetail(context, selected, captures, pageWidth: pageWidth);
 
     if (showDetailOnly) {
       return Column(
@@ -591,6 +595,53 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
         Expanded(child: detail()),
       ],
     );
+  }
+
+  Widget _buildDetail(
+    BuildContext context,
+    Meeting? selected,
+    Map<String, NotesCapture> captures, {
+    required double pageWidth,
+  }) {
+    final tokens = AgpThemeTokens.of(context);
+    final theme = Theme.of(context);
+    return selected == null
+        ? Center(
+            child: Padding(
+              padding: EdgeInsets.all(tokens.spaceLg),
+              child: Text(
+                'Choose a meeting to read its summary, transcript and notes.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: tokens.textSecondary,
+                ),
+              ),
+            ),
+          )
+        : MeetingDetailWorkspace(
+            key: _detailKey,
+            controller: c,
+            meeting: selected,
+            capture: widget.capture,
+            speech: widget.speech,
+            recordings: widget.recordings,
+            headsUp: widget.headsUp,
+            onCalendarDraft: widget.onCalendarDraft,
+            onScopeInChat: widget.onScopeInChat,
+            onOpenConnections: widget.onOpenConnections,
+            onDeleteMeeting: _handleDeleteMeeting,
+            onAct: _act,
+            recordingStatus: _recordingState(selected, captures),
+            highlightedSourceId: _highlightedSourceId,
+            highlightedRevision: _highlightedRevision,
+            highlightNonce: _highlightNonce,
+            uiPreferences: widget.uiPreferences,
+            announceCaptions: widget.announceCaptions,
+            onAnnounceCaptionsChanged: widget.onAnnounceCaptionsChanged,
+            liveTranscriptOpen: widget.liveTranscriptOpen,
+            onLiveTranscriptOpenChanged: widget.onLiveTranscriptOpenChanged,
+            pageWidth: pageWidth,
+          );
   }
 
   Widget _buildFilterChips(BuildContext context) {
@@ -1467,4 +1518,36 @@ class _TinyBadge extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Recording status text for [meeting], as the Meetings list shows it.
+///
+/// Null means an imported meeting with no recording.
+String? meetingRecordingStatus(
+  DesktopController c,
+  Meeting meeting,
+  Map<String, NotesCapture> captures, {
+  DesktopCaptureHost? capture,
+  DesktopSpeechRun? speech,
+}) {
+  final id = recordingIdForMeeting(meeting);
+  final saved = captures[id];
+  if (saved == null && meeting.recordingId == null) return null;
+  final host = capture;
+  if (host != null && host.activeMeetingId == id) {
+    final state = host.controls.state;
+    if (state != DesktopCaptureState.idle) return state.label;
+  }
+  if (saved?.open == true) return DesktopCaptureState.recording.label;
+  if (speech?.jobRecording == id) return 'Transcribing';
+  return switch (c.notes.transcriptionState(id)) {
+    RecordingTranscription.complete => 'Transcript ready',
+    RecordingTranscription.completeWithGaps => 'Transcript ready with gaps',
+    RecordingTranscription.damaged => 'Missing or damaged audio · Retry',
+    RecordingTranscription.incomplete => 'Incomplete',
+    RecordingTranscription.incompleteDamaged => 'Incomplete — audio damaged',
+    RecordingTranscription.running ||
+    RecordingTranscription.retry => 'Transcription needs retry',
+    null => 'Recording saved',
+  };
 }

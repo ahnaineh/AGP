@@ -13,6 +13,7 @@ import 'package:agp/ui/recording/audio_popover.dart';
 import 'package:agp/ui/recording/floating_recording_pill.dart';
 import 'package:agp/ui/motion/destination_fade.dart';
 import 'package:agp/ui/shell/agp_shell_header.dart';
+import 'package:agp/ui/meetings/meeting_facts.dart' show MeetingRowStatus;
 import 'package:agp/ui/shell/agp_sidebar.dart';
 import 'package:flutter/gestures.dart';
 import 'package:agp_memory/agp_memory.dart';
@@ -134,10 +135,11 @@ void main() {
                     onSelectDestination: (dest) =>
                         setState(() => selected = dest),
                     onToggleCollapsed: () {},
-                    recentMeetings: const [
-                      AgpRecentMeetingItem(
+                    meetings: [
+                      SidebarMeetingItem(
                         meetingId: 'm1',
                         title: 'Weekly sync',
+                        startedAt: _sidebarDay,
                       ),
                     ],
                   ),
@@ -235,30 +237,36 @@ void main() {
                   onToggleCollapsed: () =>
                       setState(() => collapsed = !collapsed),
                   onSelectDestination: (_) {},
-                  recentMeetings: const [
-                    AgpRecentMeetingItem(
+                  meetings: [
+                    SidebarMeetingItem(
                       meetingId: 'm-1',
                       title: 'Design critique',
+                      startedAt: _sidebarDay,
                     ),
-                    AgpRecentMeetingItem(
+                    SidebarMeetingItem(
                       meetingId: 'm-2',
                       title: 'Sprint planning',
+                      startedAt: _sidebarDay,
                     ),
-                    AgpRecentMeetingItem(
+                    SidebarMeetingItem(
                       meetingId: 'm-3',
                       title: 'Customer call',
+                      startedAt: _sidebarDay,
                     ),
-                    AgpRecentMeetingItem(
+                    SidebarMeetingItem(
                       meetingId: 'm-4',
                       title: 'Architecture review',
+                      startedAt: _sidebarDay,
                     ),
-                    AgpRecentMeetingItem(
+                    SidebarMeetingItem(
                       meetingId: 'm-5',
                       title: 'Release check',
+                      startedAt: _sidebarDay,
                     ),
-                    AgpRecentMeetingItem(
+                    SidebarMeetingItem(
                       meetingId: 'm-6',
-                      title: 'Sixth meeting should not show',
+                      title: 'Sixth meeting',
+                      startedAt: _sidebarDay,
                     ),
                   ],
                   onOpenMeeting: (id) => openedMeeting = id,
@@ -274,9 +282,9 @@ void main() {
         expect(find.text('Record'), findsNothing);
         expect(find.text('Recording'), findsNothing);
 
-        // Up to 5 recent meetings render and fire callbacks.
+        // Every meeting is listed (no five-item cap) and opens on tap.
         expect(find.text('Release check'), findsOneWidget);
-        expect(find.text('Sixth meeting should not show'), findsNothing);
+        expect(find.text('Sixth meeting'), findsOneWidget);
 
         await tester.tap(find.text('Design critique'));
         await tester.pumpAndSettle();
@@ -292,7 +300,7 @@ void main() {
         expect(find.byIcon(Icons.lock_outline_rounded), findsNothing);
 
         // Collapse toggles sidebar width to collapsedWidth (68px).
-        await tester.tap(find.byTooltip('Collapse sidebar'));
+        await tester.tap(find.byTooltip(r'Collapse sidebar (Ctrl+\)'));
         await tester.pumpAndSettle();
         expect(collapsed, isTrue);
         final sidebarBox = tester.getSize(find.byType(AgpSidebar));
@@ -1062,11 +1070,12 @@ void main() {
                         onToggleCollapsed: () {},
                         capture: supportedHost,
                         captureController: controller,
-                        recentMeetings: const [
-                          AgpRecentMeetingItem(
+                        meetings: [
+                          SidebarMeetingItem(
                             meetingId: 'm1',
                             title: 'Product architecture sync',
-                            isRecording: true,
+                            status: MeetingRowStatus.recording,
+                            startedAt: _sidebarDay,
                           ),
                         ],
                       ),
@@ -1268,3 +1277,5 @@ class _CounterState extends State<_Counter> {
     child: Text('Count $_count'),
   );
 }
+
+final _sidebarDay = DateTime(2026, 11, 2, 10);

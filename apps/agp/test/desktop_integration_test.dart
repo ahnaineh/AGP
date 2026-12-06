@@ -11,6 +11,7 @@ import 'package:agp/desktop_provider_profiles.dart';
 import 'package:agp/main.dart';
 import 'package:agp/ui/find/find_palette.dart';
 import 'package:agp/ui/settings/settings_overlay.dart';
+import 'package:agp/ui/shell/agp_sidebar.dart';
 import 'package:agp/transcript_limits.dart';
 import 'package:agp_agent/agp_agent.dart';
 import 'package:agp_capture/agp_capture.dart';
@@ -331,10 +332,30 @@ void main() {
     await tester.pumpAndSettle();
     await tester.runAsync(() => tester.tap(find.text('Delete meeting')));
     await tester.pumpAndSettle();
-    await commit(
-      find.widgetWithText(FilledButton, 'Delete meeting'),
-      () => c.deletedMeetings.contains(meeting.id) && !c.deletingMeeting,
-    );
+    await tester.runAsync(() async {
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete meeting'));
+      final limit = DateTime.now().add(const Duration(seconds: 5));
+      while (!(c.deletedMeetings.contains(meeting.id) && !c.deletingMeeting) &&
+          DateTime.now().isBefore(limit)) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    expect(c.deletedMeetings, contains(meeting.id));
+    // With the list in the sidebar there is no "choose a meeting" page, so
+    // the newest meeting opens. Its transcript loads on SQLite's isolate.
+    for (
+      var attempt = 0;
+      attempt < 200 &&
+          (c.selectedMeeting?.id != syntheticMeetingId ||
+              c.selectedSource == null);
+      attempt++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(c.selectedMeeting?.id, syntheticMeetingId);
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() async {
       await c.close();
@@ -1572,9 +1593,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(c.meetings.single.title, 'UI synthetic import');
     expect(c.selectedSource!.input.content == text, isTrue);
-    // The import sheet closed; the library header now offers Import.
+    // The import sheet closed; the sidebar's add menu now offers Import.
     expect(find.widgetWithText(TextField, 'Transcript text'), findsNothing);
-    expect(find.text('Find exact words across transcripts'), findsOneWidget);
+    expect(find.byKey(SidebarMeetingList.addMenuKey), findsOneWidget);
     expect(find.text('UI synthetic import'), findsWidgets);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
@@ -2083,7 +2104,10 @@ void main() {
 
       await tester.tap(find.text('Meetings'));
       await tester.pumpAndSettle();
-      expect(titleSearch, findsOneWidget);
+      // Wide: the expanded sidebar lists the meetings, and title search lives
+      // in its show menu.
+      expect(titleSearch, findsNothing);
+      expect(find.byKey(SidebarMeetingList.showMenuKey), findsOneWidget);
       expect(find.byType(AlertDialog), findsNothing);
       // Ctrl+K opens Find; choosing Ask returns to the kept draft.
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
