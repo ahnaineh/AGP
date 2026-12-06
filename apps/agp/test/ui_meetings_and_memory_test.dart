@@ -1530,6 +1530,56 @@ void main() {
       },
     );
 
+    testWidgets(
+      'collapsing and expanding the sidebar keeps unsaved transcript and note edits',
+      (tester) async {
+        await tester.runAsync(seedTwoMeetings);
+        await _setSize(tester, const Size(1440, 900));
+        await tester.pumpWidget(AgpApp(controller: controller));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Meetings'));
+        await tester.pumpAndSettle();
+
+        final field = find.widgetWithText(TextField, 'Transcript text');
+        await tester.tap(find.byTooltip('Transcript segment actions').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit text'));
+        await tester.pumpAndSettle();
+        await tester.enterText(field, 'My unsaved transcript change.');
+        await tester.pump();
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Add a meeting note'),
+          'My unsaved note.',
+        );
+        await tester.pump();
+
+        Future<void> toggleSidebar() async {
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+          await tester.sendKeyEvent(LogicalKeyboardKey.backslash);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+          await tester.pumpAndSettle();
+        }
+
+        // Collapse to the rail: the page shows its own list beside the
+        // meeting. Then expand again: the list moves back to the sidebar.
+        for (final width in [
+          AgpSidebar.collapsedWidth,
+          AgpSidebar.expandedWidth,
+        ]) {
+          await toggleSidebar();
+          expect(tester.getSize(find.byType(AgpSidebar)).width, width);
+          expect(field, findsOneWidget);
+          expect(
+            tester.widget<TextField>(field).controller!.text,
+            'My unsaved transcript change.',
+          );
+          expect(find.text('My unsaved note.'), findsOneWidget);
+        }
+        expect(controller.selectedMeeting?.id, 'meeting-hiring');
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
     testWidgets('deleting the open meeting opens the newest one every time', (
       tester,
     ) async {

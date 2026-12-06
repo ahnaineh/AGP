@@ -408,6 +408,11 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     });
   }
 
+  /// Keeps the open meeting's page, and any unsaved transcript or note edit
+  /// in it, when the layout around it changes: toggling the sidebar moves
+  /// it between the full page and the list-and-detail split.
+  final GlobalKey _detailKey = GlobalKey(debugLabel: 'meeting-detail');
+
   /// True while an automatic open is scheduled or running, so each empty
   /// selection opens the newest meeting once. It clears when that open ends,
   /// so a later empty selection (say, after deleting another meeting) opens
@@ -614,6 +619,7 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
             ),
           )
         : MeetingDetailWorkspace(
+            key: _detailKey,
             controller: c,
             meeting: selected,
             capture: widget.capture,

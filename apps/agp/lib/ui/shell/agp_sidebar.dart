@@ -402,114 +402,122 @@ class _AgpSidebarState extends State<AgpSidebar> {
         color: tokens.sidebarSurface,
         border: Border(right: BorderSide(color: tokens.borderSubtle, width: 1)),
       ),
-      child: Material(
-        color: Colors.transparent,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Brand & collapse toggle
-            Padding(
-              padding: EdgeInsets.fromLTRB(collapsed ? 10 : 14, 14, pad, 12),
-              child: collapsed
-                  ? Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _buildBrandMark(tokens, showWordmark: false),
-                        if (widget.onToggleCollapsed != null) ...[
-                          const SizedBox(height: 6),
-                          _buildCollapseButton(tokens, collapsed: true),
+      // Lay the content out at its final width and clip it while the width
+      // animates, so expanding from the rail never squeezes the rows.
+      clipBehavior: Clip.hardEdge,
+      child: OverflowBox(
+        alignment: AlignmentDirectional.topStart,
+        minWidth: targetWidth - 1,
+        maxWidth: targetWidth - 1,
+        child: Material(
+          color: Colors.transparent,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Brand & collapse toggle
+              Padding(
+                padding: EdgeInsets.fromLTRB(collapsed ? 10 : 14, 14, pad, 12),
+                child: collapsed
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _buildBrandMark(tokens, showWordmark: false),
+                          if (widget.onToggleCollapsed != null) ...[
+                            const SizedBox(height: 6),
+                            _buildCollapseButton(tokens, collapsed: true),
+                          ],
                         ],
-                      ],
-                    )
-                  : Row(
-                      children: [
-                        _buildBrandMark(tokens, showWordmark: true),
-                        const Spacer(),
-                        if (widget.onToggleCollapsed != null)
-                          _buildCollapseButton(tokens, collapsed: false),
-                      ],
-                    ),
-            ),
+                      )
+                    : Row(
+                        children: [
+                          _buildBrandMark(tokens, showWordmark: true),
+                          const Spacer(),
+                          if (widget.onToggleCollapsed != null)
+                            _buildCollapseButton(tokens, collapsed: false),
+                        ],
+                      ),
+              ),
 
-            // Primary actions: Record, then Ask or find.
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: pad),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (_hasCapture) ...[
-                    CompositedTransformTarget(
-                      link: _recordButtonLink,
-                      child: FocusTraversalOrder(
-                        order: const NumericFocusOrder(60.0),
-                        child: _buildRecordButton(
-                          context,
-                          tokens,
-                          compact: false,
-                          collapsedRail: collapsed,
+              // Primary actions: Record, then Ask or find.
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: pad),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_hasCapture) ...[
+                      CompositedTransformTarget(
+                        link: _recordButtonLink,
+                        child: FocusTraversalOrder(
+                          order: const NumericFocusOrder(60.0),
+                          child: _buildRecordButton(
+                            context,
+                            tokens,
+                            compact: false,
+                            collapsedRail: collapsed,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
+                      const SizedBox(height: 8),
+                    ],
+                    if (widget.onAskOrFind != null) ...[
+                      _buildAskOrFind(context, tokens, collapsed: collapsed),
+                      const SizedBox(height: 10),
+                    ],
+                    navItem(AgpDestination.chat, 1.0),
+                    if (collapsed) ...[
+                      const SizedBox(height: 2),
+                      navItem(AgpDestination.meetings, 2.0),
+                      const SizedBox(height: 2),
+                      navItem(AgpDestination.memory, 3.0),
+                    ],
                   ],
-                  if (widget.onAskOrFind != null) ...[
-                    _buildAskOrFind(context, tokens, collapsed: collapsed),
-                    const SizedBox(height: 10),
-                  ],
-                  navItem(AgpDestination.chat, 1.0),
-                  if (collapsed) ...[
-                    const SizedBox(height: 2),
-                    navItem(AgpDestination.meetings, 2.0),
-                    const SizedBox(height: 2),
-                    navItem(AgpDestination.memory, 3.0),
-                  ],
-                ],
+                ),
               ),
-            ),
 
-            // Expanded: the Meetings header and every meeting, by date. The
-            // rail keeps a plain Meetings item; that page lists them itself.
-            if (collapsed)
-              const Spacer()
-            else
-              Expanded(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(pad, 14, pad, 0),
-                  child: SidebarMeetingList(
-                    meetings: widget.meetings,
-                    selectedMeetingId:
-                        widget.selected == AgpDestination.meetings
-                        ? widget.selectedMeetingId
-                        : null,
-                    onOpenMeeting: widget.onOpenMeeting,
-                    actions: widget.meetingActions,
-                    header: _buildMeetingsHeader(context, tokens),
+              // Expanded: the Meetings header and every meeting, by date. The
+              // rail keeps a plain Meetings item; that page lists them itself.
+              if (collapsed)
+                const Spacer()
+              else
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(pad, 14, pad, 0),
+                    child: SidebarMeetingList(
+                      meetings: widget.meetings,
+                      selectedMeetingId:
+                          widget.selected == AgpDestination.meetings
+                          ? widget.selectedMeetingId
+                          : null,
+                      onOpenMeeting: widget.onOpenMeeting,
+                      actions: widget.meetingActions,
+                      header: _buildMeetingsHeader(context, tokens),
+                    ),
                   ),
                 ),
-              ),
 
-            // Pinned bottom: Memory (a Settings page) and Settings.
-            Container(
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: tokens.borderSubtle, width: 1),
+              // Pinned bottom: Memory (a Settings page) and Settings.
+              Container(
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(color: tokens.borderSubtle, width: 1),
+                  ),
+                ),
+                padding: EdgeInsets.fromLTRB(pad, 8, pad, 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!collapsed) ...[
+                      navItem(AgpDestination.memory, 3.0),
+                      const SizedBox(height: 2),
+                    ],
+                    navItem(AgpDestination.settings, 4.0),
+                  ],
                 ),
               ),
-              padding: EdgeInsets.fromLTRB(pad, 8, pad, 8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (!collapsed) ...[
-                    navItem(AgpDestination.memory, 3.0),
-                    const SizedBox(height: 2),
-                  ],
-                  navItem(AgpDestination.settings, 4.0),
-                ],
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
