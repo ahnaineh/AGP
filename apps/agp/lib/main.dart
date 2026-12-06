@@ -906,6 +906,10 @@ class _DesktopShellState extends State<DesktopShell>
     final everything = scope == _FindScope.all;
     await showFindPalette(
       context,
+      // "Search transcripts…" lists every match, like the old panel.
+      transcriptLimit: scope == _FindScope.transcripts
+          ? FindPalette.allTranscriptMatches
+          : FindPalette.groupLimit,
       hintText: switch (scope) {
         _FindScope.all => FindPalette.defaultHint,
         _FindScope.meetings => 'Find a meeting by title',
@@ -966,7 +970,12 @@ class _DesktopShellState extends State<DesktopShell>
             ? null
             : (query) async {
                 final (hits, names) = (await c.memory.observeRun(() async {
-                  final hits = await c.memory.findSources(query, limit: 24);
+                  final hits = await c.memory.findSources(
+                    query,
+                    limit: scope == _FindScope.transcripts
+                        ? FindPalette.allTranscriptMatches
+                        : 24,
+                  );
                   return (
                     hits,
                     await c.memory.speakerNamesFor(

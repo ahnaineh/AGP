@@ -133,6 +133,7 @@ Future<void> showFindPalette(
   FindSources sources, {
   String initialQuery = '',
   String hintText = FindPalette.defaultHint,
+  int transcriptLimit = FindPalette.groupLimit,
 }) async {
   if (_FindPaletteState._open > 0) return;
   final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
@@ -148,6 +149,7 @@ Future<void> showFindPalette(
       sources: sources,
       initialQuery: initialQuery,
       hintText: hintText,
+      transcriptLimit: transcriptLimit,
     ),
     transitionBuilder: (context, animation, _, child) {
       if (reduceMotion) return child;
@@ -179,10 +181,18 @@ class FindPalette extends StatefulWidget {
     required this.sources,
     this.initialQuery = '',
     this.hintText = defaultHint,
+    this.transcriptLimit = groupLimit,
   });
 
   /// The search box hint for the full palette.
   static const defaultHint = 'Search or ask';
+
+  /// Rows shown per group, so one group cannot crowd out the others.
+  static const groupLimit = 6;
+
+  /// Most transcript matches a transcript-only search shows, as the old
+  /// transcript search panel did.
+  static const allTranscriptMatches = 100;
 
   final FindSources sources;
   final String initialQuery;
@@ -190,6 +200,11 @@ class FindPalette extends StatefulWidget {
   /// Names what this palette searches, for scoped opens such as
   /// "Search transcripts…".
   final String hintText;
+
+  /// Transcript rows shown. The full palette keeps [groupLimit]; a
+  /// transcript-only search shows every match up to
+  /// [allTranscriptMatches].
+  final int transcriptLimit;
 
   /// Debounce before transcript search runs.
   static const transcriptDelay = Duration(milliseconds: 180);
@@ -203,7 +218,7 @@ class _FindPaletteState extends State<FindPalette> {
   static int _open = 0;
 
   static const _emptyQueryLimit = 5;
-  static const _groupLimit = 6;
+  static const _groupLimit = FindPalette.groupLimit;
 
   late final TextEditingController _query = TextEditingController(
     text: widget.initialQuery,
@@ -313,7 +328,8 @@ class _FindPaletteState extends State<FindPalette> {
     return [
       ...pick(sources.actions, _groupLimit),
       ...pick(sources.meetings, _groupLimit),
-      if (_transcriptQuery == query) ..._transcriptHits.take(_groupLimit),
+      if (_transcriptQuery == query)
+        ..._transcriptHits.take(widget.transcriptLimit),
       ...pick(sources.chats, _groupLimit),
       if (sources.ask case final ask?) ask(query),
     ];

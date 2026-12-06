@@ -1530,6 +1530,86 @@ void main() {
       },
     );
 
+    testWidgets('deleting the open meeting opens the newest one every time', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        await seedTwoMeetings();
+        final design = Meeting(
+          id: 'meeting-design',
+          title: 'Design review',
+          startedAt: DateTime.utc(2026, 10, 11, 9, 0),
+          timezone: 'UTC',
+        );
+        await controller.memory.ingestMeetingSource(
+          design,
+          SourceInput(
+            eventId: 'ev-design-1',
+            sourceId: 'asr/meeting-design/microphone/initial/batch/mono/1-0',
+            revision: 1,
+            kind: SourceKind.transcript,
+            content: 'The welcome screen should ask one question.',
+            recordedAt: DateTime.utc(2026, 10, 11, 9, 1),
+            ingestedAt: DateTime.utc(2026, 10, 11, 9, 1),
+            meetingId: design.id,
+            finalized: true,
+            startMs: 1000,
+            endMs: 4000,
+            speakerLabel: 'Speaker 1',
+            attribution: 'provider_attributed',
+          ),
+        );
+        await controller.refresh();
+      });
+      await _setSize(tester, const Size(1440, 900));
+      await tester.pumpWidget(AgpApp(controller: controller));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Meetings'));
+      await tester.pumpAndSettle();
+
+      Future<void> openAndDelete(String id, String title) async {
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AgpSidebar),
+            matching: find.text(title),
+          ),
+        );
+        await _waitFor(
+          tester,
+          () =>
+              controller.selectedMeeting?.id == id &&
+              controller.sourcesMeetingId == id,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('More actions'));
+        await tester.pumpAndSettle();
+        await tester.runAsync(() => tester.tap(find.text('Delete meeting')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Delete meeting'));
+        await _waitFor(
+          tester,
+          () =>
+              controller.deletedMeetings.contains(id) &&
+              !controller.deletingMeeting,
+        );
+        // The newest meeting opens in place of a "choose a meeting" page.
+        await _waitFor(
+          tester,
+          () =>
+              controller.selectedMeeting?.id == 'meeting-hiring' &&
+              controller.sourcesMeetingId == 'meeting-hiring',
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Choose a meeting'), findsNothing);
+      }
+
+      // The first delete auto-opens the newest meeting; the second one
+      // must do it again rather than remembering it already did.
+      await openAndDelete('meeting-aurora', 'Project Aurora Kickoff');
+      await openAndDelete('meeting-design', 'Design review');
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets(
       'Meeting account tab gates synthesis offline, discloses charges online, and citation click jumps to transcript',
       (tester) async {

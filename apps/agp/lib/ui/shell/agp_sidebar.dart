@@ -522,6 +522,7 @@ class _AgpSidebarState extends State<AgpSidebar> {
     final theme = Theme.of(context);
     final selected = widget.selected == AgpDestination.meetings;
     final count = widget.meetings.length;
+    void open() => widget.onSelectDestination(AgpDestination.meetings);
     return FocusTraversalOrder(
       order: const NumericFocusOrder(2.0),
       child: Tooltip(
@@ -533,9 +534,12 @@ class _AgpSidebarState extends State<AgpSidebar> {
           button: true,
           selected: selected,
           label: 'Meetings',
+          // The child's tap is excluded with its semantics, so the node
+          // carries it for screen readers.
+          onTap: open,
           excludeSemantics: true,
           child: InkWell(
-            onTap: () => widget.onSelectDestination(AgpDestination.meetings),
+            onTap: open,
             borderRadius: BorderRadius.circular(tokens.radiusSm),
             hoverColor: tokens.surfaceHover,
             child: SizedBox(

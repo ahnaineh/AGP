@@ -408,20 +408,26 @@ class _MeetingsWorkspaceState extends State<MeetingsWorkspace> {
     });
   }
 
-  /// Meeting id the page last opened by itself, so it does it only once
-  /// per empty selection.
-  String? _autoOpened;
+  /// True while an automatic open is scheduled or running, so each empty
+  /// selection opens the newest meeting once. It clears when that open ends,
+  /// so a later empty selection (say, after deleting another meeting) opens
+  /// the newest meeting again.
+  bool _autoOpenPending = false;
 
   /// With the list in the sidebar there is no "choose a meeting" page: the
   /// newest meeting opens instead.
   void _openNewest(List<Meeting> meetings) {
+    if (_autoOpenPending) return;
     final newest = meetings.reduce(
       (a, b) => b.startedAt.isAfter(a.startedAt) ? b : a,
     );
-    if (_autoOpened == newest.id) return;
-    _autoOpened = newest.id;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && c.selectedMeeting == null) _selectMeeting(newest);
+    _autoOpenPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        if (mounted && c.selectedMeeting == null) await _selectMeeting(newest);
+      } finally {
+        _autoOpenPending = false;
+      }
     });
   }
 

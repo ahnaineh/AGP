@@ -2,6 +2,7 @@ import 'package:agp/ui/meetings/meeting_facts.dart' show MeetingRowStatus;
 import 'package:agp/ui/preferences/ui_preferences.dart';
 import 'package:agp/ui/shell/agp_sidebar.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -115,5 +116,52 @@ void main() {
 
     expect(calls, ['transcripts', 'import']);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('screen readers can activate the Meetings header', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final opened = <AgpDestination>[];
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UiPreferences.defaults.themeDataFor(Brightness.light),
+        home: Scaffold(
+          body: AgpShellLayout(
+            sidebar: AgpSidebar(
+              selected: AgpDestination.chat,
+              onSelectDestination: opened.add,
+              meetings: [
+                SidebarMeetingItem(
+                  meetingId: 'm1',
+                  title: 'Standup',
+                  startedAt: now,
+                ),
+              ],
+            ),
+            child: const SizedBox.expand(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final header = find.bySemanticsLabel('Meetings');
+    expect(header, findsOneWidget);
+    final node = tester.getSemantics(header);
+    expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+    tester.binding.performSemanticsAction(
+      SemanticsActionEvent(
+        type: SemanticsAction.tap,
+        nodeId: node.id,
+        viewId: tester.view.viewId,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(opened, [AgpDestination.meetings]);
+    semantics.dispose();
   });
 }

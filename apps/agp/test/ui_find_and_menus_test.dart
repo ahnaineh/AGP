@@ -227,6 +227,63 @@ void main() {
 
     setUp(() => ran = []);
 
+    testWidgets('transcript search lists every match, not six', (tester) async {
+      _size(tester, const Size(1000, 900));
+      Future<List<FindItem>> hits(String query) async => [
+        for (var i = 1; i <= 30; i++)
+          item(
+            FindGroup.transcripts,
+            'Budget meeting $i',
+            subtitle: '…the budget for line $i…',
+            icon: Icons.format_quote_outlined,
+          ),
+      ];
+      Future<int> shown({required int limit}) async {
+        await tester.pumpWidget(
+          _app(
+            Builder(
+              builder: (context) => TextButton(
+                onPressed: () => unawaited(
+                  showFindPalette(
+                    context,
+                    FindSources(transcripts: hits),
+                    initialQuery: 'budget',
+                    transcriptLimit: limit,
+                  ),
+                ),
+                child: const Text('Open find'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open find'));
+        await tester.pumpAndSettle();
+        await tester.pump(FindPalette.transcriptDelay);
+        await tester.pumpAndSettle();
+        // Scroll to the end of the results, then name the last row seen.
+        final list = find.descendant(
+          of: find.byType(FindPalette),
+          matching: find.byType(ListView),
+        );
+        for (var i = 0; i < 30; i++) {
+          await tester.drag(list, const Offset(0, -300));
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+        for (var n = 30; n > 0; n--) {
+          if (find.text('Budget meeting $n').evaluate().isNotEmpty) return n;
+        }
+        return 0;
+      }
+
+      // The full palette keeps six rows per group so others stay visible.
+      expect(await shown(limit: FindPalette.groupLimit), 6);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      // "Search transcripts…" shows every match.
+      expect(await shown(limit: FindPalette.allTranscriptMatches), 30);
+    });
+
     testWidgets('lists actions, meetings and chats before typing', (
       tester,
     ) async {
