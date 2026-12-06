@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:agp/ui/duo/duo_loader.dart';
 import 'package:agp/desktop_agent_actions.dart';
 import 'package:agp/desktop_controller.dart';
 import 'package:agp/desktop_evidence.dart';
@@ -372,8 +373,25 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('Open sources'));
-    await tester.pumpAndSettle();
+    // The sheet reads the archive with real I/O and shows a looping loader
+    // until it finishes, so give that work real time before settling.
+    Future<void> openSources() async {
+      await tester.tap(find.text('Open sources'));
+      await tester.pump();
+      for (
+        var i = 0;
+        i < 300 && find.byType(DuoLoader).evaluate().isNotEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+    }
+
+    await openSources();
     expect(find.text('User note 1'), findsOneWidget);
     await tester.tap(find.text('Duo note 2'));
     await tester.pumpAndSettle();
@@ -382,8 +400,7 @@ void main() {
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Open sources'));
-    await tester.pumpAndSettle();
+    await openSources();
     await tester.tap(find.text('User note 1'));
     await tester.pumpAndSettle();
     expect(find.text('User note citation'), findsOneWidget);
@@ -392,8 +409,7 @@ void main() {
     await tester.pumpAndSettle();
 
     c.notes.edit(meetingId, citations.last.noteId, 'A different revision.');
-    await tester.tap(find.text('Open sources'));
-    await tester.pumpAndSettle();
+    await openSources();
     await tester.tap(find.text('Meeting note 2'));
     await tester.pumpAndSettle();
     expect(find.text('Meeting note citation'), findsOneWidget);
