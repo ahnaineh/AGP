@@ -14,6 +14,7 @@ import 'package:agp/ui/recording/floating_recording_pill.dart';
 import 'package:agp/ui/motion/destination_fade.dart';
 import 'package:agp/ui/shell/agp_shell_header.dart';
 import 'package:agp/ui/shell/agp_sidebar.dart';
+import 'package:flutter/gestures.dart';
 import 'package:agp_memory/agp_memory.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -401,7 +402,7 @@ void main() {
     );
 
     testWidgets(
-      'Record button toggles anchored AudioPopover and dismisses on Esc or outside tap',
+      'Right-click on Record toggles anchored AudioPopover and dismisses on Esc or outside tap',
       (tester) async {
         tester.view.physicalSize = const Size(1280, 900);
         tester.view.devicePixelRatio = 1.0;
@@ -428,7 +429,7 @@ void main() {
         expect(find.text('Record'), findsOneWidget);
         expect(find.byType(AudioPopover), findsNothing);
 
-        await tester.tap(find.byTooltip('Recording options'));
+        await tester.tap(find.text('Record'), buttons: kSecondaryButton);
         await tester.pumpAndSettle();
         expect(find.byType(AudioPopover), findsOneWidget);
         expect(find.text('Start recording'), findsOneWidget);
@@ -439,7 +440,7 @@ void main() {
         expect(find.byType(AudioPopover), findsNothing);
 
         // Reopen and dismiss via Escape key.
-        await tester.tap(find.byTooltip('Recording options'));
+        await tester.tap(find.text('Record'), buttons: kSecondaryButton);
         await tester.pumpAndSettle();
         expect(find.byType(AudioPopover), findsOneWidget);
 
@@ -448,7 +449,7 @@ void main() {
         expect(find.byType(AudioPopover), findsNothing);
 
         // Reopen and dismiss via Close icon button.
-        await tester.tap(find.byTooltip('Recording options'));
+        await tester.tap(find.text('Record'), buttons: kSecondaryButton);
         await tester.pumpAndSettle();
         expect(find.byType(AudioPopover), findsOneWidget);
 
@@ -505,7 +506,7 @@ void main() {
   });
 
   group('Sidebar accessibility and page fade', () {
-    testWidgets('Record and Ask or find can be activated by screen readers', (
+    testWidgets('Record and Search or ask can be activated by screen readers', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(1280, 900);
@@ -534,7 +535,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      tester.semantics.tap(find.semantics.byLabel('Ask or find (Ctrl+K)'));
+      tester.semantics.tap(find.semantics.byLabel('Search or ask (Ctrl+K)'));
       expect(asks, 1);
       tester.semantics.tap(find.semantics.byLabel('Record'));
       await tester.pump();
@@ -642,14 +643,18 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Audio capture'), findsOneWidget);
+        expect(find.text('Record a meeting'), findsOneWidget);
         expect(find.text('Auto-detect meetings'), findsOneWidget);
         expect(controller.autoStart, isFalse);
 
         // Toggle auto-detect preference (multi-step atomic file write).
         await tester.tap(find.byType(Switch));
         await tester.pump();
-        for (var i = 0; i < 50 && controller.savingPreference; i++) {
+        for (
+          var i = 0;
+          i < 200 && (controller.savingPreference || !controller.autoStart);
+          i++
+        ) {
           await tester.runAsync(
             () => Future<void>.delayed(const Duration(milliseconds: 10)),
           );

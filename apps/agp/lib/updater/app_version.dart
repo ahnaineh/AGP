@@ -7,7 +7,7 @@ const String embeddedAppVersion = String.fromEnvironment('AGP_VERSION');
 
 /// The `version:` in pubspec.yaml, without the build number. A test keeps the
 /// two in step.
-const String pubspecAppVersion = '0.1.0';
+const String pubspecAppVersion = '0.1.1';
 
 /// Whether this binary came from the release workflow. Only release builds
 /// replace their own install folder.

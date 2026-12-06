@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:agp/ui/meetings/meetings_workspace.dart';
 import 'package:agp/desktop_agent_actions.dart';
 import 'package:agp/desktop_capture_host.dart';
 import 'package:agp/desktop_controller.dart';
@@ -183,12 +184,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No meetings yet'), findsOneWidget);
 
-    await tester.tap(find.text('Record a meeting'));
-    await tester.pump();
-    expect(
-      find.text('Choose which audio to record from the arrow next to Record.'),
-      findsOneWidget,
+    await tester.tap(
+      find.descendant(
+        of: find.byType(MeetingsWorkspace),
+        matching: find.text('Record'),
+      ),
     );
+    await tester.pump();
+    await tester.pump();
+    // Record opens the audio choice by itself when no audio is chosen yet.
+    expect(find.text('Start recording'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     // The app started the capture poll; stop it inside the test clock.
     await tester.runAsync(capture.close);
@@ -286,6 +291,23 @@ void main() {
       find.text('Save'),
       () => c.selectedSource?.input.revision == 2,
     );
+    // The new revision lands before the save finishes; let it close the
+    // inline editor, which keeps the row's actions disabled until then.
+    for (
+      var attempt = 0;
+      attempt < 200 &&
+          find
+              .widgetWithText(TextField, 'Transcript text')
+              .evaluate()
+              .isNotEmpty;
+      attempt++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(find.widgetWithText(TextField, 'Transcript text'), findsNothing);
     expect(c.selectedSource!.input.startMs, source.startMs);
     expect(c.selectedSource!.input.endMs, source.endMs);
     expect(find.text('We will meet on Tuesday.'), findsOneWidget);
@@ -1528,7 +1550,7 @@ void main() {
     // Import text lives in the Meetings header.
     await tester.tap(find.text('Meetings').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, 'Import text'));
+    await tester.tap(find.text('Import a meeting'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextField, 'Meeting title'),
@@ -1550,7 +1572,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(c.meetings.single.title, 'UI synthetic import');
     expect(c.selectedSource!.input.content == text, isTrue);
-    expect(find.text('Import a meeting'), findsNothing);
+    // The import sheet closed; the library header now offers Import.
+    expect(find.widgetWithText(TextField, 'Transcript text'), findsNothing);
     expect(find.text('Find exact words across transcripts'), findsOneWidget);
     expect(find.text('UI synthetic import'), findsWidgets);
     expect(tester.takeException(), isNull);
@@ -1565,9 +1588,12 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(AgpApp(controller: c));
-    await tester.tap(find.text('Choose a model'));
+    // With no model, the composer chip opens the connect sheet; its link
+    // leads on to Settings › AI models.
+    await tester.tap(find.text('Connect a model to ask'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Connection settings'));
+    expect(find.byType(Dialog), findsOneWidget);
+    await tester.tap(find.text('More in Settings › AI models'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Add connection'));
     await tester.pumpAndSettle();
@@ -1976,7 +2002,7 @@ void main() {
       expect(composer, findsOneWidget);
       expect(find.text('Find exact words across transcripts'), findsNothing);
       // Import text moved out of the sidebar to the Meetings header.
-      expect(find.text('Import text'), findsNothing);
+      expect(find.text('Import a meeting'), findsNothing);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -2059,7 +2085,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(titleSearch, findsOneWidget);
       expect(find.byType(AlertDialog), findsNothing);
-      // Ctrl+K opens Find; choosing Go to Ask returns to the kept draft.
+      // Ctrl+K opens Find; choosing Ask returns to the kept draft.
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
@@ -2068,7 +2094,7 @@ void main() {
       await tester.tap(
         find.descendant(
           of: find.byType(FindPalette),
-          matching: find.text('Go to Ask'),
+          matching: find.text('Ask'),
         ),
       );
       await tester.pumpAndSettle();

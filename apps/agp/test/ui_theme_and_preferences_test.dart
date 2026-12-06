@@ -644,13 +644,15 @@ void main() {
         await tester.pumpAndSettle();
         expect(prefs.preferences.themeMode, ThemeMode.light);
 
-        // Settings opens on Appearance, whose first row picks the mode.
+        // Settings opens on AI models; Appearance's first row picks the mode.
         await tester.tap(
           find.descendant(
             of: find.byType(AgpSidebar),
             matching: find.text('Settings'),
           ),
         );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Appearance').first);
         await tester.pumpAndSettle();
         final dark = find.byKey(
           AppearanceSettingsSection.themeModeCardKey(ThemeMode.dark),

@@ -58,6 +58,19 @@ final class MeetingUnknown extends MeetingEvidence {
   MeetingStatus get status => MeetingStatus.unknown;
 }
 
+/// The meeting service a native application id or name belongs to, such as
+/// "Microsoft Teams" for `teams-for-linux`, or null for anything else.
+String? meetingServiceForApplication(String id) =>
+    switch (id.trim().toLowerCase()) {
+      'zoom' || 'zoom.us' || 'us.zoom.zoom' => 'Zoom',
+      'teams' ||
+      'ms-teams' ||
+      'teams-for-linux' ||
+      'com.github.ismaelmartinez.teams_for_linux' => 'Microsoft Teams',
+      'webex' || 'ciscowebexstart' || 'cisco webex' => 'Webex',
+      _ => null,
+    };
+
 /// Reduces current host and PipeWire observations to privacy-preserving hints.
 /// A browser process or generic browser stream cannot identify a meeting tab.
 List<MeetingEvidence> classifyMeetingSignals({
@@ -74,15 +87,7 @@ List<MeetingEvidence> classifyMeetingSignals({
   void addApplications(Iterable<String> ids, PresenceSignal signal) {
     for (final id in ids) {
       final normalized = id.trim().toLowerCase();
-      final service = switch (normalized) {
-        'zoom' || 'zoom.us' || 'us.zoom.zoom' => 'Zoom',
-        'teams' ||
-        'ms-teams' ||
-        'teams-for-linux' ||
-        'com.github.ismaelmartinez.teams_for_linux' => 'Microsoft Teams',
-        'webex' || 'ciscowebexstart' || 'cisco webex' => 'Webex',
-        _ => null,
-      };
+      final service = meetingServiceForApplication(id);
       if (service != null) {
         matches.add((signal, service, MeetingSurface.native));
       }

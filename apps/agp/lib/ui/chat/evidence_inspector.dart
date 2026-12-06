@@ -296,7 +296,7 @@ class _EvidenceInspectorPanelState extends State<EvidenceInspectorPanel> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Transcript evidence',
+                            'Sources',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.titleMedium?.copyWith(

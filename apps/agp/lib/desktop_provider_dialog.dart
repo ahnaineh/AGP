@@ -1732,3 +1732,93 @@ class _Notice extends StatelessWidget {
     );
   }
 }
+
+/// The first-run "Connect" sheet. It shows the same choices as Settings › AI
+/// models (ChatGPT, an installed agent, or an API key) in place, so a new
+/// person connects without leaving Ask. [onOpenSettings] opens the full page.
+Future<void> showConnectSheet(
+  BuildContext context,
+  DesktopController controller, {
+  VoidCallback? onOpenSettings,
+}) => showDialog<void>(
+  context: context,
+  builder: (dialog) {
+    final tokens = AgpThemeTokens.of(dialog);
+    final theme = Theme.of(dialog);
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) {
+            final connected = controller.configuration != null;
+            return SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Connect an AI model',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            color: tokens.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => Navigator.pop(dialog),
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Duo uses it to answer and to write summaries. Your meetings stay on this computer; text goes to the model only when Duo needs it.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  ConnectionsPanel(controller),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      if (onOpenSettings != null)
+                        TextButton(
+                          onPressed: () {
+                            Navigator.pop(dialog);
+                            onOpenSettings();
+                          },
+                          child: const Text('More in Settings › AI models'),
+                        ),
+                      connected
+                          ? FilledButton(
+                              onPressed: () => Navigator.pop(dialog),
+                              child: const Text('Done'),
+                            )
+                          : TextButton(
+                              onPressed: () => Navigator.pop(dialog),
+                              child: const Text('Not now'),
+                            ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  },
+);

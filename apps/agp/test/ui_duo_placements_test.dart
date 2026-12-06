@@ -219,7 +219,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('No meetings yet'), findsOneWidget);
       expect(_duo(DuoPose.waving), findsOneWidget);
-      expect(find.text('Import a transcript'), findsOneWidget);
+      expect(find.text('Import a meeting'), findsOneWidget);
       expect(find.text('Try an example meeting'), findsOneWidget);
     });
 

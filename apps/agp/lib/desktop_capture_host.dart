@@ -23,6 +23,40 @@ typedef _Route = (CaptureTargetKind, int, int, int);
 _Route _identity(CaptureTarget target) =>
     (target.kind, target.serverCookie, target.nodeSerial, target.channels);
 
+/// The audio Duo offers before the first recording: the default microphone,
+/// plus what others say. That is the system audio on Windows, or on Linux the
+/// stream of the meeting app Duo noticed, or the only stream playing.
+/// Nothing is saved until the person presses Start.
+List<CaptureTarget> suggestedCaptureTargets(
+  List<CaptureTarget> targets, {
+  String? meetingApplication,
+}) {
+  bool isDefault(CaptureTarget target) => target.label.endsWith('(default)');
+  List<CaptureTarget> of(CaptureTargetKind kind) =>
+      targets.where((target) => target.kind == kind).toList();
+  final microphones = of(CaptureTargetKind.microphone);
+  final playback = of(CaptureTargetKind.playbackStream);
+  final app = meetingApplication?.trim().toLowerCase();
+  // Detection reports a service name ("Microsoft Teams"); a stream carries
+  // the raw app id ("teams-for-linux"), so compare both through the aliases.
+  bool fromApp(CaptureTarget target) {
+    if (app == null || app.isEmpty) return false;
+    return [target.application, target.label].nonNulls.any(
+      (name) =>
+          name.toLowerCase().contains(app) ||
+          meetingServiceForApplication(name)?.toLowerCase() == app,
+    );
+  }
+
+  final microphone =
+      microphones.where(isDefault).firstOrNull ?? microphones.firstOrNull;
+  final others =
+      playback.where(fromApp).firstOrNull ??
+      playback.where(isDefault).firstOrNull ??
+      (playback.length == 1 ? playback.single : null);
+  return [?microphone, ?others];
+}
+
 /// Owns selected routes, detection, recordings, and the workspace media catalog.
 final class DesktopCaptureHost extends ChangeNotifier {
   DesktopCaptureHost._(
@@ -210,6 +244,12 @@ final class DesktopCaptureHost extends ChangeNotifier {
   List<CaptureTarget> get selectedTargets =>
       targets.where((target) => _selected.contains(_identity(target))).toList();
   bool get hasSelection => _selected.isNotEmpty;
+
+  /// See [suggestedCaptureTargets].
+  List<CaptureTarget> get suggestedTargets => suggestedCaptureTargets(
+    targets,
+    meetingApplication: controls.offer?.application,
+  );
   bool get needsReselection =>
       hasSelection && selectedTargets.length != _selected.length;
   bool get audioAvailable => _discovery?.audioProbeAvailable ?? false;

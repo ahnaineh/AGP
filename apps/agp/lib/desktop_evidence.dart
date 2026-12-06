@@ -174,7 +174,7 @@ Future<void> showEvidenceDialog(
     final tokens = AgpThemeTokens.of(context);
     final theme = Theme.of(context);
     return AlertDialog(
-      title: const Text('Transcript evidence'),
+      title: const Text('Sources'),
       content: SizedBox(
         width: 560,
         child: SingleChildScrollView(
@@ -510,7 +510,7 @@ Future<Object?> showReplySources(
                       padding: const EdgeInsets.only(bottom: 16),
                       children: [
                         if (evidence.isNotEmpty)
-                          const _SourceSection('Transcript evidence'),
+                          const _SourceSection('Transcripts'),
                         for (final (index, ref) in evidence.indexed)
                           ListTile(
                             hoverColor: tokens.surfaceHover,

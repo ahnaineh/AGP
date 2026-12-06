@@ -340,7 +340,8 @@ void main() {
       );
     }
     expect(find.text('Recording'), findsNothing);
-    expect(find.text('Recording paused'), findsOneWidget);
+    // No banner: "Paused" in the meta line, the pill and Record say it.
+    expect(find.text('Recording paused'), findsNothing);
     expect(find.textContaining('Recording in progress'), findsNothing);
     expect(find.textContaining('Microphone · Speaker'), findsNothing);
     await _capture(
@@ -873,7 +874,7 @@ void main() {
         );
         expect(find.textContaining('not available on Windows'), findsNothing);
         expect(find.text('Record'), findsNothing);
-        expect(find.text('Import text'), findsOneWidget);
+        expect(find.text('Import a meeting'), findsOneWidget);
       },
       variant: TargetPlatformVariant.only(TargetPlatform.windows),
     );

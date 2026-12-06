@@ -1865,7 +1865,7 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
             ),
             const SizedBox(width: 4),
             Text(
-              status,
+              status == 'Recording' ? 'Live' : status,
               style: metaStyle?.copyWith(
                 color: statusColor,
                 fontWeight: FontWeight.w600,
@@ -2196,6 +2196,19 @@ class _MeetingDetailWorkspaceState extends State<MeetingDetailWorkspace> {
       builder: (context, _) {
         final active = capture.activeMeetingId != null;
         final state = capture.controls.state;
+        // This meeting is live: "● Live" in the meta line says so, and the
+        // pill holds the controls, so no banner here.
+        if (active &&
+            _isActiveRecording &&
+            const {
+              DesktopCaptureState.starting,
+              DesktopCaptureState.recording,
+              DesktopCaptureState.pausing,
+              DesktopCaptureState.paused,
+              DesktopCaptureState.resuming,
+            }.contains(state)) {
+          return const SizedBox.shrink();
+        }
         if (!active &&
             _recordedAudioFor != widget.meeting.id &&
             capture.canConfigure) {

@@ -29,7 +29,7 @@ final class DesktopMeetingRecordsButton extends StatelessWidget {
       inspectMedia: inspectMedia,
     ),
     icon: const Icon(Icons.video_library_outlined),
-    label: const Text('Meeting records'),
+    label: const Text('Manage recordings'),
   );
 }
 
@@ -329,7 +329,7 @@ final class _DesktopMeetingRecordsPageState
       backgroundColor: tokens.canvas,
       appBar: AppBar(
         title: Text(
-          'Meeting records',
+          'Manage recordings',
           style: theme.textTheme.titleLarge?.copyWith(
             color: tokens.textPrimary,
           ),
