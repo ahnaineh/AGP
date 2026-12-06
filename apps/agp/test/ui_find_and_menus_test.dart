@@ -284,6 +284,116 @@ void main() {
       expect(await shown(limit: FindPalette.allTranscriptMatches), 30);
     });
 
+    testWidgets('meeting search lists every title match, not six', (
+      tester,
+    ) async {
+      _size(tester, const Size(1000, 900));
+      // Nine meetings share one recurring title.
+      final meetings = [
+        for (var i = 1; i <= 9; i++)
+          item(
+            FindGroup.meetings,
+            'Weekly sync',
+            subtitle: 'Week $i',
+            icon: Icons.calendar_today_outlined,
+          ),
+      ];
+      Future<int> shown({required bool allMeetings}) async {
+        await tester.pumpWidget(
+          _app(
+            Builder(
+              builder: (context) => TextButton(
+                onPressed: () => unawaited(
+                  showFindPalette(
+                    context,
+                    FindSources(meetings: meetings),
+                    initialQuery: 'weekly',
+                    allMeetings: allMeetings,
+                  ),
+                ),
+                child: const Text('Open find'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open find'));
+        await tester.pumpAndSettle();
+        final list = find.descendant(
+          of: find.byType(FindPalette),
+          matching: find.byType(ListView),
+        );
+        for (var i = 0; i < 10; i++) {
+          await tester.drag(list, const Offset(0, -300));
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+        for (var n = 9; n > 0; n--) {
+          if (find.text('Week $n').evaluate().isNotEmpty) return n;
+        }
+        return 0;
+      }
+
+      // The full palette keeps six rows per group.
+      expect(await shown(allMeetings: false), 6);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      // "Find a meeting…" lists all nine.
+      expect(await shown(allMeetings: true), 9);
+    });
+
+    testWidgets('transcript-only search runs for a single character', (
+      tester,
+    ) async {
+      _size(tester, const Size(1000, 900));
+      final queries = <String>[];
+      Future<List<FindItem>> hits(String query) async {
+        queries.add(query);
+        return [
+          item(
+            FindGroup.transcripts,
+            'Tokyo planning',
+            subtitle: '…次の会議は火曜日です…',
+            icon: Icons.format_quote_outlined,
+          ),
+        ];
+      }
+
+      Future<void> open({required int minQuery}) async {
+        await tester.pumpWidget(
+          _app(
+            Builder(
+              builder: (context) => TextButton(
+                onPressed: () => unawaited(
+                  showFindPalette(
+                    context,
+                    FindSources(transcripts: hits),
+                    initialQuery: '会',
+                    minTranscriptQuery: minQuery,
+                  ),
+                ),
+                child: const Text('Open find'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open find'));
+        await tester.pumpAndSettle();
+        await tester.pump(FindPalette.transcriptDelay);
+        await tester.pumpAndSettle();
+      }
+
+      // The full palette waits for two characters.
+      await open(minQuery: FindPalette.defaultMinTranscriptQuery);
+      expect(queries, isEmpty);
+      expect(find.text('Tokyo planning'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      // "Search transcripts…" searches one CJK character.
+      await open(minQuery: 1);
+      expect(queries, ['会']);
+      expect(find.text('Tokyo planning'), findsOneWidget);
+    });
+
     testWidgets('lists actions, meetings and chats before typing', (
       tester,
     ) async {

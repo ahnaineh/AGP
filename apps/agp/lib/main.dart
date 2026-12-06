@@ -910,6 +910,13 @@ class _DesktopShellState extends State<DesktopShell>
       transcriptLimit: scope == _FindScope.transcripts
           ? FindPalette.allTranscriptMatches
           : FindPalette.groupLimit,
+      // "Find a meeting…" lists every title match, like the old filter.
+      allMeetings: scope == _FindScope.meetings,
+      // The old transcript search took any non-empty query, so one letter
+      // or CJK character still searches.
+      minTranscriptQuery: scope == _FindScope.transcripts
+          ? 1
+          : FindPalette.defaultMinTranscriptQuery,
       hintText: switch (scope) {
         _FindScope.all => FindPalette.defaultHint,
         _FindScope.meetings => 'Find a meeting by title',

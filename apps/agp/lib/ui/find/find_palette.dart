@@ -134,6 +134,8 @@ Future<void> showFindPalette(
   String initialQuery = '',
   String hintText = FindPalette.defaultHint,
   int transcriptLimit = FindPalette.groupLimit,
+  bool allMeetings = false,
+  int minTranscriptQuery = FindPalette.defaultMinTranscriptQuery,
 }) async {
   if (_FindPaletteState._open > 0) return;
   final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
@@ -150,6 +152,8 @@ Future<void> showFindPalette(
       initialQuery: initialQuery,
       hintText: hintText,
       transcriptLimit: transcriptLimit,
+      allMeetings: allMeetings,
+      minTranscriptQuery: minTranscriptQuery,
     ),
     transitionBuilder: (context, animation, _, child) {
       if (reduceMotion) return child;
@@ -182,6 +186,8 @@ class FindPalette extends StatefulWidget {
     this.initialQuery = '',
     this.hintText = defaultHint,
     this.transcriptLimit = groupLimit,
+    this.allMeetings = false,
+    this.minTranscriptQuery = defaultMinTranscriptQuery,
   });
 
   /// The search box hint for the full palette.
@@ -194,6 +200,10 @@ class FindPalette extends StatefulWidget {
   /// transcript search panel did.
   static const allTranscriptMatches = 100;
 
+  /// Shortest query the full palette sends to transcript search, so one
+  /// typed letter does not search every transcript.
+  static const defaultMinTranscriptQuery = 2;
+
   final FindSources sources;
   final String initialQuery;
 
@@ -205,6 +215,15 @@ class FindPalette extends StatefulWidget {
   /// transcript-only search shows every match up to
   /// [allTranscriptMatches].
   final int transcriptLimit;
+
+  /// Lists every matching meeting, before and after typing, instead of a
+  /// few per group. For the meeting-only "Find a meeting…" search.
+  final bool allMeetings;
+
+  /// Shortest trimmed query that runs transcript search. The full palette
+  /// keeps [defaultMinTranscriptQuery]; a transcript-only search passes 1,
+  /// so a single letter or CJK character still finds matches.
+  final int minTranscriptQuery;
 
   /// Debounce before transcript search runs.
   static const transcriptDelay = Duration(milliseconds: 180);
@@ -263,7 +282,7 @@ class _FindPaletteState extends State<FindPalette> {
     final search = widget.sources.transcripts;
     final text = _query.text.trim();
     final generation = ++_generation;
-    if (search == null || text.length < 2) {
+    if (search == null || text.length < widget.minTranscriptQuery) {
       setState(() {
         _transcriptHits = const [];
         _transcriptQuery = '';
@@ -318,16 +337,17 @@ class _FindPaletteState extends State<FindPalette> {
       return matched.take(limit).toList();
     }
 
+    final meetingLimit = widget.allMeetings ? sources.meetings.length : null;
     if (query.isEmpty) {
       return [
         ...sources.actions,
-        ...pick(sources.meetings, _emptyQueryLimit),
+        ...pick(sources.meetings, meetingLimit ?? _emptyQueryLimit),
         ...pick(sources.chats, _emptyQueryLimit),
       ];
     }
     return [
       ...pick(sources.actions, _groupLimit),
-      ...pick(sources.meetings, _groupLimit),
+      ...pick(sources.meetings, meetingLimit ?? _groupLimit),
       if (_transcriptQuery == query)
         ..._transcriptHits.take(widget.transcriptLimit),
       ...pick(sources.chats, _groupLimit),
